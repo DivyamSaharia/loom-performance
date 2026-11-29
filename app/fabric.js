@@ -152,14 +152,13 @@ async function fxLoad(force) {
 let FXRUN = null;
 function fxRunning() {
   if (FXRUN && FXRUN.D === D) return FXRUN.r;
-  const r = {};
   // Round A3: each loom's air in the day (CFM × run minutes, ft³; null with no CFM reading) for the compressor by air, and its
-  // picks (fabric picks ÷ 39.37) for a loom with no fabric record
-  for (const x of (D && D.loomdays) || []) { if (!r[x.date]) r[x.date] = []; if (x.run > 0) r[x.date].push({loom: x.loom, width: String(x.width), hg: x.hg, hg0: x.hg0, air: ok(x.cfm) && x.cfm > 0 ? x.cfm * x.run : null, picks: ok(x.fpicks) ? x.fpicks / FC_PICKS_PER_INCH : 0}); }
+  // picks (fabric picks ÷ 39.37) for a loom with no fabric record. Round D1: brief_calc.js bcRunning, shared with the brief's pack
+  const r = bcRunning((D && D.loomdays) || []);
   FXRUN = {D, r}; return r;
 }
 // Round A3: the compressor's rupees on each day that has a reading (power.json, incl. the 5-19 Nov meter readings), never borrowed
-const fxComp = () => { const P = (D && D.power && D.power.days) || {}, o = {}; for (const [d, p] of Object.entries(P)) if (p && ok(p.rupees)) o[d] = p.rupees; return o; };
+const fxComp = () => bcComp(D && D.power);   // Round D1: brief_calc.js, shared with the brief's pack
 // Round A7 (Divyam, 25 Nov 2026; design 2026-11-25_folded-basis-design.md): realisation is on folded metres, × (1 − s), s =
 // each quality's own folding % (Round A10, fcShortQ; was the plant's month to date) as at the date chip's day (fcShortAt: the latest earlier day's figure when the
 // day has none, named); a card whose period crosses a month uses the picks-weighted s of its months (fcShortPeriod). The
@@ -168,11 +167,9 @@ const fxComp = () => { const P = (D && D.power && D.power.days) || {}, o = {}; f
 let FXSB = null;
 function fxFoldBase() {
   if (FXSB && FXSB.C === COST) return FXSB;
-  const bq = (COST && COST.bq) || {}, reg = bq.reg || [], regDays = (bq.days || []).filter((d) => d.reg).map((d) => d.date), days = typeof foldSrc === 'function' ? foldSrc() : (COST && COST.days) || [];   // Round B1: one set on both bases (R6)
-  const fd = foldDays(days, reg, regDays, null), fold = {}, picks = {};
-  for (const x of fd) { const cd = days.find((d) => d.date === x.date); if (!x.why && cd && cd.metres > 0) fold[x.date] = {C: x.C, w: cd.picks * 1e5 / cd.metres}; }
-  for (const d of days) if (ok(d.picks)) picks[d.date] = d.picks * 1e5;
-  return (FXSB = {C: COST, fd, fold, picks});
+  const days = typeof foldSrc === 'function' ? foldSrc() : (COST && COST.days) || [];   // Round B1: one set on both bases (R6)
+  const B = bcFoldBase(days, (COST && COST.bq) || {});   // Round D1: brief_calc.js, shared with the brief's pack
+  return (FXSB = {C: COST, fd: B.fd, fold: B.fold, picks: B.picks});
 }
 // Round A10 (Divyam, 26 Nov 2026, D0–D3; design 2026-11-27_folding-shortage-design.md): each quality at its own folding %
 // (fcShortQ, from the loom data's picks, so every role's By quality table and the realisation use the same figures). S.s is
@@ -1379,9 +1376,8 @@ function fxBreakEven(date) {
   // Round Y, D1 a (Divyam, 23 Nov 2026): the loom cost basis's own pool, (OPEX + cut piece loss + net B grade), on the costing
   // basis chosen at the top (Round B2: bDays, as profit), so realisation a loom − break-even = Profit (loom cost basis) a
   // loom when every loom is priced, on either basis
-  const cd = fxCost().find((d) => d.date === date);
-  const running = new Set((D.loomdays || []).filter((x) => x.date === date && x.run > 0).map((x) => x.loom)).size;
-  const C = cd ? fcBeCost(cd) : null, cost = C ? C.total : null, be = fcBreakEven(cost, running);
+  // Round D1: the arithmetic is brief_calc.js bcBeDay, so the Daily Brief's pack works the same figure
+  const {cd, C, running, cost, be} = bcBeDay(fxCost().find((d) => d.date === date), D.loomdays, date);
   return {cd, C, running, cost, be, wk: cost != null ? {cost, pool: C.pool, bnet: C.bnet, looms: running} : null};
 }
 // ---------------------------------------------------------------- Round A1 (Divyam, 24 Nov 2026): Actions, owner only

@@ -2,12 +2,11 @@
 // One of the classic scripts index.html loads in order; they share one scope (no modules, no build step).
 'use strict';
 // ---------------------------------------------------------------- KPIs
+// Round D1: the arithmetic is brief_calc.js bcKpi, so the Daily Brief's pack works the tiles' figures the same way
 function kpiSet(dates) {
   const L = (D.loomdays || []).filter((x) => dates.includes(x.date) && inW(x.width) && x.run > 0);
-  const A = agg(L); if (!A) return null;
-  const n = dates.length;
   const off = (D.util || []).filter((u) => dates.includes(u.date) && inW(u.width)).reduce((s, u) => s + u.off, 0);
-  return {picks_l: A.fpicks / PICK_LAKH / n, eff: A.eff, rpm: A.rpm, apk: A.apk, cfm: A.cfm, floor_cfm: A.air / 1440 / n, air: A.air / n, off_h: off / 60 / n};
+  return bcKpi(L, off, dates.length);
 }
 
 // ---------------------------------------------------------------- Actions (latest day only)
