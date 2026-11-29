@@ -981,6 +981,7 @@ function drawRealisation0(box, pend) {
           el('div', {class: 'spk'}, el('span', {text: dfmt(last7[0])}), el('span', {}, `${last7.length} days`, el('br'), '₹/loom/day'), el('span', {text: dfmt(last7.at(-1))}))); })() : null),
       ptile(MT, 'Profit, month to date (loom cost basis)', 'Profit · MTD', true)),
     el('p', {class: 'note', text: `${dfmt(asOf)}: ${fxLakh(DT.picks)} lakh picks in ${DT.loomdays} loom-days, ${DT.priced_ld} priced. Sale value and realisation are on folded metres, ${fxSTxt(span.S)}; per-pick figures are per A-grade folded pick (picks × (1 − its quality's folding %) − B grade picks − cut piece picks)${DT.nofold_ld ? `; ${DT.nofold_ld} priced loom-day${DT.nofold_ld === 1 ? ' has' : 's have'} no A-grade folded picks yet (no costing or folding figures for the day): left out of the per folded pick figures, their rupees count. Next: ${tcNext()}` : ''}. The tiles are the day picked at the top (and its month to date); each card below has its own period and names its shortage when it differs.`}),
+    fxBNote(byDay.get(asOf) || [], asOf),
     fxCoverageCard(cov, fxPerBar('cov', redraw, null, fxWk('cov', end)), tie, covRows),
     trendCard,
     fxByCard(box, fabPending, rowsOf('by'), RG.by, grow, colsOf, nums, redraw),
@@ -1014,6 +1015,14 @@ function fxWidthBars(byW, all) {
 const fxBTxt = () => typeof bTxt === 'function' ? bTxt() : '', fxBName = () => typeof bName === 'function' ? bName() : '';
 // mid-sentence: " (costs on Actual)"; '' for a role with no basis word
 const fxBOn = () => fxBName() ? ` (costs on ${fxBName()})` : '';
+// Round E2 push 2 (design call 4): the line under the Realisation tiles that says how the day's B grade was valued: the
+// metres and what they give up against A grade (fcBSrc), last month's final figure and the floor's month to date named, a gap
+// with its reason, and the priced loom-days on a day with no costing yet (their B grade not valued). null: nothing priced.
+function fxBNote(rows, d) {
+  if (!rows.some((r) => !r.gap || r.gap === FC_BGAP)) return null;
+  const t = fcBWords(fcBSrc(rows), dfmt(d), tcNext());
+  return t ? el('p', {class: 'note', text: t}) : null;
+}
 const fxBeWords = (B) => `operating expenses and cut piece loss ${fxMoney(B.C.pool)} ÷ ${B.running} loom${B.running === 1 ? '' : 's'} running${fxBTxt()}`;   // Round E2: no net B grade
 function fxBeTile(date, DT) {
   const B = fxBreakEven(date);
@@ -1048,9 +1057,10 @@ function fxWkTiles(DT, MT, dayRows, L) {
   if (!r || !f || !pm) return;
   const rfd = f.finish === 'RFD', n = (v) => fcNum(v) ?? 0;
   wkPut('K1', {loom: r.loom, date: dfmt(r.date), picks: r.picks, ppi: fcNum(f.ppi)});
-  wkPut(rfd ? 'K3' : 'K2', {loom: r.loom, rfd, metres: r.metres, s: r.s, price: fcNum(f.price), vat: fcPct(f.vatav_pct), brok: fcPct(f.brokering_pct), proc: n(f.processing_charge), trans: n(f.transport_charge), g: pm.g});
+  const B = {bm: r.bv && !r.bleg ? r.bmv : null, bg: r.bleg ? null : r.bgive, rpm: r.rpm, bfc: r.bfcpm, src: r.bsrc};   // Round E2 push 2: the loom-day's B grade step
+  wkPut(rfd ? 'K3' : 'K2', {loom: r.loom, rfd, metres: r.metres, s: r.s, price: fcNum(f.price), vat: fcPct(f.vatav_pct), brok: fcPct(f.brokering_pct), proc: n(f.processing_charge), trans: n(f.transport_charge), g: pm.g, ...B});
   wkPut('K4', {hg: r.hg, yarns: (pm.yarns || []).map((y) => ({side: y.side, gpm: y.gpm, rate: y.rate}))});
-  wkPut('K5', {loom: r.loom, sale: r.sale, yarn: pm.rm, metres: r.metres, s: r.s, afold: r.afold, picks: r.picks});
+  wkPut('K5', {loom: r.loom, sale: r.sale, yarn: pm.rm, metres: r.metres, s: r.s, afold: r.afold, picks: r.picks, bg: B.bg});
   const lp = dayRows.filter((x) => x.loom === r.loom).reduce((a, x) => a + (x.picks || 0), 0), share = lp > 0 ? r.picks / lp : 1;
   const run = (fxRunning()[r.date] || []).filter((x) => String(x.loom) === String(r.loom)), lair = run.reduce((a, x) => a + (x.air || 0), 0);
   // Round A3: the loom-day's loom cost in its parts, for its Working (the costed loom-day with the most picks)
@@ -1900,30 +1910,28 @@ function fxCostChart(P, pre) {
   if (!fxOn()) return null;
   // Round A7 (design, Costing chart answer 1 and question 3 a): three folded-basis lines, all ÷ the A-grade folded picks of
   // the loom-days with a loom cost profit, so realisation − cost = profit on the chart: realisation per folded pick, cost per
-  // folded pick (their loom cost + the loom cost not recovered; Round E2: no own B grade) and profit per folded pick; plus B grade loss
-  // per good pick. The period's own folding shortage (a period across months: the picks-weighted s).
+  // folded pick (their loom cost + the loom cost not recovered; Round E2: no own B grade) and profit per folded pick; plus B grade
+  // below A rate per folded pick (Round E2 push 2: the waterfall's step over the same loom-days; was the plant's B grade loss). The period's own folding shortage (a period across months: the picks-weighted s).
   const A = fxAll(), AR = A && P.length ? fxAllAt(P[0].date, P.at(-1).date) : null;
   const by = new Map();
   if (AR) for (const r of AR) { if (!by.has(r.date)) by.set(r.date, []); by.get(r.date).push(r); }
   const day = (d) => { const R = by.get(d.date); return R ? fcSum(R) : null; };
   const fl = (k) => (d) => { const t = day(d); return t && t.lc_ld ? t[k] : null; }, fw = (d) => { const t = day(d); return t && t.lc_ld && ok(t.profit_fp) ? t.afold_lc : null; };
   const wkOf = (k) => (L) => { const t = fcSum(L.flatMap((d) => by.get(d.date) || [])); return t.lc_ld ? t[k] : null; };
-  const bq = (COST.bq && COST.bq.days) || [], bqOf = new Map(bq.map((x) => [x.date, x]));
-  const bp = (d) => { const x = bqOf.get(d.date); return x && ok(x.bgrade_loss) && x.afold ? 100 * x.bgrade_loss / x.afold : null; };
   const body = !A ? el('p', {class: 'note', text: 'Loading the fabric masters…'}) : !P.some((d) => { const t = day(d); return t && t.priced; }) ? el('div', {class: 'empty', text: 'No priced loom-day in this period: see Coverage on the Realisation tab.'})
     // Round C2a (Divyam, 28 Nov 2026, audit #3): two panels on one date axis (twinDay): realisation against cost per folded pick
     // with the gap shaded (B grade a box, off at the start), then profit per folded pick as bars either side of 0
     : twinDay('cpp', P, pre, {id: 'fx-cost', aria: 'Realisation against cost per folded pick by day', fmt: (v) => pn(v, 2), onPick: pickDay, shade: ['real', 'cpp']}, [
       {key: 'real', name: 'Realisation per folded pick', get: fl('real_fp_lc'), agg: 'w', w: fw, wk: wkOf('real_fp_lc'), color: CSL.real, avg: false},
       {key: 'cpp', name: 'Cost per folded pick (loom cost)', get: fl('cost_fp_u'), agg: 'w', w: fw, wk: wkOf('cost_fp_u'), color: CSL.cost, avg: false},
-      {key: 'bg', name: 'B grade loss per good pick', get: bp, agg: 'w', w: (d) => d.afold, color: CSL.bgrade, dash: true, avg: false}], ['real', 'cpp'],
+      {key: 'bg', name: 'B grade below A rate', get: fl('bgive_fp'), agg: 'w', w: fw, wk: wkOf('bgive_fp'), color: CSL.bgrade, dash: true, avg: false}], ['real', 'cpp'],   // Round E2 push 2: the waterfall's step, in place of the plant's B grade loss
       {key: 'profit', name: 'Profit per folded pick', head: `Profit per folded pick, paise${fxBTxt()}`, aria: 'Profit per folded pick by day', get: fl('profit_fp'), agg: 'w', w: fw,
         wk: wkOf('profit_fp'), color: CSL.profit});   // a week or rolling 7 days: the days' rows added up, so a day with nothing priced still takes off its loom cost (risk C)
   const last = A ? [...P].reverse().map(day).find((t) => t && t.priced) : null;
   if (typeof wkPut === 'function') { const d0 = A ? [...P].reverse().find((d) => { const t = day(d); return t && t.priced; }) : null;   // Round J
     const t0 = d0 ? day(d0) : null; wkPut('J22', t0 && t0.lc_ld && ok(t0.profit_fp) ? {date: dfmt(d0.date), real: t0.real_fp_lc * t0.afold_lc / 100, cost: t0.cost_fp_u * t0.afold_lc / 100, picks: t0.afold_lc} : null); }   // Round A7
   return card('Realisation against cost per pick', `paise per A-grade folded pick by day · the period of the Cost per pick chart above · realisation As sold, from the Realisation tab${AR ? ' · ' + fxSTxt(AR.S, true) : ''}${fxBTxt()}`, body,
-    ...notePh(`Every line but B grade is ÷ the A-grade folded picks (picks × (1 − its quality's own folding %) − B grade picks − cut piece picks) of the priced loom-days with a loom cost profit. Realisation = sale value at prevailing rate less standard yarn cost, on folded metres. Cost per folded pick (loom cost) = their loom cost plus the loom cost not recovered (looms that ran but are not priced), so realisation − cost = profit per folded pick, the Realisation tab's Profit (loom cost basis) per folded pick. The day's headline cost per pick is on the Cost per pick chart above (it is ÷ every production pick). The B grade line (a box above the chart, off at the start) is the plant's B grade loss per A-grade folded pick, already in the Quality loss table. Two panels on one date axis: the top's green shading is realisation above cost, red below; the bars under it are profit per folded pick, green above 0, red below; a day with nothing priced breaks the lines and has no bar ("—" in the details bar). Dotted lines: each line's period average.${last ? ` Latest priced day covers ${fxPct(last.coverage)} of its picks.` : ''}`, `Top: realisation against cost per folded pick, the gap shaded (green above, red below). Bottom: profit per folded pick as bars. Dotted: period averages. Realisation − cost = profit. More in the Guide, under Costing.`));
+    ...notePh(`Every line but B grade is ÷ the A-grade folded picks (picks × (1 − its quality's own folding %) − B grade picks − cut piece picks) of the priced loom-days with a loom cost profit. Realisation = sale value at prevailing rate less standard yarn cost, on folded metres. Cost per folded pick (loom cost) = their loom cost plus the loom cost not recovered (looms that ran but are not priced), so realisation − cost = profit per folded pick, the Realisation tab's Profit (loom cost basis) per folded pick. The day's headline cost per pick is on the Cost per pick chart above (it is ÷ every production pick). The B grade below A rate line (a box above the chart, off at the start) is what the B grade metres give up against A grade, ÷ the same A-grade folded picks: it is already taken off realisation (B grade is valued in sale value, not costed), so it is not added to cost. Two panels on one date axis: the top's green shading is realisation above cost, red below; the bars under it are profit per folded pick, green above 0, red below; a day with nothing priced breaks the lines and has no bar ("—" in the details bar). Dotted lines: each line's period average.${last ? ` Latest priced day covers ${fxPct(last.coverage)} of its picks.` : ''}`, `Top: realisation against cost per folded pick, the gap shaded (green above, red below). Bottom: profit per folded pick as bars. Dotted: period averages. Realisation − cost = profit. More in the Guide, under Costing.`));
 }
 function fxStockRows(st, cur, MD) {
   if (!fxOn()) return [];
