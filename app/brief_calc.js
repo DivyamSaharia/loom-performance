@@ -44,7 +44,7 @@ function bcFoldBase(days, bq) {
   for (const d of days) if (bcOk(d.picks)) picks[d.date] = d.picks * 1e5;
   return {fd, fold, picks};
 }
-// Break-even per loom on one day: the loom cost basis's pool (OPEX + cut piece loss + net B grade) on the costing day given
+// Break-even per loom on one day: the loom cost basis's pool (OPEX + cut piece loss; Round E2: net B grade left it) on the costing day given
 // ÷ the looms that ran (any run time). No costing day = a gap.
 function bcBeDay(cd, loomdays, date) {
   const running = new Set((loomdays || []).filter((x) => x.date === date && x.run > 0).map((x) => x.loom)).size;
@@ -202,7 +202,8 @@ function bcCostDays(P, C, L) {
 // ---- Money: the priced loom-day rows at no shrinkage (fcAnalyse, As sold, costs on Actual, the loom cost basis), worked
 // again at each window's own folding figures by bcMoneyAt. The loom data's loom-days (as the realisation notice reads
 // them) from the 1st of the month before the first costing month (each quality's own last month's figure needs it).
-const BC_ROW_KEEP = ['date', 'loom', 'hg', 'hg0', 'width', 'picks', 'gap', 'real0', 'sale0', 'metres', 'afB', 'afC', 'costed', 'lcost', 'bcharge', 'profit_lc', 'lcost_gap', 'lc_gap', 'lrun', 'lc_norun', 'synth', 'lpicks'];
+// Round E2: and each row's B grade valuation (its metres, the rupees they give up, its source; no rate a metre is kept)
+const BC_ROW_KEEP = ['date', 'loom', 'hg', 'hg0', 'width', 'picks', 'gap', 'real0', 'sale0', 'metres', 'afB', 'afC', 'costed', 'lcost', 'bcharge', 'profit_lc', 'lcost_gap', 'lc_gap', 'lrun', 'lc_norun', 'synth', 'lpicks', 'bm', 'bsp', 'bmv', 'bv', 'bg0', 'bsrc', 'bwhy'];
 function bcMoneyBase(P, inp, L, C) {
   P.money = null;
   if (!inp.masters) return;
@@ -213,7 +214,11 @@ function bcMoneyBase(P, inp, L, C) {
     .map((x) => ({date: x.date, loom: x.loom, width: String(x.width || ''), hg: x.hg || 'Unassigned', hg0: x.hg0 || '', fpicks: x.fpicks || 0, styles: x.styles || []}));
   const qld = lds.map((x) => ({date: x.date, loom: x.loom, width: x.width, hg: x.hg, hg0: x.hg0, fpicks: x.fpicks}));
   const M = fcMasters(inp.masters), costing = (C.days || []).filter((d) => !P.day || d.date <= P.day);
-  const rows = fcAnalyse({M, loomdays: lds, costing, reg: (C.bq && C.bq.reg) || [], basis: FC_ASSOLD, running: bcRunning(L.loomdays), comp: bcComp(L.power), fold: P.fb.fold, s: 0});
+  const reg = (C.bq && C.bq.reg) || [], rows = fcAnalyse({M, loomdays: lds, costing, reg, basis: FC_ASSOLD, running: bcRunning(L.loomdays), comp: bcComp(L.power), fold: P.fb.fold, s: 0});
+  // Round E2 (call 1): each B grade metre valued at its quality's folded cost per pick, month to date as at the brief's day, on
+  // Actual (C.days), at each quality's own folding % (last month's: at its own last day), as the screens' fxBfc
+  const T = P.day || cdays[cdays.length - 1], Q = fcShortQ(P.fb.fd, qld, T), Qp = fcShortQ(P.fb.fd, qld, fcAddDays(T.slice(0, 7) + '-01', -1));
+  fcBSet(rows, fcBFold(rows, reg, P.fb.fold, fcSOk(Q) ? Q : null, T, fcSOk(Qp) ? Qp : null));
   const keep = rows.map((r) => { const o = {}; for (const k of BC_ROW_KEEP) if (r[k] !== undefined && r[k] !== null) o[k] = r[k]; return o; });
   const priced = {};
   for (const r of keep) if (!r.gap) priced[r.date] = true;
