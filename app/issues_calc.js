@@ -1115,7 +1115,7 @@ function isRowOf(f) {
 function isLine(m, sweep) {
   const c = m.counts, nr = (sweep.checks || []).filter((x) => !x.ran && x.by !== 'covered' && x.by !== 'not run').length;
   if (!c.new && !c.resolved) return '';
-  return `Data issues: ${c.new} new, ${c.standing} standing${c.resolved ? `, ${c.resolved} resolved` : ''}${nr ? ` (${nr} check${nr === 1 ? '' : 's'} could not run)` : ''}. Next: the list is kept for the Data issues view, which the Daily Brief tab gains in the next round.`;
+  return `Data issues: ${c.new} new, ${c.standing} standing${c.resolved ? `, ${c.resolved} resolved` : ''}${nr ? ` (${nr} check${nr === 1 ? '' : 's'} could not run)` : ''}. Next: open Data issues on the Daily Brief tab.`;
 }
 
 // ================================================================ 9. The brief's data doubt from the stored list (design section 10)
@@ -1131,7 +1131,146 @@ function isDoubt(rows, notes, day) {
     const ds = (r.days || []).filter((d) => (!d31 || d >= d31) && (!day || d <= day));
     if (!ds.length && (r.days || []).length) continue;
     const lvs = r.lvl === 'loom' && (r.looms || []).length ? (r.looms || []).map((l) => 'l|' + l) : null;
-    out.push({kind: 'data issue', what: String(r.what || '').slice(0, 200), days: ds.length ? ds : [day].filter(Boolean), figs: r.figs || [], lvs, next: 'the entry is on the stored data issue list (its view comes to the Daily Brief tab in the next round)', issue: r.key});
+    out.push({kind: 'data issue', what: String(r.what || '').slice(0, 200), days: ds.length ? ds : [day].filter(Boolean), figs: r.figs || [], lvs, next: 'see Data issues on the Daily Brief tab', issue: r.key});
   }
   return out;
 }
+
+// ================================================================ 10. The Data issues view (design sections 2 and 3; Round D3 push 2)
+// Pure: brief.js draws what these give. The view follows the date chip's day; the stored list, its notes and the sweep records
+// are read as they are (nothing here writes, and an impact never feeds a figure).
+const IS_WHO = {plant: 'The plant', divyam: 'Divyam, in the fabric app', admin: 'An admin, in this app', code: 'A code or Config sheet change through Claude'};
+const IS_SRC = {loom: 'Loom files', costing: 'Costing file', config: 'Config sheet', fabric: 'Fabric masters', system: 'The system'};
+const IS_SURE = {likely: 'Likely wrong', look: 'Worth a look'};
+const IS_METHOD = {both: 'Worked both ways', arith: 'Straight arithmetic', typical: 'If it were typical'};
+const IS_SECTIONS = [['V1', 'New on this day'], ['V2', 'Standing, and it affects this day'], ['V3', 'Standing, elsewhere'], ['V4', 'Solution given, waiting for the fix'],
+  ['V5', 'Already corrected by the app'], ['V6', 'Known'], ['V7', 'Resolved'], ['V8', 'Could not check']];
+// The windows of design sections 3 and 5, one copy each: Resolved lists what closed in the last 30 days; a costing file is
+// re-read within 31 days (pipeline/cpp_run.py REREAD_DAYS); a fix is "still found" 3 days after its prompt
+const IS_RESOLVED_DAYS = 30, IS_REREAD_DAYS = 31, IS_STILL_DAYS = 3;
+// An issue on the compressor's kWh feeds the energy rate's fit (erFit: the last er_window_days valid days from ER_START with
+// kWh and floor air): its own checks C17, C18 and the generic scans on the compressor kWh entry
+const IS_FIT_CHECKS = new Set(['C17', 'C18']);
+const isFitIssue = (r) => IS_FIT_CHECKS.has(r.check) || r.entry === 'compressor kWh';
+// Does this day's figure rest on the issue's entry? Its own day; for the costing file, a day of the same month up to this day
+// (month to date); for a compressor kWh issue, a day in this day's energy rate fit (fit: the fit's own days, erDay(day).days).
+// An undated entry (a Style map row, a master's figure) feeds every day while it stands. Loom readings feed their own day only.
+function isAffects(r, day, fit) {
+  const ds = r.days || [], F = new Set(fit || []);
+  if (!ds.length) return true;
+  if (ds.includes(day)) return true;
+  return ds.some((d) => d < day && ((r.src === 'costing' && d.slice(0, 7) === day.slice(0, 7)) || (isFitIssue(r) && F.has(d))));
+}
+// Within a section: sized impacts first, the largest first; then "size not known"; Likely wrong before Worth a look; newest last day first
+function isOrder(a, b) {
+  const ra = a.impact && isOk(a.impact.rs) ? Math.abs(a.impact.rs) : null, rb = b.impact && isOk(b.impact.rs) ? Math.abs(b.impact.rs) : null;
+  if ((ra == null) !== (rb == null)) return ra == null ? 1 : -1;
+  if (ra != null && ra !== rb) return rb - ra;
+  if (a.sure !== b.sure) return a.sure === 'likely' ? -1 : 1;
+  return String(b.last_day || '').localeCompare(String(a.last_day || '')) || String(a.key).localeCompare(String(b.key));
+}
+// The impact in a few words for the folded row: never a bare figure for an estimate, never ₹0 for "size not known"
+function isImpactShort(imp) {
+  if (!imp || !imp.method || !isOk(imp.rs)) return 'size not known';
+  const rs = '₹' + Math.round(Math.abs(imp.rs)).toLocaleString('en-IN');
+  return imp.method === 'typical' ? `about ${rs} if typical` : imp.method === 'arith' && /^at least/.test(imp.about || '') ? `at least ${rs}` : rs;
+}
+const isRsOf = (imp) => imp && imp.method && isOk(imp.rs) ? Math.abs(imp.rs) : null;
+// A check's name, for Could not check and the card: the checks of 4.3, else the generic scans', else its id
+const IS_GEN_TITLES = {'G-missing': 'Missing: blank where the entry usually has a value', 'G-repeated': 'Repeated: the same to the last digit on consecutive days', 'G-range': 'Out of range: outside the hard limits',
+  'G-sign': 'Wrong sign', 'G-band': 'Out of range: far off its own last 30 days', 'G-jump': 'Jump: a one-day move that comes back', 'G-slip': 'Slip of the hand: 10×, 100× or a tenth of its usual level'};
+const IS_NOT_RUN_TITLES = {F4: 'A sale rate below the standard yarn cost', F5: 'A rate change over 25%, or dated far off', F6: 'Realisation per pick moving with no rate approval near it'};
+function isCheckTitle(id) { const k = ISSUE_CHECKS.find((c) => c.id === id); return k ? k.title : IS_GEN_TITLES[id] || id; }
+// The next step for a check that did not run, from its reason
+function isNotRunNext(why) {
+  if (/the check failed/.test(why)) return 'Next: the next Daily run tries again; if it fails twice, ask a session to read that run\'s "Dual-write into Supabase" step.';
+  return 'Next: nothing to do if it is a one-off: the next Daily run reads it again. If it stays, ask a session to look at the Daily run\'s store and the database.';
+}
+// The view for one day. rows: data_issues rows in the sweep's shape (check, values, next, where_ …); notes: data_issue_notes
+// with reason; sweeps: data_issue_sweeps newest first; day: the date chip's day; now: ISO time; o: {src, who} filters ('' = all),
+// dayHas: {loom, costing} (whether the day's loom data and costing are in; null = not known yet), fitDays (the day's energy rate fit).
+// → {count, top: {at, ran, sources, notrun} | null, failed: {at, message} | null, sec: {V1: [...], ..., V7: [...]}, known: {not_error, cannot_fix, off},
+//    v8: [{id, title, why, next, kind}], total}
+function isView(rows, notes, sweeps, day, now, o) {
+  o = o || {};
+  const N = isNotesOf(notes), t = Date.parse(now) || 0, sec = {V1: [], V2: [], V3: [], V4: [], V5: [], V6: [], V7: []}, known = {not_error: [], cannot_fix: [], off: []};
+  const newer = (at, r) => at && (!r.reopened_at || Date.parse(at) > Date.parse(r.reopened_at));
+  let count = 0;
+  for (const r0 of rows || []) {
+    const n = N.get(r0.key) || {}, r = Object.assign({}, r0, {notes: n});
+    let v = null;
+    if (r.state === 'resolved') {
+      if (r.resolved_at && t - Date.parse(r.resolved_at) <= IS_RESOLVED_DAYS * 864e5 && (!r.first_day || r.first_day <= day)) v = 'V7';
+    } else if (n.always) { v = 'V6'; r.kgroup = 'off'; }   // the notes decide: a Known undone since the last sweep is open again
+    else if (n.known && newer(n.known.at, r)) { v = 'V6'; r.kgroup = n.known.kind === 'not_error' ? 'not_error' : 'cannot_fix'; }
+    else if (r.state === 'covered') v = 'V5';
+    else if (newer(n.solution, r) || newer(n.prompt, r)) {
+      v = 'V4';
+      r.still = !!(n.prompt && newer(n.prompt, r) && r.last_seen && Date.parse(r.last_seen) - Date.parse(n.prompt) >= IS_STILL_DAYS * 864e5);
+    } else if (r.first_day && r.first_day === day) v = 'V1';
+    else if ((!r.first_day || r.first_day < day) && isAffects(r, day, o.fitDays)) v = 'V2';
+    else v = 'V3';
+    if (!v) continue;
+    if (v === 'V1' || v === 'V2' || (v === 'V4' && r.still)) count += 1;
+    if ((o.src && r.src !== o.src) || (o.who && r.who !== o.who)) continue;
+    r.sec = v; sec[v].push(r);
+    if (v === 'V6') known[r.kgroup].push(r);
+  }
+  for (const k of Object.keys(sec)) sec[k].sort(isOrder);
+  for (const k of Object.keys(known)) known[k].sort(isOrder);
+  // the sweep: its top line from the newest good sweep; a newer failed one is said first
+  const S = sweeps || [], good = S.find((x) => x.ok), last = S[0] || null;
+  const failed = last && !last.ok ? {at: last.at, message: last.message || ''} : null;
+  const cs = good ? good.checks || [] : [];
+  const bad = cs.filter((c) => !c.ran && !(ISSUE_NOT_RUN[c.id]));
+  const top = good ? {at: good.at, ran: cs.filter((c) => c.ran).length, sources: (good.sources || []).length, notrun: bad.length} : null;
+  // Could not check: this day's own gaps, the checks that did not run (with why and the next step), the checks not run by design
+  const v8 = [];
+  if (!S.length) v8.push({id: 'sweep', title: 'The data issue sweep', why: 'no sweep has run yet', next: 'Next: the sweep runs in the next Daily run whose data changed; check back after it.', kind: 'sweep'});
+  else if (!good) v8.push({id: 'sweep', title: 'The data issue sweep', why: 'no sweep has finished yet' + (failed && failed.message ? ': ' + failed.message : ''), next: isNotRunNext('the check failed'), kind: 'sweep'});
+  const dh = o.dayHas || {};
+  if (dh.loom === false) v8.push({id: 'loom', title: 'Loom file checks', why: `no loom data for ${isDm(day)}, so the loom checks had nothing to read for it`, next: 'Next: see Files per day on Data health; the shift files usually land by the next hourly run.', kind: 'day'});
+  if (dh.costing === false) v8.push({id: 'costing', title: 'Costing file checks', why: `no costing file for ${isDm(day)} yet, so the costing checks had nothing to read for it`, next: 'Next: nothing to do; the costing usually lands within a day, and the next Daily run checks it.', kind: 'day'});
+  for (const c of bad) v8.push({id: c.id, title: isCheckTitle(c.id), why: c.why || 'it did not run', next: isNotRunNext(c.why || ''), kind: 'check'});
+  for (const [id, why] of Object.entries(ISSUE_NOT_RUN)) if (!/generic scans|part of/.test(why)) v8.push({id, title: IS_NOT_RUN_TITLES[id] || id, why, next: 'Next: nothing to do; this check is not built into the sweep.', kind: 'design'});
+  return {count, top, failed, sec, known, v8, total: Object.values(sec).reduce((s, x) => s + x.length, 0)};
+}
+// The evidence strip: the entry's last n values up to the issue's last day, the issue's days marked. From the series the
+// sweep reads (isSeries on the app's own loom and costing data); a series is matched by its entry and its label (a generic
+// scan's problem starts with the label). Without one, the values stored with the issue. A rate field never shows a value.
+// → {pts: [{d, v, bad}], from: 'series' | 'stored'} | null
+function isStrip(series, r, n = 10) {
+  const FI = new Map(ISSUE_FIELDS.map((f) => [f.id, f])), ds = new Set(r.days || []), last = r.last_day || (r.days || []).slice(-1)[0];
+  const s = (series || []).find((x) => x.entry === r.entry && String(r.what || '').startsWith(x.label + ':'));
+  if (s && !(FI.get(s.f) || {}).rate && last) {
+    const dom = s.dom.filter((d) => d <= last).slice(-n);
+    const pts = dom.map((d) => ({d, v: s.vals.has(d) && isOk(s.vals.get(d)) ? s.vals.get(d) : null, bad: ds.has(d)}));
+    if (pts.some((p) => p.v != null)) return {pts, from: 'series', unit: (FI.get(s.f) || {}).unit || ''};
+  }
+  const st = Object.entries(r.values || {}).filter(([k, v]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && isOk(v)).sort((a, b) => a[0].localeCompare(b[0])).slice(-n);
+  return st.length ? {pts: st.map(([d, v]) => ({d, v, bad: ds.has(d)})), from: 'stored', unit: ''} : null;
+}
+// The corrections the app applies on this day (V5), from the data the page already holds: the POWER correction (Config sheet
+// Settings), the compressor kWh backfill (the power register's reading in place of the sheet's) on the days of this day's energy
+// rate fit (fit: erDay(day).days), the loom quality overrides in force (as pipeline.py override_root: a row with a head group,
+// from its day, until the loom's next row or the day it ended by itself), the day rules' dropped days of the month.
+// L: the loom data; C: the costing. → [{what, from, why}]
+function isCorrections(day, L, C, fit) {
+  const out = [], f = (C || {}).pfix;
+  if (f && ok0(f.paise) && (!f.from || f.from <= day) && (!f.to || day <= f.to)) {
+    const cd = ((C.days || []).find((x) => x.date === day) || {}).pfix;
+    out.push({what: `POWER: ${isR(f.paise, 2)} paise a pick off the POWER line${f.from ? ` from ${isDm(f.from)}` : ''} (Actual; Plant file keeps the plant's figure)`, from: f.from || null,
+      why: `Config sheet Settings${cd && isOk(cd.units_entered) && isOk(cd.units) ? `; on ${isDm(day)}: ${Math.round(cd.units_entered).toLocaleString('en-IN')} units entered, less ${Math.round(cd.units).toLocaleString('en-IN')}` : ''}`});
+  }
+  const pd = ((L || {}).power || {}).days || {}, F = new Set(fit || []);
+  const bf = Object.keys(pd).filter((d) => pd[d] && pd[d].src === 'register' && F.has(d)).sort();
+  if (bf.length) out.push({what: `Compressor kWh: the power register's reading in place of the costing sheet's on ${isDays(bf)}`, from: bf[0],
+    why: 'the compressor kWh backfill (pipeline/compressor_kwh_backfill.csv); these days are in the energy rate\'s fit for this day'});
+  const live = ((L || {}).loom_overrides || []).filter((w) => w && w.root && w.eff_from && w.eff_from <= day && !(w.until && day >= w.until) && !(w.ended && day >= w.ended));
+  for (const w of live.sort((a, b) => a.loom - b.loom || String(a.eff_from).localeCompare(String(b.eff_from))))
+    out.push({what: `Loom ${w.loom}: booked to ${isTxt(w.root)} from ${isDm(w.eff_from)}`, from: w.eff_from, why: `a loom quality override row (Data health)${w.set_by ? ', set by ' + isTxt(w.set_by) : ''}; it ends by itself when the loom's style text changes`});
+  const dr = [...((C || {}).excluded || [])].filter((d) => d.slice(0, 7) === day.slice(0, 7) && d <= day).sort();
+  if (dr.length) out.push({what: `Day rules: ${isDays(dr)} left out of the month to date (dropped days)`, from: dr[0], why: 'the day rules (Config sheet)'});
+  return out;
+}
+const ok0 = (x) => isOk(x) && x !== 0;

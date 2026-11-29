@@ -344,7 +344,9 @@ function collapseTables(root, off) {
 // to any device; in passcode mode it stays on the device. A device's older w2-fold copy seeds the first save. Coverage
 // starts folded; every other card starts open. While the Filter tables box filters a page, every card shows. Wired on each redraw
 // by the same observer as collapseTables (gapSoon in nav.js).
-const FOLD_DEF = {'Coverage': true, 'Also noted': true, 'Not covered in this brief': true};   // Round D1: the brief's two lists start folded
+const FOLD_DEF = {'Coverage': true, 'Also noted': true, 'Not covered in this brief': true,   // Round D1: the brief's two lists start folded
+  // Round D3 push 2: the Data issues view's sections V3–V8 start folded (V1 and V2 open)
+  'Standing, elsewhere': true, 'Solution given, waiting for the fix': true, 'Already corrected by the app': true, 'Known': true, 'Resolved': true, 'Could not check': true};
 function foldMap() {
   const v = typeof prefGet === 'function' ? prefGet('fold') : null;
   if (v && typeof v === 'object' && !Array.isArray(v)) return v;

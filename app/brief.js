@@ -13,7 +13,10 @@ const BR_OPEN_DEF = !location.hash || location.hash === '#';   // a fresh open w
 let BR_OPEN_USED = false;
 let BR_EARLIER = '';   // a day whose earlier version is shown (this session only)
 async function briefLoad() {
-  if (!fxIsOwner()) { BRIEFS = {rows: null, err: '', at: 0}; return; }
+  if (!fxIsOwner()) { BRIEFS = {rows: null, err: '', at: 0}; ISSUES = DI_NONE(); return; }
+  await Promise.all([briefRead(), issuesLoad()]);   // Round D3 push 2: the data issues with the briefs
+}
+async function briefRead() {
   try {
     const rows = await sbRows('daily_briefs', (q) => q.select('day, version, written_at, model, covers, brief, board, evidence, not_covered, withdrawn').order('day', {ascending: false}).order('version', {ascending: false}).limit(90));
     // newest day first, then its newest version
@@ -237,7 +240,8 @@ function brBoard(board) {
 function brFinding(f, B, E) {
   const c = el('div', {class: 'card brfind' + (f.doubt ? ' attn' : '')},
     el('div', {class: 'cardhead'}, el('h3', {}, brText(f.title, B, E)), f.doubt ? el('span', {class: 'pill warn', text: 'data doubt'}) : null),
-    f.doubt ? el('p', {class: 'note brdoubt', text: 'One of the app\'s data checks questions a figure this rests on. Next: see Data health.'}) : null,
+    f.doubt ? el('p', {class: 'note brdoubt'}, 'One of the app\'s data checks questions a figure this rests on. Next: see ',
+      el('button', {type: 'button', class: 'link', text: 'Data issues', onclick: () => brView('issues')}), ' on this tab.') : null,
     el('p', {class: 'brpara'}, brText(f.text, B, E)));
   const ch = brChart(f, B, E); if (ch) c.append(ch);
   const based = brBased(f, E);
@@ -251,6 +255,8 @@ function pageBrief() {
   if (!fxIsOwner()) { s.append(el('p', {class: 'note', text: 'This screen is for the owner only. Next: open Actions.'})); return s; }
   const day = D.latest;
   s.append(el('div', {}, el('h2', {text: `Daily Brief for ${dfmt(day)}`})));
+  s.append(brSwitch(day));   // Round D3 push 2: Brief · Data issues
+  if (BRVIEW === 'issues') { s.append(pageIssues(day)); return s; }
   if (BRIEFS.err) { s.append(el('p', {class: 'err', text: `Could not read the briefs: ${BRIEFS.err}. Next: press Refresh (the round-arrow icon).`})); return s; }
   if (!BRIEFS.rows) { s.append(el('div', {class: 'loading', text: 'Loading the brief…'})); return s; }
   const vs = briefRows(day), r = BR_EARLIER === day && vs[1] ? vs[1] : vs[0];
@@ -293,4 +299,222 @@ function briefNone(day) {
     : first && day < first ? [`No brief was written for ${dfmt(day)}: the Daily Brief started on ${dfmt(first)}.`, 'Next: pick a later day with the date chip.']
     : [`No brief was written for ${dfmt(day)} (a brief is written for the last 3 days only, so a day missed then stays without one).`, 'Next: pick another day with the date chip.'];
   return el('div', {class: 'card'}, el('p', {text: why[0]}), el('p', {class: 'note', text: why[1]}));
+}
+
+// ================================================================ Round D3 push 2: the Data issues view (Divyam, 29 Nov 2026;
+// design 2026-11-29_data-issues-design.md, sections 2, 3 and 5). Owner only, as the tab (0021: every table is the owner's to
+// read). The Brief · Data issues switch and its count; the sweep's top line; filters by source and by who acts; the eight
+// sections V1–V8 as folding cards, each issue a folded row that opens into its card (Problem with the evidence strip, Suggested
+// solution, Potential impact, Open ›). Read only: the solution box, Generate prompt and the state buttons come in push 3.
+// The figures come from app/issues_calc.js (isView, isStrip, isCorrections); an impact is an estimate and feeds no figure.
+const DI_NONE = () => ({rows: null, notes: [], sweeps: [], err: '', at: 0});
+let ISSUES = DI_NONE();
+let BRVIEW = 'brief';               // the switch, while the page is open
+const DIF = {src: '', who: ''};     // the filters, while the page is open
+const DIOPEN = new Set();           // the issue cards opened, while the page is open
+const DI_COLS = 'key, base, episode, check_id, src, entry, what, days, first_day, last_day, state, sure, where_, why, who, route, next_step, figs, lvl, looms, vals, impact, covered_by, first_seen, last_seen, resolved_at, resolved_how, old_vals, reopened_at';
+// a stored row in the sweep's own shape (as pipeline/issues.py to_js)
+const diRow = (r) => Object.assign({}, r, {check: r.check_id, values: r.vals || {}, next: r.next_step, old_values: r.old_vals || null, days: r.days || [], figs: r.figs || [], looms: r.looms || []});
+// Every row, a page of 1,000 at a time (the database hands out at most 1,000 rows a request), so a long list is never cut short
+async function diAll(table, build) {
+  const out = [];
+  for (let i = 0; i < 50; i++) {
+    const page = await sbRows(table, (q) => build(q).range(i * 1000, i * 1000 + 999));
+    out.push(...page);
+    if (page.length < 1000) return out;
+  }
+  throw new Error(`more than 50,000 rows in ${table}`);
+}
+async function issuesLoad() {
+  if (!fxIsOwner()) { ISSUES = DI_NONE(); return; }
+  try {
+    const since = new Date(Date.now() - (IS_RESOLVED_DAYS + 1) * 864e5).toISOString();
+    const [open, res, notes, sweeps] = await Promise.all([
+      diAll('data_issues', (q) => q.select(DI_COLS).neq('state', 'resolved').order('key')),
+      diAll('data_issues', (q) => q.select(DI_COLS).eq('state', 'resolved').gte('resolved_at', since).order('key')),
+      diAll('data_issue_notes', (q) => q.select('id, issue_key, kind, known_kind, body, created_at').order('id')),
+      sbRows('data_issue_sweeps', (q) => q.select('at, ok, message, checks, counts, levels_missing, sources').order('at', {ascending: false}).limit(5))]);
+    ISSUES = {rows: open.concat(res).map(diRow), notes: notes.map((n) => Object.assign({}, n, {reason: n.body})), sweeps: sweeps.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))), err: '', at: Date.now()};
+  } catch (e) { ISSUES = {rows: null, notes: [], sweeps: [], err: sbErr(e), at: Date.now()}; }
+}
+const brView = (v) => { BRVIEW = v; if (TAB === 'brief') render(); else setTab('brief'); window.scrollTo(0, 0); };
+// Whether the day's loom data and costing are in (Could not check names a day with neither)
+const diDayHas = (day) => ({loom: (D.loomdays || []).some((x) => x.date === day), costing: COST ? (COST.days || []).some((x) => x.date === day) : null});   // null: the costing is not loaded yet
+// The days of this day's energy rate fit (erDay, the CFM tab's fit): a compressor kWh issue on one of them touches the day
+const diFit = (day) => { try { return ((typeof erDay === 'function' && erDay(day)) || {}).days ? erDay(day).days.map((x) => x.d) : []; } catch (e) { return []; } };
+const diViewOf = (day, o) => isView(ISSUES.rows || [], ISSUES.notes, ISSUES.sweeps, day, new Date().toISOString(), Object.assign({dayHas: diDayHas(day), fitDays: diFit(day)}, o || {}));
+// The switch: Brief · Data issues, the count = open issues that touch the day (V1 + V2) and fixes still found 3 days after a prompt
+function brSwitch(day) {
+  const n = ISSUES.rows ? diViewOf(day).count : null;
+  const b = (v, ...kids) => el('button', {type: 'button', 'aria-pressed': BRVIEW === v ? 'true' : 'false', onclick: () => { if (BRVIEW !== v) brView(v); }}, ...kids);
+  return el('div', {class: 'toolbar brswbar'}, el('div', {class: 'seg brsw', role: 'group', 'aria-label': 'Daily Brief view'}, b('brief', 'Brief'),
+    b('issues', 'Data issues', n ? el('span', {class: 'dicount', 'aria-label': `${n} open issue${n === 1 ? '' : 's'} touch this day`, text: String(n)}) : null)));
+}
+// IST time, as the brief's written line
+const diWhen = (iso) => { const t = iso ? new Date(iso) : null; return t && !isNaN(t) ? t.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'}) + ' IST, ' + t.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) : '—'; };
+const diDate = (iso) => { const t = iso ? new Date(iso) : null; return t && !isNaN(t) ? t.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) : '—'; };
+const diFig = (f) => String(f).startsWith('line:') ? `${f.slice(5)} (cost line)` : (BC_FIGS[f] || {}).name || f;
+// The place an issue's Open › goes (a visit, as the brief's links): the loom's card, the cost line's, the day's
+let DISER = {d: null, c: null, s: null};
+function diSeries() {
+  if (DISER.d === D && DISER.c === COST && DISER.s) return DISER.s;
+  let s = [];
+  try { const X = {L: D || {}, C: COST || {}}, {lv} = isLevels((D || {}).settings); s = isSeries(X, isCalendar(X, lv)); } catch (e) { s = []; }
+  DISER = {d: D, c: COST, s}; return s;
+}
+function diPlace(r) {
+  const f = new Set(r.figs || []), d = r.last_day, one = (r.looms || []).length === 1 ? String(r.looms[0]) : null, per = r.first_day && d ? {from: r.first_day, to: d} : {};
+  if (r.src === 'loom') {
+    if (one && f.has('cfm') && !f.has('picks')) return {place: 'cfm-cmp', hl: {kind: 'loom', key: one}};
+    if (one) return {place: 'util', hl: {kind: 'loom', key: one}};
+    return {place: 'missed'};
+  }
+  if (r.src === 'costing') {
+    if (/^line /.test(r.entry)) return {place: 'cpp-why', hl: {kind: 'line', key: r.entry.slice(5)}};
+    if (f.has('fold_s')) return Object.assign({place: 'act-fold', hl: d ? {kind: 'day', key: d} : null}, per);
+    if (f.has('prod_m')) return {place: 'prodchk'};
+    if (f.has('real') && !f.has('cpp')) return Object.assign({place: 'real-trend', hl: d ? {kind: 'day', key: d} : null}, per);
+    return Object.assign({place: 'cpp', hl: d ? {kind: 'day', key: d} : null}, per);
+  }
+  if (r.src === 'fabric') return Object.assign({place: 'real-trend'}, per);
+  return null;
+}
+function diOpenLink(r) {
+  const k = diPlace(r);
+  if (k && BRIEF_PLACES.some((p) => p.id === k.place)) return brLink(k);
+  return el('button', {type: 'button', class: 'link bropen', text: 'Open Data health ›', onclick: () => setTab('data')});
+}
+// The evidence strip: the entry's last 10 values, the issue's days marked
+function diStrip(r) {
+  const S = isStrip(diSeries(), r, 10);
+  if (!S) return el('p', {class: 'note', text: 'Evidence: no day-by-day values for this entry (it is a name, a setting or a count of entries).'});
+  const fmt = (v) => v == null ? '—' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('en-IN') : String(Math.round(v * 100) / 100);
+  return el('div', {class: 'distripbox'},
+    el('div', {class: 'note', text: `${S.from === 'series' ? `Evidence: its last ${S.pts.length} values up to ${dfmt(r.last_day)}, the days of this issue marked` : 'Evidence: the values kept with the issue (its own days)'}${S.unit ? `, in ${S.unit}` : ''}`}),
+    el('div', {class: 'distrip', role: 'list'}, ...S.pts.map((p) => el('span', {class: 'dipt' + (p.bad ? ' bad' : ''), role: 'listitem', title: `${dfmt(p.d)}: ${fmt(p.v)}${p.bad ? ' (this issue)' : ''}`},
+      el('span', {class: 'dd', text: dfmt(p.d)}), el('span', {class: 'dv', text: fmt(p.v)})))));
+}
+// What a state means on the card (Suggested solution): solution given, prompt generated, Known with its reason, covered, resolved
+function diStateLines(r) {
+  const n = r.notes || {}, out = [];
+  if (r.sec === 'V4') {
+    if (n.solution) out.push(`Solution given ${diWhen(n.solution)}.`);
+    if (n.prompt) out.push(`Prompt generated ${diWhen(n.prompt)}${r.still ? ', still found 3 days later. Next: check the fix was made at the source' : ''}.`);
+  }
+  if (r.sec === 'V6') out.push(r.kgroup === 'off' ? `Check switched off for this entry${n.always && n.always.reason ? ': ' + n.always.reason : ''}. The sweep does not raise it again for this entry.`
+    : `Known, ${r.kgroup === 'not_error' ? 'not an error' : 'wrong, cannot be fixed'}${n.known && n.known.reason ? ': ' + n.known.reason : ''}. ${r.kgroup === 'not_error' ? 'Figures built on it carry no data doubt.' : 'Figures built on it keep their data doubt.'} The app opens it again by itself if its value changes.`);
+  if (r.sec === 'V5') out.push(`Covered by ${r.covered_by || 'a correction'}: the app uses the corrected figure; the plant's own entry is kept as it was.`);
+  if (r.sec === 'V7') out.push(diHow(r));
+  return out;
+}
+function diHow(r) {
+  const was = Object.entries(r.old_values || {}).filter(([k]) => /^\d{4}-\d{2}-\d{2}$/.test(k)).slice(-3).map(([k, v]) => `${dfmt(k)} ${typeof v === 'number' ? (Math.abs(v) >= 100 ? Math.round(v).toLocaleString('en-IN') : v) : v}`);
+  const when = diDate(r.resolved_at);
+  if (r.resolved_how === 'fixed') return `Fixed, ${when}${was.length ? `: was ${was.join(', ')}` : ''}.`;
+  if (r.resolved_how === 'ended') return `Ended, ${when}: the pattern stopped (it was marked Known).`;
+  return `No longer flagged, ${when}: a later sweep read the same source and days and found it clean (the entry was corrected, or a level or rule changed)${was.length ? `; it was ${was.join(', ')}` : ''}.`;
+}
+// One issue, opened: Problem, Suggested solution, Potential impact, Open ›
+function diCard(r) {
+  const imp = r.impact || {}, sized = imp.method && ok(imp.rs);
+  const rs = (v) => '₹' + Math.round(Math.abs(v)).toLocaleString('en-IN');
+  const later = !r.days.length ? 'every day while it stands' : isFitIssue(r) ? `${isDays(r.days)}, every later day of the same month through its month to date, and the days whose energy rate fit takes them in`
+    : r.src === 'costing' ? `${isDays(r.days)}, and every later day of the same month through its month to date` : isDays(r.days);
+  const today = new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});   // the day in India, as the costing file's folders
+  const old = r.src === 'costing' && r.last_day && r.last_day < isAdd(today, -IS_REREAD_DAYS);
+  const looms = (r.looms || []).length > 1 ? el('p', {class: 'note', text: `Looms: ${isLoomList(r.looms)} (${r.looms.length})`}) : null;
+  return el('div', {class: 'dicard'},
+    el('div', {class: 'dipart'}, el('h4', {text: 'Problem'}),
+      el('p', {text: r.what}), looms,
+      el('p', {class: 'note', text: `Where: ${r.where_ || IS_SRC[r.src] || r.src}`}),
+      el('p', {class: 'note', text: `Why it is suspect: ${r.why || isCheckTitle(r.check)} (check ${r.check})`}),
+      diStrip(r),
+      el('p', {}, 'How sure: ', el('span', {class: 'pill ' + (r.sure === 'likely' ? 'bad' : 'warn'), text: IS_SURE[r.sure] || r.sure}))),
+    el('div', {class: 'dipart'}, el('h4', {text: 'Suggested solution'}),
+      el('p', {text: `Who acts: ${IS_WHO[r.who] || r.who || '—'}`}),
+      el('p', {text: `Next: ${r.next || '—'}`}),
+      r.route ? el('p', {class: 'note', text: `Route: ${r.route}`}) : null,
+      old ? el('p', {class: 'note', text: `Too old to fix at the source: a costing file is re-read only within ${IS_REREAD_DAYS} days. Next: a named correction in the app (an override row, the compressor kWh backfill or a Config sheet change), or leave it as it is.`}) : null,
+      ...diStateLines(r).map((t) => el('p', {class: 'note', text: t}))),
+    el('div', {class: 'dipart'}, el('h4', {text: 'Potential impact'}),
+      el('p', {text: `Figures it touches: ${(r.figs || []).length ? [...new Set(r.figs.map(diFig))].join(', ') : 'none named'}`}),
+      el('p', {class: 'note', text: `Days: ${later}`}),
+      sized ? el('p', {}, el('b', {text: `${IS_METHOD[imp.method] || imp.method}: `}),
+        `${rs(imp.rs)} ${r.days.length > 1 ? 'over its days' : 'on the day'}${ok(imp.pp) ? `, ${pn(Math.abs(imp.pp), 3)} paise a pick on those days' picks` : ''}${ok(imp.mtd_pp) ? `, ${pn(Math.abs(imp.mtd_pp), 3)} paise a pick on the month to date` : ''}${imp.rs > 0 ? ' (the true figure would cost more than entered)' : imp.rs < 0 ? ' (the true figure would cost less than entered)' : ''}.`,
+        imp.about ? el('span', {class: 'note', text: ` ${imp.about[0].toUpperCase() + imp.about.slice(1)}.`}) : null, imp.why ? el('span', {class: 'note', text: ` ${imp.why}.`}) : null)
+        : el('p', {text: `Size not known: ${imp.why || 'no way to size it from the data'}.`}),
+      el('p', {class: 'note', text: 'An estimate for ranking and for your decision; it never feeds a tile, a brief or a notification.'})),
+    el('div', {class: 'dictl'}, diOpenLink(r)));
+}
+// A section's table: each issue a folded row (state mark, problem, days, impact, who acts, source, first seen); the row opens its card
+function diTable(rows, sec) {
+  const kind = sec === 'V6', closed = sec === 'V7';
+  const hdr = [['Issue', null], kind ? ['Kind', null] : null, ['Days', null], ['Days affected', null], ['Impact', '₹'], ['Who acts', null], ['Source', null], [closed ? 'Closed' : 'First seen', null]].filter(Boolean);
+  const KIND = {not_error: 'Not an error', cannot_fix: 'Wrong, cannot be fixed', off: 'Check switched off for this entry'};
+  const t = el('table', {class: 'ditable'});
+  t.append(el('thead', {}, el('tr', {}, ...hdr.map(([h, u], i) => th(h, u, i >= (kind ? 3 : 2) && i <= (kind ? 4 : 3))))));
+  const tb = el('tbody');
+  for (const r of rows) {
+    const open = DIOPEN.has(r.key), mark = r.sec === 'V7' ? '✓' : r.sec === 'V6' ? '○' : r.sec === 'V5' ? '↺' : r.sec === 'V4' ? (r.still ? '!' : '…') : r.sure === 'likely' ? '●' : '◐';
+    const short = isImpactShort(r.impact) + (isRsOf(r.impact) != null && r.days.length > 1 ? ` over ${r.days.length} days` : ''), who = (IS_WHO[r.who] || r.who || '—').replace(/, in the fabric app|, in this app| through Claude/, '');
+    const btn = el('button', {type: 'button', class: 'lk dirow', 'aria-expanded': open ? 'true' : 'false', title: open ? 'Close the issue' : 'Open the issue',
+      onclick: () => { if (DIOPEN.has(r.key)) DIOPEN.delete(r.key); else DIOPEN.add(r.key); render(); }},
+      el('span', {class: 'dimark ' + (r.sure === 'likely' ? 'likely' : 'look'), 'aria-label': {V7: 'Resolved', V6: 'Known', V5: 'Covered by a correction', V4: r.still ? 'Still found after its prompt' : 'Solution given'}[r.sec] || IS_SURE[r.sure] || '', text: mark}), ' ', (open ? '▾ ' : '▸ ') + r.what);
+    const cells = [el('td', {}, btn, el('div', {class: 'note onph', text: `${isDays(r.days) || 'undated'} · ${short} · ${who}`}), r.still ? el('span', {class: 'pill warn', text: 'still found'}) : null),
+      kind ? el('td', {text: KIND[r.kgroup] || ''}) : null,
+      el('td', {text: isDays(r.days) || 'undated'}),
+      el('td', {class: 'num', text: r.days.length ? String(r.days.length) : '—'}),
+      el('td', {class: 'num', 'data-sort': isRsOf(r.impact) == null ? '' : String(isRsOf(r.impact)), text: short}),
+      el('td', {text: who}), el('td', {text: IS_SRC[r.src] || r.src}),
+      el('td', {text: closed ? diDate(r.resolved_at) : diDate(r.first_seen)})].filter(Boolean);
+    tb.append(el('tr', {'data-key': r.key}, ...cells));
+    if (open) tb.append(el('tr', {class: 'drillrow'}, el('td', {colspan: hdr.length}, diCard(r))));
+  }
+  t.append(tb);
+  return el('div', {class: 'tablebox'}, t);
+}
+const DI_EMPTY = {V1: 'Nothing new was found in this day\'s entries. Next: read Standing, and it affects this day.', V2: 'No standing issue touches this day\'s figures. Next: nothing to do for this day.',
+  V3: 'No other standing issue. Next: nothing to do.', V4: 'No solution is waiting for its fix. Next: nothing to do.', V6: 'Nothing is marked Known. Next: nothing to do.',
+  V7: `Nothing closed in the last ${IS_RESOLVED_DAYS} days. Next: nothing to do.`};
+// The view
+function pageIssues(day) {
+  const out = el('div', {class: 'diview'});
+  if (ISSUES.err) { out.append(el('p', {class: 'err', text: `Could not read the data issues: ${ISSUES.err}. Next: press Refresh (the round-arrow icon).`})); return out; }
+  if (!ISSUES.rows) { out.append(el('div', {class: 'loading', text: 'Loading the data issues…'})); return out; }
+  const V = diViewOf(day, DIF), all = diViewOf(day);
+  const top = V.top ? `Checked ${diWhen(V.top.at)}: ${V.top.ran} checks over ${V.top.sources} sources; ${V.top.notrun ? `${V.top.notrun} could not run (each is under Could not check)` : 'every check ran'}` : 'No sweep has finished yet, so nothing has been checked. Next: check back after the next Daily run.';
+  out.append(el('p', {class: 'lead brmeta', text: `${top} · Entries that may be wrong or missing in the plant's sheets, for ${dfmt(day)}. Nothing here changes the plant's data.`}));
+  if (V.failed) out.append(el('p', {class: 'note brwait', text: `The last sweep failed (${diWhen(V.failed.at)})${V.failed.message ? ': ' + V.failed.message : ''}. The list is the one kept from the sweep before it. Next: the next Daily run tries again; if it fails twice, ask a session to read that run's "Dual-write into Supabase" step.`}));
+  // the filters: by source and by who acts (while the page is open)
+  const sel = (id, label, cur, opts, set) => { const s = el('select', {id, 'aria-label': label}, el('option', {value: '', text: 'All'}), ...opts.map(([v, t]) => el('option', {value: v, text: t, selected: cur === v ? true : null})));
+    s.addEventListener('change', () => { set(s.value); render(); }); return [el('span', {class: 'dif'}, el('label', {for: id, text: label}), s)]; };
+  const has = (k) => [...new Set((ISSUES.rows || []).map((r) => r[k]).filter(Boolean))];
+  out.append(el('div', {class: 'toolbar difilt'}, ...sel('di-src', 'Source', DIF.src, has('src').map((v) => [v, IS_SRC[v] || v]), (v) => { DIF.src = v; }),
+    ...sel('di-who', 'Who acts', DIF.who, has('who').map((v) => [v, IS_WHO[v] || v]), (v) => { DIF.who = v; }),
+    DIF.src || DIF.who ? el('span', {class: 'note', text: `Showing ${V.total} of ${all.total} issues.`}) : null,
+    DIF.src || DIF.who ? el('button', {type: 'button', class: 'link', text: 'Clear the filters', onclick: () => { DIF.src = ''; DIF.who = ''; render(); }}) : null));
+  for (const [id, name] of IS_SECTIONS) {
+    if (id === 'V8') {
+      if (!V.v8.length) continue;
+      out.append(card(name, `${V.v8.length} check${V.v8.length === 1 ? '' : 's'}`, table(['Check', 'Why it could not check', 'Next step'], V.v8.map((x) => [x.kind === 'check' || x.kind === 'design' ? `${x.id} · ${x.title}` : x.title, x.why, x.next.replace(/^Next: /, '')])),
+        el('p', {class: 'note', text: 'A check listed here did not look at this day, so an empty section above is not a clean day for it.'})));
+      continue;
+    }
+    if (id === 'V5') {
+      const C = isCorrections(day, D, COST || {}, diFit(day)), rows = V.sec.V5;
+      out.append(card(name, `${rows.length} issue${rows.length === 1 ? '' : 's'} · ${C.length} correction${C.length === 1 ? '' : 's'} in force`,
+        el('h4', {class: 'dih', text: `Corrections in force on ${dfmt(day)}`}),
+        C.length ? el('ul', {class: 'bralso'}, ...C.map((c) => el('li', {}, el('b', {text: c.what}), el('span', {class: 'note', text: ` · ${c.why}`})))) : el('p', {class: 'note', text: 'No correction is in force on this day. Next: nothing to do.'}),
+        el('p', {class: 'note', text: 'A newer costing file that replaced an older one is on Files on Data health; realisation corrections are on Corrections on Realisation.'}),
+        el('h4', {class: 'dih', text: 'Issues a correction covers'}),
+        rows.length ? diTable(rows, 'V5') : el('p', {class: 'note', text: 'No issue is covered by a correction. Next: nothing to do.'})));
+      continue;
+    }
+    const rows = V.sec[id];
+    const note = rows.length ? `${rows.length} issue${rows.length === 1 ? '' : 's'}${id === 'V4' && rows.some((r) => r.still) ? ` · ${rows.filter((r) => r.still).length} still found` : ''}` : 'none';
+    const empty = DIF.src || DIF.who ? 'None with these filters. Next: Clear the filters to see every issue.' : DI_EMPTY[id];
+    out.append(card(name, note, rows.length ? diTable(rows, id) : el('p', {class: 'note', text: empty})));
+  }
+  out.append(el('p', {class: 'note', text: 'Tap an issue to open it. Within a section the largest impact comes first, then "size not known"; Likely wrong (●) before Worth a look (◐); the other marks: … a solution given, ! still found after its prompt, ↺ covered by a correction, ○ Known, ✓ resolved. The count on the Data issues button is the open issues that touch this day (the first two sections) and any fix still found 3 days after its prompt.'}));
+  return out;
 }
