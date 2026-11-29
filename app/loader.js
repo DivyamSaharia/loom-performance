@@ -184,6 +184,7 @@ async function load(quiet) {
   document.body.classList.toggle('plant', isPlant());
   document.body.classList.toggle('admin', isAdmin());
   if (isAdmin()) await fxAfterSignIn();   // fabric settings (the Realisation switch) and the Approvals badge
+  { const o = typeof briefOpening === 'function' ? briefOpening() : null; if (o) { TAB = o; history.replaceState(null, '', '#' + o); } }   // Round D1: the owner opens on the Daily Brief when the latest day has one
   if (!tabAllowed(TAB)) TAB = 'actions';
   if (isPlant() && TAB === 'data') TAB = 'actions';
   db = canEdit() ? supaDb : null;

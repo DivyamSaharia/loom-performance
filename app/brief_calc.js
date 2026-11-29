@@ -575,7 +575,7 @@ function bcEvents(P, inp, L, C) {
   // a quality seen for the first time after the first day of the data
   const seen = {};
   for (const lv of bcLvOf(P, 'quality')) { const d = Object.keys(P.parts[lv] || {}).sort()[0]; if (d && d > first) ev.push({kind: 'new quality', date: d, lv}); seen[lv] = d; }
-  for (const r of inp.compsp || []) if (r && r.eff_from && (!T || String(r.eff_from).slice(0, 10) <= T)) ev.push({kind: 'set point', date: String(r.eff_from).slice(0, 10), value: bcOk(+r.value) ? +r.value : null});
+  for (const r of inp.compsp || []) if (r && r.eff_from && (!T || String(r.eff_from).slice(0, 10) <= T)) ev.push({kind: 'set point', date: String(r.eff_from).slice(0, 10), kgf: bcOk(+r.kgf) ? +r.kgf : null});
   for (const r of inp.rates || []) if (r && r.mode !== 'import' && r.eff_from) ev.push({kind: 'rate approval', date: String(r.eff_from).slice(0, 10), at: String(r.created_at || '').slice(0, 10), fabric: r.fabric_uid, field: r.field});
   for (const r of inp.targets || []) { const id = String(r.id || ''); if (r && r.updated_at && !id.startsWith('power__') && !id.startsWith('panna__')) { const d = String(r.updated_at).slice(0, 10); if (!first || d >= first) ev.push({kind: 'target change', date: d, width: String(r.width || ''), hg: r.hg}); } }
   for (const w of L.loom_overrides || []) if (w && w.eff_from) ev.push({kind: 'loom override', date: w.eff_from, loom: w.loom, lv: 'l|' + w.loom});
@@ -819,7 +819,8 @@ function bcNotCovered(P, B, n = 8) {
   const said = new Set(Object.values((B && B.claims) || {}).map((c) => c.fig + '|' + c.lv));
   return (P.cands || []).filter((c) => bcOk(c.rs) && !said.has(c.fig + '|' + c.lv))
     .filter((c, i, a) => a.findIndex((x) => x.fig === c.fig && x.lv === c.lv) === i).slice(0, n)
-    .map((c) => ({id: c.id, kind: c.kind, fig: c.fig, lv: c.lv, name: (bcFigDef(P, c.fig) || {}).name, lvname: bcLvName(c.lv), rs: c.rs, from: c.from, to: c.to, place: bcPlaceOf(c.fig)}));
+    .map((c) => ({id: c.id, kind: c.kind, fig: c.fig, lv: c.lv, name: (bcFigDef(P, c.fig) || {}).name, lvname: bcLvName(c.lv), rs: c.rs, from: c.from, to: c.to, place: bcPlaceOf(c.fig),
+      dir: c.dir || null, n: c.n || null, hi: c.hi != null ? c.hi : null, up: c.up != null ? c.up : null, slope: c.slope != null ? c.slope : null, before: c.before != null ? c.before : null, after: c.after != null ? c.after : null}));
 }
 // The place a figure is best opened at (for the scoreboard and Not covered)
 function bcPlaceOf(fig) {

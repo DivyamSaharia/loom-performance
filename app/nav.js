@@ -12,7 +12,7 @@ const ICONS = {
   people: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
   help: [['circle', {cx: 12, cy: 12, r: 9}], 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6', ['circle', {cx: 12, cy: 17, r: 0.6}]],
   sun: [['circle', {cx: 12, cy: 12, r: 4}], 'M12 2v2', 'M12 20v2', 'M4.9 4.9l1.4 1.4', 'M17.7 17.7l1.4 1.4', 'M2 12h2', 'M20 12h2', 'M4.9 19.1l1.4-1.4', 'M17.7 6.3l1.4-1.4'],
-  moon: ['M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'], refresh: ['M20 11a8 8 0 0 0-14.6-4.5L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.6 4.5L20 16', 'M20 20v-4h-4'],
+  moon: ['M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'], brief: ['M6 3h9l3 3v15H6z', 'M9 9h6', 'M9 13h6', 'M9 17h4'], refresh: ['M20 11a8 8 0 0 0-14.6-4.5L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.6 4.5L20 16', 'M20 20v-4h-4'],
   rupee: ['M7 5h10', 'M7 9.5h10', 'M7 5h2.5a4.5 4.5 0 0 1 0 9H7l7 6'], search: [['circle', {cx: 11, cy: 11, r: 7}], 'M20 20l-4-4'], dots: [['circle', {cx: 5, cy: 12, r: 1.4}], ['circle', {cx: 12, cy: 12, r: 1.4}], ['circle', {cx: 19, cy: 12, r: 1.4}]]};
 function icon(name, size = 20) {
   const s = svgEl('svg', {width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'});
@@ -22,30 +22,31 @@ function icon(name, size = 20) {
 const NAV = [['actions', 'Actions', 'bolt'], ['quality', 'Quality', 'layers'], ['benchmarks', 'Benchmarks', 'bars'], ['cfm', 'CFM', 'wind'], ['erpm', 'Effective RPM', 'spin'], ['pressure', 'Pressure', 'gauge'],
   ['utilisation', 'Utilisation', 'power'], ['warp', 'Warp breaks', 'warp'], ['costing', 'Costing', 'rupee'], ['targets', 'Targets', 'target']];
 const TITLES = Object.assign(Object.fromEntries(NAV.map((n) => [n[0], n[1]])), {data: 'Data health', access: 'Access', fabric: 'Fabric health',
-  approvals: 'Approvals', masters: 'Fabric masters', links: 'Head-group links', realisation: 'Realisation'});
+  approvals: 'Approvals', masters: 'Fabric masters', links: 'Head-group links', realisation: 'Realisation', brief: 'Daily Brief'});
 // The admin's own screens (database mode): Access and the fabric integration's. Realisation shows only once switched on.
 const ADMIN_TABS = ['access', 'fabric', 'approvals', 'masters', 'links', 'realisation'];
 const FAB_NAV = [['approvals', 'Approvals', 'layers', 'approvals'], ['masters', 'Fabric masters', 'layers'], ['links', 'Head-group links', 'layers'], ['realisation', 'Realisation', 'rupee', 'corrections']];
 // Reading order, not build order (11 Nov 2026): the sidebar and the More sheet are grouped Today / Looms / Money / Setup /
 // Admin. Items keep their ids and classes (sb-data, sb-access, sb-fabric, sb-fx, sb-realisation): the CSS, fxAfterSignIn
 // and tabAllowed hide what a role may not see, and a group whose items are all hidden hides its label (sbGroups).
-const GROUPS = [['Today', ['actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
+const GROUPS = [['Today', ['brief', 'actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
   ['Setup', ['targets', 'links', 'masters', 'approvals']], ['Admin', ['data', 'fabric', 'access']]];
 const ITEMS = Object.assign(Object.fromEntries(NAV.map((n) => [n[0], {label: n[1], ic: n[2]}])), {data: {label: 'Data health', ic: 'db', id: 'sb-data'}, access: {label: 'Access', ic: 'people', id: 'sb-access', db: true, badge: 'access'},
-  fabric: {label: 'Fabric health', ic: 'layers', id: 'sb-fabric', db: true}}, Object.fromEntries(FAB_NAV.map((n) => [n[0], {label: n[1], ic: n[2], id: 'sb-' + n[0], db: true, fx: true, badge: n[3], hidden: n[0] === 'realisation'}])));
-const MOB = ['actions', 'quality', 'cfm', 'costing'];
+  fabric: {label: 'Fabric health', ic: 'layers', id: 'sb-fabric', db: true}, brief: {label: 'Daily Brief', short: 'Brief', ic: 'brief', id: 'sb-brief', db: true, fx: true}}, Object.fromEntries(FAB_NAV.map((n) => [n[0], {label: n[1], ic: n[2], id: 'sb-' + n[0], db: true, fx: true, badge: n[3], hidden: n[0] === 'realisation'}])));
+// The phone bar (Round D1, Divyam 29 Nov 2026): the owner's is Brief · Actions · Quality · Costing · More (CFM under More);
+// every other role keeps Actions · Quality · CFM · Costing · More. Rebuilt once the owner is known (navOwnerBar).
+const MOB_ALL = ['actions', 'quality', 'cfm', 'costing'], MOB_OWNER = ['brief', 'actions', 'quality', 'costing'];
+let MOB = MOB_ALL;
+// One side-menu or More item (shared by buildNav and navBar)
+const navItem = (id, cls, size) => { const it = ITEMS[id]; return el('a', {class: cls + (it.fx ? ' sb-fx' : ''), href: '#' + id, 'data-tab': id, id: cls === 'sb-item' ? it.id || null : null, hidden: it.hidden ? true : null},
+  icon(it.ic, size), el('span', {text: it.label}), it.badge ? el('span', {class: 'badge', 'data-badge': it.badge, hidden: true}) : el('span', {class: 'sb-count', 'data-count': id})); };
+const navInMode = (id) => !ITEMS[id].db || MODE === 'db';
 function buildNav() {
-  const item = (id, cls, size) => { const it = ITEMS[id]; return el('a', {class: cls + (it.fx ? ' sb-fx' : ''), href: '#' + id, 'data-tab': id, id: cls === 'sb-item' ? it.id || null : null, hidden: it.hidden ? true : null},
-    icon(it.ic, size), el('span', {text: it.label}), it.badge ? el('span', {class: 'badge', 'data-badge': it.badge, hidden: true}) : el('span', {class: 'sb-count', 'data-count': id})); };
-  const inMode = (id) => !ITEMS[id].db || MODE === 'db';
+  const item = navItem, inMode = navInMode;
   $('#sbnav').replaceChildren(...GROUPS.flatMap(([name, ids]) => { const its = ids.filter(inMode); return its.length ? [el('div', {class: 'sb-grp', 'data-grp': name, text: name}), ...its.map((id) => item(id, 'sb-item', 20))] : []; }));
   $('#sb-guide').replaceChildren(icon('help'), el('span', {text: 'Guide'}));
-  const tb = $('#tabbar');
-  tb.replaceChildren(...MOB.map((id) => { const n = NAV.find((x) => x[0] === id); return el('a', {href: '#' + id, 'data-tab': id}, icon(n[2], 24), el('span', {text: n[1]}), el('span', {class: 'badge', 'data-badge': id, hidden: true})); }),
-    el('button', {type: 'button', id: 'morebtn', onclick: () => { navMoreFavs(); $('#more').showModal(); }}, icon('dots', 24), el('span', {text: 'More'}), el('span', {class: 'badge', 'data-badge': 'corrections', hidden: true})));   // Round B: unread realisation corrections (Realisation sits in More)
+  navBar();
   const more = $('#more');
-  more.replaceChildren(el('div', {id: 'nfav-more'}), ...GROUPS.flatMap(([name, ids]) => { const its = ids.filter((id) => inMode(id) && !MOB.includes(id)); return its.length ? [el('div', {class: 'more-grp', 'data-grp': name, text: name}), ...its.map((id) => { const a = item(id, 'more-item', 22); a.addEventListener('click', () => more.close()); return a; })] : []; }),
-    el('a', {href: '#', onclick: (e) => { e.preventDefault(); more.close(); openGuide(); }}, icon('help', 22), el('span', {text: 'Guide'})));
   more.addEventListener('click', (e) => { if (e.target === more) more.close(); });
   for (const a of document.querySelectorAll('.sb-nav .sb-item[data-tab="actions"]')) a.append(el('span', {class: 'badge', 'data-badge': 'actions', hidden: true}));
   $('#sb-guide').addEventListener('click', openGuide);
@@ -54,6 +55,20 @@ function buildNav() {
   $('#gs-icon').replaceChildren(icon('search', 18));
   $('#nq-icon').replaceChildren(icon('search', 16)); $('#nqm-icon').replaceChildren(icon('search', 18)); $('#nfind-m').replaceChildren(icon('search', 22));
   sbGroups();
+}
+// The phone bar and the More sheet, from MOB (built again when the owner signs in: navOwnerBar)
+function navBar() {
+  const inMode = navInMode, item = navItem;
+  $('#tabbar').replaceChildren(...MOB.map((id) => { const it = ITEMS[id]; return el('a', {href: '#' + id, 'data-tab': id}, icon(it.ic, 24), el('span', {text: it.short || it.label}), el('span', {class: 'badge', 'data-badge': id, hidden: true})); }),
+    el('button', {type: 'button', id: 'morebtn', onclick: () => { navMoreFavs(); $('#more').showModal(); }}, icon('dots', 24), el('span', {text: 'More'}), el('span', {class: 'badge', 'data-badge': 'corrections', hidden: true})));   // Round B: unread realisation corrections (Realisation sits in More)
+  const more = $('#more');
+  more.replaceChildren(el('div', {id: 'nfav-more'}), ...GROUPS.flatMap(([name, ids]) => { const its = ids.filter((id) => inMode(id) && !MOB.includes(id) && (id !== 'brief' || MOB === MOB_OWNER)); return its.length ? [el('div', {class: 'more-grp', 'data-grp': name, text: name}), ...its.map((id) => { const a = item(id, 'more-item', 22); a.addEventListener('click', () => more.close()); return a; })] : []; }),
+    el('a', {href: '#', onclick: (e) => { e.preventDefault(); more.close(); openGuide(); }}, icon('help', 22), el('span', {text: 'Guide'})));
+}
+function navOwnerBar(owner) {
+  const want = owner ? MOB_OWNER : MOB_ALL;
+  if (want === MOB) return;
+  MOB = want; navBar(); sbGroups();
 }
 // Round E: Favourites at the top of More (phone), folded, filled each time More opens.
 function navMoreFavs() { const b = $('#nfav-more'); if (b) b.replaceChildren(navSignedIn() ? navFavBox(() => $('#more').close()) : ''); }
@@ -67,7 +82,7 @@ function sbGroups() {
 }
 
 const PAGES = {actions: pageActions, quality: pageQuality, benchmarks: pageBench, pressure: pagePressure, cfm: pageCfm, erpm: pageErpm, utilisation: pageUtil, warp: pageWarp, costing: pageCosting, targets: pageTargets, data: pageData, access: pageAccess, fabric: pageFabric,
-  approvals: pageApprovals, masters: pageMasters, links: pageLinks, realisation: pageRealisation};
+  approvals: pageApprovals, masters: pageMasters, links: pageLinks, realisation: pageRealisation, brief: pageBrief};
 function render() {
   if (!D) return;
   if (typeof spSync === 'function') spSync();   // Round V: the compressor set point in force on the day shown
@@ -87,9 +102,11 @@ function render() {
   { // only the filters that change what the tab shows: Costing, Access and Data health don't follow the loom width or the day
     const noF = TAB === 'costing' || (ADMIN_TABS.includes(TAB) && TAB !== 'realisation');   // Realisation follows the width and the day (12 Nov 2026)
     const fl = $('.filters'); if (fl) fl.hidden = noF;
-    const wb = $('#wbar'); if (wb) wb.hidden = noF || TAB === 'pressure' || TAB === 'data';   // Round A2: the sticky width row (one compressor: none on Pressure)
+    const wb = $('#wbar'); if (wb) wb.hidden = noF || TAB === 'pressure' || TAB === 'data' || TAB === 'brief';   // Round A2: the sticky width row (one compressor: none on Pressure); Round D1: none on the brief
+    const gs = $('#gsearch'); if (gs) gs.hidden = TAB === 'brief';   // Round D1: the brief has no table to filter
     const dy = $('#day'); if (dy) dy.hidden = TAB === 'data';
-    const bs = $('#basis'); if (bs) { const g = typeof basisSeg === 'function' && TAB !== 'data' ? basisSeg() : null; if (g) bs.replaceChildren(g); else bs.replaceChildren(); bs.hidden = !g; }   // Round B1: beside the date chip
+    // Round B1: the switch beside the date chip; Round D1: none on the brief (it is on Actual)
+    const bs = $('#basis'); if (bs) { const g = typeof basisSeg === 'function' && TAB !== 'data' && TAB !== 'brief' ? basisSeg() : null; if (g) bs.replaceChildren(g); else bs.replaceChildren(); bs.hidden = !g; }
     const as = $('#asof'); if (as) as.hidden = ADMIN_TABS.includes(TAB) && TAB !== 'realisation'; }
   $('#main').replaceChildren(PAGES[TAB]());
   if (TRTABS[TAB]) addRowTrendButtons($('#main'));
@@ -207,7 +224,7 @@ function jumpNav(page) {
 
 // Access and the fabric screens are the admin's only; Realisation only once Divyam has switched it on; the plant view has no
 // Data health either (10 Nov 2026). The database enforces the same with RLS.
-const tabAllowed = (t) => !!PAGES[t] && (!ADMIN_TABS.includes(t) || isAdmin()) && (!['approvals', 'masters', 'links'].includes(t) || fxIsOwner()) && (t !== 'realisation' || fxAnalysisOn()) && !(t === 'data' && isPlant());
+const tabAllowed = (t) => !!PAGES[t] && (t !== 'brief' || fxIsOwner()) && (!ADMIN_TABS.includes(t) || isAdmin()) && (!['approvals', 'masters', 'links'].includes(t) || fxIsOwner()) && (t !== 'realisation' || fxAnalysisOn()) && !(t === 'data' && isPlant());
 function setTab(t) {
   if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions
   const was = TAB;
@@ -645,7 +662,8 @@ document.addEventListener('keydown', (e) => {
   if (k === 'g') { NAV_G = Date.now(); return; }
   if ((k === 'l' || k === 'L') && NAV_G && Date.now() - NAV_G < 1500) { NAV_G = 0; e.preventDefault(); navOpen('Loom '); return; }
   NAV_G = 0;
-  if (/^[1-9]$/.test(k)) { const t = navTabs()[+k - 1]; if (t) { e.preventDefault(); if (t === TAB) window.scrollTo(0, 0); else setTab(t); } }
+  // Round D1: the Daily Brief takes no number, so 1 is still Actions
+  if (/^[1-9]$/.test(k)) { const t = navTabs().filter((x) => x !== 'brief')[+k - 1]; if (t) { e.preventDefault(); if (t === TAB) window.scrollTo(0, 0); else setTab(t); } }
 });
 
 // Light / dark (follows the phone or laptop until switched here)

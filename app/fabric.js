@@ -109,6 +109,7 @@ async function fxAfterSignIn() {
   for (const a of document.querySelectorAll('.sb-fx')) if (!fxIsOwner()) a.hidden = true;   // the owner's screens (database: 0008)
   if (!fxIsOwner()) return;
   try { await fxSettings(); } catch (e) {}
+  if (typeof briefLoad === 'function') { navOwnerBar(true); await briefLoad(); }   // Round D1: the owner's phone bar (first: it rebuilds More) and Daily Brief
   fxBadge();
   fxNavRealisation();
   if (fxAnalysisOn()) fxCorrLoad().catch(() => setCorrectionsBadge(0));
