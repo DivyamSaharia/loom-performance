@@ -480,7 +480,8 @@ const qMoneyB = () => typeof fxOn === 'function' && fxOn() && typeof bTxt === 'f
 // Dates, ending on the date chip's day; kept per email (user_prefs q_period); it stays at the top while either card is on
 // screen. A period pools the loom-days that ran 60 minutes or more, run-weighted (agg).
 const QP_OK = ['day', '7', '14', '30', 'mtd', 'range'];
-const qPer = () => { const v = typeof prefGet === 'function' ? prefGet('q_period') : null; return QP_OK.includes(v) ? v : 'day'; };
+const qPer = () => { if (typeof VISIT !== 'undefined' && VISIT && VISIT.qp) return VISIT.qp;   // Round D1: a brief's link sets the period for its visit only
+  const v = typeof prefGet === 'function' ? prefGet('q_period') : null; return QP_OK.includes(v) ? v : 'day'; };
 const qDays = () => [...new Set((D.complete_days || []).concat(D.latest ? [D.latest] : []))].sort();
 function qRange() {
   const t = D.latest, p = qPer(), m0 = t.slice(0, 7) + '-01';

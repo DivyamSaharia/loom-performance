@@ -85,6 +85,7 @@ const PAGES = {actions: pageActions, quality: pageQuality, benchmarks: pageBench
   approvals: pageApprovals, masters: pageMasters, links: pageLinks, realisation: pageRealisation, brief: pageBrief};
 function render() {
   if (!D) return;
+  if (typeof VISIT !== 'undefined' && VISIT && TAB !== VISIT.tab) brVisitEnd(false);   // Round D1: leaving the tab ends a visit from the brief
   if (typeof spSync === 'function') spSync();   // Round V: the compressor set point in force on the day shown
   if (typeof bSync === 'function') bSync();   // Round B1: the costing basis, per email (user_prefs 'basis')
   for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.setAttribute('aria-pressed', b.dataset.w === W ? 'true' : 'false');
@@ -116,6 +117,7 @@ function render() {
   setStickTop();
   window.scrollTo(0, y);
   navPaint();
+  if (typeof VISIT !== 'undefined' && VISIT) requestAnimationFrame(() => requestAnimationFrame(brVisitPaint));   // Round D1: after the fold and table pass
 }
 // Sticky period bars sit just under the sticky section bar, which sits under the sticky loom-width row (Round A2): tell CSS
 // how tall each is (0 when the tab has none).
@@ -313,6 +315,9 @@ $('#q-clear').addEventListener('click', () => { clearSearch(); qIn.focus(); });
 const NAV_HEADS = ['.card>.cardhead>h3', '.card>summary>h3', 'h3.sechead'];
 const NAV_MONEY = /realis|profit|sale value/i;
 const NAV_STATIC = {
+  // Round D1: a finding's title changes every day, so it is not a place; the two lists only when the day has a brief showing them
+  brief: [() => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn && ((r.brief || {}).also || []).length ? 'Also noted' : null; },
+    () => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn ? 'Not covered in this brief' : null; }],
   realisation: ['Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'Per folded pick: sale value to profit', 'By width'],
   data: ['Last 30 days', 'Files per day', 'Backup age', () => canEdit() ? 'Reload data' : null, 'Days', 'Files', 'Other alerts', 'Settings in use'],
   links: ['Head-group links'], masters: ['Fabrics', 'Yarns', 'Switches', 'History'], approvals: [],

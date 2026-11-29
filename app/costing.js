@@ -11,7 +11,7 @@
 // cost, break-even, folded cost by quality, through fxInput's costing). Corrections and the hourly notification stay on Actual (Q4).
 let BASIS = 'actual';
 const cHasFix = () => !!(COST && COST.schema >= 2 && Array.isArray(COST.days_entered));
-const bSync = () => { BASIS = typeof isPlant === 'function' && !isPlant() && typeof prefGet === 'function' && prefGet('basis') === 'plant' ? 'plant' : 'actual'; return BASIS; };
+const bSync = () => { BASIS = typeof isPlant === 'function' && !isPlant() && !(typeof VISIT !== 'undefined' && VISIT) && typeof prefGet === 'function' && prefGet('basis') === 'plant' ? 'plant' : 'actual'; return BASIS; };   // Round D1: a visit from the brief is on Actual
 // The cost side reads the plant's figures: Plant file chosen, or no Actual yet (an old costing file, schema < 2)
 const bPlant = () => !isPlant() && (!cHasFix() || BASIS === 'plant');
 // Every read of the costing days for a cost figure: the chosen basis (the plant role: its own copy)

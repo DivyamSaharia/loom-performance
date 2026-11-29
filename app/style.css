@@ -734,3 +734,11 @@ dialog.wks::backdrop{background:rgba(0,0,0,.38)}
 .brtile .val{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:3px}
 .brtile .val small{margin-left:0}
 @media (max-width:560px){.brtile .val{font-size:22px}}
+.brvisit{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;justify-content:space-between;background:var(--accent-soft);color:var(--ink);border-radius:9px;padding:6px 10px;margin:6px 0 8px;font-size:13px}
+.brvbtns{display:flex;gap:12px}
+.brvbtns .link{padding:2px 0}
+tr.brhl>td{box-shadow:inset 0 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
+tr.brhl>td:first-child{box-shadow:inset 2px 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
+tr.brhl>td:last-child{box-shadow:inset -2px 2px 0 var(--accent),inset 0 -2px 0 var(--accent)}
+.brhl:not(tr){outline:2px solid var(--accent);outline-offset:2px}
+text.brhl{font-weight:800;fill:var(--accent)!important}

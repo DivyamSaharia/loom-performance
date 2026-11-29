@@ -128,7 +128,15 @@ function sortAll() {
   if (!p) { try { p = JSON.parse(localStorage.getItem('w2-sort') || 'null'); } catch (e) {} }
   return p && typeof p === 'object' ? p : {};
 }
-const sortGet = (k) => sortAll()[k] || null;
+const sortGet = (k) => brSortOver(k) || sortAll()[k] || null;
+// Round D1: a link from the Daily Brief sorts its card's tables for the visit only (VISIT.sort: a column heading), never saved
+function brSortOver(k) {
+  if (typeof VISIT === 'undefined' || !VISIT || !VISIT.sort || !k.startsWith('t:')) return null;
+  const [card, hs] = k.slice(2).split('|'), nm = (t) => String(t || '').trim().toLowerCase();
+  if (!VISIT.cards.some((n) => nm(card).startsWith(nm(n).replace(/\d+/g, '#')))) return null;
+  const i = (hs || '').split('/').findIndex((h) => nm(h).startsWith(nm(VISIT.sort.basis).replace(/\d+/g, '#')));
+  return i < 0 ? null : {b: String(i), d: VISIT.sort.d};
+}
 function sortPut(k, v) {
   const all = {...sortAll()}; if (v && v.b) all[k] = v; else delete all[k];   // {b: 'none'} = "As shown" picked over a default
   const keys = Object.keys(all); if (keys.length > 120) delete all[keys[0]];
@@ -345,7 +353,8 @@ function foldMap() {
 }
 const foldName = (h) => h.textContent.trim();
 const foldKey = (c, h) => (c.closest('dialog') ? 'panel' : TAB) + '|' + foldName(h).replace(/\d[\d,.]*/g, '#');
-const foldShut = (c, h) => { const k = foldKey(c, h), F = foldMap(); return k in F ? !!F[k] : !!FOLD_DEF[foldName(h)]; };
+const foldShut = (c, h) => { if (typeof VISIT !== 'undefined' && VISIT && TAB === VISIT.tab && brIsVisited(h)) return false;   // Round D1: the visited card opens, never saved
+  const k = foldKey(c, h), F = foldMap(); return k in F ? !!F[k] : !!FOLD_DEF[foldName(h)]; };
 function foldSet(c, shut) {
   const h = c.querySelector(':scope>.cardhead>h3'); if (!h) return;
   const k = foldKey(c, h), F = Object.assign({}, foldMap());
