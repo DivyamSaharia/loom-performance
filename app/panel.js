@@ -304,7 +304,21 @@ function loomStep(o) {
 
 // Loom: that day and the two complete days before it, and the benchmark for the quality it ran.
 // Round L1: ctx = {hg, w, looms} when opened from one head group's list (its stepper walks that list).
-function openLoom(loom, date, ctx) { pushView(() => loomView(loom, date, ctx)); }
+function openLoom(loom, date, ctx) { if (!ctx) ctx = hgfCtx(); pushView(() => loomView(loom, date, ctx)); }
+// Round L1 push 2 (design 4.2 rule 9): a loom opened from a card filtered to a head group steps through that head group, in
+// the card's order: the looms the card shows, top to bottom ([data-loom] on its links and bar labels), read at the click.
+let HGF_TAP = null;
+const HGF_TABS = ['actions', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp', 'data', 'costing', 'realisation'];   // the tabs with a loom-wise card
+document.addEventListener('click', (e) => { HGF_TAP = {n: e.target, t: Date.now()}; }, true);
+function hgfCtx() {
+  const f = typeof hgf === 'function' ? hgf() : null, tp = HGF_TAP;
+  if (!f || !tp || Date.now() - tp.t > 1500 || !tp.n || !tp.n.closest) return null;
+  const c = tp.n.closest('#main .card');
+  if (!c || !c.querySelector('.hgf[data-on]')) return null;
+  const looms = [];
+  for (const a of c.querySelectorAll('[data-loom]')) { if (a.closest('[hidden]')) continue; const l = +a.dataset.loom; if (a.dataset.loom !== '' && isFinite(l) && !looms.includes(l)) looms.push(l); }
+  return looms.length ? {hg: f.hg, w: f.w, looms} : null;
+}
 // A step replaces the top of the panel's stack, so Back returns to where the panel was opened from (Call 3).
 function loomStepGo(view, dir) { STACK[STACK.length - 1] = view; drawPanel(); lsRefocus(panelEl(), dir); }
 function loomView(loom, date, ctx) {
@@ -356,7 +370,9 @@ function hgView(hg, w, date) {
   return {title: hg, sub: `${w} cm · ${dfmt(date)}`, body: [
     el('div', {class: 'toolbar', style: 'margin:0'}, benchTag(bench(w, hg)),
       other.map((ow) => el('button', {class: 'ghost', type: 'button', text: `Same quality on ${ow} cm`, onclick: () => openHg(hg, ow, date)})),
-      el('button', {class: 'link', type: 'button', text: 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); setTab('benchmarks'); }})),
+      el('button', {class: 'link', type: 'button', text: 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); setTab('benchmarks'); }}),
+      // Round L1 (rule 10): set the tab's head group filter to this head group, on a tab with loom-wise cards
+      HGF_TABS.includes(TAB) ? el('button', {class: 'link', type: 'button', text: `Show only this head group on ${TITLES[TAB] || TAB} ›`, onclick: () => { closePanel(); hgfSet(hg, w); }}) : null),
     card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date})),
     typeof fxHgFoldBlock === 'function' ? fxHgFoldBlock(hg, w, date) : null,   // Round A8 (scope item 2): owner only
     card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, 'Each loom against the head group benchmark, best and target',

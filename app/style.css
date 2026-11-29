@@ -794,3 +794,13 @@ text.brhl{font-weight:800;fill:var(--accent)!important}
 .dipone{margin:8px 0 12px}
 @media (max-width:1023px){.dicard{grid-template-columns:minmax(0,1fr)}.digen.top{display:none}.digen.bottom{display:flex;top:auto;bottom:calc(env(safe-area-inset-bottom,0px) + 66px);box-shadow:0 6px 24px rgba(0,0,0,.18)}}
 @media (max-width:560px){table.ditable th:not(:first-child),table.ditable td:not(:first-child){display:none}table.ditable tr.drillrow>td{display:table-cell}.dif{flex:1 1 100%}.difilt select{max-width:none;flex:1 1 auto;min-width:0}}
+/* Round L1 push 2: the head group filter in a loom-wise card's toolbar; its chip clears it on every card of the tab */
+.hgf{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.hgf .trsearch{min-width:min(100%,240px)}
+.hgf.off .trsearch{opacity:.55}
+.hgf.off .note{font-size:12.5px}
+.hgfchip{border:1px solid var(--accent);background:var(--accent-soft);color:var(--accent-ink);font-weight:600;border-radius:16px;min-height:32px;padding:0 12px;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:2px;max-width:100%}
+.hgfchip .onph{margin:0}
+tr.hgfgrey td{opacity:.5}
+.hgfgrey:not(tr){opacity:.45}
+@media (max-width:560px){.hgf{flex-basis:100%;width:100%}.hgf .trsearch{flex:1;min-height:44px}.hgfchip{min-height:44px}.hgfchip .onph{display:inline}}

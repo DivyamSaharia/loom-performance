@@ -259,7 +259,8 @@ function costTypeCard() {
 let BGPER = 'mtd', BGHG = '', BGLOOM = '';
 // A head group in the B-grade cards opens the loom-wise table on it (10 Nov 2026).
 function goBgLoom(hg) {
-  BGHG = hg; BGLOOM = ''; render();
+  BGHG = hg; BGLOOM = ''; if (typeof hgf === 'function' && hgf() && hgf().hg !== hg) HGF = null;   // Round L1: another head group picked here moves off the filter
+  render();
   requestAnimationFrame(() => { const t = document.getElementById('bg-loomwise'); if (t) t.scrollIntoView({behavior: 'smooth', block: 'start'}); });
 }
 const bgHgBtn = (hg) => el('button', {type: 'button', class: 'lk', title: `Open ${hg} in the loom-wise B grade`, text: hg, onclick: () => goBgLoom(hg)});
@@ -369,28 +370,35 @@ function bgradeSection(cur) {
 
   // 4. loom-wise B grade for one head group over the period
   const hgOpts = hgR.map((g) => g.hg);
+  // Round L1 (design 4.3): the head group filter is this card's head group, on one width (a loom's width from the loom data);
+  // without a filter the card's own pick, on both widths, as before. One control: "<name> · both widths" or "<name> · <width>".
+  const bf = hgf(), lw = (l) => l == null || l === '—' ? null : ((D.machine || {})[l] || {}).width;
+  if (bf && hgOpts.includes(bf.hg)) BGHG = bf.hg;
   if (!hgOpts.includes(BGHG)) BGHG = hgOpts[0] || '';
-  const hs = el('select', {id: 'bghg', 'aria-label': 'Head group for the loom table'}, hgOpts.map((n) => el('option', {value: n, text: n, selected: n === BGHG ? true : null})));
-  hs.addEventListener('change', () => { BGHG = hs.value; render(); });
+  const bfOut = !!bf && !hgOpts.includes(bf.hg);
+  const hs = hgfBar(E.map((e) => ({hg: e.hg, width: lw(e.loom)})).filter((x) => x.width != null), {noAll: true, value: 'all|' + BGHG,
+    items: hgOpts.map((n) => ({v: 'all|' + n, label: `${n} · both widths`, pick: () => { BGHG = n; }}))});
   const lm = {}, lrs = {}, lmiss = {};
-  for (const e of E.filter((x) => x.hg === BGHG)) { const k = e.loom == null ? '—' : e.loom; lm[k] = (lm[k] || 0) + e.m; const v = eRs(e); if (ok(v)) lrs[k] = (lrs[k] || 0) + v; else lmiss[k] = (lmiss[k] || 0) + 1; }
+  for (const e of E.filter((x) => x.hg === BGHG && !bfOut && (!bf || String(lw(x.loom)) === bf.w))) { const k = e.loom == null ? '—' : e.loom; lm[k] = (lm[k] || 0) + e.m; const v = eRs(e); if (ok(v)) lrs[k] = (lrs[k] || 0) + v; else lmiss[k] = (lmiss[k] || 0) + 1; }
   const rsTot = Object.values(lrs).reduce((a, x) => a + x, 0), missTot = Object.values(lmiss).reduce((a, x) => a + x, 0);
   const hgTot = Object.values(lm).reduce((a, x) => a + x, 0);
+  // the share keeps its divisor (rule 2): the head group's B grade metres on both widths, filtered or not
+  const hgAll = bf && !bfOut ? E.filter((x) => x.hg === BGHG).reduce((a, x) => a + x.m, 0) : hgTot;
   const lr = Object.entries(lm).sort((a, c) => c[1] - a[1] || String(a[0]).localeCompare(String(c[0]), undefined, {numeric: true}));
-  const lwCard = card('Loom-wise B grade', `${BGHG || NA} · ${span}`,
-    hgOpts.length ? el('div', {class: 'toolbar'}, el('label', {for: 'bghg', text: 'Head group'}), hs) : null,
-    lr.length ? table(['#', 'Loom', ['B-grade metres produced', 'm'], ['Rupee impact', '₹ B grade loss'], ['Share of B-grade metres produced', `% of ${BGHG}`]],
+  const lwCard = card('Loom-wise B grade', `${bf ? hgfName(bf) : BGHG ? BGHG + ' · both widths' : NA} · ${span}`,
+    hgOpts.length ? el('div', {class: 'toolbar'}, hs) : null,
+    bf && !lr.length && hgOpts.length ? hgfEmpty((n) => `No loom on ${n} recorded B grade in this period`, {period: true}) : lr.length ? table(['#', 'Loom', ['B-grade metres produced', 'm'], ['Rupee impact', '₹ B grade loss'], ['Share of B-grade metres produced', `% of ${BGHG}${bf ? ', both widths' : ''}`]],
       [...lr.flatMap(([l, m], i) => {
         const k = String(l), isOpen = BGLOOM === BGHG + '|' + k, name = l === '—' ? 'Loom not recorded' : 'Loom ' + l;
         const btn = el('button', {type: 'button', class: 'lk', 'aria-expanded': isOpen ? 'true' : 'false', title: isOpen ? 'Hide the entries' : 'Show every entry for this loom in the period',
           onclick: () => { BGLOOM = isOpen ? '' : BGHG + '|' + k; render(); }, text: (isOpen ? '▾ ' : '▸ ') + name});
-        const row = el('tr', {}, el('td', {text: String(i + 1)}), el('td', {}, btn), el('td', {class: 'num', text: f0(m)}), el('td', {class: 'num'}, rsOf(lrs[k], lmiss[k])), el('td', {class: 'num', text: (100 * m / hgTot).toFixed(1) + '%'}));
+        const row = el('tr', {}, el('td', {text: String(i + 1)}), el('td', {}, btn), el('td', {class: 'num', text: f0(m)}), el('td', {class: 'num'}, rsOf(lrs[k], lmiss[k])), el('td', {class: 'num', text: (100 * m / hgAll).toFixed(1) + '%'}));
         if (!isOpen) return [row];
         const LE = E.filter((x) => x.hg === BGHG && String(x.loom == null ? '—' : x.loom) === k).sort((a, c) => a.date.localeCompare(c.date) || c.m - a.m);
         return [row, el('tr', {class: 'drillrow'}, el('td', {colspan: 5}, el('div', {class: 'note', style: 'margin-bottom:6px', text: `${name}, ${BGHG}: ${LE.length} entries in ${span}`}),
           table(['Date', 'Quality as written', ['B grade', 'm'], ['Rupee impact', '₹'], 'Remark', 'Reason'], LE.map((x) => [dfmt(x.date), x.item || '—', f0(x.m), ok(eRs(x)) ? rs(eRs(x)) : '—', x.remark || '—', (x.cats || ['Other']).join(', ')]), [2, 3])))];
       }),
-        el('tr', {}, el('td', {}), el('td', {}, el('b', {text: 'Total'})), el('td', {class: 'num'}, el('b', {text: f0(hgTot)})), el('td', {class: 'num'}, el('b', {}, rsOf(rsTot, missTot))), el('td', {class: 'num', text: '100%'}))], [2, 3, 4])
+        el('tr', {}, el('td', {}), el('td', {}, el('b', {text: hgfTot()})), el('td', {class: 'num'}, el('b', {text: f0(hgTot)})), el('td', {class: 'num'}, el('b', {}, rsOf(rsTot, missTot))), el('td', {class: 'num', text: hgAll > 0 && Math.abs(hgTot - hgAll) > 1e-9 ? (100 * hgTot / hgAll).toFixed(1) + '%' : '100%'}))], [2, 3, 4])
       : el('p', {class: 'empty', text: `${NA}: no loom recorded B grade in this period.`}),
     el('p', {class: 'note', text: 'Only looms with B grade in the period are listed. Click a loom to see every register entry for it in the period. From the plant\'s B-grade register.'}));
   lwCard.id = 'bg-loomwise'; out.append(lwCard);
@@ -1264,7 +1272,10 @@ function tcCard() {
     [el('b', {text: 'Target cost per pick'}), el('b', {text: pn(tc.cpp, 2)}), rsC(tc.cpp / 100 * (tc.P + tc.E))]], [1, 2]));
   // the loom-wise / head-group-wise table, gaps last with the next step
   const hg = bv('tc') === 'hg';
-  const R = hg ? tcGroup(tc.parts, (q) => q.hg + '|' + q.width) : tc.rows;
+  // Round L1: the head group filter, Loom-wise only (rule 8): a loom is in when one of its qualities that day is the one picked
+  // a changeover loom keeps its parts on the picked quality only (tcGroup of the filtered parts, as tc.rows is of every part)
+  const hf = hg ? null : hgf(), R = hg ? tcGroup(tc.parts, (q) => q.hg + '|' + q.width) : hf ? tcGroup(tc.parts.filter((q) => hgfIn(q, hf)), (q) => q.loom) : tc.rows;
+  const hx = tc.rows.flatMap((o) => (o.hgs || []).map((h) => ({hg: h, width: o.width})));
   // the next step for a row's gap: a missing target → Targets; no picks per metre → Costing; a missing reading → Data health (owner) or tell the owner
   const gapCell = (o) => { const g = o.gap, tg = /no target/.test(g), pm = g.includes('picks per metre');
     const rd = /no CFM reading|no picks recorded/.test(g), next = [];   // one next step per kind of gap the row has
@@ -1278,7 +1289,7 @@ function tcCard() {
   const phone = window.matchMedia('(max-width: 560px)').matches;
   const tot = R.reduce((a, o) => ({cfm: a.cfm + (o.cfmRs || 0), E: a.E + (o.E || 0), dM: a.dM + (o.dM || 0), ef: a.ef + o.effect}), {cfm: 0, E: 0, dM: 0, ef: 0});
   const top = [el('p', {class: 'note tcfull', text: tcFull(tc)}), ...(tcBridgeChart(tc) || [])];
-  if (!R.length) return card(TC_CARD, `${dfmt(date)} · target cost per pick, step by step`, ...top, steps, el('p', {class: 'empty', text: `No loom ran on ${dfmt(date)}, so there is no loom to bring to its targets. Pick another day with the date chip at the top of the page.`}));
+  if (!(hg ? R : tc.rows).length) return card(TC_CARD, `${dfmt(date)} · target cost per pick, step by step`, ...top, steps, el('p', {class: 'empty', text: `No loom ran on ${dfmt(date)}, so there is no loom to bring to its targets. Pick another day with the date chip at the top of the page.`}));
   const heads = [hg ? 'Head group' : 'Loom', hg ? ['Looms', 'ran'] : null, ['CFM saving', '₹'], ['Extra picks', 'lakh'], ['Extra metres', 'm'], ['Effect on cost per pick', 'paise']].filter(Boolean);
   const body = phone
     ? sortableChart('tc-' + (hg ? 'hg' : 'loom'), R, [{v: 'name', label: hg ? 'Head group' : 'Loom', get: (o) => hg ? o.hgs[0] : o.loom, d: 'a'}, ...(hg ? [{v: 'looms', label: 'Looms', get: (o) => o.looms.length}] : []),
@@ -1288,12 +1299,12 @@ function tcCard() {
         el('div', {text: `CFM saving: ${cell(o.cfmRs, rs)} · Extra picks: ${cell(o.E, (v) => pn(v / 1e5, 3))} lakh · Extra metres: ${cell(o.dM, f0)} m`}),
         el('div', {text: `Effect on cost per pick: ${tcPp(o.effect)} paise`}), o.gap ? gapCell(o) : null))), {b: 'ef', d: 'a'})
     : table(heads, [...R.map((o) => [el('div', {}, name(o), o.gap ? gapCell(o) : null), ...(hg ? [o.looms.length] : []), cell(o.cfmRs, rs), cell(o.E, (v) => pn(v / 1e5, 3)), cell(o.dM, f0), sortAs(el('span', {text: tcPp(o.effect)}), o.none ? null : o.effect)]),
-      [el('b', {text: 'Total'}), ...(hg ? [R.reduce((a, o) => a + o.looms.length, 0)] : []), rs(tot.cfm), pn(tot.E / 1e5, 3), f0(tot.dM), tcPp(tot.ef)]], hg ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]);
+      [el('b', {text: hf ? hgfTot() : 'Total'}), ...(hg ? [R.reduce((a, o) => a + o.looms.length, 0)] : []), rs(tot.cfm), pn(tot.E / 1e5, 3), f0(tot.dM), tcPp(tot.ef)]], hg ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]);
   return card(TC_CARD, `${dfmt(date)} · headline cost per pick${bName() ? ', ' + bName() : ''} · whole plant, both widths`,
     ...top, steps,
     el('p', {class: 'note', text: `Coverage: ${tc.cover.full} of ${tc.cover.looms} looms that ran have a target CFM, a target RPM and a picks-per-metre figure for their quality on the day's costing; the rest count only the parts they have and are listed below as gaps, never as 0.${left.length ? ' ' + left.join('. ') + '.' : ''}`}),
-    el('div', {class: 'toolbar'}, bvSeg('tc')), body,
-    el('p', {class: 'note', text: `Effect on cost per pick = (− the CFM saving + the added costs − today's cost per pick × the extra picks) ÷ the target day's ${lk(tc.P + tc.E)} lakh picks. The pressure step (${tcPp(tc.floorPp.press)} paise on that footing) and step 5 (${tcPp(tc.floorPp.quality)} paise) are whole-floor and not split by ${hg ? 'head group' : 'loom'}; with them the rows add up to the change on the tile.`}),
+    el('div', {class: 'toolbar'}, bvSeg('tc'), hgfBar(hx, {hgView: hg})), hf && !R.length ? hgfEmpty() : body,
+    el('p', {class: 'note', text: `Effect on cost per pick = (− the CFM saving + the added costs − today's cost per pick × the extra picks) ÷ the target day's ${lk(tc.P + tc.E)} lakh picks. The pressure step (${tcPp(tc.floorPp.press)} paise on that footing) and step 5 (${tcPp(tc.floorPp.quality)} paise) are whole-floor and not split by ${hg ? 'head group' : 'loom'}; with them ${hf ? 'every loom\'s rows (clear the filter to see them all)' : 'the rows'} add up to the change on the tile.`}),
     el('p', {class: 'note', text: 'Folding, beams and dispatch lag the looms. Valuing warping, transport and packing on metres woven assumes they catch up within the month. Extra metres are worked out loom by loom: extra picks ÷ the picks per metre of its quality on the day\'s costing.'}));
 }
 // Round A1 (Divyam, 24 Nov 2026): Folding shortage by day, opened from the Folding shortage tile (owner for now). Each

@@ -223,12 +223,18 @@ function prodCheckCard() {
     none.length ? el('ul', {class: 'note'}, none.map((t) => el('li', {text: t}))) : null, pcFoot());
 }
 function missedCard() {
-  const M = (D.missed || []).slice().sort((a, b) => b.date.localeCompare(a.date) || a.loom - b.loom), lim = f0((D.settings || {}).missed_reading_min || 1380);
+  const M0 = (D.missed || []).slice().sort((a, b) => b.date.localeCompare(a.date) || a.loom - b.loom), lim = f0((D.settings || {}).missed_reading_min || 1380);
+  // Round L1 (rule 1, period form): with the head group filter, the looms that ran it on any of these 31 days; a row or cell of
+  // theirs on a day on another quality (or not run) is greyed
+  const d31 = new Set((D.complete_days || []).slice(-31)), P31 = (D.loomdays || []).filter((x) => d31.has(x.date)), mf = hgf(), mL = mf ? hgfLooms(P31, mf) : null;
+  const onM = (l, d) => !mf || P31.some((x) => x.loom === l && x.date === d && x.run >= 1 && hgfIn(x, mf));
+  const M = mL ? M0.filter((m) => mL.has(m.loom)) : M0;
   const chk = {}; const ck = (d) => (chk[d] = chk[d] || pcDay(d)).chk;
-  const rows = M.map((m) => [dfmt(m.date), String(m.loom), m.width ? m.width + ' cm' : '—',
+  const rows0 = M.map((m) => [dfmt(m.date), String(m.loom), m.width ? m.width + ' cm' : '—',
     m.kind === 'shift' ? `shift ${m.shift} file has no reading (it lists ${m.looms} of ${m.of} looms)` : `${f0(m.min)} minutes run + stopped, under ${lim}`,
     m.kind === 'short' ? (m.hg || m.hg0 || '—') : '—',
     m.kind === 'short' ? (missedLikely(m, ck(m.date)) ? el('span', {class: 'pill bad', text: 'likely missed'}) : el('span', {class: 'note', text: 'missed or powered down'})) : el('span', {class: 'pill bad', text: 'missed'})]);
+  const rows = rows0.map((c, i) => onM(M[i].loom, M[i].date) ? c : el('tr', {class: 'hgfgrey', title: 'On another quality that day'}, c.map((x) => el('td', {}, x))));
   // Round C3 (audit #45): above the table, a loom × day grid of the same readings: dark red a loom missing from a shift file,
   // pale red a loom-day under the minutes, outlined both; looms with the most such days first; a cell opens the loom on that day
   const days = (D.complete_days || []).slice(-31), inD = new Set(days), G = missGrid(M.filter((m) => inD.has(m.date)), days);
@@ -236,11 +242,13 @@ function missedCard() {
   const grid = G.looms.length ? el('div', {class: 'tablebox'}, el('table', {class: 'missgrid'},
     el('thead', {}, el('tr', {}, el('th', {scope: 'col', text: 'Loom'}), G.days.map((d, j) => el('th', {scope: 'col', title: dfmt(d), class: j && +d.slice(8, 10) % 5 ? 'sk' : null, text: d.slice(8, 10).replace(/^0/, '')})))),
     el('tbody', {}, G.looms.map((l) => el('tr', {}, el('td', {}, loomLink(l, D.latest, 'Loom ' + l), el('span', {class: 'note', text: ` ${G.n[l]}`})),
-      G.days.map((d) => { const k = G.cell[l + '|' + d]; return el('td', {}, k ? el('button', {type: 'button', class: 'mg ' + k, title: `Loom ${l}, ${dfmt(d)}: ${kw[k]}`, 'aria-label': `Loom ${l}, ${dfmt(d)}: ${kw[k]}`, onclick: () => openLoom(l, d)}) : el('span', {class: 'mg', 'aria-hidden': 'true'})); })))))) : null;
+      G.days.map((d) => { const k = G.cell[l + '|' + d], oq = onM(l, d) ? '' : ' · on another quality'; return el('td', {}, k ? el('button', {type: 'button', class: 'mg ' + k + (oq ? ' hgfgrey' : ''), title: `Loom ${l}, ${dfmt(d)}: ${kw[k]}${oq}`, 'aria-label': `Loom ${l}, ${dfmt(d)}: ${kw[k]}${oq}`, onclick: () => openLoom(l, d)}) : el('span', {class: 'mg', 'aria-hidden': 'true'})); })))))) : null;
   return card('Missed loom readings', `last ${((D.complete_days || []).slice(-31)).length} days · a loom missing from a shift file, or a loom-day under ${lim} minutes`,
+    el('div', {class: 'toolbar'}, hgfBar(P31)),
+    mf && M0.length && !M.length ? hgfEmpty((n) => `No loom that ran ${n} in these days has a missed reading`) : null,
     grid, grid ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'missing from a shift file'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:color-mix(in srgb, var(--bad) 40%, var(--soft))'}), `under ${lim} minutes`),
       el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad);outline:2px solid var(--ink);outline-offset:-2px'}), `missing and under ${lim} minutes`), el('span', {text: 'The number after each loom: its days here. Click or tap a cell to open that loom on that day; on a phone the loom\'s name opens it too.'})) : null,
-    rows.length ? table(['Day', 'Loom', 'Width', 'What', 'Quality', 'Reading'], rows) : el('p', {class: 'note', text: Array.isArray(D.missed) ? 'None in these days.' : 'Shows after the next daily run (every hour, 10:40 to 16:40 IST).'}),
+    rows.length ? table(['Day', 'Loom', 'Width', 'What', 'Quality', 'Reading'], rows) : mf && M0.length ? null : el('p', {class: 'note', text: Array.isArray(D.missed) ? 'None in these days.' : 'Shows after the next daily run (every hour, 10:40 to 16:40 IST).'}),
     el('p', {class: 'note', text: `A loom-day under ${lim} minutes is either missing part of a shift's readings or was powered down; "likely missed" when its quality reads below the costing file on the production check. The loom-day keeps the minutes and picks it has: it is never shown as 0. Next: ask the plant for the missing shift readings.`}));
 }
 function ovrCard() {

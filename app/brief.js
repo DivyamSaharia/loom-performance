@@ -111,10 +111,10 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, FXSP: {...FXSP}, BVIEW: {...BVIEW}});
+const brSnap = () => ({W, HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, FXSP: {...FXSP}, BVIEW: {...BVIEW}});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
-  W = x.W; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
+  W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
   brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
 }
 // End the visit: the page's own choices come back; redraw unless a handler is about to (a control the person changed)

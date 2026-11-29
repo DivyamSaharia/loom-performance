@@ -115,7 +115,7 @@ function hbars0(rows, o = {}) {
     const chars = Math.floor((L - 8) / 6.3);
     rows.forEach((r, i) => {
       const y = T + i * rowH, v = Math.max(0, r.v || 0), col = r.color || 'var(--bar)';
-      const lt = tx({x: L - 8, y: y + 16, 'text-anchor': 'end', class: r.onClick ? 'lkt' : null}, clip(r.label, chars), 'fill:var(--ink);font-size:11.5px');
+      const lt = tx({x: L - 8, y: y + 16, 'text-anchor': 'end', class: r.onClick ? 'lkt' : null, 'data-loom': r.loom != null ? String(r.loom) : null}, clip(r.label, chars), 'fill:var(--ink);font-size:11.5px');   // Round L1: r.loom, read by a filtered card's stepper (hgfCtx)
       if (r.onClick) lt.addEventListener('click', r.onClick);
       tip(lt, r.title || r.label); svg.append(lt);
       if (r.segs) {   // Round C2a (audit #31): the bar in parts, left to right (e.g. day and night metres); each part its own hover text
@@ -165,7 +165,7 @@ function signedBars0(rows, o = {}) {
     const chars = Math.floor((L - 8) / 6.3);
     rows.forEach((r, i) => {
       const y = T + i * rowH, v = ok(r.v) ? r.v : 0, neg = v < 0, col = r.color || (neg ? 'var(--bad)' : 'var(--bar)');
-      const lt = tx({x: L - 8, y: y + 16, 'text-anchor': 'end', class: r.onClick ? 'lkt' : null}, clip(r.label, chars), 'fill:var(--ink);font-size:11.5px');
+      const lt = tx({x: L - 8, y: y + 16, 'text-anchor': 'end', class: r.onClick ? 'lkt' : null, 'data-loom': r.loom != null ? String(r.loom) : null}, clip(r.label, chars), 'fill:var(--ink);font-size:11.5px');   // Round L1: r.loom, read by a filtered card's stepper (hgfCtx)
       if (r.onClick) lt.addEventListener('click', r.onClick);
       tip(lt, r.title || r.label); svg.append(lt);
       const sp = r.split, top = sp && ok(sp.cost) ? Math.max(v, sp.cost) : v;

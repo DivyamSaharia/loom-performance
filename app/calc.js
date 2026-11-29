@@ -1463,3 +1463,30 @@ function loomStepInfo(recs, loom, date, ctx) {
   const looms = groupLooms(recs, g, date, loom);
   return {g, own: g, looms, i: looms.indexOf(loom), n: looms.length, order: 'loom'};
 }
+
+// ---- Round L1 push 2 (design section 4): the head group filter. A filter f = {hg, w} keeps the loom rows of one head
+// group × width; it never changes a figure. A day card keeps the rows whose own head group × width is f (a changeover loom
+// with the record of the picked quality only). A period card keeps a loom that ran f on any day of the period (Call 6):
+// its days on f are 'in', its other days 'grey', every other loom 'out'. Unassigned is a head group too.
+const hgfName = (f) => f ? (f.hg === 'Unassigned' ? 'Unassigned (no head group)' : f.hg) + ' · ' + f.w : '';
+const hgfShort = (f) => f ? (f.hg === 'Unassigned' ? 'Unassigned' : f.hg) : '';
+function hgfIn(x, f) { return !!(x && f && x.hg === f.hg && String(x.width) === String(f.w)); }
+// The looms that ran f on any day of recs (a record of 1 minute or more, or o.min).
+function hgfLooms(recs, f, o = {}) {
+  const min = o.min != null ? o.min : 1, s = new Set();
+  for (const x of recs || []) if (hgfIn(x, f) && (x.run == null || x.run >= min)) s.add(x.loom);
+  return s;
+}
+// One loom-day of a period card: 'in' (on f), 'grey' (a loom that ran f in the period, this day on another quality or not
+// run) or 'out'. looms = hgfLooms of the period.
+function hgfState(x, f, looms) {
+  if (!f) return 'in';
+  if (hgfIn(x, f)) return 'in';
+  return looms && looms.has(x.loom) ? 'grey' : 'out';
+}
+// The head groups a card's rows carry, for its picker: [{hg, w}] by name, then width; Unassigned last.
+function hgfOpts(recs) {
+  const m = new Map();
+  for (const x of recs || []) if (x && x.hg && x.hg !== '—' && x.width != null) m.set(key(x.width, x.hg), {hg: x.hg, w: String(x.width)});
+  return [...m.values()].sort((a, b) => (a.hg === 'Unassigned') - (b.hg === 'Unassigned') || a.hg.localeCompare(b.hg) || a.w.localeCompare(b.w));
+}

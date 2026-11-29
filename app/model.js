@@ -170,6 +170,44 @@ function pickSelect(o) {
   });
   return el('div', {class: 'trsearch pick', title: o.label}, o.label ? el('span', {class: 'pl', text: o.label}) : null, inp, list);
 }
+// ---- Round L1 push 2 (design section 4): the head group filter. One filter per tab (Call 4), picked in any loom-wise
+// card's toolbar and followed by every loom-wise card on the tab; kept for this visit only (Call 5): never saved, cleared on
+// leaving the tab (setTab), on reload, or with ✕. HGF = {tab, hg, w}; hgf() = the filter on the tab shown, else null.
+let HGF = null;
+const hgf = () => HGF && HGF.tab === TAB ? HGF : null;
+const hgfSet = (hg, w) => { HGF = hg ? {tab: TAB, hg, w: String(w)} : null; render(); };
+// rows kept by the filter (a day card's rows; get(row) = its loom-day record, {hg, width})
+const hgfKeep = (rows, get = (r) => r) => { const f = hgf(); return f ? rows.filter((r) => hgfIn(get(r), f)) : rows; };
+// a filtered table's Total row label (rule 2): the shown rows' own
+const hgfTot = (t = 'Total') => { const f = hgf(); return f ? `Total, ${hgfName(f)} only` : t; };
+// a filtered card with no loom left (rule 3): what is empty and the next step
+// lead(name) = the card's own words for what is missing (default "No loom ran <name> on <day>"); o.period: the card has its
+// own period. The next step names the control the tab has: the date chip; on Costing the Day list; on Data health none (a
+// fixed window); the loom-width row only where it shows (not on Pressure, Costing or Data health).
+function hgfEmpty(lead, o = {}) {
+  const f = hgf(), wn = f && !inW(f.w) && !['pressure', 'costing', 'data'].includes(TAB) ? `, switch the width to ${f.w} cm` : '';
+  const alt = TAB === 'data' ? '' : o.period ? ' or pick another period' : TAB === 'costing' ? ' or pick another day in the list labelled Day at the top of the Costing tab' : ' or pick another day with the date chip';
+  return el('div', {class: 'empty hgfnone', text: `${lead ? lead(hgfName(f)) : `No loom ran ${hgfName(f)} on ${dfmt(D.latest)}`}. Next: clear the filter (✕)${wn}${alt}.`});
+}
+// The card's control: Head group ▾ (searchable; All head groups, then the head groups in this card's rows) and, while a
+// filter is on, the chip "Only <name> · <width> ✕". o.hgView: the card shows Head-group-wise (rule 8; a string names the
+// view, e.g. 'Quality-wise'): the picker is greyed and says why; the chip stays. o.noAll: no All item (Warp's Loom-wise card: o.value is its quality). o.items: the card's own
+// items first (Costing's Loom-wise B grade: a head group on both widths), each {v, label, pick()}, picked without a filter.
+function hgfBar(recs, o = {}) {
+  const f = hgf(), opts = hgfOpts(recs);
+  if (f && !opts.some((x) => x.hg === f.hg && x.w === f.w)) opts.unshift({hg: f.hg, w: f.w});
+  const own = o.items || [];
+  const items = [...(o.noAll ? [] : [{v: '', label: o.all || 'All head groups'}]), ...own, ...opts.map((x) => ({v: key(x.w, x.hg), label: hgfName(x)}))];
+  const val = f ? key(f.w, f.hg) : o.value || '';
+  const p = pickSelect({label: 'Head group', aria: 'Head group filter', placeholder: 'Search a head group', value: val, items,
+    onPick: (v) => { const it = own.find((x) => x.v === v); if (it) { it.pick(); hgfSet(null); return; }
+      if (!v) { hgfSet(null); return; } const i = v.indexOf('|'); if (o.onPick) o.onPick(v); hgfSet(v.slice(i + 1), v.slice(0, i)); }});
+  const vw = `${typeof o.hgView === 'string' ? o.hgView : 'Head-group-wise'} shows every head group`;
+  if (o.hgView) { const i = p.querySelector('input'); if (i) { i.disabled = true; i.title = vw; } }
+  const chip = f ? el('button', {type: 'button', class: 'hgfchip', 'aria-label': `Clear the head group filter, ${hgfName(f)}: show every head group`, title: 'Clear the filter on every card of this tab', onclick: () => hgfSet(null)},
+    el('span', {class: 'offph', text: `Only ${hgfName(f)}`}), el('span', {class: 'onph', text: `Only ${hgfShort(f)}`}), el('span', {'aria-hidden': 'true', text: ' ✕'})) : null;
+  return el('div', {class: 'hgf' + (o.hgView ? ' off' : ''), 'data-on': f ? '1' : null}, p, chip, o.hgView ? el('span', {class: 'note', text: vw}) : null);
+}
 // The sort bar: basis picker + Ascending / Descending. st: {b, d: 'a' | 'd'}; bases [{v, label}] with '' = as shown.
 // st.b 'none' (or '') = as shown. A picked basis starts on its own natural order (o.d of the basis, else Descending).
 function sortBar(bases, st, set) {

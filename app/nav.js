@@ -230,7 +230,8 @@ const tabAllowed = (t) => !!PAGES[t] && (t !== 'brief' || fxIsOwner()) && (!ADMI
 function setTab(t) {
   if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions
   const was = TAB;
-  TAB = tabAllowed(t) ? t : 'actions'; if (location.hash.slice(1) !== TAB) history.replaceState(null, '', '#' + TAB); render(); window.scrollTo(0, 0);
+  TAB = tabAllowed(t) ? t : 'actions'; if (TAB !== was && typeof HGF !== 'undefined') HGF = null;   // Round L1: the head group filter lasts for the tab's visit only
+  if (location.hash.slice(1) !== TAB) history.replaceState(null, '', '#' + TAB); render(); window.scrollTo(0, 0);
   if (TAB !== was && !NAV_QUIET && typeof navPlace === 'function') navPlace({id: 't:' + TAB, label: TITLES[TAB], sub: navTabSub(TAB)}, true);   // Round E: a tab visit
 }
 function busyEditing(sel) { const a = document.activeElement; return a && a.closest && a.closest(sel); }
