@@ -1413,3 +1413,53 @@ function missGrid(M, days) {
   const looms = Object.keys(n).map(Number).sort((a, b) => n[b] - n[a] || a - b);
   return {days: (days || []).slice().sort(), looms, cell, n};
 }
+
+// ---- Round L1 push 1 (Divyam, 29 Nov 2026; claude/2026-11-29_head-group-loom-navigation-design.md section 3): moving
+// through the looms of one head group. recs = the loom-day records (D.loomdays: {loom, date, width, hg, run}), whose head
+// group already follows the loom quality overrides and today's head groups. A loom's group on a day is the head group ×
+// width of its main record that day (the record with the most run minutes, 1 minute or more; the first such on a tie, as
+// mainRec). A loom that did not run that day takes the group of its last quality before that day (src 'last', on = that
+// day). Unassigned is a group too. null when the loom has no run on record up to the day.
+function loomMain(recs, loom, date) {
+  let m = null;
+  for (const x of recs || []) if (x.loom === loom && x.date === date && x.run >= 1 && (!m || x.run > m.run)) m = x;
+  return m;
+}
+function loomGroup(recs, loom, date) {
+  const m = loomMain(recs, loom, date);
+  if (m) {
+    const qs = new Set((recs || []).filter((x) => x.loom === loom && x.date === date && x.run >= 1).map((x) => key(x.width, x.hg)));
+    return {hg: m.hg, w: String(m.width), src: 'day', on: date, changed: qs.size > 1};
+  }
+  let b = null;
+  for (const x of recs || []) if (x.loom === loom && x.date < date && x.run >= 1 && (!b || x.date > b.date || (x.date === b.date && x.run > b.run))) b = x;
+  return b ? {hg: b.hg, w: String(b.width), src: 'last', on: b.date, changed: false} : null;
+}
+// The group's looms on the day, by loom number: every loom whose main record that day is the group's head group × width,
+// plus the loom being viewed (cur) even if it did not run. A changeover loom is a member of its main record's group only.
+function groupLooms(recs, g, date, cur) {
+  if (!g) return cur != null ? [cur] : [];
+  const main = new Map();
+  for (const x of recs || []) if (x.date === date && x.run >= 1) { const m = main.get(x.loom); if (!m || x.run > m.run) main.set(x.loom, x); }
+  const out = [...main.values()].filter((x) => x.hg === g.hg && String(x.width) === String(g.w)).map((x) => x.loom);
+  if (cur != null && !out.includes(cur)) out.push(cur);
+  return out.sort((a, b) => a - b);
+}
+// The next (dir +1) or previous (dir −1) loom in a list, wrapping round at either end (Call 2). null for a list of one.
+function loomStepTo(list, cur, dir) {
+  const n = (list || []).length; if (n < 2) return null;
+  const i = list.indexOf(cur);
+  return i < 0 ? list[0] : list[(i + dir + n) % n];
+}
+// Everything a stepper bar needs. ctx = {hg, w, looms} when the loom was opened from a list of one head group (its own
+// order, its Sorting basis): the stepper then walks that list. Otherwise the loom's group on the day, by loom number.
+function loomStepInfo(recs, loom, date, ctx) {
+  if (ctx && Array.isArray(ctx.looms) && ctx.looms.length) {
+    const looms = ctx.looms.includes(loom) ? ctx.looms.slice() : [loom, ...ctx.looms];
+    const g0 = loomGroup(recs, loom, date);
+    return {g: {hg: ctx.hg, w: String(ctx.w), src: 'list', on: date, changed: !!(g0 && g0.changed)}, own: g0, looms, i: looms.indexOf(loom), n: looms.length, order: 'list'};
+  }
+  const g = loomGroup(recs, loom, date);
+  const looms = groupLooms(recs, g, date, loom);
+  return {g, own: g, looms, i: looms.indexOf(loom), n: looms.length, order: 'loom'};
+}

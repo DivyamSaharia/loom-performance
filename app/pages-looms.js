@@ -448,14 +448,14 @@ function loomTable(recs, o = {}) {
     const b = bench(x.width, x.hg) || {}, t = tgt(x.width, x.hg) || {};
     const cB = cfmOf(b.apk, x.width, x.hg, x.rpm), has = x.hg !== 'Unassigned', bv0 = (m) => has ? bestVal(x.width, x.hg, m) : null;
     const pm = ok(b.main_max) ? b.main_max : b.main;
-    if (o.range) return [el('span', {}, loomLink(x.loom, x.date), el('div', {class: 'note', text: x.type})),
+    if (o.range) return [el('span', {}, loomLink(x.loom, x.date, null, o.ctx), el('div', {class: 'note', text: x.type})),
       rcell(x.rpm, b.rpm, bv0('rpm'), t.rpm, f0, true, tolRpm, tolRpm, 'RPM'), effCell(x.eff),
       rcell(x.erpm, b.erpm, bv0('erpm'), tgtE(x.width, x.hg), f0, true, tolRpm, tolRpm, 'Effective RPM'),
       rcell(x.cfm, cB, cfmOf(bv0('apk'), x.width, x.hg, x.rpm), t.cfm, f1, false, tolAir, tolAir, 'CFM at its RPM'), rcell(x.apk, b.apk, bv0('apk'), null, f1, false, tolAir, null, 'Air per 1,000 picks'),
       rcell(x.main_max, pm, bv0(pkey(b)), null, f2, false, tolP, tolP, 'Main pressure'),
       sortAs(el('span', {}, f0(x.warp), el('div', {class: 'note', text: f1(x.warp_rate) + ' /100k'})), x.warp), x.beam || '—', f1(x.run / 60),
       ...(money ? [x.P && typeof fxLoomRealPer === 'function' ? fxLoomRealPer(x.P, x) : fxLoomRealCell(x)] : [])];
-    return [el('span', {}, loomLink(x.loom, x.date), el('div', {class: 'note', text: x.type})),
+    return [el('span', {}, loomLink(x.loom, x.date, null, o.ctx), el('div', {class: 'note', text: x.type})),
       mcell(x.rpm, b.rpm, t.rpm, f0, true, tolRpm, tolRpm, {w: x.width, hg: x.hg, m: 'rpm'}), effCell(x.eff),
       mcell(x.erpm, b.erpm, tgtE(x.width, x.hg), f0, true, tolRpm, tolRpm, {w: x.width, hg: x.hg, m: 'erpm'}),
       mcell(x.cfm, cB, t.cfm, f1, false, tolAir, tolAir, {w: x.width, hg: x.hg, m: 'apk', view: 'cfm', rpm: x.rpm}), mcell(x.apk, b.apk, null, f1, false, tolAir, null, {w: x.width, hg: x.hg, m: 'apk'}),
@@ -574,7 +574,7 @@ function pageQuality() {
       el('td', {class: 'num', 'data-sort': String(A.warp)}, f0(A.warp), el('div', {class: 'note', text: f1(A.warpRate) + ' /100k'})),
       el('td', {}, g.hg === 'Unassigned' ? el('span', {class: 'pill muted', text: 'assign a head group'}) : benchTag(bench(g.w, g.hg))),
       el('td', {}, btn)));
-    if (open) tb.append(el('tr', {class: 'drillrow'}, el('td', {colspan: hdr.length}, el('div', {class: 'note', style: 'margin-bottom:6px', text: `${g.hg}, ${g.w} cm: each loom against the head group benchmark and target${one ? '' : `, pooled over its loom-days in the period (${P.label})`}`}), loomTable(one ? g.recs : qPoolLooms(g.recs, P)))));
+    if (open) tb.append(el('tr', {class: 'drillrow'}, el('td', {colspan: hdr.length}, el('div', {class: 'note', style: 'margin-bottom:6px', text: `${g.hg}, ${g.w} cm: each loom against the head group benchmark and target${one ? '' : `, pooled over its loom-days in the period (${P.label})`}`}), loomTable(one ? g.recs : qPoolLooms(g.recs, P), {ctx: {hg: g.hg, w: g.w}}))));
   }
   t.append(tb);
   // 18 Nov 2026: the By picks / By profit per pick switch is gone; Sorting basis above the table does it (Profit, lowest first, by default)

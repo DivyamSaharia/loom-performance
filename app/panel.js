@@ -22,9 +22,18 @@ function bmBtn(text, w, hg, m, opts = {}) {
     onclick: (e) => { e.stopPropagation(); openBm(w, hg, m, opts); }, onkeydown: stopKey});
 }
 // Loom numbers and head groups anywhere on the page open their own details for the date shown.
-function loomLink(loom, date, label) {
+// Round L1: ctx = {hg, w} when the link sits in a list of one head group's looms; the loom panel then steps through that
+// list in the order it is shown (its Sorting basis), read from the table at the moment of the click.
+function loomLink(loom, date, label, ctx) {
   return el('button', {type: 'button', class: 'lk', 'data-loom': String(loom), text: label != null ? label : String(loom), title: `Loom ${loom}: details`,
-    'aria-label': `Loom ${loom}: show details`, onclick: (e) => { e.stopPropagation(); openLoom(+loom, date || D.latest); }, onkeydown: stopKey});
+    'aria-label': `Loom ${loom}: show details`, onclick: (e) => { e.stopPropagation(); openLoom(+loom, date || D.latest, ctx ? lsListCtx(ctx, e.currentTarget) : null); }, onkeydown: stopKey});
+}
+// The looms of the table a link sits in, top to bottom: the first loom link of each row.
+function lsListCtx(ctx, btn) {
+  const t = btn && btn.closest ? btn.closest('table') : null;
+  const looms = [];
+  if (t) for (const tr of t.querySelectorAll(':scope > tbody > tr')) { const a = tr.querySelector(':scope > td button.lk[data-loom]'); const l = a ? +a.dataset.loom : null; if (l != null && !looms.includes(l)) looms.push(l); }
+  return looms.length ? {hg: ctx.hg, w: String(ctx.w), looms} : null;
 }
 // A head group carries its linked fabric's name, which can be the same on both loom widths, so the width rides beside it as a
 // small label (Divyam, 12 Nov 2026).
@@ -41,12 +50,13 @@ function linkify(text, date) {
   return parts.map((p) => { const m = /^[Ll]oom (\d{1,2})$/.exec(p); return m && (D.machine || {})[m[1]] ? loomLink(+m[1], date, p) : p; });
 }
 
-let dlg = null; const STACK = [];
+let dlg = null; const STACK = []; let LSTEP_PANEL = null;
 function panelEl() {
   if (!dlg) {
     dlg = el('dialog', {class: 'bmp', 'aria-labelledby': 'bmp-t'});
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     dlg.addEventListener('close', () => { STACK.length = 0; });
+    dlg.addEventListener('keydown', (e) => lsKey(e, LSTEP_PANEL));   // Round L1: ← → step the looms of the view's head group
     document.body.append(dlg);
   }
   return dlg;
@@ -54,6 +64,7 @@ function panelEl() {
 function pushView(fn) { const d = panelEl(); if (!d.open) STACK.length = 0; STACK.push(fn); drawPanel(); if (!d.open) d.showModal(); }
 function drawPanel(keepScroll) {
   const d = panelEl(); if (!STACK.length) return;
+  LSTEP_PANEL = null;   // the top view sets it again if it has a loom stepper
   const y = d.scrollTop; const v = STACK[STACK.length - 1]();
   d.replaceChildren(
     el('div', {class: 'hd'},
@@ -214,9 +225,89 @@ function pannaSwitch(w, hg) {
 }
 function refreshAll() { applyPanna(D); render(); if (dlg && dlg.open) drawPanel(true); }
 
+// ---- Round L1 push 1 (Divyam, 29 Nov 2026; design claude/2026-11-29_head-group-loom-navigation-design.md section 3): the
+// loom stepper, a bar at the top of every one-loom view: ‹ Loom 41 ▾ › and "3 of 9 · <head group> · <width> cm". ‹ › (and
+// ← → on a laptop, while no box is being typed in) go to the previous and next loom of the same head group, wrapping round
+// at the end; Loom 41 ▾ lists the group's looms (with the view's figure for the day where it has one) and, last, "Another
+// loom or head group…" (the Trend search). The group and its order come from loomStepInfo (calc.js).
+// o = {loom, date, ctx, metric, where: 'panel' | 'card', go(loom), pick(subj)}; go/pick redraw the view in place.
+const lsTyping = (a) => !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
+function lsKey(e, S) {
+  if (!S || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || lsTyping(document.activeElement)) return;
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const to = loomStepTo(S.looms, S.loom, e.key === 'ArrowLeft' ? -1 : 1); if (to == null) return;
+  e.preventDefault(); e.stopPropagation(); S.go(to, e.key === 'ArrowLeft' ? 'prev' : 'next');
+}
+// After a step the view is drawn again: put the focus back on the button that was used, so the next step is one press away.
+function lsRefocus(root, dir) { const b = root && root.querySelector(`.lstep [data-dir="${dir || 'next'}"]`); if (b) { try { b.focus({preventScroll: true}); } catch (e) { b.focus(); } } }
+function lsFigure(loom, date, m) {
+  if (!m || m === 'hours' || m === 'looms' || REAL_M.has(m) || !TM[m]) return null;   // never a money figure in the list
+  const r = loomMain(D.loomdays, loom, date); const v = r ? slotVal({A: r}, m) : null;
+  return ok(v) ? TM[m].fmt(v) : null;
+}
+function loomStep(o) {
+  const S = loomStepInfo(D.loomdays, o.loom, o.date, o.ctx), g = S.g, n = S.n;
+  const day = dfmt(o.date);
+  const go = (l, dir) => o.go(l, dir);
+  const state = {loom: o.loom, looms: S.looms, go};
+  if (o.where === 'panel') LSTEP_PANEL = state;
+  const btn = (dir) => {
+    const to = loomStepTo(S.looms, o.loom, dir === 'prev' ? -1 : 1);
+    return el('button', {type: 'button', class: 'lsb', 'data-dir': dir, disabled: to == null, text: dir === 'prev' ? '‹' : '›',
+      title: to == null ? 'No other loom on this head group' : `${dir === 'prev' ? 'Previous' : 'Next'} loom of this head group: Loom ${to}`,
+      'aria-label': to == null ? `${dir === 'prev' ? 'Previous' : 'Next'} loom: none, this is the only loom on this head group` : `${dir === 'prev' ? 'Previous' : 'Next'} loom of this head group: Loom ${to}`,
+      onclick: (e) => { e.stopPropagation(); if (to != null) go(to, dir); }});
+  };
+  const hgName = !g ? null : g.hg === 'Unassigned' ? 'Unassigned (no head group)' : g.hg;
+  const own = S.own;
+  const bits = [];
+  if (!g) bits.push(`no run on record up to ${day}, so no head group to step through. Next: open "Loom ${o.loom} ▾", then Another loom or head group…`);
+  else {
+    bits.push(n > 1 ? `${S.i + 1} of ${n}${S.order === 'list' ? ' in this list\'s order' : ''}` : `the only loom on this head group on ${day}`);
+    bits.push(hgName, `${g.w} cm`);
+    const ownName = own ? (own.hg === 'Unassigned' ? 'Unassigned (no head group)' : own.hg) : null;
+    if (own && own.src === 'last') bits.push(`no run on ${day}: last ran ${ownName} on ${dfmt(own.on)}`);
+    else if (own && S.order === 'list' && (own.hg !== g.hg || own.w !== g.w)) bits.push(`(on ${day} its main run was ${ownName} · ${own.w} cm)`);
+    else if (own && own.changed) bits.push(`(changed over on ${day})`);
+    if (n < 2) bits.push(`Next: open "Loom ${o.loom} ▾", then Another loom or head group…`);
+    else if (own && own.src === 'last') bits.push(`Next: press › for the next loom, or pick another day${o.where === 'card' ? ' with the date chip' : ''}`);
+  }
+  const list = el('div', {class: 'lslist', role: 'listbox', 'aria-label': `Looms of ${hgName || 'this head group'}`, hidden: true});
+  const mLabel = o.metric && TM[o.metric] && !REAL_M.has(o.metric) && o.metric !== 'hours' && o.metric !== 'looms' ? TM[o.metric].label : null;
+  const fillList = () => {
+    const rows = S.looms.map((l) => {
+      const f = lsFigure(l, o.date, o.metric), mr = loomMain(D.loomdays, l, o.date), ran = !!mr;
+      const short = ran && mr.run < MIN_RUN() ? ` (ran under ${MIN_RUN()} min)` : '';
+      return el('button', {type: 'button', role: 'option', class: l === o.loom ? 'on' : null, 'aria-selected': l === o.loom ? 'true' : 'false',
+        onclick: (e) => { e.stopPropagation(); list.hidden = true; if (l !== o.loom) go(l, 'next'); }},
+        el('span', {class: 'k', text: `Loom ${l}`}), el('span', {class: 's', text: !ran ? `no run on ${day}` : (f != null ? `${f} ${TM[o.metric].unit}` : '') + short}));
+    });
+    const other = el('button', {type: 'button', class: 'lsother', text: 'Another loom or head group…', onclick: (e) => {
+      e.stopPropagation();
+      const sr = trSearch({kind: 'loom', loom: o.loom}, true, (ns) => { list.hidden = true; o.pick(ns); });
+      other.replaceWith(sr); const q = sr.querySelector('input'); if (q) { q.value = ''; q.focus(); }
+    }});
+    list.replaceChildren(mLabel && S.looms.length ? el('div', {class: 'note', text: `${mLabel} on ${day}`}) : null, ...(g ? rows : []), other);
+  };
+  const pick = el('button', {type: 'button', class: 'lspick', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', text: `Loom ${o.loom} ▾`,
+    title: 'The looms of this head group, and the search for another', onclick: (e) => {
+      e.stopPropagation(); const show = list.hidden; if (show) fillList(); list.hidden = !show; pick.setAttribute('aria-expanded', show ? 'true' : 'false');
+    }});
+  const lsp = el('div', {class: 'lsp'}, pick, list);
+  lsp.addEventListener('focusout', (e) => { if (!list.hidden && !(e.relatedTarget && lsp.contains(e.relatedTarget))) setTimeout(() => { if (!lsp.contains(document.activeElement)) { list.hidden = true; pick.setAttribute('aria-expanded', 'false'); } }, 200); });
+  list.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); list.hidden = true; pick.setAttribute('aria-expanded', 'false'); pick.focus(); } });
+  const bar = el('div', {class: 'lstep', role: 'group', 'aria-label': `Step through the looms of ${hgName || 'this head group'}`},
+    el('div', {class: 'lsctl'}, btn('prev'), lsp, btn('next')), el('span', {class: 'note', text: bits.filter(Boolean).join(' · ')}));
+  if (o.where === 'card') (o.root || bar).addEventListener('keydown', (e) => lsKey(e, state));   // the whole Trend card
+  return bar;
+}
+
 // Loom: that day and the two complete days before it, and the benchmark for the quality it ran.
-function openLoom(loom, date) { pushView(() => loomView(loom, date)); }
-function loomView(loom, date) {
+// Round L1: ctx = {hg, w, looms} when opened from one head group's list (its stepper walks that list).
+function openLoom(loom, date, ctx) { pushView(() => loomView(loom, date, ctx)); }
+// A step replaces the top of the panel's stack, so Back returns to where the panel was opened from (Call 3).
+function loomStepGo(view, dir) { STACK[STACK.length - 1] = view; drawPanel(); lsRefocus(panelEl(), dir); }
+function loomView(loom, date, ctx) {
   const mc = (D.machine || {})[loom] || {};
   const days = (D.complete_days || []).filter((d) => d <= date).slice(-3).reverse();
   const recs = (D.loomdays || []).filter((x) => x.loom === loom && days.includes(x.date));
@@ -243,6 +334,9 @@ function loomView(loom, date) {
       x0.hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No benchmark.'}) : benchSummary(x0.width, x0.hg, A, `Loom ${loom}, ${dfmt(x0.date)}`, {date: x0.date, loom})));
   }
   body.push(panelTrend({kind: 'loom', loom}));
+  const m = (TR[TAB] && TR[TAB].metric) || (TRTABS[TAB] ? TRTABS[TAB].metrics[0] : 'erpm');   // the panel's 7-day trend's metric
+  body.unshift(loomStep({loom, date, ctx, metric: m === 'hours' ? 'erpm' : m, where: 'panel', go: (l, dir) => loomStepGo(() => loomView(l, date, ctx), dir),
+    pick: (ns) => loomStepGo(ns.kind === 'loom' ? () => loomView(ns.loom, date) : () => hgView(ns.hg, String(ns.w), date))}));
   return {title: `Loom ${loom}`, sub: `${mc.width || '?'} cm ${mc.type || ''} · ${dfmt(date)}`, body};
 }
 
@@ -266,7 +360,7 @@ function hgView(hg, w, date) {
     card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date})),
     typeof fxHgFoldBlock === 'function' ? fxHgFoldBlock(hg, w, date) : null,   // Round A8 (scope item 2): owner only
     card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, 'Each loom against the head group benchmark, best and target',
-      L.length ? loomTable(L, {range: true}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),
+      L.length ? loomTable(L, {range: true, ctx: {hg, w}}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),
       L.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'this loom'), el('span', {class: 'lg'}, legendShape('tick'), 'benchmark'), el('span', {class: 'lg'}, legendShape('circle'), 'best'), el('span', {class: 'lg'}, legendShape('diamond'), 'target'),
         el('span', {text: 'Point at a bar for the figures; ▼ / ▲ = short of or over the benchmark or target. Next: open a loom for its readings.'})) : null),
     hg !== 'Unassigned' ? panelTrend({kind: 'hg', w, hg}) : null]};

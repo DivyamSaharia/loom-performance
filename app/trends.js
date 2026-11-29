@@ -461,7 +461,17 @@ function trSearch(cur, allW, onPick) {
     ...hgChoices(allW).map((v) => ({kind: 'hg', s: {kind: 'hg', w: v.w, hg: v.hg}, label: v.hg, sub: `${v.w} cm`}))];
   const match = (q) => {
     const all = opts(); q = q.trim().toLowerCase();
-    if (!q) return all.filter((o) => o.kind === cur.kind);
+    if (!q) {
+      const mine = all.filter((o) => o.kind === cur.kind);
+      if (cur.kind !== 'loom') return mine;
+      // Round L1: opened empty on a loom, the looms of its head group on the day come first, then the rest
+      const g = loomGroup(D.loomdays, cur.loom, D.latest); if (!g) return mine;
+      const same = new Set(groupLooms(D.loomdays, g, D.latest, cur.loom));
+      const a = mine.filter((o) => same.has(o.s.loom)), b = mine.filter((o) => !same.has(o.s.loom));
+      if (a.length) a[0].head = `Same head group (${a.length})`;
+      if (a.length && b.length) b[0].head = 'Other looms';
+      return [...a, ...b];
+    }
     const n = q.replace(/^loom\s*/, '');
     if (/^\d+$/.test(n)) return all.filter((o) => o.kind === 'loom' && String(o.s.loom).startsWith(String(+n)));
     return all.filter((o) => o.label.toLowerCase().includes(q) || (o.kind === 'loom' && o.sub.toLowerCase().includes(q)))
@@ -472,8 +482,8 @@ function trSearch(cur, allW, onPick) {
   const list = el('div', {class: 'trsugg', role: 'listbox', hidden: true});
   let items = [], idx = -1;
   const draw = () => {
-    list.replaceChildren(...(items.length ? items.slice(0, 60).map((o, i) => el('button', {type: 'button', role: 'option', class: i === idx ? 'on' : null, 'aria-selected': i === idx ? 'true' : 'false',
-      onmousedown: (e) => e.preventDefault(), onclick: () => go(i)}, el('span', {class: 'k', text: o.kind === 'loom' ? 'Loom' : 'Head group'}), el('span', {text: o.label}), el('span', {class: 's', text: o.sub})))
+    list.replaceChildren(...(items.length ? items.slice(0, 60).flatMap((o, i) => [o.head ? el('div', {class: 'trgh', role: 'presentation', text: o.head}) : null, el('button', {type: 'button', role: 'option', class: i === idx ? 'on' : null, 'aria-selected': i === idx ? 'true' : 'false',
+      onmousedown: (e) => e.preventDefault(), onclick: () => go(i)}, el('span', {class: 'k', text: o.kind === 'loom' ? 'Loom' : 'Head group'}), el('span', {text: o.label}), el('span', {class: 's', text: o.sub}))]).filter(Boolean)
       : [el('div', {class: 'none', text: 'No loom or head group matches.'})]));
     list.hidden = false;
   };
@@ -517,6 +527,10 @@ function trendCard(tab, def) {
   const sel = trSearch(s, allW, (ns) => { st.subj = ns; render(); const c2 = $('#trend-card'); if (c2) c2.scrollIntoView({block: 'nearest'}); });
   const per = perSeg(s, () => render());
   c.append(el('div', {class: 'toolbar'}, kindSeg, sel, per, trWk(s, (cfg.stack || [st.metric === 'hours' && s.kind === 'hg' ? 'looms' : st.metric])[0], cfg.mode())));
+  // Round L1: on Loom, the stepper through the looms of its head group on the day at the top of the app
+  if (s.kind === 'loom') c.append(loomStep({loom: s.loom, date: D.latest, metric: (cfg.stack || [st.metric])[0], where: 'card', root: c,
+    go: (l, dir) => { st.subj = {kind: 'loom', loom: l}; render(); lsRefocus($('#trend-card'), dir); },
+    pick: (ns) => { st.subj = ns; render(); const c2 = $('#trend-card'); if (c2) c2.scrollIntoView({block: 'nearest'}); }}));
   // 12 Nov 2026 (Divyam): the metric is a searchable drop-down
   if (cfg.metrics.length > 1) c.append(el('div', {class: 'toolbar'}, pickSelect({label: 'Metric', aria: 'Metric', placeholder: 'Search a metric', value: st.metric,
     items: cfg.metrics.map((k) => ({v: k, label: k === 'hours' ? (s.kind === 'loom' ? 'Hours run / stopped / off' : 'Looms running') : TM[k].label, sub: TM[k].unit})), onPick: (k) => { st.metric = k; render(); }})));
@@ -571,8 +585,18 @@ function addRowTrendButtons(root) {
 }
 
 // ---- all-trends dashboard (panel)
-function openTrends(subj, mode) { const st = {mode: mode || 'bm'}; pushView(() => trendsView(subj, st)); }
-function trendsView(s, st) {
+// Round L1: ctx = {hg, w, looms} when a loom is opened from a head group's list; its stepper then walks that list.
+function openTrends(subj, mode, ctx) { const st = {mode: mode || 'bm'}; pushView(() => trendsView(subj, st, ctx)); }
+// The full-size chart of one metric (from the all-trends panel). On a loom it has the loom stepper too.
+function trBigView(s, k, label, st, ctx) {
+  const T = trSeries(s, k, st.mode, trDates(s).dates);
+  return {title: `${subjName(s)} · ${label}`, sub: T.M.unit, body: [
+    s.kind === 'loom' ? loomStep({loom: s.loom, date: D.latest, ctx, metric: k, where: 'panel', go: (l, dir) => loomStepGo(() => trBigView({kind: 'loom', loom: l}, k, label, st, ctx), dir),
+      pick: (ns) => loomStepGo(ns.kind === 'loom' ? () => trBigView(ns, k, label, st) : () => trendsView(ns, st))}) : null,
+    el('div', {class: 'toolbar', style: 'margin:0'}, perSeg(s, () => { STACK.pop(); drawPanel(true); }), trWk(s, k === 'hours' && s.kind === 'hg' ? 'looms' : k, st.mode)),
+    el('div', {class: 'card'}, drawTrend(T, {width: trWidth('panel')}))]};
+}
+function trendsView(s, st, ctx) {
   const mc = s.kind === 'loom' ? (D.machine || {})[s.loom] || {} : null;
   const {dates, want} = trDates(s);
   const T = {}; for (const k of DASH_METRICS) T[k] = trSeries(s, k, st.mode, dates);
@@ -609,7 +633,7 @@ function trendsView(s, st) {
   // charts
   const small = (k, label) => {
     const S2 = T[k];
-    const big = () => pushView(() => ({title: `${subjName(s)} · ${label}`, sub: S2.M.unit, body: [el('div', {class: 'toolbar', style: 'margin:0'}, perSeg(s, () => { STACK.pop(); drawPanel(true); }), trWk(s, k === 'hours' && s.kind === 'hg' ? 'looms' : k, st.mode)), el('div', {class: 'card'}, drawTrend(trSeries(s, k, st.mode, trDates(s).dates), {width: trWidth('panel')}))]}));
+    const big = () => pushView(() => trBigView(s, k, label, st, ctx));
     return el('div', {class: 'card', id: 'trc-' + k},
       el('div', {class: 'cardhead'}, el('h3', {text: label}), el('span', {class: 'note', text: S2.M.unit})),
       drawTrend(S2, {compact: true, width: trWidth('panel-small'), onPoint: () => big()}),
@@ -628,11 +652,13 @@ function trendsView(s, st) {
     const rows = [...by.entries()].map(([loom, R]) => ({loom, R, A: agg(R), days: new Set(R.map((x) => x.date)).size})).filter((r) => r.A).sort((a, c) => c.A.cfm - a.A.cfm);
     recs = card(`Looms on ${s.hg} in this period · ${rows.length}`, `Period figures per loom (loom-days of ${MIN_RUN()} min or more). Open a loom for its own trends.`,
       table(['Loom', ['Days', 'ran'], ['RPM', 'picks/min'], ['Eff', '%'], ['Eff. RPM', 'RPM × eff'], ['CFM', 'ft³/min running'], ['Air', 'ft³/1,000 picks'], ['Main max', 'kgf/cm²'], ['Warp rate', '/100k picks']],
-        rows.map((r) => [el('span', {}, el('button', {type: 'button', class: 'lk', 'data-loom': String(r.loom), text: String(r.loom), onclick: () => openTrends({kind: 'loom', loom: r.loom}, st.mode)}), el('div', {class: 'note', text: r.R[0].type || ''})),
+        rows.map((r) => [el('span', {}, el('button', {type: 'button', class: 'lk', 'data-loom': String(r.loom), text: String(r.loom), onclick: (e) => openTrends({kind: 'loom', loom: r.loom}, st.mode, lsListCtx({hg: s.hg, w: s.w}, e.currentTarget))}), el('div', {class: 'note', text: r.R[0].type || ''})),
           r.days, f0(r.A.rpm), f1(r.A.eff), f0(r.A.erpm), f1(r.A.cfm), f1(r.A.apk), f2(Math.max(...r.R.map((x) => x.main_max || 0)) || null), f2(r.A.warpRate)]), [1, 2, 3, 4, 5, 6, 7, 8]));
   }
   return {title: `${subjName(s)} · all trends`, sub,
-    body: [el('div', {class: 'toolbar', style: 'margin:0'}, trSearch(s, true, (ns) => { STACK[STACK.length - 1] = () => trendsView(ns, st); drawPanel(); })),
+    body: [s.kind === 'loom' ? loomStep({loom: s.loom, date: D.latest, ctx, metric: null, where: 'panel', go: (l, dir) => loomStepGo(() => trendsView({kind: 'loom', loom: l}, st, ctx), dir),
+      pick: (ns) => loomStepGo(() => trendsView(ns, st))}) : null,
+      el('div', {class: 'toolbar', style: 'margin:0'}, trSearch(s, true, (ns) => { STACK[STACK.length - 1] = () => trendsView(ns, st); drawPanel(); })),
       el('div', {class: 'toolbar', style: 'margin:0'}, per, mseg, s.kind === 'hg' ? benchTag(b) : null,
         s.kind === 'loom' ? el('button', {class: 'link', type: 'button', text: `Loom ${s.loom} on ${dfmt(D.latest)} ›`, onclick: () => openLoom(s.loom, D.latest)}) : el('button', {class: 'link', type: 'button', text: `Looms on ${dfmt(D.latest)} ›`, onclick: () => openHg(s.hg, s.w, D.latest)}), trWk(s, 'erpm', st.mode)),
       el('p', {class: 'note', style: 'margin:0', text: notes.join(' ')}),
