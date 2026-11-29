@@ -305,7 +305,7 @@ function briefNone(day) {
 // design 2026-11-29_data-issues-design.md, sections 2, 3 and 5). Owner only, as the tab (0021: every table is the owner's to
 // read). The Brief · Data issues switch and its count; the sweep's top line; filters by source and by who acts; the eight
 // sections V1–V8 as folding cards, each issue a folded row that opens into its card (Problem with the evidence strip, Suggested
-// solution, Potential impact, Open ›). Read only: the solution box, Generate prompt and the state buttons come in push 3.
+// solution, Potential impact, Open ›). Push 3 adds the solution box, the Known buttons and Generate prompt (below).
 // The figures come from app/issues_calc.js (isView, isStrip, isCorrections); an impact is an estimate and feeds no figure.
 const DI_NONE = () => ({rows: null, notes: [], sweeps: [], err: '', at: 0});
 let ISSUES = DI_NONE();
@@ -332,7 +332,7 @@ async function issuesLoad() {
     const [open, res, notes, sweeps] = await Promise.all([
       diAll('data_issues', (q) => q.select(DI_COLS).neq('state', 'resolved').order('key')),
       diAll('data_issues', (q) => q.select(DI_COLS).eq('state', 'resolved').gte('resolved_at', since).order('key')),
-      diAll('data_issue_notes', (q) => q.select('id, issue_key, kind, known_kind, body, created_at').order('id')),
+      diAll('data_issue_notes', (q) => q.select('id, issue_key, kind, known_kind, body, batch, issue_keys, created_at').order('id')),
       sbRows('data_issue_sweeps', (q) => q.select('at, ok, message, checks, counts, levels_missing, sources').order('at', {ascending: false}).limit(5))]);
     ISSUES = {rows: open.concat(res).map(diRow), notes: notes.map((n) => Object.assign({}, n, {reason: n.body})), sweeps: sweeps.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))), err: '', at: Date.now()};
   } catch (e) { ISSUES = {rows: null, notes: [], sweeps: [], err: sbErr(e), at: Date.now()}; }
@@ -444,7 +444,7 @@ function diCard(r) {
         imp.about ? el('span', {class: 'note', text: ` ${imp.about[0].toUpperCase() + imp.about.slice(1)}.`}) : null, imp.why ? el('span', {class: 'note', text: ` ${imp.why}.`}) : null)
         : el('p', {text: `Size not known: ${imp.why || 'no way to size it from the data'}.`}),
       el('p', {class: 'note', text: 'An estimate for ranking and for your decision; it never feeds a tile, a brief or a notification.'})),
-    el('div', {class: 'dictl'}, diOpenLink(r)));
+    el('div', {class: 'dictl'}, diOpenLink(r)), diControls(r));
 }
 // A section's table: each issue a folded row (state mark, problem, days, impact, who acts, source, first seen); the row opens its card
 function diTable(rows, sec) {
@@ -493,6 +493,7 @@ function pageIssues(day) {
     ...sel('di-who', 'Who acts', DIF.who, has('who').map((v) => [v, IS_WHO[v] || v]), (v) => { DIF.who = v; }),
     DIF.src || DIF.who ? el('span', {class: 'note', text: `Showing ${V.total} of ${all.total} issues.`}) : null,
     DIF.src || DIF.who ? el('button', {type: 'button', class: 'link', text: 'Clear the filters', onclick: () => { DIF.src = ''; DIF.who = ''; render(); }}) : null));
+  out.append(diGenBar(all, 'top'));   // Round D3 push 3: "n solutions ready · Generate prompt" (at the bottom on a phone)
   for (const [id, name] of IS_SECTIONS) {
     if (id === 'V8') {
       if (!V.v8.length) continue;
@@ -513,8 +514,164 @@ function pageIssues(day) {
     const rows = V.sec[id];
     const note = rows.length ? `${rows.length} issue${rows.length === 1 ? '' : 's'}${id === 'V4' && rows.some((r) => r.still) ? ` · ${rows.filter((r) => r.still).length} still found` : ''}` : 'none';
     const empty = DIF.src || DIF.who ? 'None with these filters. Next: Clear the filters to see every issue.' : DI_EMPTY[id];
-    out.append(card(name, note, rows.length ? diTable(rows, id) : el('p', {class: 'note', text: empty})));
+    out.append(card(name, note, rows.length ? diTable(rows, id) : el('p', {class: 'note', text: empty}), id === 'V4' ? diKept() : null));
   }
+  out.append(diGenBar(all, 'bottom'));
   out.append(el('p', {class: 'note', text: 'Tap an issue to open it. Within a section the largest impact comes first, then "size not known"; Likely wrong (●) before Worth a look (◐); the other marks: … a solution given, ! still found after its prompt, ↺ covered by a correction, ○ Known, ✓ resolved. The count on the Data issues button is the open issues that touch this day (the first two sections) and any fix still found 3 days after its prompt.'}));
   return out;
+}
+
+// ================================================================ Round D3 push 3: the solution box, Known and Generate prompt (Divyam,
+// 29 Nov 2026; design 2026-11-29_data-issues-design.md, sections 5 and 6). Owner only: every note goes through data_issue_note()
+// (0021: the owner only, one row added, never changed), so a solution typed on the phone is there on the laptop. Nothing here
+// changes the plant's data: a solution is put into effect by a Claude session from the generated prompt, and the next Daily run
+// marks what it fixed. The prompt comes from issues_calc.js (isPrompt), built by code, no model call.
+const DIDRAFT = new Map();     // the box's text per issue, while the page is open
+const DIKNOWN = new Map();     // the Known form per issue {kind, reason}, while the page is open
+const DIUNTICK = new Set();    // issues unticked for the next prompt, while the page is open
+const DIMSG = new Map();       // the last save's result per issue (or 'gen')
+let DIBUSY = false;
+const DI_KNOWN_KINDS = [['not_error', 'Known: not an error (the entry is right; the rule was too tight)'], ['cannot_fix', 'Known: wrong, cannot be fixed (the data doubt stays)'],
+  ['always', 'Known for this entry always (switch the check off for this entry)']];
+// One note, then the list read again; the result is said under the controls
+async function diNote(key, args, okText) {
+  if (DIBUSY) return;
+  DIBUSY = true; DIMSG.set(key, {cls: 'meta', text: 'Saving…'}); render();
+  try {
+    const c = await sbClient();
+    const {error} = await c.rpc('data_issue_note', Object.assign({p_key: null, p_kind: null, p_body: null, p_known_kind: null, p_batch: null, p_keys: null}, args));
+    if (error) throw sbFail(error);
+    await issuesLoad();
+    DIMSG.set(key, {cls: 'note ok', text: okText});
+    return true;
+  } catch (e) { DIMSG.set(key, {cls: 'err', text: saveFail(e, 'save it', 'the button')}); return false; }
+  finally { DIBUSY = false; render(); }
+}
+const diMsg = (key) => { const m = DIMSG.get(key); return m ? el('p', {class: m.cls, role: 'status', text: m.text}) : null; };
+// The Known form: the kind and a one-line reason
+function diKnownForm(r) {
+  const f = DIKNOWN.get(r.key) || {kind: 'not_error', reason: ''};
+  const kind = el('select', {'aria-label': 'Which kind of Known'}, ...DI_KNOWN_KINDS.map(([v, t]) => el('option', {value: v, text: t, selected: f.kind === v ? true : null})));
+  kind.addEventListener('change', () => { f.kind = kind.value; DIKNOWN.set(r.key, f); });
+  const why = el('input', {type: 'text', maxlength: String(IS_REASON_MAX), value: f.reason, placeholder: 'Why, in one line', 'aria-label': 'Why it is Known, in one line'});
+  why.addEventListener('input', () => { f.reason = why.value; DIKNOWN.set(r.key, f); });
+  const go = el('button', {type: 'button', class: 'ghost', text: 'Mark Known', disabled: DIBUSY ? true : null, onclick: () => {
+    const t = why.value.trim(); f.reason = why.value; DIKNOWN.set(r.key, f);
+    if (!t) { DIMSG.set(r.key, {cls: 'err', text: 'Known needs a one-line reason. Next: type why, then Mark Known.'}); render(); return; }
+    const a = f.kind === 'always' ? {p_key: r.key, p_kind: 'known_always', p_body: t} : {p_key: r.key, p_kind: 'known', p_body: t, p_known_kind: f.kind};
+    diNote(r.key, a, f.kind === 'always' ? 'Saved: the check is switched off for this entry; it is listed under Known. Next: nothing more to do.' : 'Saved: marked Known; it is listed under Known. Next: nothing more to do.').then((ok) => { if (ok) DIKNOWN.delete(r.key); });
+  }});
+  return el('div', {class: 'diknown'}, el('label', {class: 'note', text: 'Or mark it Known, so the sweep does not raise it again. Next: pick the kind, type why, then Mark Known.'}), el('div', {class: 'dirowf'}, kind), el('div', {class: 'dirowf'}, why, go));
+}
+// The controls under an issue's card, by its section
+function diControls(r) {
+  const box = el('div', {class: 'disol'}, el('h4', {text: 'Your solution'}));
+  const n = r.notes || {};
+  if (r.sec === 'V7' || r.sec === 'V5') return null;   // resolved, or covered by a correction: nothing to type
+  if (r.sec === 'V6') {
+    const off = r.kgroup === 'off';
+    box.append(el('p', {class: 'note', text: off ? 'The check is off for this entry. Next: switch it back on if the entry should be checked again.' : 'Marked Known. Next: undo it if it should be open again.'}),
+      el('div', {class: 'dirowf'}, el('button', {type: 'button', class: 'ghost', text: off ? 'Switch the check back on' : 'Undo Known', disabled: DIBUSY ? true : null,
+        onclick: () => diNote(r.key, off ? {p_key: r.key, p_kind: 'reopen', p_body: 'Check switched back on'} : {p_key: r.key, p_kind: 'undo', p_body: 'Known undone'}, off ? 'Saved: the check is on again for this entry. Next: the next Daily run checks it again.' : 'Saved: Known undone; it is open again. Next: type a solution, or leave it open.')})),
+      diMsg(r.key));
+    return box;
+  }
+  // what he has given so far (V4), each with its time
+  const given = (n.sols || []).filter((x) => !r.reopened_at || Date.parse(x.at) > Date.parse(r.reopened_at));
+  if (r.sec === 'V4' && given.length) box.append(el('ul', {class: 'bralso'}, ...given.map((x) => el('li', {}, el('span', {class: 'note', text: `${diWhen(x.at)}: `}), `“${x.body}”`))));
+  if (r.sec === 'V4' && (r.unsent || []).length) {
+    const tick = el('input', {type: 'checkbox', id: 'ditk-' + r.key.replace(/[^A-Za-z0-9]+/g, '-'), checked: DIUNTICK.has(r.key) ? null : true});
+    tick.addEventListener('change', () => { if (tick.checked) DIUNTICK.delete(r.key); else DIUNTICK.add(r.key); render(); });
+    box.append(el('p', {class: 'dirowf'}, tick, el('label', {for: tick.id, text: 'In the next prompt'})));
+  }
+  // the box and its quick picks
+  const ta = el('textarea', {rows: '3', maxlength: String(IS_SOL_MAX), 'aria-label': 'Your solution for this issue', placeholder: r.sec === 'V4' ? 'Add to or replace the solution above' : 'Type the solution, or pick one below'});
+  ta.value = DIDRAFT.get(r.key) || '';
+  const left = el('span', {class: 'note', text: `${ta.value.length} of ${IS_SOL_MAX}`});
+  ta.addEventListener('input', () => { DIDRAFT.set(r.key, ta.value); left.textContent = `${ta.value.length} of ${IS_SOL_MAX}`; });
+  const picks = el('div', {class: 'dipicks', role: 'group', 'aria-label': 'Quick picks'}, ...IS_PICKS.map((p) => el('button', {type: 'button', class: 'chip', text: isPickText(p, r), onclick: () => {
+    if (p.known) { DIKNOWN.set(r.key, Object.assign({kind: 'not_error', reason: ''}, DIKNOWN.get(r.key), {reason: (DIKNOWN.get(r.key) || {}).reason || 'Leave as is'}));
+      DIMSG.set(r.key, {cls: 'note', text: 'Leave as is: the Known form below is filled in. Next: check its kind and reason, then Mark Known.'}); render(); return; }
+    DIDRAFT.set(r.key, isPickText(p, r)); render();
+  }})));
+  const save = el('button', {type: 'button', class: 'primary', text: 'Save solution', disabled: DIBUSY ? true : null, onclick: () => {
+    const t = (DIDRAFT.get(r.key) || '').trim();
+    if (!t) { DIMSG.set(r.key, {cls: 'err', text: 'The box is empty. Next: type the solution or pick one, then Save solution.'}); render(); return; }
+    if (/___|\(…\)|\(date\)/.test(t)) { DIMSG.set(r.key, {cls: 'err', text: 'The box still has a blank (___, (…) or (date)). Next: fill it in, then Save solution.'}); render(); return; }
+    diNote(r.key, {p_key: r.key, p_kind: 'solution', p_body: t}, 'Saved: it waits under Solution given, waiting for the fix. Next: Generate prompt.').then((ok) => { if (ok) DIDRAFT.delete(r.key); });
+  }});
+  box.append(picks, ta, el('div', {class: 'dirowf'}, save, left,
+    r.sec === 'V4' ? el('button', {type: 'button', class: 'ghost', text: given.length > 1 ? 'Withdraw the solutions' : 'Withdraw the solution', disabled: DIBUSY ? true : null,
+      onclick: () => diNote(r.key, {p_key: r.key, p_kind: 'undo', p_body: 'Solution withdrawn'}, 'Saved: withdrawn; the issue is open again. Next: type another solution, or leave it open.')}) : null),
+    diMsg(r.key), diKnownForm(r));
+  return box;
+}
+// The bar: "n solutions ready · Generate prompt" (top of the view; on a phone it sticks to the bottom)
+function diGenBar(V, where) {
+  const ready = (V.ready || []), on = ready.filter((k) => !DIUNTICK.has(k));
+  if (!ready.length) return document.createDocumentFragment();   // nothing ready: no bar
+  return el('div', {class: 'digen ' + where, role: 'region', 'aria-label': 'Generate prompt'},
+    el('span', {text: `${on.length} solution${on.length === 1 ? '' : 's'} ready${ready.length > on.length ? ` (${ready.length - on.length} unticked)` : ''}`}),
+    el('button', {type: 'button', class: 'primary', text: 'Generate prompt', disabled: on.length && !DIBUSY ? null : true, onclick: () => diGenerate(on)}),
+    diMsg('gen'));
+}
+// Generate: the prompt(s) for the ticked issues, kept as batches (one note each), then shown with Copy
+async function diGenerate(keys) {
+  if (DIBUSY || !keys.length) return;
+  const day = new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});
+  const P = isPrompt(ISSUES.rows || [], ISSUES.notes, keys, {day, seq: isPromptSeq(ISSUES.notes, day), fig: diFig});
+  if (!P.length) { DIMSG.set('gen', {cls: 'err', text: 'No ticked issue has a solution to send. Next: type a solution on an issue, then Generate prompt.'}); render(); return; }
+  DIBUSY = true; let err = ''; const kept = [];
+  try {
+    const c = await sbClient();
+    for (const p of P) { const {error} = await c.rpc('data_issue_note', {p_key: null, p_kind: 'prompt', p_body: null, p_known_kind: null, p_batch: p.batch, p_keys: p.keys}); if (error) throw sbFail(error); kept.push(p); }
+  } catch (e) { err = saveFail(e, 'keep the prompt', 'Generate prompt'); }
+  try { await issuesLoad(); } catch (e) { /* issuesLoad keeps its own error for the view */ }
+  DIBUSY = false;
+  // only the prompts that were kept are shown: one that was not kept is not marked as sent, so it stays ready
+  if (err) DIMSG.set('gen', {cls: 'err', text: kept.length ? `${kept.map((p) => p.batch).join(' and ')} kept; the rest not: ${err}` : err});
+  else DIMSG.delete('gen');
+  DIUNTICK.clear(); render();
+  if (kept.length) diSheet(kept, err && kept.length < P.length ? `Only ${kept.length} of ${P.length} prompts were kept; the rest stay ready on the view. Next: press Generate prompt again for them.` : '');
+}
+// The kept prompts, under Solution given, waiting for the fix: each can be copied again
+function diKept() {
+  const B = isBatches(ISSUES.notes).slice(0, 8);
+  if (!B.length) return null;
+  return el('div', {class: 'dikept'}, el('h4', {class: 'dih', text: 'Prompts generated'}),
+    el('ul', {class: 'bralso'}, ...B.map((b) => el('li', {}, el('b', {text: b.batch}), el('span', {class: 'note', text: ` · ${diWhen(b.at)} · ${b.keys.length} issue${b.keys.length === 1 ? '' : 's'} `}),
+      el('button', {type: 'button', class: 'link', text: 'Copy again', onclick: () => {
+        const P = isPrompt(ISSUES.rows || [], ISSUES.notes, b.keys, {batch: b.batch, upTo: b.id, fig: diFig});
+        const gone = b.keys.filter((k) => !(ISSUES.rows || []).some((r) => r.key === k)).length;
+        if (!P.length) { DIMSG.set('kept', {cls: 'note', text: `Nothing to copy for ${b.batch}: its issues are no longer listed (resolved over ${IS_RESOLVED_DAYS} days ago). Next: nothing more to do.`}); render(); return; }
+        DIMSG.delete('kept');
+        diSheet(P, gone ? `${gone} of its issues ${gone === 1 ? 'is' : 'are'} no longer listed (resolved over ${IS_RESOLVED_DAYS} days ago), so ${gone === 1 ? 'it is' : 'they are'} left out. Next: copy the rest.` : '', true);
+      }}))), diMsg('kept')));
+}
+// The sheet: each prompt with Copy (no model call; paste it into a new chat in the CFM analysis project)
+let DISHEET = null;
+function diSheet(P, err, info) {
+  if (!DISHEET) { DISHEET = el('dialog', {class: 'wks diprompt', 'aria-labelledby': 'dip-t'}); document.body.append(DISHEET); }
+  const close = el('button', {type: 'button', class: 'ghost', text: 'Close', onclick: () => DISHEET.close()});
+  DISHEET.replaceChildren(el('div', {class: 'wkhead'}, el('h2', {id: 'dip-t', text: P.length > 1 ? `${P.length} prompts` : P.length ? `Prompt ${P[0].batch}` : 'Prompt'}), close),
+    el('div', {class: 'wke'},
+      err ? el('p', {class: info ? 'note' : 'err', text: err}) : null,
+      el('p', {class: 'note', text: 'It approves nothing in advance: the session asks before each write, and the next Daily run marks what was fixed. It is kept under Solution given, waiting for the fix, with Copy again. Next: tap Copy and paste it into a new chat in the CFM analysis project.'}),
+      ...P.map((p) => {
+        const ta = el('textarea', {readonly: true, rows: '14', class: 'diptext', 'aria-label': `Prompt ${p.batch}`}); ta.value = p.text;
+        const said = el('span', {class: 'note', role: 'status'});
+        const copy = el('button', {type: 'button', class: 'primary', text: P.length > 1 ? `Copy ${p.batch}` : 'Copy', onclick: () => {
+          const done = () => { said.textContent = 'Copied.'; };
+          const fall = () => { ta.focus(); ta.select(); let okc = false; try { okc = document.execCommand('copy'); } catch (e) { okc = false; } said.textContent = okc ? 'Copied.' : 'Could not copy. Next: the text is selected; copy it with your device\'s Copy.'; };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(p.text).then(done, fall); else fall();
+        }});
+        return el('div', {class: 'dipone'}, P.length > 1 ? el('h4', {text: `${p.batch}: ${p.keys.length} issue${p.keys.length === 1 ? '' : 's'} (${p.routes.join(', ')})`}) : null, ta, el('div', {class: 'dirowf'}, copy, said));
+      })));
+  if (!DISHEET.open) DISHEET.showModal();
+}
+// The search (nav.js): the view's sections are places on the Daily Brief tab; picking one switches to Data issues first
+const DI_SEARCH = () => typeof fxIsOwner === 'function' && fxIsOwner() ? IS_SECTIONS.filter(([id]) => id !== 'V8').map(([, name]) => name) : [];
+function diSearchView(name) {
+  const want = IS_SECTIONS.some(([, n]) => n === name) ? 'issues' : 'brief';   // Also noted and Not covered are on the brief
+  if (BRVIEW !== want) { BRVIEW = want; if (TAB === 'brief') render(); }
 }

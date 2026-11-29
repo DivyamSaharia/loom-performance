@@ -317,7 +317,8 @@ const NAV_MONEY = /realis|profit|sale value/i;
 const NAV_STATIC = {
   // Round D1: a finding's title changes every day, so it is not a place; the two lists only when the day has a brief showing them
   brief: [() => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn && ((r.brief || {}).also || []).length ? 'Also noted' : null; },
-    () => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn ? 'Not covered in this brief' : null; }],
+    () => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn ? 'Not covered in this brief' : null; },
+    () => typeof DI_SEARCH === 'function' ? DI_SEARCH() : null],   // Round D3 push 3: the Data issues view's sections (they open the view)
   realisation: ['Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'Per folded pick: sale value to profit', 'By width'],
   data: ['Last 30 days', 'Files per day', 'Backup age', () => canEdit() ? 'Reload data' : null, 'Days', 'Files', 'Other alerts', 'Settings in use'],
   links: ['Head-group links'], masters: ['Fabrics', 'Yarns', 'Switches', 'History'], approvals: [],
@@ -353,7 +354,7 @@ function navIndex0() {
   for (const t of navTabs()) {
     items.push({id: 't:' + t, k: 'Tab', label: TITLES[t], sub: navTabSub(t)});
     let names = [], notes = [];
-    if (NAV_STATIC[t]) names = NAV_STATIC[t].map((x) => typeof x === 'function' ? x() : x).filter(Boolean);
+    if (NAV_STATIC[t]) names = NAV_STATIC[t].map((x) => typeof x === 'function' ? x() : x).flat().filter(Boolean);
     else {
       try {
         TAB = t; const sec = PAGES[t](); if (typeof wkScan === 'function') wkScan(sec, t, null, true);
@@ -398,6 +399,7 @@ function navNote(text) {
 }
 // Go to a card: open its tab, wait for the card (Realisation draws after loading), open it if folded and scroll to it.
 function navGoCard(t, name) {
+  if (t === 'brief' && typeof diSearchView === 'function') diSearchView(name);   // Round D3 push 3: a Data issues section opens the view
   if (TAB !== t) { NAV_QUIET = true; try { setTab(t); } finally { NAV_QUIET = false; } }
   if (TAB !== t) return;
   const until = Date.now() + 8000;
