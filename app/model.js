@@ -28,10 +28,10 @@ const cfmOf = (apk, w, hg, rpm) => ok(apk) && ok(rpm) && rpm > 0 ? apk * pf(w, h
 
 // ---------------------------------------------------------------- Effective RPM
 // Effective RPM = RPM × efficiency ÷ 100 = machine picks per minute of run + stop time. Benchmark: 90th percentile of the
-// head group's loom-days (like RPM); best: the highest loom-day; target: 93% of the target RPM (no separate entry).
-const ERPM_TGT = 0.93;
+// head group's loom-days (like RPM); best: the highest loom-day; target: erpm_target_pct (93%) of the target RPM (no separate entry).
+const erpmTgt = () => LIM('erpm_target_pct') / 100;   // Round E1 (audit H1): Settings erpm_target_pct
 const erpmOf = (x) => x && ok(x.rpm) && ok(x.eff) ? x.rpm * x.eff / 100 : null;
-const tgtE = (w, hg) => { const t = tgt(w, hg); return t && ok(t.rpm) ? t.rpm * ERPM_TGT : null; };
+const tgtE = (w, hg) => { const t = tgt(w, hg); return t && ok(t.rpm) ? t.rpm * erpmTgt() : null; };
 // Data from before the pipeline computed it: derive it on each loom-day, and the benchmark from the loom-days kept on the page.
 function addErpm(data) {
   if (!data || data._erpm) return; data._erpm = true;
@@ -88,7 +88,7 @@ function betterRecs(w, hg, m) {
     && (hi ? x[m] >= R.value - 1e-9 : x[m] <= R.value + 1e-9)).sort((a, c) => hi ? c[m] - a[m] : a[m] - c[m]);
   return {list: L, n: L.length, full: false, local: true};
 }
-const latestRecs = (minRun = 60) => (D.loomdays || []).filter((x) => x.date === D.latest && x.run >= minRun && inW(x.width));
+const latestRecs = (minRun = MIN_RUN()) => (D.loomdays || []).filter((x) => x.date === D.latest && x.run >= minRun && inW(x.width));
 const priorDates = () => (D.complete_days || []).filter((d) => d < D.latest).slice(-7);
 
 function card(title, note, ...body) {
@@ -410,7 +410,7 @@ function mcellOne(now, bm, tg, fmt, higherBetter, tolBm, tolTg, ref, mode) {
   // Round C3 (audit #43): a small bar of the gap as a % of the reference (full at 25%, the heat grid's top band): red when the
   // cell misses it, green on the better side, grey within the tolerance
   const gp = ok(g) && rv ? 100 * g / Math.abs(rv) : null, better = ok(g) && (higherBetter ? g > tol(rv) : g < -tol(rv));
-  const gb = typeof gapBar === 'function' && ok(gp) ? gapBar(gp, HEAT_BANDS[HEAT_BANDS.length - 1], {w: 48, tone: miss ? 'bad' : better ? 'good' : null}) : null;
+  const gb = typeof gapBar === 'function' && ok(gp) ? gapBar(gp, heatBands()[heatBands().length - 1], {w: 48, tone: miss ? 'bad' : better ? 'good' : null}) : null;
   if (gb) gb.append(Object.assign(svgEl('title'), {textContent: `${gp >= 0 ? '+' : '−'}${Math.abs(gp).toFixed(1)}% of the ${({bm: 'benchmark', best: 'best', tgt: 'target'})[mode]}`}));
   return el('div', {class: 'mv'}, el('div', {class: 'v'}, fmt(now), mk), el('div', {class: 'ref'}, r, ok(g) ? ` · ${g >= 0 ? '+' : '−'}${fmt(Math.abs(g))}` : ''), gb);
 }
@@ -438,7 +438,7 @@ function effCell(now) {
     el('div', {class: 'ref'}, el('span', {class: bad ? 'miss' : null, text: `line ${f0(EFF_BAD())}`})));
 }
 const tolAir = (r) => r * (S().tol_air_pct || 5) / 100;
-const tolP = () => PRESS_TOL;
+const tolP = () => LIM('pressure_tol_kgf');
 // ---- This week vs last week on a period bar (Round D, Divyam 17 Nov 2026). c: a wkMean / wkBy result (calc.js);
 // o: {what (the figure's name), fmt (number only), unit, dunit (the change's unit, if not unit), basis (named when the figure sits on a basis switch)}.
 // "This week" = the 7 days to the day shown, "last week" = the 7 before (D1); a week with missing days shows "5 of 7 days"

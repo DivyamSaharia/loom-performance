@@ -77,10 +77,10 @@ function fxCorrectionsCard(cors) {
   // Round B2 (Q4): corrections are worked on Actual only, as the hourly notification, whatever the switch at the top says;
   // on Plant file the card says so, since this tab's profit then differs from it by the POWER correction
   const onPf = typeof BASIS !== 'undefined' && BASIS === 'plant' && typeof cHasFix === 'function' && cHasFix();
-  const title = 'Corrections', what = 'Days already announced in the hourly notification whose realisation or profit (loom cost basis) later moved by ₹500 or more, As sold, as in the notification.'
+  const title = 'Corrections', what = 'Days already announced in the hourly notification whose realisation or profit (loom cost basis) later moved by ' + fxCorMin() + ' or more, As sold, as in the notification.'
     + (onPf ? ' Worked on Actual, as the notification. With Plant file chosen, this tab\'s profit uses POWER as the plant entered it, so it differs from these figures by the POWER correction.' : '');
   if (!cors) return card(title, what, el('p', {class: 'err', text: `Could not load the corrections${FXCOR_ERR ? ` (${FXCOR_ERR})` : ''}. Press the Refresh icon (the round arrow) to try again; if it keeps failing, the daily run's notification still carries every correction.`}));
-  if (!cors.length) return card(title, what, el('p', {class: 'note', text: 'No corrections yet. Nothing to do: a day shows here, and in the hourly notification, if its figures move by ₹500 or more after it was announced (the last 31 days are checked every hour the daily run runs, 10:40 to 16:40 IST).'}));
+  if (!cors.length) return card(title, what, el('p', {class: 'note', text: 'No corrections yet. Nothing to do: a day shows here, and in the hourly notification, if its figures move by ' + fxCorMin() + ' or more after it was announced (the last 31 days are checked every hour the daily run runs, 10:40 to 16:40 IST).'}));
   const seen = fxCorSeen(), arrow = (o, n, k) => `${fxMoney(o[k])} → ${fxMoney(n[k])}`;
   const arrowCell = (o, n, k) => el('span', {style: 'white-space:normal'}, el('span', {style: 'white-space:nowrap', text: `${fxMoney(o[k])} →`}), ' ', el('span', {style: 'white-space:nowrap', text: fxMoney(n[k])}));   // 18 Nov 2026: breaks after the arrow on a laptop
   const chg = (o, n, k) => ok(o[k]) && ok(n[k]) ? (n[k] - o[k] >= 0 ? '+' : '') + fxMoney(n[k] - o[k]) : '—';
@@ -749,11 +749,11 @@ function fxRows(P, allW, chip) {
   return out;
 }   // follows the app's width switch (12 Nov 2026)
 // Lost picks per loom-day in the period, the Actions tab's way, from the loom records kept on the page: looms that ran
-// at least 60 min, against the current benchmark and target of their head group (past days follow current head groups).
+// at least min_run_min (60) minutes, against the current benchmark and target of their head group (past days follow current head groups).
 function fxLostInput(P) {
   const out = [];
   for (const x of D.loomdays || []) {
-    if (x.date < P.from || x.date > P.to || !(x.run >= 60)) continue;
+    if (x.date < P.from || x.date > P.to || !(x.run >= MIN_RUN())) continue;
     const b = x.hg !== 'Unassigned' ? bench(x.width, x.hg) || {} : {}, t = x.hg !== 'Unassigned' ? tgt(x.width, x.hg) || {} : {};
     const lp = fcLostPicks(x, {effLine: EFF_BAD(), rpmBm: ok(b.rpm) ? b.rpm : null, rpmTg: ok(t.rpm) ? t.rpm : null, tolPct: S().tol_rpm_pct || 3});
     if (!(lp.picks > 0)) continue;
@@ -1067,7 +1067,7 @@ function fxWkTiles(DT, MT, dayRows, L) {
   wkPut('K6L', r.profit_lc != null && !r.lc_norun && L && L.per != null && r.lc ? {loom: r.loom, real: r.real, lcost: r.lcost, bcharge: r.bcharge, other: L.other, n: L.n, per: L.per, share, picks: r.picks, lpicks: lp,
     nocomp: L.nocomp, comp: L.comp, air: L.air, lair, cpart: r.lc.comp, pick: L.pick, P: L.pp > 0 ? L.pick / L.pp : 0, pp: L.pp, ppart: r.lc.pick} : null);
 }
-// Realisation target per loom-day (12 Nov 2026): no typed target; the production at the target effective RPM (93% of the
+// Realisation target per loom-day (12 Nov 2026): no typed target; the production at the target effective RPM (erpm_target_pct (93%) of the
 // target RPM) × each loom-day's own realisation per pick (fcRealAtErpm), averaged over the priced loom-days of the rows.
 // rows: analysis rows of one head group and width. null when no target RPM is set or nothing is priced.
 let FXMIN = null;
@@ -1299,7 +1299,7 @@ function fxHgCells(P0, w, hg, mode) {
 }
 // Quality, Current vs reference (13 Nov 2026): total loom realisation = looms ran × the head group's realisation per loom-day.
 // Unpriced looms are not guessed: with fewer priced, the cell shows the priced looms' total and says how many.
-// Round A8: over a period, looms = the period's loom-days that ran (60 min or more) and the total is loom-days × ₹ per loom-day.
+// Round A8: over a period, looms = the period's loom-days that ran (min_run_min, 60 minutes, or more) and the total is loom-days × ₹ per loom-day.
 function fxHgTotalCell(P0, w, hg, looms) {
   if (!fxOn()) return null;
   if (!fxAll()) return el('td', {class: 'num'}, el('span', {class: 'note', text: '…'}));
@@ -1682,9 +1682,9 @@ function fxHeatFold(P0, w, hg, mode) {
   if (!r || !ok(r.pp) || r.noref) return {none: `no ${name}`, tip: `${head}\n${cur}\n${Nm}: none (no ${name} effective RPM to compare with)\n${refNext}${lo}`};
   const G = gapPct(g.pp, r.pp, false);
   if (!G) return {none: 'no figure', tip: `${head}\n${cur}\n${Nm}: ${pn(r.pp, 2)} paise\nNext: see Coverage on the Realisation tab.${lo}`};
-  const txt = `${Math.abs(G.p) < 0.05 ? '±' : G.p > 0 ? '+' : '−'}${Math.abs(G.p).toFixed(1)}%`;
+  const txt = `${gapNone(G.p) ? '±' : G.p > 0 ? '+' : '−'}${Math.abs(G.p).toFixed(1)}%`;
   if (typeof wkPut === 'function' && !WKD.C5) wkPut('C5', {hg: `${hg}, ${w} cm`, now: g.pp, ref: r.pp, name, cost: g.cost, A: g.A, rcost: r.cost, rA: r.A});   // Round A4: the first head group with both
-  return {text: txt, v: G.p, level: heatLevel(G.p), tone: Math.abs(G.p) < 0.05 ? 'none' : G.worse ? 'bad' : 'good',
+  return {text: txt, v: G.p, level: heatLevel(G.p), tone: gapNone(G.p) ? 'none' : G.worse ? 'bad' : 'good',
     tip: `${head}\n${cur}\n${Nm} (each loom at its ${name} effective RPM, the loom cost held): ${pn(r.pp, 2)} paise (${txt})${lo}\nClick to open the head group.`,
     onClick: () => openHg(hg, w, date)};
 }
@@ -1703,9 +1703,9 @@ function fxHeatFoldPer(P, w, hg, mode, head) {
   const lo = (g.noair ? `\n${g.noair} loom-day${g.noair === 1 ? '' : 's'} left out: no CFM reading (its compressor part is not known). Next: ${tcNext()}.` : '') + outT(g.out);
   const cur = `Current: ${pn(g.pp, 2)} paise over ${g.days.length} day${g.days.length === 1 ? '' : 's'} (each day at that day's own quality folding %)`;
   if (!g.ref || !ok(g.ref.pp)) return {none: `no ${name}`, tip: `${head}\n${cur}\n${Nm}: none (no ${name} effective RPM to compare with)\n${mode === 'tg' ? 'Next: set its target RPM on Targets.' : `Next: the ${name} comes with more loom-days of this head group; meanwhile use another reference above the grid.`}${lo}`};
-  const G = gapPct(g.pp, g.ref.pp, false), txt = `${Math.abs(G.p) < 0.05 ? '±' : G.p > 0 ? '+' : '−'}${Math.abs(G.p).toFixed(1)}%`;
+  const G = gapPct(g.pp, g.ref.pp, false), txt = `${gapNone(G.p) ? '±' : G.p > 0 ? '+' : '−'}${Math.abs(G.p).toFixed(1)}%`;
   if (typeof wkPut === 'function' && !WKD.C5) wkPut('C5', {hg: `${hg}, ${w} cm`, now: g.pp, ref: g.ref.pp, name, cost: g.cost, A: g.A, rcost: g.ref.cost, rA: g.ref.A});
-  return {text: txt, v: G.p, level: heatLevel(G.p), tone: Math.abs(G.p) < 0.05 ? 'none' : G.worse ? 'bad' : 'good',
+  return {text: txt, v: G.p, level: heatLevel(G.p), tone: gapNone(G.p) ? 'none' : G.worse ? 'bad' : 'good',
     tip: `${head}\n${cur}\n${Nm} (each loom at its ${name} effective RPM, the loom cost held, day by day): ${pn(g.ref.pp, 2)} paise (${txt})${lo}\nClick to open the head group.`,
     onClick: () => openHg(hg, w, P.to)};
 }
@@ -1965,7 +1965,7 @@ function fxErpmHgCell(R) {   // R: [{x, gain}] of one head group on the day
 // Effective RPM tab (12 Nov 2026): realisation against production. Each loom's realisation at an effective RPM = that
 // effective RPM × the loom's run + stop minutes × its panna factor ÷ 39.37 × that loom-day's realisation per pick
 // (fcRealAtErpm), so now, benchmark, best and target are worked the same way. There is no typed realisation target: the
-// target is the production at the target effective RPM (93% of the target RPM) × the per-pick realisation (Divyam).
+// target is the production at the target effective RPM (erpm_target_pct (93%) of the target RPM) × the per-pick realisation (Divyam).
 function fxErpmReal(recs) {
   const A = fxAll(); if (!A) return null;
   const out = [];
@@ -2022,7 +2022,7 @@ function fxErpmRealCard(recs) {
       gapId: hg ? 'real-hg' : 'real-loom', refName: 'target (the benchmark where none is set)', unit: 'rupees', legend: chartLegend('realisation', '−n after the value = rupees short of the target (the benchmark where no target is set)')})
       : el('div', {class: 'empty', text: 'No loom with a head group is priced on this day: see Coverage on the Realisation tab.'}),
     !hg && rows.length > 25 ? el('button', {class: 'link', type: 'button', text: FXER_ALL ? 'Show the first 25' : `Show all ${rows.length} looms`, onclick: () => { FXER_ALL = !FXER_ALL; render(); }}) : null,
-    el('p', {class: 'note', text: `Each figure is production × realisation per pick: the effective RPM (now, benchmark, best, or target = ${f0(ERPM_TGT * 100)}% of the target RPM) × the loom's run + stop minutes on the day × its panna factor, on the costing basis, × that loom-day's realisation per pick (As sold, the Realisation tab). There is no separate realisation target. ${hg ? 'Head-group-wise is the average per priced loom-day. ' : ''}${noTg ? `${noTg} ${hg ? 'head group' : 'loom'}${noTg === 1 ? ' has' : 's have'} no target RPM, so ${noTg === 1 ? 'it is' : 'they are'} sorted on the benchmark. ` : ''}${gaps ? `${gaps} loom${gaps === 1 ? ' is' : 's are'} not priced and left out.` : ''}`}));
+    el('p', {class: 'note', text: `Each figure is production × realisation per pick: the effective RPM (now, benchmark, best, or target = ${f0(erpmTgt() * 100)}% of the target RPM) × the loom's run + stop minutes on the day × its panna factor, on the costing basis, × that loom-day's realisation per pick (As sold, the Realisation tab). There is no separate realisation target. ${hg ? 'Head-group-wise is the average per priced loom-day. ' : ''}${noTg ? `${noTg} ${hg ? 'head group' : 'loom'}${noTg === 1 ? ' has' : 's have'} no target RPM, so ${noTg === 1 ? 'it is' : 'they are'} sorted on the benchmark. ` : ''}${gaps ? `${gaps} loom${gaps === 1 ? ' is' : 's are'} not priced and left out.` : ''}`}));
 }
 function fxMixNote(date) {
   if (!fxOn()) return null;
@@ -2191,7 +2191,7 @@ function fxTargetsCard() {
   return card('Realisation targets', `owner only · ₹ per loom per day, As sold · "now" is ${monthName(latest)} to date · the target is worked out from the target RPM`,
     table(['Head group', ['Now', '₹ realisation per loom per day'], ['Target', '₹ per loom per day at target'], ['Now vs target', '₹'], ['Looms now', dfmt(latest)], ['Target looms', 'product mix']], rows, [1, 2, 3, 4]),
     el('div', {class: 'toolbar', style: 'margin-top:10px'}, save, msg, el('span', {class: 'note', text: mixNote})),
-    el('p', {class: 'note', text: 'Realisation per loom per day = the month\'s realisation (sale value at prevailing rate less standard yarn cost) ÷ the priced loom-days it came from. There is no typed realisation target: the target is the production at the target effective RPM (93% of the target RPM set above) over each loom-day\'s run + stop minutes × that loom-day\'s realisation per pick, averaged over the month\'s priced loom-days; set a target RPM to get one. The target product mix is how many looms of each width you want on each head group; "Looms now" is the latest day. Saved to the fabric masters\' settings (only you can read them), not to the Config Sheet.'}));
+    el('p', {class: 'note', text: 'Realisation per loom per day = the month\'s realisation (sale value at prevailing rate less standard yarn cost) ÷ the priced loom-days it came from. There is no typed realisation target: the target is the production at the target effective RPM (' + f0(erpmTgt() * 100) + '% of the target RPM set above) over each loom-day\'s run + stop minutes × that loom-day\'s realisation per pick, averaged over the month\'s priced loom-days; set a target RPM to get one. The target product mix is how many looms of each width you want on each head group; "Looms now" is the latest day. Saved to the fabric masters\' settings (only you can read them), not to the Config Sheet.'}));
 }
 // Loom panel (R2): one realisation line per loom-day in the day detail (the day shown and the two before it).
 function fxLoomLines(loom, days, recs) {

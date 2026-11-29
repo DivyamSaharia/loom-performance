@@ -118,7 +118,7 @@ function bmDetail(w, hg, m, kind, opts = {}) {
   const tie = R.hi && Math.abs(R.hi[m] - R.lo[m]) < 1e-9;
   out.push(el('div', {class: 'lead'}, `${asCfm ? 'Air per 1,000 picks (shown as CFM on the page)' : M.label} benchmark `, el('b', {text: `${M.fmt(R.value)} ${M.unit}`}),
     ` · ${pctTxt} of ${R.of} counted loom-days${R.local ? ' kept on this page' : ''} · `, benchTag(b)));
-  if (m === 'erpm') out.push(el('p', {class: 'scopenote', text: `Effective RPM = RPM × efficiency ÷ 100, the picks a loom makes per minute of run plus stop time. Target effective RPM = ${f0(ERPM_TGT * 100)}% of the target RPM.`}));
+  if (m === 'erpm') out.push(el('p', {class: 'scopenote', text: `Effective RPM = RPM × efficiency ÷ 100, the picks a loom makes per minute of run plus stop time. Target effective RPM = ${f0(erpmTgt() * 100)}% of the target RPM.`}));
   out.push(cfmNote(R.value, 'benchmark'));
   const pair = [[R.lo, R.lo_w], [R.hi, R.hi_w]].filter((p) => p[0]);
   out.push(el('div', {}, el('h3', {text: R.hi && !tie ? 'The two loom-days either side of the benchmark' : 'The loom-day at the benchmark'}),
@@ -163,11 +163,11 @@ function benchSummary(w, hg, A, nowLabel, opts = {}) {
   const nowCell = (v, fmt, bad, hi) => el('span', {style: bad ? 'color:var(--bad);font-weight:700' : null, text: fmt(v) + (bad ? (hi ? ' ▼' : ' ▲') : '')});
   const rows = [
     ['RPM', 'picks/min', A && nowCell(A.rpm, f0, worse(A.rpm, b.rpm, true, tolRpm(b.rpm || 0)), true), btn(b.rpm, 'rpm', f0), btn(bestVal(w, hg, 'rpm'), 'rpm', f0, {kind: 'best'}), f0(t.rpm), gw('rpm')],
-    ['Effective RPM', `RPM × eff · target ${f0(ERPM_TGT * 100)}% of target RPM`, A && nowCell(A.erpm, f0, worse(A.erpm, b.erpm, true, tolRpm(b.erpm || 0)), true), btn(b.erpm, 'erpm', f0), btn(bestVal(w, hg, 'erpm'), 'erpm', f0, {kind: 'best'}), f0(tgtE(w, hg)), gw('erpm')],
+    ['Effective RPM', `RPM × eff · target ${f0(erpmTgt() * 100)}% of target RPM`, A && nowCell(A.erpm, f0, worse(A.erpm, b.erpm, true, tolRpm(b.erpm || 0)), true), btn(b.erpm, 'erpm', f0), btn(bestVal(w, hg, 'erpm'), 'erpm', f0, {kind: 'best'}), f0(tgtE(w, hg)), gw('erpm')],
     ['CFM', 'ft³/min running, at this RPM', A && nowCell(A.cfm, f1, worse(A.cfm, cfmOf(b.apk, w, hg, rpm), false, tolAir(cfmOf(b.apk, w, hg, rpm) || 0))),
       ok(rpm) ? btn(cfmOf(b.apk, w, hg, rpm), 'apk', f1, {view: 'cfm', rpm}) : '—', ok(rpm) ? btn(cfmOf(bestVal(w, hg, 'apk'), w, hg, rpm), 'apk', f1, {kind: 'best', view: 'cfm', rpm}) : '—', f1(t.cfm), gw('cfm')],
     ['Air', 'ft³/1,000 picks' + (pf(w, hg) === 2 ? ', double panna' : ''), A && nowCell(A.apk, f1, worse(A.apk, b.apk, false, tolAir(b.apk || 0))), btn(b.apk, 'apk', f1), btn(bestVal(w, hg, 'apk'), 'apk', f1, {kind: 'best'}), '—', gw('apk')],
-    ['Main pressure', 'kgf/cm², day max', A && nowCell(A.main_max, f2, worse(A.main_max, b[pk], false, PRESS_TOL)), btn(b[pk], pk, f2), btn(bestVal(w, hg, pk), pk, f2, {kind: 'best'}), 'the best', G ? '—' : null],   // Round A2: the pressure target is the best
+    ['Main pressure', 'kgf/cm², day max', A && nowCell(A.main_max, f2, worse(A.main_max, b[pk], false, LIM('pressure_tol_kgf'))), btn(b[pk], pk, f2), btn(bestVal(w, hg, pk), pk, f2, {kind: 'best'}), 'the best', G ? '—' : null],   // Round A2: the pressure target is the best
     ['Efficiency', '%', A && nowCell(A.eff, f1, A.eff < EFF_BAD(), true), `line ${f0(EFF_BAD())}`, '—', '—', gw('eff')],
     ['Warp breaks', 'per 100k picks', A && f2(A.warpRate), btn(b.warp_med, 'warp_rate', f2), '—', '—', G ? '—' : null]];
   const t2 = el('table');
@@ -256,14 +256,14 @@ function openHg(hg, w, date) {
 }
 function hgView(hg, w, date) {
   const L = (D.loomdays || []).filter((x) => x.date === date && String(x.width) === w && x.hg === hg && x.run > 0);
-  const L60 = L.filter((x) => x.run >= 60);
+  const L60 = L.filter((x) => x.run >= MIN_RUN());
   const A = agg(L60);
   const other = (D.benchmarks || []).filter((b) => b.hg === hg && String(b.width) !== w).map((b) => String(b.width));
   return {title: hg, sub: `${w} cm · ${dfmt(date)}`, body: [
     el('div', {class: 'toolbar', style: 'margin:0'}, benchTag(bench(w, hg)),
       other.map((ow) => el('button', {class: 'ghost', type: 'button', text: `Same quality on ${ow} cm`, onclick: () => openHg(hg, ow, date)})),
       el('button', {class: 'link', type: 'button', text: 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); setTab('benchmarks'); }})),
-    card('Benchmark, best and target', `Day figures from looms that ran at least 60 min on ${dfmt(date)}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date})),
+    card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date})),
     typeof fxHgFoldBlock === 'function' ? fxHgFoldBlock(hg, w, date) : null,   // Round A8 (scope item 2): owner only
     card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, 'Each loom against the head group benchmark, best and target',
       L.length ? loomTable(L, {range: true}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),

@@ -23,10 +23,37 @@ function bvSeg(id, redraw) {
     BVIEW[id] = v; try { localStorage.setItem('w2-bar-view', JSON.stringify(BVIEW)); } catch (e) {} (redraw || render)(); }});
   return el('div', {class: 'seg', role: 'group', 'aria-label': 'Bars by', 'data-bv': id}, b('loom', 'Loom-wise'), b('hg', 'Head-group-wise'));
 }
-// thresholds set in this page (the rest come from the Config Sheet's Settings tab)
-const PRESS_TOL = 0.1;      // kgf/cm² over benchmark or target before a loom is listed
-const OFF_LONG = 240;       // minutes powered down in the day
-const LOW_EFF_DAYS = 3, LOW_EFF_WINDOW = 5;
+// Round E1 (audit H1, Divyam 29 Nov 2026: "move all"): every limit lives in the Config Sheet's Settings tab, one copy each.
+// LIM_DEF is only the fallback for data made before a run carried the key (pipeline/limits.py LIMITS holds the same values;
+// tests/test_round_e1.py keeps the two equal). LIM(k) = the Settings tab's value (the loom data's settings; the money limits
+// from the owner-only cost checks, limSetOwn), else the built-in value. limMissing() lists the keys that fell back.
+const LIM_DEF = {erpm_target_pct: 93, pressure_tol_kgf: 0.1, min_run_min: 60, off_long_min: 240, off_ignore_min: 10, low_eff_days: 3, low_eff_window: 5,
+  gap_bands_pct: [2, 5, 10, 25], gap_none_pct: 0.05, month_days: 30, er_window_days: 30, er_min_days: 10, er_r2_min: 0.7, er_outlier_sd: 3,
+  fold_own_min_days: 7, correction_min_rs: 500, backup_late_h: 26, cut_piece_rs: 60, tpm_extra_rs_kg: 50, shift_min_one: 650, shift_min_both: 1300,
+  wow_rpm_ratio: 0.98, wow_eff_pts: 3, wow_apk_ratio: 1.03, sc_tol_rs: 0.5, sc_tol_picks: 10, sc_tol_paise: 0.001,
+  cost_fixed_lines: ['BANK INSTTALMENT', 'STAFF', 'SECURITY', 'COMPRESSOR MAINT.', 'OTHER CASE', 'PINNIG', 'FOOD+TEA', 'MAHARAJ', 'REED', 'FOOL']};
+const LIM_OWNER = ['correction_min_rs', 'tpm_extra_rs_kg', 'sc_tol_rs'];   // money: never in the loom data every role reads
+let LIM_OWN = {}, LIM_OWN_MISS = null;
+const limSetOwn = (o, miss) => { LIM_OWN = o && typeof o === 'object' ? o : {}; LIM_OWN_MISS = Array.isArray(miss) ? miss : null; };
+const limGood = (k, v) => { const d = LIM_DEF[k];
+  if (!Array.isArray(d)) return typeof v === 'number' && isFinite(v) && v >= 0;
+  if (!Array.isArray(v)) return false;
+  return typeof d[0] === 'number' ? v.length === d.length && v.every((x, i) => typeof x === 'number' && isFinite(x) && x > 0 && (!i || x > v[i - 1]))
+    : v.length > 0 && v.every((x) => typeof x === 'string' && x.trim() !== ''); };
+function LIM(k) {
+  const st = (typeof D !== 'undefined' && D && D.settings) || {}, v = LIM_OWNER.includes(k) ? LIM_OWN[k] : st[k];
+  return limGood(k, v) ? v : LIM_DEF[k];
+}
+// The keys this view fell back on: the daily run's own list (settings_missing) when the data has one, else every key the
+// data does not carry; the money keys only for the owner (from the cost checks).
+function limMissing(owner) {
+  const st = (typeof D !== 'undefined' && D && D.settings) || {}, sm = typeof D !== 'undefined' && D && Array.isArray(D.settings_missing) ? D.settings_missing : null;
+  const loom = Object.keys(LIM_DEF).filter((k) => !LIM_OWNER.includes(k) && (sm ? sm.includes(k) : !limGood(k, st[k])));
+  const own = !owner ? [] : LIM_OWN_MISS ? LIM_OWNER.filter((k) => LIM_OWN_MISS.includes(k)) : LIM_OWNER.filter((k) => !limGood(k, LIM_OWN[k]));
+  return loom.concat(own);
+}
+const MIN_RUN = () => LIM('min_run_min');
+const fxCorMin = () => '₹' + LIM('correction_min_rs').toLocaleString('en-IN');   // Corrections: a move of this much or more (owner only)   // a loom-day counts on the loom screens from this many minutes run (audit Q11: kept as is)
 const KGF = 0.980665, PATM = 1.01325;
 
 const $ = (s, r = document) => r.querySelector(s);

@@ -19,7 +19,7 @@ const TM = {
   apk: {label: 'Air per 1,000 picks', unit: 'ft³ / 1,000 picks', fmt: f1, hi: false, tol: (r) => tolAir(r)},
   main_max: {label: 'Main pressure', unit: 'kgf/cm², day max', fmt: f2, hi: false, tol: () => tolP()},
   warp: {label: 'Warp breaks', unit: 'per 100k picks', fmt: f2, hi: false},
-  looms: {label: 'Looms running', unit: 'looms, ≥ 60 min', fmt: f0, hi: true},
+  looms: {label: 'Looms running', get unit() { return `looms, ≥ ${MIN_RUN()} min`; }, fmt: f0, hi: true},
   hours: {label: 'Hours', unit: 'run · stopped · powered down', fmt: f1, hi: true},
   // 12 Nov 2026 (owner, analysis on): loom realisation, As sold
   real_ld: {label: 'Loom realisation, per loom', unit: '₹ per loom per day', fmt: (v) => rsShort(v), hi: true, tol: () => 0},
@@ -121,12 +121,12 @@ function trSlots(s, dates) {
   if (s.kind === 'loom') {
     const by = loomRecs(s.loom);
     const U = new Map((D.util || []).filter((u) => u.loom === s.loom).map((u) => [u.date, u]));
-    slots = dates.map((d) => { const R = by.get(d) || [], r = mainRec(R); return {d, w, recs: R, r, A: r, hg: r ? r.hg : null, short: !!r && r.run < 60, util: U.get(d), beam: r ? r.beam : null}; });
+    slots = dates.map((d) => { const R = by.get(d) || [], r = mainRec(R); return {d, w, recs: R, r, A: r, hg: r ? r.hg : null, short: !!r && r.run < MIN_RUN(), util: U.get(d), beam: r ? r.beam : null}; });
   } else {
     const set = new Set(dates);
     const by = new Map(dates.map((d) => [d, []]));
     for (const x of D.loomdays || []) if (set.has(x.date) && String(x.width) === w && x.hg === s.hg && x.run > 0) by.get(x.date).push(x);
-    slots = dates.map((d) => { const L = by.get(d), L60 = L.filter((x) => x.run >= 60); return {d, w, recs: L, L60, A: agg(L60), hg: s.hg, looms: new Set(L60.map((x) => x.loom)).size}; });
+    slots = dates.map((d) => { const L = by.get(d), L60 = L.filter((x) => x.run >= MIN_RUN()); return {d, w, recs: L, L60, A: agg(L60), hg: s.hg, looms: new Set(L60.map((x) => x.loom)).size}; });
   }
   // a loom's empty days take the head group of the day before (or after) them for their reference lines
   let last = null; for (const sl of slots) { if (sl.hg) last = sl.hg; sl.rhg = sl.hg || last; }
@@ -173,8 +173,8 @@ function trSeries(s, m, mode, dates) {
   }
   const beams = [];
   if (s.kind === 'loom') { let pb = null; pts.forEach((p, i) => { if (!p.beam) return; if (pb && p.beam !== pb) beams.push({i, from: pb, to: p.beam}); pb = p.beam; }); }
-  // period figure: summed totals of the counted loom-days (≥ 60 min), not an average of the points
-  const counted = s.kind === 'loom' ? pts.filter((p) => p.r && !p.short).flatMap((p) => p.recs.filter((r) => r.run >= 60)) : pts.flatMap((p) => p.L60 || []);
+  // period figure: summed totals of the counted loom-days (≥ min_run_min (60) minutes), not an average of the points
+  const counted = s.kind === 'loom' ? pts.filter((p) => p.r && !p.short).flatMap((p) => p.recs.filter((r) => r.run >= MIN_RUN())) : pts.flatMap((p) => p.L60 || []);
   const PA = agg(counted);
   let per = null;
   if (m === 'looms') { const vs = pts.map((p) => p.v).filter(ok); per = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null; }
@@ -199,12 +199,12 @@ function trWidth(where) {
 let TRHIDE = new Set();
 try { const h = JSON.parse(localStorage.getItem('w2-trend-hide') || '[]'); if (Array.isArray(h)) TRHIDE = new Set(h); } catch (e) {}
 const TRREF = {bm: ['Benchmark', 'var(--muted)', true], best: ['Best', 'var(--good)', true], tg: ['Target', 'var(--ink)', false], line: ['Line', 'var(--warn)', true], med: ['Median', 'var(--muted)', true], avg: ['Period average', 'var(--series)', true]};
-// Round C2a (Divyam, 28 Nov 2026, audit #29): the card's own period figure (T.per: the pooled loom-days of 60 minutes or more;
+// Round C2a (Divyam, 28 Nov 2026, audit #29): the card's own period figure (T.per: the pooled loom-days of min_run_min (60) minutes or more;
 // looms and hours the mean of the days) drawn as a dotted line, thinner than the reference lines. None for main pressure (its
 // period figure is the highest of the day maxima) or under 2 days with a figure. n of m: the days counted of the days shown.
 function trAvg(T) {
   if (!T || T.m === 'main_max' || !ok(T.per)) return null;
-  // looms, hours and the realisation metrics average every day with a figure; the pooled loom metrics only the days counted (≥ 60 min)
+  // looms, hours and the realisation metrics average every day with a figure; the pooled loom metrics only the days counted (≥ min_run_min (60) minutes)
   const all = T.m === 'looms' || T.m === 'hours' || (typeof REAL_M !== 'undefined' && REAL_M.has(T.m));
   const n = T.pts.filter((p) => ok(p.v) && (all || !p.short)).length;
   return n >= 2 ? {v: T.per, n, m: T.pts.length} : null;
@@ -385,7 +385,7 @@ function detail(T, i) {
   if (T.s.kind === 'hg') out.push(el('span', {text: `${p.looms} loom${p.looms === 1 ? '' : 's'}`}));
   if (T.s.kind === 'loom') {
     if (p.hg) out.push(el('span', {text: p.hg}));
-    if (p.short) out.push(el('span', {class: 'note', text: 'ran under 60 min: not counted in the period figure'}));
+    if (p.short) out.push(el('span', {class: 'note', text: `ran under ${MIN_RUN()} min: not counted in the period figure`}));
     const other = (p.recs || []).filter((r) => r !== p.r);
     if (other.length) out.push(el('span', {class: 'note', text: 'also ran ' + other.map((r) => `${r.hg} for ${f1(r.run / 60)} h`).join(', ')}));
     if (!p.r && p.util && p.util.off) out.push(el('span', {class: 'note', text: `powered down ${f1(p.util.off / 60)} h`}));
@@ -623,10 +623,10 @@ function trendsView(s, st) {
     const R = (D.loomdays || []).filter((x) => x.loom === s.loom && ds.has(x.date)).sort((a, c) => c.date.localeCompare(a.date) || c.run - a.run);
     recs = card(`Loom-days in this period · ${R.length}`, 'The records behind the charts', R.length ? runTable(R, mc.width, null, {hgCol: true, noLoom: true}) : el('div', {class: 'empty', text: 'None.'}));
   } else {
-    const L = (D.loomdays || []).filter((x) => ds.has(x.date) && String(x.width) === String(s.w) && x.hg === s.hg && x.run >= 60);
+    const L = (D.loomdays || []).filter((x) => ds.has(x.date) && String(x.width) === String(s.w) && x.hg === s.hg && x.run >= MIN_RUN());
     const by = new Map(); for (const x of L) { if (!by.has(x.loom)) by.set(x.loom, []); by.get(x.loom).push(x); }
     const rows = [...by.entries()].map(([loom, R]) => ({loom, R, A: agg(R), days: new Set(R.map((x) => x.date)).size})).filter((r) => r.A).sort((a, c) => c.A.cfm - a.A.cfm);
-    recs = card(`Looms on ${s.hg} in this period · ${rows.length}`, 'Period figures per loom (loom-days of 60 min or more). Open a loom for its own trends.',
+    recs = card(`Looms on ${s.hg} in this period · ${rows.length}`, `Period figures per loom (loom-days of ${MIN_RUN()} min or more). Open a loom for its own trends.`,
       table(['Loom', ['Days', 'ran'], ['RPM', 'picks/min'], ['Eff', '%'], ['Eff. RPM', 'RPM × eff'], ['CFM', 'ft³/min running'], ['Air', 'ft³/1,000 picks'], ['Main max', 'kgf/cm²'], ['Warp rate', '/100k picks']],
         rows.map((r) => [el('span', {}, el('button', {type: 'button', class: 'lk', 'data-loom': String(r.loom), text: String(r.loom), onclick: () => openTrends({kind: 'loom', loom: r.loom}, st.mode)}), el('div', {class: 'note', text: r.R[0].type || ''})),
           r.days, f0(r.A.rpm), f1(r.A.eff), f0(r.A.erpm), f1(r.A.cfm), f1(r.A.apk), f2(Math.max(...r.R.map((x) => x.main_max || 0)) || null), f2(r.A.warpRate)]), [1, 2, 3, 4, 5, 6, 7, 8]));

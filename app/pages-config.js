@@ -5,7 +5,7 @@
 function pageTargets() {
   const s = el('section', {class: 'page', id: 'targets'});
   s.append(el('div', {}, el('h2', {text: `Targets, ${wLabel()}`}),
-    el('p', {class: 'lead', text: `Set any or all of target CFM and RPM for a head group on each width. Leave a box empty for no target. Main pressure has no target box: for pressure the target is the head group's best main pressure, which every tab uses. The effective RPM target is ${f0(ERPM_TGT * 100)}% of the target RPM, so it needs no box of its own. Every page compares against these alongside the benchmark and best; they apply as soon as you save. 280 cm head groups count double panna (picks ×2, air per 1,000 picks halved) unless you switch them to single panna here; that applies straight away too.`})));
+    el('p', {class: 'lead', text: `Set any or all of target CFM and RPM for a head group on each width. Leave a box empty for no target. Main pressure has no target box: for pressure the target is the head group's best main pressure, which every tab uses. The effective RPM target is ${f0(erpmTgt() * 100)}% of the target RPM, so it needs no box of its own. Every page compares against these alongside the benchmark and best; they apply as soon as you save. 280 cm head groups count double panna (picks ×2, air per 1,000 picks halved) unless you switch them to single panna here; that applies straight away too.`})));
   const ks = new Map();
   for (const b of D.benchmarks || []) if (inW(b.width)) ks.set(key(b.width, b.hg), {w: b.width, hg: b.hg});
   for (const x of D.loomdays || []) if (inW(x.width) && x.hg !== 'Unassigned') ks.set(key(x.width, x.hg), {w: x.width, hg: x.hg});
@@ -56,7 +56,7 @@ function pageTargets() {
     const cB = A ? cfmOf(b.apk, w, hg, A.rpm) : null;
     return [el('span', {}, hgLink(hg, w, D.latest), el('div', {class: 'note', text: w + ' cm'})),
       inp('cfm', '0.1', A && A.cfm, cB, A ? cfmOf(bestVal(w, hg, 'apk'), w, hg, A.rpm) : null, f1, {m: 'apk', view: 'cfm', rpm: A && A.rpm}),
-      inp('rpm', '1', A && A.rpm, b.rpm, bestVal(w, hg, 'rpm'), f0, {m: 'rpm'}, ok(t.rpm) ? el('div', {}, `effective RPM target ${f0(t.rpm * ERPM_TGT)} (${f0(ERPM_TGT * 100)}%)`) : null),
+      inp('rpm', '1', A && A.rpm, b.rpm, bestVal(w, hg, 'rpm'), f0, {m: 'rpm'}, ok(t.rpm) ? el('div', {}, `effective RPM target ${f0(t.rpm * erpmTgt())} (${f0(erpmTgt() * 100)}%)`) : null),
       // Round A2 (Divyam, 24 Nov 2026): no pressure target box: for pressure the target is the head group's best (a saved
       // pressure target stays in the database; Save keeps it as it is, num('main') reads it back)
       ...(W === '190' ? [] : [String(w) === '280' ? pannaSwitch(w, hg) : el('span', {class: 'note', text: 'single panna'})]), el('div', {}, btn, msg)];
@@ -110,10 +110,38 @@ function pageData() {
   s.append(card('Settings in use', 'Edit these in the Settings tab of the W2 Loom Performance Config sheet',
     table(['Setting', 'Value'], [
       ['Bad efficiency', `below ${f0(EFF_BAD())}%, any quality`], ['Benchmark percentile, RPM', st.benchmark_pct_high + 'th'], ['Benchmark percentile, air and pressure', st.benchmark_pct_low + 'th'],
-      ['Loom-day counts toward benchmark from', st.benchmark_min_run_min + ' min run'], ['RPM tolerance', st.tol_rpm_pct + '%'],       ['Air and CFM tolerance', st.tol_air_pct + '%'], ['Pressure tolerance (this page)', PRESS_TOL + ' kgf/cm²'], ['Set point margin over the floor', ok(st.setpoint_margin_kgf) ? st.setpoint_margin_kgf + ' kgf/cm²' : 'not set (setpoint_margin_kgf)'],
-      ['Long power-down (this page)', OFF_LONG / 60 + ' h'], ['Consistently low efficiency', `below ${f0(EFF_BAD())}% on ${LOW_EFF_DAYS} of last ${LOW_EFF_WINDOW} running days`]])));
+      ['Loom-day counts toward benchmark from', st.benchmark_min_run_min + ' min run'], ['RPM tolerance', st.tol_rpm_pct + '%'],       ['Air and CFM tolerance', st.tol_air_pct + '%'], ['Pressure tolerance', LIM('pressure_tol_kgf') + ' kgf/cm²'], ['Set point margin over the floor', ok(st.setpoint_margin_kgf) ? st.setpoint_margin_kgf + ' kgf/cm²' : 'not set (setpoint_margin_kgf)'],
+      ['Long power-down', LIM('off_long_min') / 60 + ' h'], ['Consistently low efficiency', `below ${f0(EFF_BAD())}% on ${LIM('low_eff_days')} of last ${LIM('low_eff_window')} running days`]]),
+    limTable()));
   s.append(el('p', {class: 'note', text: `Data generated ${D.generated_at} IST. Head groups, machine master and thresholds are edited in the W2 Loom Performance Config sheet; targets on the Targets tab.`}));
   return s;
+}
+
+// ---------------------------------------------------------------- Round E1 (audit H1, Divyam 29 Nov 2026): every limit in use
+// One row per limit of the Config sheet's Settings tab (core.js LIM_DEF; pipeline/limits.py): its key, what it does and the
+// value in force. A limit missing from the tab (or not readable) says so, with the built-in value it falls back to and its
+// next step, never silently. The money limits (LIM_OWNER) only for the owner; never for the plant view.
+const LIM_WHAT = {erpm_target_pct: ['Target effective RPM', '% of the target RPM'], pressure_tol_kgf: ['Pressure tolerance', 'kgf/cm²'],
+  min_run_min: ['A loom-day counts from', 'minutes run'], off_long_min: ['Long power-down', 'minutes'], off_ignore_min: ['Powered down counts as 0 under', 'minutes'],
+  low_eff_days: ['Consistently low efficiency: days low', 'days'], low_eff_window: ['Consistently low efficiency: window', 'running days'],
+  gap_bands_pct: ['Gap to the reference: colour steps', '%'], gap_none_pct: ['Gap to the reference: no colour under', '%'], month_days: ['A month', 'days'],
+  er_window_days: ['Energy rate: window', 'days'], er_min_days: ['Energy rate: days a fit needs', 'days'], er_r2_min: ['Energy rate: how closely the days sit on the fitted line (R², at least)', ''],
+  er_outlier_sd: ['kWh against the fit: outlier at', 'robust standard deviations'], fold_own_min_days: ['Own folding %: used from', 'days in the month'],
+  correction_min_rs: ['Corrections: a move of', '₹ or more'], backup_late_h: ['Backup late after', 'hours'], cut_piece_rs: ['Cut piece rate', '₹ a metre'],
+  tpm_extra_rs_kg: ['TPM yarn with no extra entered: base rate +', '₹ a kg'], shift_min_one: ['Shift file guard, one shift', 'minutes, median run + stop'],
+  shift_min_both: ['Shift file guard, two shifts', 'minutes, median run + stop'], wow_rpm_ratio: ['Week on week alert: RPM below last week ×', ''],
+  wow_eff_pts: ['Week on week alert: efficiency down by', 'points'], wow_apk_ratio: ['Week on week alert: air above last week ×', ''],
+  sc_tol_rs: ['Sheet checks: rupees agree within', '₹'], sc_tol_picks: ['Sheet checks: picks agree within', 'picks'], sc_tol_paise: ['Sheet checks: paise per pick agree within', 'paise'],
+  cost_fixed_lines: ['Costing: lines fixed per day', 'expense lines']};
+function limTable() {
+  const own = typeof fxIsOwner === 'function' && fxIsOwner() && !isPlant(), miss = new Set(limMissing(own));
+  const keys = Object.keys(LIM_DEF).filter((k) => own || !LIM_OWNER.includes(k));
+  const val = (k) => { const v = LIM(k); return Array.isArray(v) ? v.join(', ') : String(v); };
+  return el('div', {},
+    el('h4', {class: 'trh', text: 'Limits (one row each in the Settings tab)'}),
+    miss.size ? el('p', {class: 'err', text: `${miss.size} limit${miss.size === 1 ? ' is' : 's are'} not in the Settings tab (or not readable), so the built-in value is used: ${[...miss].map((k) => `${(LIM_WHAT[k] || [k])[0]} (${k})`).join(', ')}. Next: ${canEdit() ? 'add a row for each, key in column A and the value in column B' : 'tell the owner'}.`}) : null,
+    table([['Limit', 'its key in the Settings tab'], 'Value', 'Status'], keys.map((k) => [el('span', {}, (LIM_WHAT[k] || [k])[0], el('div', {class: 'note'}, el('code', {text: k}))), `${val(k)}${(LIM_WHAT[k] || [])[1] ? ' ' + LIM_WHAT[k][1] : ''}`,
+      miss.has(k) ? el('span', {class: 'pill bad', text: 'missing: built-in used'}) : el('span', {class: 'pill good', text: 'from the sheet'})])));
 }
 
 // ---------------------------------------------------------------- Round A9 (Divyam, 26 Nov 2026): loom readings vs the costing file
@@ -245,18 +273,18 @@ function ovrCard() {
     body.replaceChildren(
       tr.length ? table(['Loom', 'From', 'Quality', 'Panel style texts', 'State', 'Loom-days moved', 'Set by'], tr, [5]) : el('p', {class: 'note', text: 'No override.'}),
       err ? el('p', {class: 'note', text: `The database list could not be read (${err}); showing the overrides the data was last worked with. Press Refresh (the round-arrow icon).`}) : null,
-      add, el('p', {class: 'note', text: 'Rows are never changed or deleted: a wrong row is put right by adding the right one for the same day. Past days are worked again by the next daily run; announced realisation days that move by ₹500 or more come up as corrections on Realisation.'}));
+      add, el('p', {class: 'note', text: 'Rows are never changed or deleted: a wrong row is put right by adding the right one for the same day. Past days are worked again by the next daily run; announced realisation days that move by ' + fxCorMin() + ' or more come up as corrections on Realisation.'}));
   })();
   return c;
 }
 
 // Backup age (17 Nov 2026, 0016 job_status): when the nightly database backup last succeeded. Red after 26 hours, so a backup
 // that stopped running gets noticed. A gap (never stamped, or not readable) says so; it is never shown as fine.
-const BACKUP_LATE_H = 26;
+const BACKUP_LATE_H = () => LIM('backup_late_h');   // Round E1 (audit H1): Settings backup_late_h
 function backupAge(okAt, now) {
   if (!okAt) return null;
   const h = (now - new Date(okAt).getTime()) / 3600e3;
-  return isFinite(h) ? {h, late: h > BACKUP_LATE_H} : null;
+  return isFinite(h) ? {h, late: h > BACKUP_LATE_H()} : null;
 }
 function backupCard() {
   const body = el('div', {class: 'meta', text: 'Checking…'});
@@ -365,7 +393,7 @@ function pageBench() {
       el('span', {class: 'lg'}, el('span', {class: 'qdot', style: 'background:var(--info)'}), 'single loom'), el('span', {class: 'lg'}, el('span', {class: 'qdot', style: 'background:var(--warn)'}), 'provisional')),
     typeof fxBenchListNote === 'function' ? fxBenchListNote() : null);
   const [w, hg] = BQ.split('|'); const b = bench(w, hg);
-  const day = agg((D.loomdays || []).filter((x) => x.date === D.latest && String(x.width) === w && x.hg === hg && x.run >= 60));
+  const day = agg((D.loomdays || []).filter((x) => x.date === D.latest && String(x.width) === w && x.hg === hg && x.run >= MIN_RUN()));
   const met = el('div', {class: 'chips', role: 'group', 'aria-label': 'Metric'}, BMET_LIST.map(([k, l]) => el('button', {type: 'button', class: 'chip', 'aria-pressed': BMET === k ? 'true' : 'false', text: l, onclick: () => { BMET = k; render(); }})));
   const view = BMET === 'apk' ? {view: 'cfm', rpm: day && day.rpm} : {};
   const R = b.runs && b.runs[BMET];

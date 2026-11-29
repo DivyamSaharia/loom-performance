@@ -12,11 +12,47 @@ function gapPct(now, ref, hi) {
   return {p, worse: Math.abs(p) < 1e-9 ? false : hi ? p < 0 : p > 0};
 }
 // Round C1 (Divyam, 28 Nov 2026, audit #5): the colour strength of a gap, 0 to 1, in five fixed bands of the gap's size (under
-// 2%, 2–5%, 5–10%, 10–25%, 25% or more), so a colour means the same from day to day and period to period.
-const HEAT_BANDS = [2, 5, 10, 25], HEAT_LV = [0.1, 0.3, 0.55, 0.8, 1];
-const HEAT_BAND_TXT = ['under 2%', '2–5%', '5–10%', '10–25%', '25% or more'];
-const heatBand = (p) => { if (!ok(p)) return null; const a = Math.abs(p); let i = 0; while (i < HEAT_BANDS.length && a >= HEAT_BANDS[i]) i++; return i; };
+// 2%, 2–5%, 5–10%, 10–25%, 25% or more), so a colour means the same from day to day and period to period. Round E1 (audit
+// H1): the four steps are the Settings tab's gap_bands_pct (four rising numbers; LIM falls back to 2, 5, 10, 25 otherwise).
+const heatBands = () => LIM('gap_bands_pct');
+const HEAT_LV = [0.1, 0.3, 0.55, 0.8, 1];
+const heatPc = (x) => (Math.round(x * 100) / 100).toLocaleString('en-IN') + '%';
+const heatBandTxt = () => { const b = heatBands(); return [`under ${heatPc(b[0])}`, `${b[0]}–${heatPc(b[1])}`, `${b[1]}–${heatPc(b[2])}`, `${b[2]}–${heatPc(b[3])}`, `${heatPc(b[3])} or more`]; };
+const heatBand = (p) => { if (!ok(p)) return null; const B = heatBands(), a = Math.abs(p); let i = 0; while (i < B.length && a >= B[i]) i++; return i; };
 const heatLevel = (p) => !ok(p) ? 0 : HEAT_LV[heatBand(p)];
+// Round E1 (audit H1): a gap smaller than the Settings tab's gap_none_pct either side (0.05%) has no colour and reads ±
+const gapNone = (p) => Math.abs(p) < LIM('gap_none_pct');
+
+// ---- Round E1 (audit U3, Divyam 29 Nov 2026): Consistently low efficiency, graded. The efficiency line stays (Settings
+// eff_bad_below, 90%); each listed loom goes in a band by the average efficiency of its last running days (the window):
+// 85% to the line, 80–85%, 70–80%, below 70% (a loom whose average is at or above the line sits in the top band, named).
+// Within a band, and so over the list, lowest average first (worst first); a tie by loom number.
+const LOW_EFF_BANDS = [85, 80, 70];
+const lowEffShort = (i, line) => { const [a, b, c] = LOW_EFF_BANDS, L = ok(line) ? line : 90; return [L > a ? `${a}–${f0(L)}%` : `${a}% or more`, `${b}–${a}%`, `${c}–${b}%`, `below ${c}%`][i]; };
+function lowEffBand(avg, line) {
+  if (!ok(avg)) return null;
+  const [a, b, c] = LOW_EFF_BANDS, i = avg >= a ? 0 : avg >= b ? 1 : avg >= c ? 2 : 3, L = ok(line) ? line : 90;
+  return {i, short: lowEffShort(i, L), above: i === 0 && avg >= L};
+}
+const lowEffRank = (rows) => rows.slice().sort((x, y) => x.avg - y.avg || x.loom - y.loom);
+// Looms in each band, worst band first: [{i, short, n}]
+function lowEffCounts(rows, line) {
+  const n = [0, 0, 0, 0];
+  for (const r of rows) { const b = lowEffBand(r.avg, line); if (b) n[b.i]++; }
+  return [3, 2, 1, 0].map((i) => ({i, short: lowEffShort(i, line), n: n[i]}));
+}
+
+// ---- Round E1 (audit W1/Q8, Divyam 29 Nov 2026): the Month to date card's daily averages (every line, the cut piece loss,
+// the total, Average looms) divide by the month's costing days up to the day shown, on both bases: a day left out of costing
+// (a day rule) or with no costing file is not one. days: the costing days' dates (any order); d: the day shown.
+// Returns {n, cal, out}: costing days so far, the day of the month, and the dates of the month so far that are not costing days.
+function mtdDays(days, d) {
+  if (!d) return {n: 0, cal: 0, out: []};
+  const ym = String(d).slice(0, 7), have = new Set((days || []).filter((x) => String(x).slice(0, 7) === ym && x <= d)), cal = +String(d).slice(8, 10), out = [];
+  for (let i = 1; i <= cal; i++) { const x = `${ym}-${String(i).padStart(2, '0')}`; if (!have.has(x)) out.push(x); }
+  return {n: have.size, cal, out};
+}
+const mtdDaily = (v, n) => ok(v) && n > 0 ? v / n : null;
 
 // ---- Round C2a (Divyam, 28 Nov 2026, audit #29): the period average a line chart draws as a dotted line, over every day of
 // the card's period (L, in day order). s: the series' spec, as the chart's Weekly view adds days up (Costing's aggDays):
@@ -65,7 +101,7 @@ function floorLadder(looms, max = 5) {
   return {now, steps, held, after: floor};
 }
 
-// ---- Warp breaks by beam. recs: loom-day records (run ≥ 60 min already applied). One row per loom and beam:
+// ---- Warp breaks by beam. recs: loom-day records (run ≥ min_run_min (60) minutes already applied). One row per loom and beam:
 // breaks ÷ machine picks × 100,000 over every day the beam ran.
 function beamStats(recs) {
   const by = new Map();
@@ -227,7 +263,8 @@ function floorPaise(rupees, picks) {
 // A missing figure is a gap: its difference is null (shown "—"), never 0.
 // Under these the two sides agree: rupees, the files' 2-decimal rounding; picks, the app data's lakh to 4 decimals (±5 picks);
 // paise per pick, the files' 5-decimal rupees.
-const SC_TOL = {rs: 0.5, picks: 10, paise: 0.001};
+// Round E1 (audit H1): the Settings tab's sc_tol_rs (owner only), sc_tol_picks and sc_tol_paise (₹0.50, 10 picks, 0.001 paise when built)
+const SC_TOL = {get rs() { return LIM('sc_tol_rs'); }, get picks() { return LIM('sc_tol_picks'); }, get paise() { return LIM('sc_tol_paise'); }};
 const scDiff = (p, c, unit) => !ok(p) || !ok(c) ? {d: null, state: 'gap'} : (Math.abs(p - c) < SC_TOL[unit] ? {d: p - c, state: 'agree'} : {d: p - c, state: 'differ'});
 
 // The plant's lines, same-named lines added together (OPERATOR appears twice), as the pipeline's line_map does for the
@@ -535,13 +572,13 @@ function erpmGapPool(L) {
   const now = p / m, ref = rm / m;
   return {now, ref, p: (now - ref) / ref * 100, n, miss};
 }
-// The head groups worse than the reference over the same loom-days: each group's erpmGapPool, worse when its gap is −0.05%
+// The head groups worse than the reference over the same loom-days: each group's erpmGapPool, worse when its gap is −(Settings gap_none_pct, 0.05)%
 // or lower (the grid shows ±0.0% above that). keyOf(x) → the group's key. → {worse, of} (of = groups with a figure).
 function erpmWorse(L, keyOf) {
   const by = new Map();
   for (const x of L || []) { const k = keyOf(x); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
   let worse = 0, of = 0;
-  for (const R of by.values()) { const g = erpmGapPool(R); if (!g) continue; of++; if (g.p <= -0.05) worse++; }
+  for (const R of by.values()) { const g = erpmGapPool(R); if (!g) continue; of++; if (g.p <= -LIM('gap_none_pct')) worse++; }
   return {worse, of};
 }
 
@@ -635,17 +672,19 @@ function airRef(R, key, air, run, fp, c) {
 // A robust (Huber) regression of the compressor's kWh a day on the floor's air: kWh = a + b × air (1,000 ft³) + c × set point
 // (kgf/cm²). b, the kWh per 1,000 ft³ of air saved, replaces the day's average kWh per ft³ for the CFM saving, Target cost
 // per pick steps 1, 2 and 4 and the Air and compressor card's reference line. Settled (Divyam, 20 Nov 2026):
-//  · the window is the last ER_WIN valid days ending on the day shown, so a past day never moves; valid = from ER_START (the
+//  · the window is the last the Settings tab's er_window_days valid days ending on the day shown, so a past day never moves; valid = from ER_START (the
 //    first power-register day; 1-4 Nov 2026 are left out), a compressor kWh and floor air on the day;
 //  · c enters only when the window holds at least two set points with ER_SPDAYS days or more each (else a + b × air);
-//  · the window average (the window's total kWh ÷ its total air) is used with fewer than ER_MIN days, R² under ER_R2, or b not above 0 and below the
+//  · the window average (the window's total kWh ÷ its total air) is used with fewer than the Settings tab's er_min_days days, R² under the Settings tab's er_r2_min, or b not above 0 and below the
 //    average; with no valid day in the window at all the caller uses the day's own rate, as before;
-//  · each day's deviation = its kWh − the fitted kWh of the fit used for that day; an outlier lies more than ER_OUT robust
+//  · each day's deviation = its kWh − the fitted kWh of the fit used for that day; an outlier lies more than the Settings tab's er_outlier_sd robust
 //    standard deviations (1.4826 × the median absolute deviation of the window's residuals, Huber's own scale) from it,
-//    labelled only once the window has ER_MIN days.
+//    labelled only once the window has the Settings tab's er_min_days days.
 // Huber: tuning constant 1.345, solved by iteratively reweighted least squares from the ordinary fit, the scale taken again
 // each pass; R² is the plain one of the Huber line on the window's days.
-const ER_START = '2026-11-05', ER_WIN = 30, ER_MIN = 10, ER_R2 = 0.7, ER_K = 1.345, ER_OUT = 3, ER_SPDAYS = 5;
+const ER_START = '2026-11-05', ER_K = 1.345, ER_SPDAYS = 5;
+// Round E1 (audit H1): the window, the days a fit needs, its R² floor and the outlier level are the Settings tab's er_window_days,
+// er_min_days, er_r2_min and er_outlier_sd (30, 10, 0.70, 3 when the round was built)
 // The set point in force on a day: the latest entry of the history [{from, kgf}] taking effect on or before it; null before any.
 function spAt(hist, d) {
   let v = null, f = '';
@@ -693,7 +732,7 @@ function huberFit(X, y) {
 // switch. The energy rate for the CFM saving keeps the current fit until Divyam picks the new one.
 function erFit(series, date, hist, opt) {
   const pr = !!(opt && opt.press);
-  const W = (series || []).filter((r) => r && r.d >= ER_START && r.d <= date && r.kwh > 0 && r.air > 0 && (!pr || ok(r.fl))).sort((a, b) => a.d.localeCompare(b.d)).slice(-ER_WIN);
+  const W = (series || []).filter((r) => r && r.d >= ER_START && r.d <= date && r.kwh > 0 && r.air > 0 && (!pr || ok(r.fl))).sort((a, b) => a.d.localeCompare(b.d)).slice(-LIM('er_window_days'));
   const n = W.length;
   if (!n) return {used: 'none', why: 'none', k: null, rate: null, n: 0, press: pr, days: [], day: null};
   const sk = W.reduce((a, r) => a + r.kwh, 0), sa = W.reduce((a, r) => a + r.air, 0), avg = 1000 * sk / sa;
@@ -702,10 +741,10 @@ function erFit(series, date, hist, opt) {
   const sps = [...cnt.entries()].sort((a, b) => a[0] - b[0]);
   const useC = !pr && sp.every(ok) && sps.filter((e) => e[1] >= ER_SPDAYS).length >= 2;
   let fit = null, why = null;
-  if (n < ER_MIN) why = 'few';
+  if (n < LIM('er_min_days')) why = 'few';
   else {
     fit = huberFit(W.map((r, i) => pr ? [1, r.air / 1000, r.fl] : useC ? [1, r.air / 1000, sp[i]] : [1, r.air / 1000]), W.map((r) => r.kwh));
-    if (!fit || !ok(fit.r2) || fit.r2 < ER_R2) why = 'r2';
+    if (!fit || !ok(fit.r2) || fit.r2 < LIM('er_r2_min')) why = 'r2';
     else if (!(fit.beta[1] > 0) || !(fit.beta[1] < avg)) why = 'b';
   }
   const used = why ? 'avg' : 'slope', a = fit ? fit.beta[0] : null, b = fit ? fit.beta[1] : null, c = fit && useC ? fit.beta[2] : null, p = fit && pr ? fit.beta[2] : null;
@@ -713,7 +752,7 @@ function erFit(series, date, hist, opt) {
   const fitted = (r, i) => used === 'slope' ? a + b * r.air / 1000 + (useC ? c * sp[i] : 0) + (pr ? p * r.fl : 0) : avg * r.air / 1000;
   const days = W.map((r, i) => { const f = fitted(r, i); return {d: r.d, kwh: r.kwh, air: r.air, sp: sp[i], fl: pr ? r.fl : null, fit: f, dev: r.kwh - f, pct: f > 0 ? 100 * (r.kwh - f) / f : null}; });
   const scale = used === 'slope' ? fit.scale : erScale(days.map((x) => x.dev));
-  for (const x of days) { x.z = scale > 0 ? x.dev / scale : null; x.out = n >= ER_MIN && ok(x.z) && Math.abs(x.z) > ER_OUT; }
+  for (const x of days) { x.z = scale > 0 ? x.dev / scale : null; x.out = n >= LIM('er_min_days') && ok(x.z) && Math.abs(x.z) > LIM('er_outlier_sd'); }
   return {used, why, k: rate / 1000, rate, avg, a, b, c, p, press: pr, useC, sps, r2: fit ? fit.r2 : null, n, from: W[0].d, to: W[n - 1].d, scale,
     days, day: days.find((x) => x.d === date) || null};
 }
@@ -805,7 +844,7 @@ function packRate(days, date) {
 //      per ft³, Power (Compressor) kWh ÷ the floor's air), at its ₹ per unit.
 //   2. Pressure: the compressor at the set point needed with every loom at its best main pressure (Round A2: the pressure target is the best) (press.frac, a share of its energy), on the kWh
 //      left after step 1.
-//   3. Extra picks: each loom that ran at its target effective RPM (93% of target RPM); one already above adds nothing.
+//   3. Extra picks: each loom that ran at its target effective RPM (erpm_target_pct (93%) of target RPM); one already above adds nothing.
 //      Fixed costs spread over the larger pick count.
 //   4. The lines that grow with the extra picks: POWER (the compressor's units for the extra picks at the loom's new air
 //      per pick and the lower pressure), WARPING and TRANSPORT (the rate on the day's file × extra metres) and PACKING
@@ -981,7 +1020,7 @@ const WKL = {
     return wkOut(`each quality's figure used × its loom picks, added up ÷ ${wkN(d.lp)} loom picks = ${wkF(d.readd * 100, 2)}%, against the plant's ${wkF(d.ps * 100, 2)}%`, `${Math.round(v * 100) < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`, 'points', v, ': '); },
   // Round A10: the Quality bar's pooling (C6) and its week line (C7)
   C6: (d) => { if (!d || !(d.run > 0)) return null; const v = d.picks / d.run;
-    return wkOut(`${d.hg}, ${d.w} cm: ${wkN(d.picks)} picks ÷ ${wkN(d.run)} minutes run over ${d.ld} loom-day${d.ld === 1 ? '' : 's'} of 60 minutes or more (Looms ran: ${d.ld})`, f0(v), 'RPM', v); },
+    return wkOut(`${d.hg}, ${d.w} cm: ${wkN(d.picks)} picks ÷ ${wkN(d.run)} minutes run over ${d.ld} loom-day${d.ld === 1 ? '' : 's'} of ${MIN_RUN()} minutes or more (Looms ran: ${d.ld})`, f0(v), 'RPM', v); },
   C7: (d) => { if (!d || !ok(d.now) || !(d.ref > 0)) return null; const v = (d.now - d.ref) / d.ref * 100;
     return wkOut(`this week, ${d.n} loom-day${d.n === 1 ? '' : 's'}: ${wkF(d.now, 1)} effective RPM against the ${d.nm} ${wkF(d.ref, 1)} (each loom-day's weighted by its minutes): (${wkF(d.now, 1)} − ${wkF(d.ref, 1)}) ÷ ${wkF(d.ref, 1)} × 100`, wkS(v, 1), '%', v); },
   B6: (d) => { if (!d) return null; const parts = [];
@@ -991,10 +1030,10 @@ const WKL = {
     if (!parts.length) return null; const v = (ok(d.rsPicks) ? d.rsPicks : 0) + (ok(d.rsAir) ? d.rsAir : 0) + (ok(d.rsPress) ? d.rsPress : 0);
     return wkOut(`Loom ${d.loom}: ${parts.join(' + ')}${parts.length > 1 ? '; together' : '; in all'}`, wkR(v), 'a day', v, ' '); },
   C1: (d) => { if (!d || !ok(d.now) || !ok(d.ref) || d.ref === 0) return null; const p = (d.now - d.ref) / Math.abs(d.ref) * 100;
-    return wkOut(`${d.hg}, ${d.what}: (${wkN(d.now, d.dp)} − ${d.name} ${wkN(d.ref, d.dp)}) ÷ ${wkN(d.ref, d.dp)} × 100`, `${Math.abs(p) < 0.05 ? '±' : p > 0 ? '+' : '−'}${Math.abs(p).toFixed(1)}%`, '', p); },
+    return wkOut(`${d.hg}, ${d.what}: (${wkN(d.now, d.dp)} − ${d.name} ${wkN(d.ref, d.dp)}) ÷ ${wkN(d.ref, d.dp)} × 100`, `${gapNone(p) ? '±' : p > 0 ? '+' : '−'}${Math.abs(p).toFixed(1)}%`, '', p); },
   D1: (d) => { if (!d || !(d.n > 0)) return null; const k = (d.n - 1) * d.p, f = Math.floor(k), w = k - f, v = d.lo + (d.hi - d.lo) * w;
     return wkOut(`${d.hg}, ${d.what}: ${d.n} loom-days in order; ${wkN(d.p * 100)}% of the way along the ${d.n - 1} step${d.n === 2 ? '' : 's'} between them is ${wkN(k, 2)} steps, so ${wkN(w, 2)} of the way from ${wkN(d.lo, d.dp)} to ${wkN(d.hi, d.dp)}: ${wkN(d.lo, d.dp)} × ${wkN(1 - w, 2)} + ${wkN(d.hi, d.dp)} × ${wkN(w, 2)}`, wkN(v, d.dp), d.u || '', v); },
-  L1: (d) => { if (!d || !ok(d.rpm)) return null; const v = 0.93 * d.rpm; return wkOut(`${d.hg}, ${d.w} cm: 93% × target RPM ${wkN(d.rpm)}`, f0(v), 'effective RPM', v); },
+  L1: (d) => { if (!d || !ok(d.rpm)) return null; const v = erpmTgt() * d.rpm; return wkOut(`${d.hg}, ${d.w} cm: ${f0(erpmTgt() * 100)}% × target RPM ${wkN(d.rpm)}`, f0(v), 'effective RPM', v); },
   // ---- E. CFM and compressor money
   E1n: (d) => d && ok(d.air) ? wkOut(`${wkN(d.air)} ft³ of air in the day ÷ 1,440 minutes`, f0(d.air / 1440), 'CFM', d.air / 1440) : null,
   E1a: (d) => d && ok(d.after) ? wkOut(`${wkN(d.after)} ft³ (each loom above its reference brought down to it, the rest as they ran) ÷ 1,440 minutes`, f0(d.after / 1440), 'CFM', d.after / 1440) : null,
@@ -1013,7 +1052,7 @@ const WKL = {
     return wkOut(`${d.date}${ok(d.z) ? `, ${wkS(d.z, 1)} robust standard deviations from the fit${d.out ? ' (an outlier)' : ' (not an outlier)'}` : ''}: ${wkN(d.kwh)} kWh − ${wkN(d.fit)} kWh fitted (${d.how})`, `${wkS(v, 0)} kWh (${wkS(p, 2)}%)`, '', v); },
   G3k: (d) => { if (!d || !ok(d.frac)) return null; const v = d.frac * d.kwh; return wkOut(`${wkF(d.frac * 100, 1)}% of the compressor's ${wkN(d.kwh)} kWh`, f0(v), 'kWh a day', v); },
   E2r: (d) => { if (!d || !ok(d.kwh)) return null; const v = d.kwh * d.rate; return wkOut(`${wkN(d.kwh, 1)} kWh × ₹${wkF(d.rate, 2)} a unit`, wkR(v), 'a day', v); },
-  E2m: (d) => { if (!d || !ok(d.rs)) return null; return wkOut(`${wkR(d.rs, 2)} a day × 30 days`, wkR(d.rs * 30), '', d.rs * 30); },
+  E2m: (d) => { if (!d || !ok(d.rs)) return null; const n = LIM('month_days'); return wkOut(`${wkR(d.rs, 2)} a day × ${wkN(n)} days`, wkR(d.rs * n), '', d.rs * n); },
   // Round U: d.src names where the kWh came from (5-19 Nov 2026: the power register, at the costing sheet's ₹ a unit)
   E3d: (d) => d && ok(d.rupees) ? wkOut(`${d.src || 'the costing sheet\'s Power (Compressor) line'} on ${d.date}, ${wkN(d.kwh)} kWh at ₹${wkF(d.rate, 2)} a unit`, wkR(d.rupees), '', d.rupees, ': ') : null,
   E3k: (d) => d && ok(d.kwh) ? wkOut(`${d.src || 'the costing sheet\'s Power (Compressor) line'} on ${d.date}`, f0(d.kwh), 'kWh', d.kwh, ': ') : null,
@@ -1056,9 +1095,10 @@ const WKL = {
   // ---- H, I. Utilisation and Warp breaks
   H1: (d) => { if (!d) return null; const same = Math.abs(1440 - d.run - d.stop - d.off) < 0.5;   // the daily run counts under 10 minutes as 0 and a missing shift as powered down
     return wkOut(same ? `Loom ${d.loom}: 1,440 − ${wkN(d.run)} minutes run − ${wkN(d.stop)} stopped = ${wkN(d.off)} minutes; ÷ 60`
-      : `Loom ${d.loom}: it ran ${wkN(d.run)} and stood ${wkN(d.stop)} minutes; ${wkN(d.off)} minutes powered down as counted for the day (a shift missing from the files counts as powered down; under 10 minutes counts as 0) ÷ 60`, wkF(d.off / 60, 1), 'h', d.off / 60); },
+      : `Loom ${d.loom}: it ran ${wkN(d.run)} and stood ${wkN(d.stop)} minutes; ${wkN(d.off)} minutes powered down as counted for the day (a shift missing from the files counts as powered down; under ${wkN(LIM('off_ignore_min'))} minutes counts as 0) ÷ 60`, wkF(d.off / 60, 1), 'h', d.off / 60); },
   H3: (d) => { if (!d || !d.effs.length) return null; const v = wkSum(d.effs, (e) => e) / d.effs.length;
-    return wkOut(`Loom ${d.loom}: ${d.low} of its last ${d.effs.length} running days under ${d.line}%; Below line = ${d.line} − the average = ${wkF(d.line - v, 1)} points; the average: (${d.effs.map((e) => wkF(e, 1)).join(' + ')}) ÷ ${d.effs.length}`, wkF(v, 1), '%', v); },
+    const bd = lowEffBand(v, +d.line);
+    return wkOut(`Loom ${d.loom}: ${d.low} of its last ${d.effs.length} running days under ${d.line}%; Below line = ${d.line} − the average = ${wkF(d.line - v, 1)} points; the average: (${d.effs.map((e) => wkF(e, 1)).join(' + ')}) ÷ ${d.effs.length}; band ${bd ? bd.short : '—'} (85% to the line, 80–85%, 70–80%, below 70%), the list lowest average first`, wkF(v, 1), '%', v); },
   I1: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
     return wkOut(`${d.what}${ok(d.med) && d.med > 0 ? ` (${wkF(v / d.med, 1)}× its head group's median rate of ${wkF(d.med, 2)})` : ''}: ${wkN(d.warp)} warp breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
   I2: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
@@ -1104,7 +1144,7 @@ Object.assign(WKL, {
   J18: (d) => { if (!d || !(d.prod > 0)) return null; const v = 100 * d.m / d.prod; return wkOut(`${d.hg}: ${wkN(d.m)} m of B grade ÷ ${wkN(d.prod)} m it produced on register days × 100`, wkF(v, 2), '%', v); },
   J19: (d) => { if (!d || !ok(d.file) || !ok(d.calc)) return null; const v = d.file - d.calc, u = d.unit;
     const fm = (x) => u === 'rs' ? wkR(x, 2) : u === 'picks' ? wkN(x) + ' picks' : x.toFixed(3) + ' paise', sg = (x) => (x > 0 ? '+' : '−') + (u === 'rs' ? wkR(Math.abs(x), 2) : u === 'picks' ? wkN(Math.abs(x)) : Math.abs(x).toFixed(3));
-    if (d.agree) return wkOut(`${d.what}: ${fm(d.file)} in the plant's file and ${fm(d.calc)} recomputed are within ₹0.50, 10 picks or 0.001 paise of each other`, 'agrees', '', v, ': ');
+    if (d.agree) return wkOut(`${d.what}: ${fm(d.file)} in the plant's file and ${fm(d.calc)} recomputed are within ₹${wkF(SC_TOL.rs, 2)}, ${wkN(SC_TOL.picks)} picks or ${SC_TOL.paise} paise of each other`, 'agrees', '', v, ': ');
     return wkOut(`${d.what}: ${ok(d.exp) && d.exp !== 0 ? `${sg(d.exp)} of it is expected from the day rules, ${sg(v - d.exp)} is unexplained; ` : ''}${fm(d.file)} in the plant's file − ${fm(d.calc)} recomputed`, sg(v), u === 'picks' ? 'picks' : u === 'rs' ? '' : 'paise', v); },
   J20: (d) => { if (!d || !ok(d.file) || !ok(d.correct)) return null; const v = d.file - d.correct;
     return wkOut(`the file's month total ${wkR(d.file)} is ${Math.abs(v) < 0.5 ? 'the same as' : `${wkR(Math.abs(v))} ${v >= 0 ? 'more' : 'less'} than`} the correct one: the recomputed day amounts from the 1st, added up`, wkR(d.correct), '', v); },

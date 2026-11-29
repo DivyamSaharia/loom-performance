@@ -117,7 +117,7 @@ async function prefsLoad(c) {
     if (typeof render === 'function' && (TAB === 'realisation' || all.basis !== b0)) render();   // Round B1: a saved Plant file choice draws once the prefs arrive
   } catch (e) {}
 }
-async function signOut() { otpSet(''); try { const c = await sbClient(); await c.auth.signOut(); } catch (e) {} ME = null; D = null; LATEST = null; COST = null; CCHK = null; location.hash = '#actions'; load(); }
+async function signOut() { otpSet(''); try { const c = await sbClient(); await c.auth.signOut(); } catch (e) {} ME = null; D = null; LATEST = null; COST = null; CCHK = null; limSetOwn(null); location.hash = '#actions'; load(); }
 
 function showSignIn(msg) {
   $('#asof').textContent = 'Signed out';
@@ -258,6 +258,7 @@ async function loadDataDb() {
   if (!loom) throw new Error('The database holds no loom data yet. The next daily run fills it.');
   COST = cost ? trimCost(cost.data) : null; COST_ERR = cost ? '' : 'The database holds no costing data yet.';
   CCHK = chk && chk.data && chk.data.days ? chk.data : null;
+  limSetOwn(CCHK && CCHK.limits, CCHK && CCHK.limits_missing);   // Round E1 (audit H1): the owner's money limits, from the owner-only cost checks
   return loom.data;
 }
 async function loadDayDb(d) {

@@ -291,7 +291,7 @@ function bgradeSection(cur) {
       {what: 'B grade, share of folded metres', fmt: (v) => v.toFixed(2), unit: '%', dunit: 'points'})));   // Round D: Σ B grade m ÷ Σ folded m, each week
 
   // cut loss should equal cut metres x the flat rate; say so when the file disagrees (guards the reading of CUT PIC. as metres)
-  const rate = bq.cut_rate || 60, odd = PB.filter((d) => ok(d.cut_pcs) && ok(d.cut_loss) && Math.abs(d.cut_loss - d.cut_pcs * rate) > Math.max(1, 0.01 * d.cut_loss));
+  const rate = ok(bq.cut_rate) ? bq.cut_rate : LIM('cut_piece_rs'), odd = PB.filter((d) => ok(d.cut_pcs) && ok(d.cut_loss) && Math.abs(d.cut_loss - d.cut_pcs * rate) > Math.max(1, 0.01 * d.cut_loss));
   const cutRateNote = odd.length ? el('p', {class: 'note', text: `Cut-piece loss is not cut metres × ₹${rate} on ${odd.map((d) => dfmt(d.date)).join(', ')}; check CUT PIC. in the plant's file.`}) : null;
 
   // 1. volume, loss and what each adds to cost per good pick
@@ -302,7 +302,7 @@ function bgradeSection(cur) {
       row('B grade revenue loss', rs, 'bl'), row('Cut-piece revenue loss', rs, 'cl'),
       row('B grade adds to cost per good pick', (v) => v.toFixed(2) + ' paise', 'bp'), row('Cut pieces add to cost per good pick', (v) => v.toFixed(2) + ' paise', 'cpp'),
       [el('b', {text: 'Together'}), A ? na(A.tp, (v) => v.toFixed(2) + ' paise') : NA, el('b', {text: na(B.tp, (v) => v.toFixed(2) + ' paise')})]], [1, 2]),
-    el('p', {class: 'note', text: `Good pick = A-grade folded pick. Each loss is divided by the A-grade folded picks of the same day or period. B grade is costed at 50% of the quality's rate (the plant's B.LOSS table); cut pieces at a flat ₹${bq.cut_rate || 60} a metre.`}), cutRateNote));
+    el('p', {class: 'note', text: `Good pick = A-grade folded pick. Each loss is divided by the A-grade folded picks of the same day or period. B grade is costed at 50% of the quality's rate (the plant's B.LOSS table); cut pieces at a flat ₹${rate} a metre (the plant's rate).`}), cutRateNote));
 
   // 2. daily trends with toggle boxes (weekly on request: each week's figures come from that week's totals)
   const bqPre = preOf(bq.days, PB), bs = (k, sc = 1) => {
@@ -344,6 +344,9 @@ function bgradeSection(cur) {
       {aria: 'B grade share by head group', axis: 'B grade, % of produced metres', fmt: (v) => v.toFixed(2) + '%', labelW: 150, wideText: true, nameLabel: 'Head group', sortLabel: 'B grade share', sortId: 'cost-bghg',
         sortBases: [{v: 'rs', label: 'Rupee impact', get: (r) => ok(r.rs) ? r.rs : null}]}) : null,
     BGB.out.length ? el('p', {class: 'note', text: `Not drawn, no produced metres on the register days: ${BGB.out.join(', ')}. Next: check the head group in Production by quality head group.`}) : null,
+    // Round E1 (audit Q9, Divyam 29 Nov 2026): an entry's quality is its loom's (the loom data), then its name, then its code;
+    // an entry whose 4-digit code names another quality is booked by the loom and named here
+    (() => { const X = E.filter((e) => e.code_hg); return X.length ? el('p', {class: 'note', text: `Booked by the loom number: ${X.length} entr${X.length === 1 ? 'y' : 'ies'} whose quality code names another quality (${X.slice(0, 4).map((e) => `loom ${e.loom} on ${dfmt(e.date)}, ${e.item}, ${f0(e.m)} m: in ${e.hg}, the code says ${e.code_hg}`).join('; ')}${X.length > 4 ? '; …' : ''}). Next: ask the plant to correct the code in the B-GRADE register.`}) : null; })(),
     hgR.length ? table(['#', 'Head group', ['B grade', 'm'], ['Rupee impact', '₹ B grade loss'], ['Produced', 'm'], ['B grade share', '% of produced'], ['Share of all B grade', '%'], ['Entries', 'looms']],
       hgR.map((g, i) => [String(i + 1), bgHgBtn(g.hg), f0(g.m), rsOf(g.rs, g.miss), g.prod ? f0(g.prod) : NA, ok(g.pct) ? g.pct.toFixed(2) + '%' : NA, totB ? (100 * g.m / totB).toFixed(1) + '%' : NA, `${g.n} · ${g.looms.size}`]), [2, 3, 4, 5, 6, 7])
       : el('p', {class: 'empty', text: regDays.length ? 'No B grade in this period.' : `${NA}: no B-grade register for this period.`}),
@@ -595,8 +598,8 @@ function pageCosting() {
   };
   if (CHGV === 'mtd') s.append(card('Production by quality head group', `${dfmt(ym + '-01')} – ${dfmt(cur.date)} · month to date · whole plant, both widths together · sorted by metres`, hgSeg, prodChart(ag),
     table(['Head group', ['Metres', 'day / night'], ['Total', 'm'], ['Share', '% of metres'], ['Picks', 'lakh'], ['Share', '% of picks'], ['Average looms', 'a day'], ['Metres per loom-day', 'm'], ...fqH],
-      ag.map((g) => [el('span', {}, el('b', {text: g.hg}), el('div', {class: 'note', text: [...g.names].join(', ')})), `${f0(g.dm)} / ${f0(g.nm)}`, f0(g.tm), pc(g.tm / totM), pn(g.pp, 2), pc(totP ? g.pp / totP : null), pn(g.loomdays / (cur.mtd.days || 1), 1), f0(g.tm / (g.loomdays || 1)), ...(FQ ? FQ.cells(g.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7])), fqNote(),
-    el('p', {class: 'note', text: `${cur.mtd.days} day${cur.mtd.days === 1 ? '' : 's'} of ${monthName(cur.date)}. Average looms = loom-days ÷ days in the month so far. Converting cost per metre is a day figure: switch to Today to see it.`})));
+      ag.map((g) => [el('span', {}, el('b', {text: g.hg}), el('div', {class: 'note', text: [...g.names].join(', ')})), `${f0(g.dm)} / ${f0(g.nm)}`, f0(g.tm), pc(g.tm / totM), pn(g.pp, 2), pc(totP ? g.pp / totP : null), pn(mtdDaily(g.loomdays, mtdDays(D0.map((x) => x.date), cur.date).n), 1), f0(g.tm / (g.loomdays || 1)), ...(FQ ? FQ.cells(g.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7])), fqNote(),
+    el('p', {class: 'note', text: `${mtdDays(D0.map((x) => x.date), cur.date).n} costing day${mtdDays(D0.map((x) => x.date), cur.date).n === 1 ? '' : 's'} of ${monthName(cur.date)}. Average looms = loom-days ÷ the month's costing days so far. Converting cost per metre is a day figure: switch to Today to see it.`})));
   else s.append(card('Production by quality head group', `${dfmt(cur.date)} · whole plant, both widths together · sorted by metres${bTxt()}`, hgSeg, prodChart(hgRows),
     table(['Head group', ['Metres', 'day / night'], ['Total', 'm'], ['vs previous day', 'm'], ['Picks', 'lakh'], ['Share', '% of picks'], ['Looms', 'running'], ['Metres per loom', 'm'], ['Converting cost', '₹ per metre'], ...fqH],
       hgRows.map((h) => [el('span', {}, el('b', {text: h.hg}), el('div', {class: 'note', text: h.names.join(', ')})), `${f0(h.dm)} / ${f0(h.nm)}`, f0(h.tm), pv[h.hg] ? ((h.tm - pv[h.hg].tm) >= 0 ? '+' : '−') + f0(Math.abs(h.tm - pv[h.hg].tm)) : 'new', pn(h.pp, 2), pc(h.share), pn(h.looms, 2), f0(h.mpl), ok(h.conv) ? pn(h.conv, 2) : '—', ...(FQ ? FQ.cells(h.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7, 8])), fqNote(),
@@ -646,15 +649,19 @@ function pageCosting() {
   // Round C2a (Divyam, 28 Nov 2026, audit #42): ranked bars of each line's month-to-date paise per pick above the table, with its
   // share of the month's cost (calc.js mtdLineBars: the table's rows, the tail in "Other lines", then the cut piece loss)
   const MLB = mtdLineBars(cur.lines, cur.mtd.picks, cur.mtd.cut || 0, 14).filter((r) => ok(r.pp) && r.mt > 0);
-  s.append(card('Month to date', `${cur.mtd.days} day${cur.mtd.days === 1 ? '' : 's'} of ${dfmt(ym + '-01').split(' ')[1]}${bTxt()}`,
+  // Round E1 (audit W1/Q8): every "Average a day" = the month's figure ÷ its costing days so far (calc.js mtdDays, mtdDaily)
+  const MTDD = mtdDays(D0.map((x) => x.date), cur.date), avgD = (v) => rs(mtdDaily(v, MTDD.n));
+  const restMt = lines.slice(14).reduce((a, l) => a + l.mt, 0), mCut = cur.mtd.cut || 0;
+  s.append(card('Month to date', `${MTDD.n} costing day${MTDD.n === 1 ? '' : 's'} of ${dfmt(ym + '-01').split(' ')[1]}${bTxt()}`,
     MLB.length ? hbars(MLB.map((r) => ({label: r.label, v: r.pp, color: r.cut ? CSL.cut : r.other ? 'var(--muted-2)' : CSL.cost, text: `${pn(r.pp, 2)} · ${pc(r.share)}`,
       title: `${r.label}: ${pn(r.pp, 2)} paise per pick this month · ${rs(r.mt)} · ${pc(r.share)} of the month's cost incl. cut piece loss`})),
       {aria: 'Month-to-date paise per pick by expense line', axis: 'paise per pick, month to date', fmt: (v) => pn(v, 2), labelW: 150, wideText: true, nameLabel: 'Line', sortLabel: 'Paise per pick, month', sortId: 'cost-mtdl'}) : null,
     table(['Line', ['Today', '₹'], ['Average a day', '₹'], ['Month total', '₹'], ['Per pick, month', 'paise']],
-      [...lines.slice(0, 14).map((l) => [l.n, rs(l.a), rs(l.avg), rs(l.mt), pn(l.mt / (cur.mtd.picks * 1e5) * 100, 2)]),
-        lines.length > 14 ? ['Other lines (' + (lines.length - 14) + ')', rs(lines.slice(14).reduce((a, l) => a + l.a, 0)), rs(lines.slice(14).reduce((a, l) => a + l.avg, 0)), rs(lines.slice(14).reduce((a, l) => a + l.mt, 0)), pn(lines.slice(14).reduce((a, l) => a + l.mt, 0) / (cur.mtd.picks * 1e5) * 100, 2)] : null,
-        ['Cut piece loss', rs(cur.cut || 0), rs((cur.mtd.cut || 0) / (cur.mtd.days || 1)), rs(cur.mtd.cut || 0), pn((cur.mtd.cut || 0) / (cur.mtd.picks * 1e5) * 100, 2)],
-        el('tr', {}, el('td', {}, el('b', {text: 'Total incl. cut piece loss'})), el('td', {class: 'num', text: rs(cur.total + (cur.cut || 0))}), el('td', {class: 'num', text: rs(cur.mtd.avg_total + (cur.mtd.cut || 0) / (cur.mtd.days || 1))}), el('td', {class: 'num', text: rs(cur.mtd.amount + (cur.mtd.cut || 0))}), el('td', {class: 'num', text: pn(cur.mtd.cpp, 2)}))].filter(Boolean), [1, 2, 3, 4])));
+      [...lines.slice(0, 14).map((l) => [l.n, rs(l.a), avgD(l.mt), rs(l.mt), pn(l.mt / (cur.mtd.picks * 1e5) * 100, 2)]),
+        lines.length > 14 ? ['Other lines (' + (lines.length - 14) + ')', rs(lines.slice(14).reduce((a, l) => a + l.a, 0)), avgD(restMt), rs(restMt), pn(lines.slice(14).reduce((a, l) => a + l.mt, 0) / (cur.mtd.picks * 1e5) * 100, 2)] : null,
+        ['Cut piece loss', rs(cur.cut || 0), avgD(mCut), rs(mCut), pn((cur.mtd.cut || 0) / (cur.mtd.picks * 1e5) * 100, 2)],
+        el('tr', {}, el('td', {}, el('b', {text: 'Total incl. cut piece loss'})), el('td', {class: 'num', text: rs(cur.total + (cur.cut || 0))}), el('td', {class: 'num', text: avgD(ok(cur.mtd.amount) ? cur.mtd.amount + mCut : null)}), el('td', {class: 'num', text: rs(cur.mtd.amount + (cur.mtd.cut || 0))}), el('td', {class: 'num', text: pn(cur.mtd.cpp, 2)}))].filter(Boolean), [1, 2, 3, 4]),
+    el('p', {class: 'note', text: `Average a day = the month total ÷ the ${MTDD.n} costing day${MTDD.n === 1 ? '' : 's'} so far${isPlant() ? '' : ', the same on both bases'}.${MTDD.out.length ? ` Not costing days: ${MTDD.out.map((x) => dfmt(x)).join(', ')} (left out of costing by a day rule, or no costing file). Next: ${isPlant() ? 'tell the owner if one of them should have been costed' : 'a missing file shows in Files per day on Data health'}.` : ''}`})));
 
   // ---- 7. file health (not in the plant view, which ends with who is signed in)
   if (isPlant()) {
@@ -850,20 +857,20 @@ const erWord = (f) => !f || f.used === 'none' ? 'the day\'s own average' : f.use
 // Round W (20 Nov 2026): plain words for plant staff; R² glossed where it shows (1.00 = every day on the line)
 const erShort = (f) => !f || f.used === 'none' ? 'the day\'s own average: too few days for a line yet'
   : f.used === 'slope' ? `slope of a line through ${f.n} days: the extra kWh per extra 1,000 ft³ · R² ${f2(f.r2)} (1.00 = every day on the line)`
-  : `${f.n}-day average · ${f.why === 'few' ? `a line needs ${ER_MIN} days` : f.why === 'r2' ? `the days sit loosely on a line: R² ${f2(f.r2)}, under ${f2(ER_R2)}` : 'the line\'s slope is out of range'}`;
+  : `${f.n}-day average · ${f.why === 'few' ? `a line needs ${LIM('er_min_days')} days` : f.why === 'r2' ? `the days sit loosely on a line: R² ${f2(f.r2)}, under ${f2(LIM('er_r2_min'))}` : 'the line\'s slope is out of range'}`;
 // Round X: the same note in a few words for a phone (below 560 px, .nm in style.css); the Working (E9) keeps the full story.
 const erPhone = (f) => !f || f.used === 'none' ? 'the day\'s own average' : f.used === 'slope' ? `line through ${f.n} days · fit ${f2(f.r2)} (1.00 = every day on it)`
   : `${f.n}-day average · ${f.why === 'few' ? 'too few days for a line' : f.why === 'r2' ? 'days too loose for a line' : 'slope out of range'}`;
 const erNote = (f) => el('div', {class: 'note nm'}, el('span', {class: 'lgl', text: erShort(f)}), el('span', {class: 'sml', text: erPhone(f) + ' · details in the Working (the = mark)'}));
 // The figures the Working (E9) shows for the rate on a day
 const erWk = (f, date, own) => !f ? null : {date: dfmt(date), used: f.used, why: f.why, n: f.n, from: f.from ? dfmt(f.from) : '', to: f.to ? dfmt(f.to) : '', a: f.a, b: f.b, c: f.c, useC: f.useC,
-  r2: f.r2, avg: f.avg, rate: f.used === 'none' ? (ok(own) ? own * 1000 : null) : f.rate, min: ER_MIN, floor: ER_R2, sps: (f.sps || []).map((e) => `${f2(e[0])} kgf/cm² on ${e[1]} day${e[1] === 1 ? '' : 's'}`).join(', ')};
+  r2: f.r2, avg: f.avg, rate: f.used === 'none' ? (ok(own) ? own * 1000 : null) : f.rate, min: LIM('er_min_days'), floor: LIM('er_r2_min'), sps: (f.sps || []).map((e) => `${f2(e[0])} kgf/cm² on ${e[1]} day${e[1] === 1 ? '' : 's'}`).join(', ')};
 // In words, for notes and the Working: which rate it is and what it rests on.
 function erHow(f) {
   if (!f || f.used === 'none') return 'the day\'s own kWh ÷ the floor\'s air (no day from 5 Nov 2026 with a compressor reading and loom data yet, so no fit)';
   const span = `${f.n} day${f.n === 1 ? '' : 's'}, ${dfmt(f.from)} – ${dfmt(f.to)}`;
   if (f.used === 'slope') return `the fitted slope b over ${span} (kWh = ${f0(f.a)} + ${f2(f.b)} × air in 1,000 ft³${f.useC ? ` + ${f0(f.c)} × set point` : ''}; R² ${f2(f.r2)})`;
-  const why = f.why === 'few' ? `fewer than ${ER_MIN} days for a fit` : f.why === 'r2' ? `the fit's R² ${f2(f.r2)} is under ${f2(ER_R2)}` : `the fit's slope ${f2(f.b)} is not above 0 and below the average`;
+  const why = f.why === 'few' ? `fewer than ${LIM('er_min_days')} days for a fit` : f.why === 'r2' ? `the fit's R² ${f2(f.r2)} is under ${f2(LIM('er_r2_min'))}` : `the fit's slope ${f2(f.b)} is not above 0 and below the average`;
   return `the average over ${span} (the window's total kWh ÷ its total air), because ${why}`;
 }
 // Cost per pick saved, in paise per pick on the costing basis: rupees saved ÷ picks of the same scope and day, where picks are
@@ -892,7 +899,7 @@ function compDay(date) {
 function compSrc(d) { const p = ((D.power && D.power.days) || {})[d]; return p && p.src === 'register' ? 'the weaving compressor\'s meter reading' : 'the costing sheet\'s Power (Compressor) line'; }
 function compNote(c, date) {
   if (!c) return `Compressor power (kWh and rupees) starts on 5 Nov 2026: the weaving compressor's meter readings for 5–19 Nov, then the costing sheet's Power (Compressor) line. The money figures appear once a day with a compressor reading has loom data. Next: ${tcNext()}.`;
-  return `Uses the compressor's ${f0(c.kwh)} kWh (${compSrc(c.date)}) at ₹${f2(c.rate)} a unit on ${dfmt(c.date)}${c.exact ? '' : ` (the latest day with a compressor reading; ${dfmt(date)} is not in the costing sheet yet)`}, spread over the ${f0(c.ft3 / 1000)} thousand ft³ the floor drew. Money figures are for one day and ×30 for a month at that day's level.`;
+  return `Uses the compressor's ${f0(c.kwh)} kWh (${compSrc(c.date)}) at ₹${f2(c.rate)} a unit on ${dfmt(c.date)}${c.exact ? '' : ` (the latest day with a compressor reading; ${dfmt(date)} is not in the costing sheet yet)`}, spread over the ${f0(c.ft3 / 1000)} thousand ft³ the floor drew. Money figures are for one day and ×${LIM('month_days')} for a month at that day's level.`;
 }
 // Round A2 (Divyam, 24 Nov 2026): the money tiles of "If every loom ran at its reference CFM" (and, from the Pressure push,
 // its pressure twin). The Energy saved and Money saved tiles are gone: Cost per pick saved's note carries the rupees and kWh
@@ -904,7 +911,7 @@ function worthTiles(c, kwh, picks, scope, date, rate, extra) {   // extra: more 
   const saved = `${rs(r)} a day saved (${f0(kwh)} kWh${extra ? ', ' + extra : ''})`;
   return [
     kpiC('Cost per pick saved', ok(p) ? pz(p) : NA, ok(p) ? 'paise per pick' : '', ok(p) ? `${saved} · over ${pn(picks / 1e5, 2)} lakh picks, ${scope}` : `${saved} · no picks for that day: pick another day with the date chip at the top of the page`),
-    kpiC('In a month', rs(r * 30), '× 30 days', null),
+    kpiC('In a month', rs(r * LIM('month_days')), `× ${LIM('month_days')} days`, null),
     kpiC('Compressor, that day', rs(c.rupees), '', `${f0(c.kwh)} kWh · ${ok(cp) ? `${pz(cp)} paise per pick, both widths` : `no picks on ${dfmt(c.date)}: pick another day with the date chip at the top of the page`}${c.exact ? '' : ` · from ${dfmt(c.date)}, the latest day with a reading (${dfmt(date)} has none yet)`}`),
     rate ? kpiC('Energy rate', f2(c.sFt3 * 1000), 'kWh per 1,000 ft³', erNote(c.fit)) : null].filter(Boolean);   // Round V: the rate the CFM saving uses
 }
@@ -1043,7 +1050,7 @@ function pressWorth(pp) {
   return {tiles: [], gap: el('p', {class: 'note', text: t})};
 }
 // Round V (Divyam, 20 Nov 2026): the Pressure tab's owner-only card, each day's compressor kWh against the energy rate's
-// fit (calc.js erFit): the deviation in kWh and %, labelled as an outlier more than ER_OUT robust standard deviations from
+// fit (calc.js erFit): the deviation in kWh and %, labelled as an outlier more than the Settings tab's er_outlier_sd robust standard deviations from
 // it. One point a day; pointing at or tapping the chart shows that day's figures. Its own period (MTD to begin with) and
 // a week line on the average size of the deviation. Never drawn for any other role (so neither searched nor listed).
 const ER_CARD = 'Compressor kWh against the fit';
@@ -1060,7 +1067,7 @@ function erHowP(f) {
   if (!f || f.used === 'none') return 'no day from 5 Nov 2026 has a compressor reading, loom data and a floor pressure yet';
   const span = `${f.n} day${f.n === 1 ? '' : 's'}, ${dfmt(f.from)} – ${dfmt(f.to)}`;
   if (f.used === 'slope') return `kWh = ${f0(f.a)} + ${f2(f.b)} × air in 1,000 ft³ + ${f0(f.p)} × floor pressure (kgf/cm²) over ${span}; R² ${f2(f.r2)}`;
-  return `the average over ${span}, because ${f.why === 'few' ? `fewer than ${ER_MIN} days have a floor pressure` : f.why === 'r2' ? `the fit's R² ${f2(f.r2)} is under ${f2(ER_R2)}` : `the fit's slope ${f2(f.b)} is not above 0 and below the average`}`;
+  return `the average over ${span}, because ${f.why === 'few' ? `fewer than ${LIM('er_min_days')} days have a floor pressure` : f.why === 'r2' ? `the fit's R² ${f2(f.r2)} is under ${f2(LIM('er_r2_min'))}` : `the fit's slope ${f2(f.b)} is not above 0 and below the average`}`;
 }
 function erDevCard() {
   if (!(typeof fxIsOwner === 'function' && fxIsOwner())) return null;
@@ -1098,7 +1105,7 @@ function erDevCard() {
   const lc = allC.find((r) => r.d === last.d), lp = allP.find((r) => r.d === last.d), r2 = (r) => r && r.f.used !== 'none' && ok(r.f.r2) ? f2(r.f.r2) : '—';
   const both = el('p', {class: 'note'}, el('b', {text: `R² on ${dfmt(last.d)}: Current fit ${r2(lc)} · Air + floor pressure ${r2(lp)}`}), ` (1.00 = every day on the line). The energy rate for the CFM saving uses the Current fit.${lp && lp.f.used === 'slope' ? ` The air + floor pressure fit: ${erHowP(lp.f)}; its p is ${f0(lp.f.p)} kWh per kgf/cm² of floor pressure, ${lp.x.fit > 0 ? f1(100 * lp.f.p / lp.x.fit) : '—'}% of the day's fitted kWh, beside the ${f1(POWER_PCT)}% rule the pressure saving uses.` : lp ? ` The air + floor pressure fit: ${erHowP(lp.f)}.` : ''}`);
   return card(ER_CARD, sub, fsw, lastLine, bar, scat, scatNote, chart, both,
-    el('p', {class: 'note', text: `${outs.length ? `${outs.length} outlier${outs.length === 1 ? '' : 's'} in this period (${outs.map((r) => dfmt(r.d)).join(', ')}): a day more than ${ER_OUT} robust standard deviations from its fit. Check that day's compressor kWh: the power register's WEAVING COMPRESSOR up to 19 Nov 2026, the costing sheet's Power (Compressor) kWh from 20 Nov.` : `No outlier in this period (more than ${ER_OUT} robust standard deviations from the fit).`} Each day is set against the fit used for that day, over its own last 30 days, so a past day does not move. The first days have few days to set against, so they sit near 0; outliers are labelled from the ${ER_MIN}th day.`}),
+    el('p', {class: 'note', text: `${outs.length ? `${outs.length} outlier${outs.length === 1 ? '' : 's'} in this period (${outs.map((r) => dfmt(r.d)).join(', ')}): a day more than ${LIM('er_outlier_sd')} robust standard deviations from its fit. Check that day's compressor kWh: the power register's WEAVING COMPRESSOR up to 19 Nov 2026, the costing sheet's Power (Compressor) kWh from 20 Nov.` : `No outlier in this period (more than ${LIM('er_outlier_sd')} robust standard deviations from the fit).`} Each day is set against the fit used for that day, over its own last ${LIM('er_window_days')} days, so a past day does not move. The first days have few days to set against, so they sit near 0; outliers are labelled from the ${LIM('er_min_days')}th day.`}),
     !fr ? null : el('p', {class: 'note', text: `On ${dfmt(fr.d)} the energy rate is ${erHow(f)}.${f.useC ? ` The set point term c is ${f0(f.c)} kWh per kgf/cm², ${f.a + f.b * fr.x.air / 1000 + f.c * fr.x.sp > 0 ? f1(100 * f.c / (f.a + f.b * fr.x.air / 1000 + f.c * fr.x.sp)) : '—'}% of the day's fitted kWh: a measured check beside the Pressure tab's ${f1(POWER_PCT)}% rule, which the pressure saving still uses.` : ` The set point term c needs two set points with ${ER_SPDAYS} days or more each in the window (now: ${(f.sps || []).map((e) => `${f2(e[0])} kgf/cm² on ${e[1]} day${e[1] === 1 ? '' : 's'}`).join(', ') || 'no set point history'}), so it is not fitted yet; the pressure saving uses the ${f1(POWER_PCT)}% rule.`}`}));
 }
 // A share of the compressor's energy, in rupees a day on the day shown, with its paise per pick under it (Round F: one
@@ -1145,7 +1152,7 @@ const tcOwner = () => typeof fxIsOwner === 'function' && fxIsOwner();
 const tcNext = () => tcOwner() ? 'see Files per day on Data health' : 'tell the owner';
 const TC_CARD = 'Where the saving is';
 // Round A6 (25 Nov 2026): the looms at the floor pressure on an earlier day (Folded cost per pick by quality's month to date
-// target): each loom's highest main pressure over its shifts of 60 minutes or more (the loom data's main_max, as the
+// target): each loom's highest main pressure over its shifts of min_run_min (60) minutes or more (the loom data's main_max, as the
 // pipeline's day floor), with its head group's best; the day on the date chip keeps pressLooms (the Pressure tab's own list).
 function tcPressAt(date) {
   const by = new Map();
@@ -1165,7 +1172,7 @@ function tcRun(date) {
   const tc = targetCost({day, comp, pack: packRate(days, date), frac, looms});
   return Object.assign(tc, {date, looms, floorT, need, frac, noTgtP: PL.filter((l) => !ok(l.best)).length, nPress: PL.length, comp: !!comp});
 }
-// The loom-days that ran on a day, with their targets (target CFM; target effective RPM = 93% of target RPM)
+// The loom-days that ran on a day, with their targets (target CFM; target effective RPM = the Settings tab's erpm_target_pct of target RPM)
 function tcLooms(date) {
   return (D.loomdays || []).filter((x) => x.date === date && x.run > 0).map((x) => {
     const t = x.hg !== 'Unassigned' ? tgt(x.width, x.hg) : null;

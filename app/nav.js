@@ -378,7 +378,7 @@ function navIndex0() {
   if (typeof wkSearchItems === 'function') for (const w of wkSearchItems()) if (!(plant && NAV_MONEY.test(w.label))) {
     items.push(w);
     const e = w.wk && w.wk.ids && typeof WK === 'object' ? WK[w.wk.ids[0]] : null;   // Round Q: its "In words" for the question search
-    if (e && e.w) text.set(w.id, String(e.w));
+    if (e && e.w) text.set(w.id, typeof wkLimTxt === 'function' ? wkLimTxt(e.w) : String(e.w));
   }
   NIDX = {sig: navSig(), items, by: new Map(items.map((x) => [x.id, x])), text};   // text: Round Q, kept off the items
   return items;

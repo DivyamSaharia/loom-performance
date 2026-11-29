@@ -68,7 +68,7 @@ document.addEventListener('focusout', htipHide);
 window.addEventListener('scroll', htipHide, {passive: true});
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') htipHide(); });
 // The colour key under a heat grid.
-// Round C1 (audit #5): bands = true lists the five fixed steps of the gap's size (calc.js HEAT_BANDS), each in red and green.
+// Round C1 (audit #5): bands = true lists the five fixed steps of the gap's size (calc.js heatBands, the Settings tab's gap_bands_pct), each in red and green.
 function heatKey(text, seq, noneText, bands) {
   const sw = (col, a) => el('i', {style: `background:color-mix(in srgb, ${col} ${a}%, transparent)`});
   const al = (lv) => Math.round(10 + 50 * lv);   // the same strength heatTable draws
@@ -77,7 +77,7 @@ function heatKey(text, seq, noneText, bands) {
       : [el('span', {class: 'lg'}, sw('var(--good)', 60), sw('var(--good)', 25), 'better than the reference'), el('span', {class: 'lg'}, sw('var(--bad)', 25), sw('var(--bad)', 60), 'worse')],
     el('span', {class: 'lg'}, el('i', {class: 'hnone'}), noneText || 'grey: no reference'), text ? el('span', {text}) : null,
     bands ? el('div', {class: 'hbands'}, el('span', {text: 'Colour steps by the gap\'s size:'}),
-      HEAT_BAND_TXT.map((t, i) => el('span', {class: 'lg'}, sw('var(--good)', al(HEAT_LV[i])), sw('var(--bad)', al(HEAT_LV[i])), t))) : null);
+      heatBandTxt().map((t, i) => el('span', {class: 'lg'}, sw('var(--good)', al(HEAT_LV[i])), sw('var(--bad)', al(HEAT_LV[i])), t))) : null);
 }
 
 // ---------------------------------------------------------------- sparkline (no text; scales with its box)

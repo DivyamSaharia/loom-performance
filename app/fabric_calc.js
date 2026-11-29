@@ -7,7 +7,8 @@
 
 const FC_PICKS_PER_INCH = 39.37;   // fabric picks ÷ 39.37 = the costing basis (metres × picks per inch), as everywhere in the app
 const FC_NE = 5315;                // denier = 5315 ÷ Ne, as the fabric app converts a cotton count
-const FC_TPM_EXTRA = 50;           // a TPM yarn with no extra entered costs its base rate + 50, as the fabric app prices it
+// a TPM yarn with no extra entered costs its base rate + this (Round E1, audit H1: Settings tpm_extra_rs_kg, owner only; 50 as the fabric app prices it)
+const FC_TPM_EXTRA = () => LIM('tpm_extra_rs_kg');
 const FC_SALE = ['price', 'vatav_pct', 'brokering_pct', 'processing_charge', 'transport_charge', 'rfd_shortage_pct'];
 const FC_HG = 'hg:';               // a link keyed by a loom head group is stored as 'hg:<head group>' in fm_style_links.style (10 Nov 2026)
 const FC_ASSOLD = 'As sold';       // the third basis (R1, 11 Nov 2026): each link valued on its own default record, so coverage can reach 100%
@@ -116,7 +117,7 @@ function fcYarnRate(M, yuid, d, seen) {
     const br = b == null ? null : fcYarnRate(M, +b, d, (seen || []).concat([yuid]));
     if (!br) return null;
     const x = fcNum(fcVal(Y, 'tpm_delta', d));
-    return {rate: br.rate + (x == null ? FC_TPM_EXTRA : x), base: br.rate, extra: x == null ? FC_TPM_EXTRA : x, base_uid: br.base_uid ?? +b};
+    return {rate: br.rate + (x == null ? FC_TPM_EXTRA() : x), base: br.rate, extra: x == null ? FC_TPM_EXTRA() : x, base_uid: br.base_uid ?? +b};
   }
   const e = fcInForce(M.rate[yuid], d);
   return e && fcNum(e.value) != null ? {rate: fcNum(e.value), base: fcNum(e.value), extra: 0, base_uid: yuid, eff_from: e.eff_from} : null;
@@ -454,8 +455,8 @@ function fcShortPeriod(fd, from, to, chip, picks) {
 // loom picks as they are, not scaled to costing picks). It is used once the quality ran on FC_FQ_MIN of those days (a day on
 // either width counts once; D1); before that its own final figure from last month (when it met the same guard there), then
 // the plant's month to date as at the day (fcShortAt, the latest earlier day's when the day has none). Each is named (src).
-// Not a Config row: writing the Config sheet needs Divyam's OK and nothing else reads it.
-const FC_FQ_MIN = 7;
+// Round E1 (audit H1, Divyam 29 Nov 2026): the guard is the Settings tab's fold_own_min_days (7 when the round was built).
+const FC_FQ_MIN = () => LIM('fold_own_min_days');
 // The quality a loom-day or row belongs to (its Style-map name), or null with no head group (Unassigned: the plant's figure)
 const fcQKey = (x) => { if (!x || x.hg === 'Unassigned') return null; const k = x.hg0 || x.hg; return k && k !== 'Unassigned' ? String(k) : null; };
 // s is one number (one figure for every row, as before Round A10, and the engine's older tests) or a map from fcShortQ /
@@ -497,7 +498,7 @@ function fcQOwn(fd, loomdays, m, upto) {
 // readd = the qualities' figures used, re-added by their picks on the month's days with a figure (Unassigned picks at the
 // plant's): the check line against the plant's month to date (diff). Nothing is forced to tie (D3).
 function fcShortQ(fd, loomdays, date, opt) {
-  const min = opt && opt.min > 0 ? opt.min : FC_FQ_MIN, m = String(date).slice(0, 7), lm = fcPrevMonth(m);
+  const min = opt && opt.min > 0 ? opt.min : FC_FQ_MIN(), m = String(date).slice(0, 7), lm = fcPrevMonth(m);
   const plant = fcShortAt(fd, date), ps = plant.s;
   const cur = fcQOwn(fd, loomdays, m, date), prev = fcQOwn(fd, loomdays, lm, lm + '-31');
   const by = {};
@@ -1398,7 +1399,7 @@ const WKLF = {
   C3: (d) => { if (!d || !(d.conv > 0) || !fwOk(d.real)) return null; const v = (d.real - d.conv) / d.conv;
     return fwOut(`${d.hg}: (realisation ${fwR(d.real)} − loom cost ${fwR(d.conv)}) ÷ ${fwR(d.conv)} × 100`, `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(0)}%`, '', v); },
   C5: (d) => { if (!d || !fwOk(d.now) || !fwOk(d.ref) || !(d.A > 0) || !(d.rA > 0)) return null; const now = 100 * d.cost / d.A, ref = 100 * d.rcost / d.rA, v = (now - ref) / Math.abs(ref) * 100;
-    return fwOut(`${d.hg}: now ${fwR(d.cost)} ÷ ${fwN(d.A)} A-grade folded picks × 100 = ${fwP(now)} paise; at the ${d.name} effective RPM ${fwR(d.rcost)} ÷ ${fwN(d.rA)} × 100 = ${fwP(ref)} paise; (${fwP(now)} − ${fwP(ref)}) ÷ ${fwP(ref)} × 100`, `${Math.abs(v) < 0.05 ? '±' : v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`, '', v); },
+    return fwOut(`${d.hg}: now ${fwR(d.cost)} ÷ ${fwN(d.A)} A-grade folded picks × 100 = ${fwP(now)} paise; at the ${d.name} effective RPM ${fwR(d.rcost)} ÷ ${fwN(d.rA)} × 100 = ${fwP(ref)} paise; (${fwP(now)} − ${fwP(ref)}) ÷ ${fwP(ref)} × 100`, `${Math.abs(v) < LIM('gap_none_pct') ? '±' : v > 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}%`, '', v); },
   C4: (d) => { if (!d || !fwOk(d.now) || !fwOk(d.at)) return null; const v = d.now - d.at;
     return fwOut(`${d.hg}: realisation now ${fwR(d.now)} − the same loom-days at the ${d.ref} effective RPM ${fwR(d.at)}`, Math.abs(v) < 0.5 ? '±₹0' : (v > 0 ? '+' : '') + fwR(v), 'in the day', v); },
   F2m: (d) => { if (!d || !fwOk(d.pp) || !fwOk(d.picks)) return null; const v = d.picks * d.pp / 100;
@@ -1453,7 +1454,7 @@ const WKLF = {
   K13: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * d.real / d.picks;
     return fwOut(`${d.date}: realisation ${fwR(d.real)} ÷ ${fwN(d.picks)} A-grade folded picks × 100`, fwP(v), 'paise per folded pick', v); },
   K14: (d) => { if (!d || !fwOk(d.now) || !fwOk(d.tgt)) return null; const v = d.now - d.tgt;
-    return fwOut(`${d.hg}: now ${fwR(d.real)} ÷ ${d.ld} priced loom-days = ${fwR(d.now)}; target ${fwR(d.tgt)} (each loom-day at 93% of the target RPM, averaged); now − target, ${fwR(d.now)} − ${fwR(d.tgt)}`, fwR(v), 'a loom per day', v); },
+    return fwOut(`${d.hg}: now ${fwR(d.real)} ÷ ${d.ld} priced loom-days = ${fwR(d.now)}; target ${fwR(d.tgt)} (each loom-day at ${fwN(LIM('erpm_target_pct'))}% of the target RPM, averaged); now − target, ${fwR(d.now)} − ${fwR(d.tgt)}`, fwR(v), 'a loom per day', v); },
 };
 
 // Round C1 (Divyam, 28 Nov 2026, audit #7): an amount on the Realisation tiles. From ₹1 lakh up: ₹ lakh to 2 decimals

@@ -142,8 +142,8 @@ function bcPack(inp) {
   return P;
 }
 // ---- Loom side: one additive record per level per day, from the loom-days that ran (run > 0, as the Actions tiles), plus
-// the powered-down minutes (util) and the effective RPM references of the loom-days that ran 60 minutes or more (the Quality
-// grid's rule): er_* against each loom-day's target effective RPM (93% of its target RPM), bm_* against its benchmark (P90).
+// the powered-down minutes (util) and the effective RPM references of the loom-days that ran min_run_min (60) minutes or more (the Quality
+// grid's rule): er_* against each loom-day's target effective RPM (erpm_target_pct (93%) of its target RPM), bm_* against its benchmark (P90).
 function bcLoomParts(P, L, TG) {
   const parts = {}, levels = {floor: {kind: 'floor'}}, BM = new Map((L.benchmarks || []).map((b) => [String(b.width) + '|' + b.hg, b]));
   const rec = (lv, d) => { const a = parts[lv] || (parts[lv] = {}); return a[d] || (a[d] = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, ld: 0, looms: [], er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0}); };
@@ -154,13 +154,13 @@ function bcLoomParts(P, L, TG) {
     if (x.hg && x.hg !== 'Unassigned') lvs.push('q|' + w + '|' + x.hg);
     levels['w|' + w] = {kind: 'width', width: w}; levels['l|' + x.loom] = {kind: 'loom', width: w};
     if (x.hg && x.hg !== 'Unassigned') levels['q|' + w + '|' + x.hg] = {kind: 'quality', width: w, hg: x.hg, hg0: x.hg0 || x.hg};
-    const mm = (x.run || 0) + (x.stop || 0), t = TG[w + '|' + x.hg], tE = t && bcOk(+t.rpm) && t.rpm !== '' && t.rpm != null ? +t.rpm * ERPM_TGT : null;
+    const mm = (x.run || 0) + (x.stop || 0), t = TG[w + '|' + x.hg], tE = t && bcOk(+t.rpm) && t.rpm !== '' && t.rpm != null ? +t.rpm * erpmTgt() : null;
     const b = BM.get(w + '|' + x.hg), bE = b && bcOk(b.erpm) ? b.erpm : null;
     for (const lv of lvs) {
       const o = rec(lv, x.date);
       o.fp += bcOk(x.fpicks) ? x.fpicks : (x.picks || 0); o.p += x.picks || 0; o.r += x.run || 0; o.s += x.stop || 0; o.a += x.air || 0; o.wb += x.warp || 0;
       o.mw += (x.main || 0) * (x.run || 0); o.ld += 1; if (!o.looms.includes(x.loom)) o.looms.push(x.loom);
-      if (x.run >= 60 && x.hg !== 'Unassigned' && mm > 0) {
+      if (x.run >= MIN_RUN() && x.hg !== 'Unassigned' && mm > 0) {
         if (bcOk(tE) && tE > 0) { o.er_m += mm; o.er_p += x.picks || 0; o.er_rm += tE * mm; }
         if (bcOk(bE) && bE > 0) { o.bm_m += mm; o.bm_p += x.picks || 0; o.bm_rm += bE * mm; }
       }
