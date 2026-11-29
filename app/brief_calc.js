@@ -595,6 +595,14 @@ const BC_MONEYF = Object.keys(BC_FIGS).filter((k) => BC_FIGS[k].side === 'money'
 const BC_FOLDF = ['fold_s', 'fold_mtd', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp'];
 function bcChecks(P, inp, L, C) {
   const out = [], T = P.day, d31 = T ? bcAdd(T, -30) : null;
+  // Round D3 (Divyam, 29 Nov 2026; data issues design section 10): with the stored issue list (0021), the doubt follows it and
+  // its states (isDoubt: resolved, covered, switched off and Known "not an error" carry none); only the pricing gaps, which
+  // need the money engine, are still worked out here. No list (before 0021, or no good sweep yet) = the checks gathered as before.
+  if (inp.issues && Array.isArray(inp.issues.rows) && inp.issues.at) {   // only after a good sweep: an empty list is never a clean day
+    for (const x of isDoubt(inp.issues.rows, inp.issues.notes, T)) out.push({kind: x.kind, what: x.what, days: x.days, figs: x.figs.filter((f) => BC_FIGS[f] || f.startsWith('line:')), lvs: x.lvs, next: x.next, issue: x.issue});
+    if (P.money && T) bcNotPriced(P, T, out);
+    return out.map((x, i) => Object.assign({id: 'd' + (i + 1)}, x));
+  }
   // a missed reading questions its loom and quality; the floor and its width too on a day 5% or more of the looms running miss one
   const nmiss = {}, nrun = {};
   for (const m of L.missed || []) if (m && m.date) nmiss[m.date] = (nmiss[m.date] || new Set()).add(m.loom);
@@ -608,13 +616,14 @@ function bcChecks(P, inp, L, C) {
   }
   for (const [d, ck] of Object.entries(C.checks_failed || {})) if (!d31 || d >= d31) out.push({kind: 'costing check failed', what: Array.isArray(ck) ? ck.join(', ').slice(0, 200) : String(ck).slice(0, 200), days: [d], figs: Object.keys(BC_FIGS).filter((k) => BC_FIGS[k].side !== 'loom').concat(P.lines.map((n) => 'line:' + n)), lvs: null, next: 'see Sheet checks on Costing'});
   for (const [d, c] of Object.entries(P.cost)) if (c.fwhy && (!d31 || d >= d31)) out.push({kind: 'folding figure missing', what: c.fwhy, days: [d], figs: BC_FOLDF, lvs: null, next: 'see Folding shortage by day on Actions'});
-  if (P.money && T) {
-    const R = bcMoneyAt(P, T, T), cov = fcCoverage(R);
-    // a gap in pricing is shown as Coverage; it questions the money figures only when a tenth of the day's picks or more sit in it
-    for (const r of (cov.reasons || []).slice(0, 8)) out.push({kind: 'not priced', what: `${r.reason}${bcOk(r.share) ? `: ${Math.round(r.share * 100)}% of picks` : ''}`, days: [T], figs: BC_MONEYF, lvs: r.share >= 0.1 ? null : [], next: r.go === 'links' ? 'see Head-group links' : 'see Coverage on Realisation'});
-  }
+  if (P.money && T) bcNotPriced(P, T, out);
   for (const c of inp.corrections || []) { const ds = (c.days || []).map((x) => x && x.date).filter(Boolean); if (ds.length && (!d31 || ds.some((d) => d >= d31))) out.push({kind: 'realisation corrected', what: 'the realisation or profit of an announced day moved', days: ds, figs: BC_MONEYF, lvs: null, next: 'see Corrections on Realisation'}); }
   return out.map((x, i) => Object.assign({id: 'd' + (i + 1)}, x));
+}
+// a gap in pricing is shown as Coverage; it questions the money figures only when a tenth of the day's picks or more sit in it
+function bcNotPriced(P, T, out) {
+  const R = bcMoneyAt(P, T, T), cov = fcCoverage(R);
+  for (const r of (cov.reasons || []).slice(0, 8)) out.push({kind: 'not priced', what: `${r.reason}${bcOk(r.share) ? `: ${Math.round(r.share * 100)}% of picks` : ''}`, days: [T], figs: BC_MONEYF, lvs: r.share >= 0.1 ? null : [], next: r.go === 'links' ? 'see Head-group links' : 'see Coverage on Realisation'});
 }
 // The checks that touch a figure on a level over a window
 function bcDoubtOf(P, fig, lv, from, to) {
