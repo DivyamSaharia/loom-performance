@@ -18,6 +18,9 @@ const BVIEW = (() => { try { const v = JSON.parse(localStorage.getItem('w2-bar-v
 // A view choice kept on this device (never data: the fabric screens keep no masters on the device, see test_fabric_guards).
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 const bv = (id) => BVIEW[id] === 'hg' ? 'hg' : 'loom';
+// Round V1 (Divyam, 30 Nov 2026): Group by quality, one switch per tab, kept in memory for the visit (never saved).
+const GBQ = {};
+const gbq = () => !!GBQ[TAB];
 function bvSeg(id, redraw) {
   const b = (v, t) => el('button', {type: 'button', 'aria-pressed': bv(id) === v ? 'true' : 'false', text: t, onclick: () => {
     BVIEW[id] = v; try { localStorage.setItem('w2-bar-view', JSON.stringify(BVIEW)); } catch (e) {} (redraw || render)(); }});

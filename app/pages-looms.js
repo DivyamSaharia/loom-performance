@@ -985,14 +985,15 @@ function cfmDay(date) {
 }
 // Horizontal bar per loom: current value, benchmark tick, best dot, target diamond. rows: {x (loom-day), v, bm, best, tg, ex}
 // o: {step, labelEvery, axis, aria, dec, exSign, fmt, tick}
-function refChart(rows, o, Wd0) {
+function refChart(rows0, o, Wd0) {
+  const G = gbqLay(rows0, {...o, gqId: o.sortId || o.aria, gqDef: {b: 'gap', d: 'd'}, fmt: o.fmt || ((v) => v.toFixed(o.dec))}), rows = G.rows;   // Round V1: Group by quality
   const Wd = Math.max(300, Wd0 || estW()), narrow = Wd < 520, rowH = 24, m = {l: narrow ? 122 : 210, r: narrow ? 64 : 70, t: 14, b: 40};
-  const H = m.t + m.b + rows.length * rowH;
+  const H = m.t + m.b + (rows.length + G.bands.length) * rowH;
   const top = Math.max(o.step * 2, ...rows.map((r) => Math.max(r.v || 0, r.bm || 0, r.best || 0, r.tg || 0)));
   const xmax = Math.ceil(top / o.labelEvery) * o.labelEvery + o.step;
   const x = (v) => m.l + (Wd - m.l - m.r) * v / xmax;
   const svg = svgEl('svg', {viewBox: `0 0 ${Wd} ${H}`, width: Wd, height: H, style: 'display:block;max-width:none', role: 'img', 'aria-label': o.aria});
-  svg.__w = Wd; svg.__min = 300; svg.__redraw = (w) => refChart(rows, o, w);
+  svg.__w = Wd; svg.__min = 300; svg.__redraw = (w) => refChart(rows0, o, w);
   const lchars = Math.floor((m.l - 14) / 6.6);
   const muted = css('--muted'), line = css('--line'), ink = css('--barline'), bar = css('--bar');
   const skip = Math.max(1, Math.ceil(36 / ((Wd - m.l - m.r) * o.labelEvery / xmax)));   // labels at least 36 px apart
@@ -1001,8 +1002,9 @@ function refChart(rows, o, Wd0) {
     if (Math.abs(v / o.labelEvery - Math.round(v / o.labelEvery)) < 1e-9 && Math.round(v / o.labelEvery) % skip === 0) { const t = svgEl('text', {x: x(v), y: H - m.b + 16, 'text-anchor': 'middle', 'font-size': 11.5, fill: muted}); t.textContent = o.tick ? o.tick(v) : v; svg.append(t); }
   }
   const ax = svgEl('text', {x: m.l + (Wd - m.l - m.r) / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 12, fill: muted}); ax.textContent = narrow && o.axisShort ? o.axisShort : o.axis; svg.append(ax);
+  for (const bd of G.bands) gbqBand(svg, bd, m.t + bd.slot * rowH, 8, Wd - m.r);
   rows.forEach((r, i) => {
-    const y = m.t + i * rowH;
+    const y = m.t + G.slot[i] * rowH;
     // a row is a loom (r.x) or, with r.label / r.open / r.tip, anything else (a head group on the CFM tab)
     const open = r.open || (() => openLoom(r.x.loom, r.x.date)), tipT = r.tip || `Loom ${r.x.loom} · ${r.x.hg} · ${r.x.width} cm`;
     const lt = svgEl('text', {x: m.l - 10, y: y + 15, 'text-anchor': 'end', 'font-size': 12, fill: ink, class: 'lkt', 'data-loom': r.x ? r.x.loom : null}); lt.textContent = clip(r.label || `${r.x.loom} · ${r.x.hg} · ${r.x.width}`, lchars); lt.addEventListener('click', open); tip(lt, tipT); svg.append(lt);
@@ -1038,7 +1040,74 @@ const REF_NAME = {bm: 'benchmark', best: 'best', tgt: 'target'};
 // the marks' legend (Bars only); o.refName, o.unit for the Gap view's words.
 let GAPV = {};
 try { const g = JSON.parse(localStorage.getItem('w2-gap-view') || '{}'); if (g && typeof g === 'object') GAPV = g; } catch (e) {}
+// Round V1 (Divyam, 30 Nov 2026): every shortfall chart (o.exSign '−': Effective RPM and Realisation now vs benchmark, best and
+// target, by loom and by head group) is a bullet chart: a light grey track from 0 to the picked reference, a thinner bar in the
+// current-value colour from 0 to now inside it; the empty part of the track is the shortfall, "−n" at the track's end; past it
+// the bar runs on and says "+n". One reference at a time (BREF, per chart, kept on this device): this replaces the marks of
+// every reference on every row and the Bars · Gap switch. A row with no reference or no figure is named, never drawn as 0.
+let BREF = {};
+try { const g = JSON.parse(localStorage.getItem('w2-bref-view') || '{}'); if (g && typeof g === 'object') BREF = g; } catch (e) {}
+const BREF_KEYS = [['bm', 'Benchmark'], ['best', 'Best'], ['tg', 'Target']];
+const BREF_WORD = {bm: 'benchmark', best: 'best', tg: 'target'};
+const brefKey = (o) => { const k = BREF[o.gapId || o.aria]; return BREF_WORD[k] ? k : (BREF_WORD[o.refDefault] ? o.refDefault : 'bm'); };
+// the rows' figure at the picked reference, never a stand-in: null where the row has none
+const brefVal = (r, key) => ok(r[key]) ? r[key] : null;
+function bulletChart(rows0, o, key, Wd0) {
+  const nf = o.fmt || ((v) => v.toFixed(o.dec)), G = gbqLay(rows0, {...o, gqId: o.sortId || o.aria, gqDef: {b: 'gap', d: 'd'}, gqRule: o.unit === 'rupees' ? 'sum' : 'avg', fmt: nf}), rows = G.rows;   // Round V1: Group by quality
+  const Wd = Math.max(300, Wd0 || estW()), narrow = Wd < 520, rowH = 26, m = {l: narrow ? 122 : 210, r: narrow ? 92 : 118, t: 14, b: 40};
+  const H = m.t + m.b + (rows.length + G.bands.length) * rowH;
+  const top = Math.max(o.step * 2, ...rows.map((r) => Math.max(ok(r.v) ? r.v : 0, brefVal(r, key) || 0)));
+  const xmax = Math.ceil(top / o.labelEvery) * o.labelEvery + o.step;
+  const x = (v) => m.l + (Wd - m.l - m.r) * v / xmax;
+  const svg = svgEl('svg', {viewBox: `0 0 ${Wd} ${H}`, width: Wd, height: H, style: 'display:block;max-width:none', role: 'img', 'aria-label': `${o.aria} (bullet chart against the ${BREF_WORD[key]})`});
+  svg.__w = Wd; svg.__min = 300; svg.__redraw = (w) => bulletChart(rows0, o, key, w);
+  const lchars = Math.floor((m.l - 14) / 6.6);
+  const muted = css('--muted'), line = css('--line'), ink = css('--barline'), bar = css('--bar');
+  const skip = Math.max(1, Math.ceil(36 / ((Wd - m.l - m.r) * o.labelEvery / xmax)));
+  const tk = o.tick || nf;
+  for (let v = 0; v <= xmax + 1e-9; v += o.step) {
+    svg.append(svgEl('line', {x1: x(v), x2: x(v), y1: m.t - 6, y2: H - m.b, stroke: line}));
+    if (Math.abs(v / o.labelEvery - Math.round(v / o.labelEvery)) < 1e-9 && Math.round(v / o.labelEvery) % skip === 0) { const t = svgEl('text', {x: x(v), y: H - m.b + 16, 'text-anchor': 'middle', 'font-size': 11.5, fill: muted}); t.textContent = tk(v); svg.append(t); }
+  }
+  const ax = svgEl('text', {x: m.l + (Wd - m.l - m.r) / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 12, fill: muted}); ax.textContent = narrow && o.axisShort ? o.axisShort : o.axis; svg.append(ax);
+  for (const bd of G.bands) gbqBand(svg, bd, m.t + bd.slot * rowH, 8, Wd - m.r);
+  rows.forEach((r, i) => {
+    const y = m.t + G.slot[i] * rowH, open = r.open || (() => openLoom(r.x.loom, r.x.date)), tipT = r.tip || `Loom ${r.x.loom} · ${r.x.hg} · ${r.x.width} cm`;
+    const lab = r.label || `${r.x.loom} · ${r.x.hg} · ${r.x.width}`;
+    const lt = svgEl('text', {x: m.l - 10, y: y + 16, 'text-anchor': 'end', 'font-size': 12, fill: ink, class: 'lkt', 'data-loom': r.x ? r.x.loom : null}); lt.textContent = clip(lab, lchars); svg.append(lt);
+    const R = brefVal(r, key), hasV = ok(r.v);
+    let words, tipLine;
+    if (!hasV) { words = 'no figure'; tipLine = `${tipT}: no figure on this day`; }
+    else if (R == null) { words = `${nf(r.v)}  no ${BREF_WORD[key]}`; tipLine = `${tipT}: ${nf(r.v)} now, no ${BREF_WORD[key]} to compare with`; }
+    else {
+      const d = R - r.v, eps = 0.5 * Math.pow(10, -(o.dec || 0));
+      words = `${nf(r.v)}  ${d > eps ? '−' + nf(d) : d < -eps ? '+' + nf(-d) : ''}`.trimEnd();
+      tipLine = `${tipT}: ${nf(r.v)} now against ${nf(R)} (${BREF_WORD[key]}), ${d > eps ? `short of it by ${nf(d)}` : d < -eps ? `above it by ${nf(-d)}` : 'at it'}${o.unit && o.unit !== 'rupees' ? ' ' + o.unit : ''}`;
+    }
+    if (R != null) { const tr = svgEl('rect', {x: x(0), y: y + 3, width: Math.max(1, x(R) - x(0)), height: 18, rx: 2, fill: line, class: 'bttrack'}); tip(tr, tipLine); svg.append(tr); }
+    if (hasV) { const br = svgEl('rect', {x: x(0), y: y + 8, width: Math.max(1, x(r.v) - x(0)), height: 8, rx: 2, fill: bar, class: 'btbar', style: 'cursor:pointer'}); br.addEventListener('click', open); tip(br, tipLine); svg.append(br); }
+    const vt = svgEl('text', {x: x(Math.max(hasV ? r.v : 0, R || 0)) + 10, y: y + 16, 'font-size': 11.5, fill: ink, 'font-family': 'IBM Plex Mono, monospace'}); vt.textContent = words; svg.append(vt);
+  });
+  return svg;
+}
+function bulletBars(rows, o) {
+  const key = brefKey(o), gid = o.gapId || o.aria, nm = BREF_WORD[key], Nm = nm.charAt(0).toUpperCase() + nm.slice(1);
+  const has = BREF_KEYS.filter(([k]) => k === key || rows.some((r) => ok(r[k])));
+  const sw = el('div', {class: 'seg gapsw refsw', role: 'group', 'aria-label': 'Reference the chart is drawn against'},
+    ...has.map(([v, t]) => el('button', {type: 'button', 'aria-pressed': v === key ? 'true' : 'false', text: t,
+      onclick: () => { BREF[gid] = v; try { localStorage.setItem('w2-bref-view', JSON.stringify(BREF)); } catch (e) {} render(); }})));
+  const name = (r) => r.label || (r.x ? r.x.loom : '');
+  const short = (r) => ok(brefVal(r, key)) && ok(r.v) ? brefVal(r, key) - r.v : null;
+  const none = rows.filter((r) => !ok(brefVal(r, key))).map((r) => r.label || (r.x ? `loom ${r.x.loom}` : ''));
+  const lg = (bg, t) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:${bg}`}), t);
+  return el('div', {class: 'stack'}, sw, sortableChart(o.sortId || o.aria, rows, [{v: 'name', label: r0(rows) ? 'Head group' : 'Loom', get: name, d: 'a'}, {v: 'now', label: 'Now', get: (r) => ok(r.v) ? r.v : null},
+    {v: 'ref', label: Nm, get: (r) => brefVal(r, key)}, {v: 'gap', label: 'Shortfall', sub: `below the ${nm}`, get: short}],
+    (R) => el('div', {class: 'tablebox'}, bulletChart(o.limit ? R.slice(0, o.limit) : R, o, key)), {b: 'gap', d: 'd'}),
+    el('div', {class: 'legend'}, lg('var(--line)', `grey = ${nm}`), lg('var(--bar)', 'bar = current'), el('span', {text: `−n = short of it, +n = above it${o.unit ? ` (${o.unit})` : ''}`})),
+    none.length ? el('p', {class: 'note', text: `No ${nm} (or no figure) for ${none.slice(0, 8).join(', ')}${none.length > 8 ? ` and ${none.length - 8} more` : ''}: shown as "no ${nm}", never as 0. Next: pick another reference above the chart${key === 'tg' ? ', or set a target on Targets' : ''}.`}) : null);
+}
 function refBars(rows, o) {
+  if (o.exSign === '−') return bulletBars(rows, o);
   const name = (r) => r.label || (r.x ? r.x.loom : '');
   const ref = (r) => ok(r.ref) ? r.ref : ok(r.tg) ? r.tg : ok(r.best) ? r.best : ok(r.bm) ? r.bm : null;
   const short = o.exSign === '−', gid = o.gapId || o.aria, gap = GAPV[gid] === 'gap';
@@ -1249,7 +1318,7 @@ function pageErpm() {
   s.append(card(`Current vs benchmark, best and target, ${ehg ? 'by head group' : 'by loom'}`, ehg ? `${eRows.length} head groups, in the Sorting basis order` : EALL || fs.length <= 25 ? `All ${fs.length} looms, in the Sorting basis order` : `First 25 of ${fs.length} looms, in the Sorting basis order`,
     el('div', {class: 'toolbar'}, bvSeg('erpm'), hgfBar(hx, {hgView: ehg})),
     !ehg && !eRows.length && hgf() ? hgfEmpty() : eRows.length ? refBars(eRows, {limit: ehg || EALL ? 0 : 25, step: 50, labelEvery: 100, axis: 'Effective RPM, picks per minute of run + stop time', axisShort: 'Effective RPM', aria: `Effective RPM ${ehg ? 'by head group' : 'per loom'}: current against benchmark, best and target`, dec: 0, exSign: '−',
-      gapId: ehg ? 'erpm-hg' : 'erpm-loom', refName: REF_NAME[EMODE], unit: 'effective RPM', legend: chartLegend('effective RPM', '−n after the value = effective RPM short of the reference')}) : el('div', {class: 'empty', text: 'No loom with a head group ran on this day.'}),
+      gapId: ehg ? 'erpm-hg' : 'erpm-loom', refDefault: EMODE === 'tgt' ? 'tg' : EMODE, refName: REF_NAME[EMODE], unit: 'effective RPM', legend: chartLegend('effective RPM', '−n after the value = effective RPM short of the reference')}) : el('div', {class: 'empty', text: 'No loom with a head group ran on this day.'}),
     ehg || fs.length <= 25 ? null : el('button', {class: 'link', type: 'button', text: EALL ? 'Show the first 25' : `Show all ${fs.length} looms`, onclick: () => { EALL = !EALL; render(); }})));
   if (money && typeof fxErpmRealCard === 'function') s.append(fxErpmRealCard(recs));   // 12 Nov 2026: realisation against benchmark, best and target (owner)
 

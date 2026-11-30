@@ -206,7 +206,10 @@ function hgfBar(recs, o = {}) {
   if (o.hgView) { const i = p.querySelector('input'); if (i) { i.disabled = true; i.title = vw; } }
   const chip = f ? el('button', {type: 'button', class: 'hgfchip', 'aria-label': `Clear the head group filter, ${hgfName(f)}: show every head group`, title: 'Clear the filter on every card of this tab', onclick: () => hgfSet(null)},
     el('span', {class: 'offph', text: `Only ${hgfName(f)}`}), el('span', {class: 'onph', text: `Only ${hgfShort(f)}`}), el('span', {'aria-hidden': 'true', text: ' ✕'})) : null;
-  return el('div', {class: 'hgf' + (o.hgView ? ' off' : ''), 'data-on': f ? '1' : null}, p, chip, o.hgView ? el('span', {class: 'note', text: vw}) : null);
+  // Round V1: Group by quality, beside the head group box; not shown in a Head-group-wise view
+  const gq = o.hgView ? null : el('div', {class: 'seg gbqsw', role: 'group', 'aria-label': 'Group by quality'}, el('button', {type: 'button', 'aria-pressed': gbq() ? 'true' : 'false', text: 'Group by quality',
+    title: 'Put the looms under a header row for each quality; the Sorting basis then orders the looms inside each quality and the qualities by their own figure', onclick: () => { GBQ[TAB] = !GBQ[TAB]; render(); }}));
+  return el('div', {class: 'hgf' + (o.hgView ? ' off' : ''), 'data-on': f ? '1' : null}, p, chip, gq, o.hgView ? el('span', {class: 'note', text: vw}) : null);
 }
 // The sort bar: basis picker + Ascending / Descending. st: {b, d: 'a' | 'd'}; bases [{v, label}] with '' = as shown.
 // st.b 'none' (or '') = as shown. A picked basis starts on its own natural order (o.d of the basis, else Descending).
@@ -299,6 +302,7 @@ function sortTables(root) {
     const box = t.parentElement;
     if (t.classList.contains('nosort') || box.closest('.nosort,.guide')) continue;
     const tb = t.querySelector(':scope>tbody'); if (!tb) continue;
+    for (const g of tb.querySelectorAll(':scope>tr.gbqhead')) g.remove();   // Round V1: a earlier grouping's header rows
     const all = [...tb.children];
     let main = all.filter((r) => !r.classList.contains('drillrow'));
     const last = main[main.length - 1], lead = last ? [...last.children].slice(0, 2).map((c) => c.textContent.trim()).join(' ') : '';
@@ -319,13 +323,40 @@ function sortTables(root) {
     const st = sortGet(k) || sortDefCol(t, heads, main), col = st && st.b && st.b !== 'none' ? +st.b : -1;
     const order = main.slice().sort(col < 0 || col >= heads.length ? (a, b) => a.dataset.o - b.dataset.o
       : (a, b) => sortCmp(sortVal(a.children[col]), sortVal(b.children[col]), st.d !== 'a') || a.dataset.o - b.dataset.o);
-    if (order.every((r, i) => r === main[i])) continue;
-    const frag = document.createDocumentFragment();
-    for (const r of order) { frag.append(r); const nx = all[all.indexOf(r) + 1]; if (nx && nx.classList.contains('drillrow')) frag.append(nx); }
-    if (total) frag.append(total);
-    for (const r of all) if (r.parentElement === tb && !order.includes(r) && r !== total && !r.classList.contains('drillrow')) frag.append(r);
-    tb.prepend(frag);
+    if (!order.every((r, i) => r === main[i])) {
+      const frag = document.createDocumentFragment();
+      for (const r of order) { frag.append(r); const nx = all[all.indexOf(r) + 1]; if (nx && nx.classList.contains('drillrow')) frag.append(nx); }
+      if (total) frag.append(total);
+      for (const r of all) if (r.parentElement === tb && !order.includes(r) && r !== total && !r.classList.contains('drillrow')) frag.append(r);
+      tb.prepend(frag);
+    }
+    gbqTable(t, tb, order, total, heads, col, st);
   }
+}
+// Round V1 (Divyam, 30 Nov 2026): Group by quality on a loom table of the tab shown (rows with a loom link, in a card that has
+// the switch): a header row per quality (name · width, its loom count, its figure on the sorting column's own rule: the
+// total where the column's Total row is the sum of its rows, else the average), the looms in the table's own order inside
+// each group, the groups ordered by their figure in the same direction. A loom is under the quality of its main record on the
+// day shown. Rows with no loom link and the Total row stay where they are.
+function gbqTable(t, tb, order, total, heads, col, st) {
+  if (!gbq() || !t.closest('#main') || !t.closest('.card,section') || !t.closest('.card,section').querySelector('.gbqsw')) return;
+  const loomOf = (r) => { const a = r.querySelector(':scope > td button.lk[data-loom]'); return a ? a.dataset.loom : null; };
+  const rows = order.filter((r) => loomOf(r) != null);
+  if (rows.length < 2 || rows.length < order.length * 0.6) return;
+  const cell = (r) => { const v = col >= 0 && r.children[col] ? sortVal(r.children[col]) : null; return v && typeof v.n === 'number' ? v.n : null; };
+  const tot = total && col >= 0 && total.children[col] ? sortVal(total.children[col]) : null;
+  const rule = col >= 0 ? gbqRule(rows.map(cell), tot && typeof tot.n === 'number' ? tot.n : null) : 'avg';
+  const dir = col >= 0 && st && st.b && st.b !== 'none' ? (st.d === 'a' ? 'a' : 'd') : null;
+  const G = gbqGroups(rows, (r) => gbqQualOf(D.loomdays, loomOf(r), D.latest), cell, rule, dir);
+  const cap = col >= 0 ? headLabel(heads[col]) : '';
+  const frag = document.createDocumentFragment();
+  for (const g of G) {
+    frag.append(el('tr', {class: 'gbqhead'}, el('td', {colspan: heads.length, text: `${g.name} · ${g.n} loom${g.n === 1 ? '' : 's'}${g.fig == null || !cap ? '' : ` · ${cap}, ${rule === 'sum' ? 'total' : 'average'} ${(+g.fig.toFixed(2)).toLocaleString('en-IN')}`}`})));
+    for (const r of g.rows) { frag.append(r); const nx = r.nextElementSibling; if (nx && nx.classList.contains('drillrow')) frag.append(nx); }
+  }
+  for (const r of order) if (!rows.includes(r)) frag.append(r);   // rows with no loom of their own
+  if (total) frag.append(total);
+  tb.prepend(frag);
 }
 // A ranked bar chart with its own sort bar. id: kept per chart; rows: the chart's rows; bases: [{v, label, get(row)}]
 // (numbers; null = gap, always last; a 'name' base may return a string); draw(rows) → the chart.

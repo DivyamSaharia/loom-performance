@@ -1464,6 +1464,32 @@ function loomStepInfo(recs, loom, date, ctx) {
   return {g, own: g, looms, i: looms.indexOf(loom), n: looms.length, order: 'loom'};
 }
 
+// ---- Round V1 (Divyam, 30 Nov 2026): "Group by quality" on every loom-wise chart and table. gbqGroups puts rows (looms, in
+// the order they arrive: the card's Sorting basis within a group) under their quality; a group's figure is the total where
+// the column totals (rule 'sum') and the average where it averages (rule 'avg'); the groups follow their figure in the
+// sort's direction (dir 'a' / 'd'), else stay in order of first appearance. A row with no quality goes last.
+const GBQ_NONE = 'No quality on record';
+function gbqGroups(items, qual, val, rule, dir) {
+  const m = new Map();
+  for (const it of items || []) { const q = qual(it) || GBQ_NONE; if (!m.has(q)) m.set(q, []); m.get(q).push(it); }
+  const out = [...m.entries()].map(([name, rows], i) => {
+    const v = rows.map(val).filter((a) => typeof a === 'number' && isFinite(a));
+    const t = v.reduce((a, b) => a + b, 0);
+    return {name, rows, n: rows.length, i, fig: v.length ? (rule === 'sum' ? t : t / v.length) : null};
+  });
+  const by = dir === 'a' || dir === 'd' ? (a, b) => (a.fig == null) - (b.fig == null) || (a.fig == null ? 0 : dir === 'a' ? a.fig - b.fig : b.fig - a.fig) || a.i - b.i : (a, b) => a.i - b.i;
+  return out.sort((a, b) => (a.name === GBQ_NONE) - (b.name === GBQ_NONE) || by(a, b));
+}
+// A table column's own rule: 'sum' when its closing Total row is the sum of its rows (within 0.5%), else 'avg'.
+function gbqRule(vals, total) {
+  const v = (vals || []).filter((a) => typeof a === 'number' && isFinite(a));
+  if (typeof total !== 'number' || !isFinite(total) || !v.length) return 'avg';
+  const t = v.reduce((a, b) => a + b, 0);
+  return Math.abs(t - total) <= 0.005 * Math.max(Math.abs(total), 1e-9) ? 'sum' : 'avg';
+}
+// The quality a loom's row sits under on the day shown: its main record's head group · width (loomGroup).
+function gbqQualOf(recs, loom, date) { const g = loomGroup(recs, +loom, date); return g ? `${g.hg} · ${g.w}` : null; }
+
 // ---- Round L1 push 2 (design section 4): the head group filter. A filter f = {hg, w} keeps the loom rows of one head
 // group × width; it never changes a figure. A day card keeps the rows whose own head group × width is f (a changeover loom
 // with the record of the picked quality only). A period card keeps a loom that ran f on any day of the period (Call 6):

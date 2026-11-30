@@ -111,11 +111,11 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, FXSP: {...FXSP}, BVIEW: {...BVIEW}});
+const brSnap = () => ({W, HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
-  brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
+  brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(BREF, x.BREF); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
 }
 // End the visit: the page's own choices come back; redraw unless a handler is about to (a control the person changed)
 function brVisitEnd(draw) {
@@ -142,7 +142,7 @@ function brOpen(k) {
     if (per) { per(); bits.push(one ? dfmt(k.from) : `${dfmt(k.from)} – ${dfmt(k.to)}`); }
   }
   if (k.ref && BR_REF[k.ref]) {
-    const m = BR_REF[k.ref], set = {'q-grid': () => { QHM = m; }, 'q-cur': () => { QREF = m; }, 'cfm-cmp': () => { CMODE = m; }, 'erpm-cmp': () => { EMODE = m; }}[pl.id];
+    const m = BR_REF[k.ref], set = {'q-grid': () => { QHM = m; }, 'q-cur': () => { QREF = m; }, 'cfm-cmp': () => { CMODE = m; }, 'erpm-cmp': () => { EMODE = m; delete BREF['erpm-loom']; delete BREF['erpm-hg']; }}[pl.id];
     if (set) { set(); bits.push('against the ' + k.ref.toLowerCase()); }
   }
   // the outline needs its row on the card: a head group on the loom-or-head-group charts and By loom
@@ -150,7 +150,7 @@ function brOpen(k) {
   if (pl.id === 'cfm-cmp') byHg('cfm'); if (pl.id === 'erpm-cmp') byHg('erpm'); if (pl.id === 'real-by' && hl) byHg('fx-by');
   if (k.view) {
     const v = k.view, set = {'act-real': () => { FXRQV = v === 'Pie' ? 'pie' : 'bars'; }, 'warp-q': () => { WQV = v === 'Rate' ? 'rate' : 'n'; }, 'real-by': () => { BVIEW['fx-by'] = v === 'By head group' ? 'hg' : 'loom'; },
-      'cfm-cmp': () => { GAPV['cfm-' + (bv('cfm') === 'hg' ? 'hg' : 'loom')] = v === 'Gap' ? 'gap' : 'bars'; }, 'erpm-cmp': () => { GAPV['erpm-' + (bv('erpm') === 'hg' ? 'hg' : 'loom')] = v === 'Gap' ? 'gap' : 'bars'; }}[pl.id];
+      'cfm-cmp': () => { GAPV['cfm-' + (bv('cfm') === 'hg' ? 'hg' : 'loom')] = v === 'Gap' ? 'gap' : 'bars'; }}[pl.id];
     if (set) { set(); bits.push(v); }
   }
   if (k.sort && pl.sort) { o.sort = {basis: String(k.sort.basis), d: k.sort.desc === false ? 'a' : 'd'}; bits.push(`sorted by ${k.sort.basis}`); }

@@ -657,7 +657,7 @@ const BRIEF_PLACES = [
   {id: 'q-grid', tab: 'quality', card: 'Gap to the reference, by head group', qperiod: true, width: true, ref: BP_REF, hl: ['hg']},
   {id: 'q-cur', tab: 'quality', card: 'Current vs reference', qperiod: true, width: true, ref: BP_REF, sort: true, hl: ['hg']},
   {id: 'cfm-cmp', tab: 'cfm', card: 'Current vs benchmark, best and target', width: true, ref: BP_REF, view: ['Bars', 'Gap'], hl: ['loom', 'hg']},
-  {id: 'erpm-cmp', tab: 'erpm', card: 'Current vs benchmark, best and target', width: true, ref: BP_REF, view: ['Bars', 'Gap'], hl: ['loom', 'hg']},
+  {id: 'erpm-cmp', tab: 'erpm', card: 'Current vs benchmark, best and target', width: true, ref: BP_REF, hl: ['loom', 'hg']},
   {id: 'press-floor', tab: 'pressure', card: 'Floor by day', period: true, hl: ['day']},
   {id: 'util', tab: 'utilisation', card: 'Run, stopped and powered down', width: true, hl: ['loom']},
   {id: 'warp-q', tab: 'warp', card: 'By quality', width: true, view: ['Breaks', 'Rate'], hl: ['hg']},

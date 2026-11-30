@@ -25,6 +25,30 @@ const clip = (s, n) => {
   return s.slice(0, Math.max(1, n - 1)) + '…';
 };
 
+// Round V1 (Divyam, 30 Nov 2026): Group by quality on a loom-wise bar chart. gbqLay(rows, o): rows with a loom (r.loom or
+// r.x.loom) go under a band per quality (name · loom count · the figure of r.v: total when o.gqRule is 'sum', else average),
+// each quality's looms in the chart's own order, the qualities in the order of their figure in the chart's sort direction
+// (o.gqId, o.gqDef: the chart's sort key and default). Returns {rows, slot, bands}: slot[i] is row i's line (a band takes a
+// line), bands [{slot, text}]. With the switch off, or any row not a loom, it returns the rows as they came.
+function gbqLay(rows, o) {
+  const none = {rows, slot: rows.map((r, i) => i), bands: []};
+  if (typeof gbq !== 'function' || !gbq() || rows.length < 2 || !rows.every((r) => (r.loom != null) || (r.x && r.x.loom != null))) return none;
+  const loomOf = (r) => r.loom != null ? r.loom : r.x.loom, st = (o.gqId && sortGet('c:' + o.gqId)) || o.gqDef || null;
+  const dir = st && st.b && st.b !== 'none' ? (st.d === 'a' ? 'a' : 'd') : null, rule = o.gqRule === 'sum' ? 'sum' : 'avg', nf = o.fmt || ((v) => String(+v.toFixed(2)));
+  const G = gbqGroups(rows, (r) => gbqQualOf(D.loomdays, loomOf(r), D.latest), (r) => r.v, rule, dir);
+  const out = [], slot = [], bands = [];
+  for (const g of G) {
+    bands.push({slot: out.length + bands.length, text: `${g.name} · ${g.n} loom${g.n === 1 ? '' : 's'}${g.fig == null ? '' : ` · ${rule === 'sum' ? 'total' : 'average'} ${nf(g.fig)}`}`});
+    for (const r of g.rows) { slot.push(out.length + bands.length); out.push(r); }
+  }
+  return {rows: out, slot, bands};
+}
+// the band's text, drawn into an svg at line y (px)
+function gbqBand(svg, b, y, x0, x1) {
+  svg.append(svgEl('line', {x1: x0, x2: x1, y1: y + 21, y2: y + 21, style: 'stroke:var(--line);stroke-width:1'}));
+  svg.append(tx({x: x0, y: y + 15, 'text-anchor': 'start', class: 'gbqband'}, b.text, 'fill:var(--ink);font-size:11.5px;font-weight:700'));
+}
+
 // ---------------------------------------------------------------- heat grid (HTML)
 // cols: [{label, unit}]; rows: [{label (node), hg, cells: [{text, level 0–1, tone 'bad'|'good', none (why grey), title, onClick}]}]
 function heatTable(cols, rows, o = {}) {
@@ -102,19 +126,20 @@ function spark(vals, o = {}) {
 // ---------------------------------------------------------------- ranked bars (horizontal, from zero)
 // rows: {label, v, tol (a tick at this row's tolerance; the part past it is drawn strong), color, text, title, onClick}
 // o: {aria, fmt, axis (unit under the axis), ref: {v, label} (one line across every row), labelW}
-function hbars0(rows, o = {}) {
-  const fmt = o.fmt || pn;
+function hbars0(rows0, o = {}) {
+  const fmt = o.fmt || pn, G = gbqLay(rows0, {...o, gqId: o.sortId || o.aria || 'hbars', gqDef: {b: 'val', d: o.sortDir || 'd'}, fmt}), rows = G.rows;   // Round V1
   return fitted((W) => {
     const rowH = 24, L = Math.round(Math.max(64, Math.min(o.labelW || 170, W * (W < 480 ? 0.38 : 0.32)))), R = (W < 420 ? 52 : 70) + (o.wideText ? 44 : 0), T = o.ref ? 20 : 6, B = 32;   // Round C2a: o.wideText leaves room for a two-part value
-    const H = T + B + rows.length * rowH, hiV = Math.max(...rows.map((r) => Math.max(r.v || 0, r.tol || 0, r.tick || 0)), o.ref && ok(o.ref.v) ? o.ref.v : 0, 1e-9);
+    const H = T + B + (rows.length + G.bands.length) * rowH, hiV = Math.max(...rows.map((r) => Math.max(r.v || 0, r.tol || 0, r.tick || 0)), o.ref && ok(o.ref.v) ? o.ref.v : 0, 1e-9);
     const [, b, ticks] = niceRange(0, hiV);
     const x = (v) => L + (W - L - R) * Math.max(0, v) / (b || 1);
     const svg = svgRoot(W, H, o.aria);
     for (const t of ticks) { svg.append(svgEl('line', {x1: x(t), x2: x(t), y1: T - 4, y2: H - B, style: 'stroke:var(--line);stroke-width:1'})); svg.append(tx({x: x(t), y: H - B + 14, 'text-anchor': 'middle'}, axisFmt(t))); }
     if (o.axis) svg.append(tx({x: L + (W - L - R) / 2, y: H - 3, 'text-anchor': 'middle'}, o.axis));
     const chars = Math.floor((L - 8) / 6.3);
+    for (const bd of G.bands) gbqBand(svg, bd, T + bd.slot * rowH, 6, W - R);
     rows.forEach((r, i) => {
-      const y = T + i * rowH, v = Math.max(0, r.v || 0), col = r.color || 'var(--bar)';
+      const y = T + G.slot[i] * rowH, v = Math.max(0, r.v || 0), col = r.color || 'var(--bar)';
       const lt = tx({x: L - 8, y: y + 16, 'text-anchor': 'end', class: r.onClick ? 'lkt' : null, 'data-loom': r.loom != null ? String(r.loom) : null}, clip(r.label, chars), 'fill:var(--ink);font-size:11.5px');   // Round L1: r.loom, read by a filtered card's stepper (hgfCtx)
       if (r.onClick) lt.addEventListener('click', r.onClick);
       tip(lt, r.title || r.label); svg.append(lt);
