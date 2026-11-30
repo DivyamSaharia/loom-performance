@@ -207,7 +207,8 @@ function hgfBar(recs, o = {}) {
   const chip = f ? el('button', {type: 'button', class: 'hgfchip', 'aria-label': `Clear the head group filter, ${hgfName(f)}: show every head group`, title: 'Clear the filter on every card of this tab', onclick: () => hgfSet(null)},
     el('span', {class: 'offph', text: `Only ${hgfName(f)}`}), el('span', {class: 'onph', text: `Only ${hgfShort(f)}`}), el('span', {'aria-hidden': 'true', text: ' ✕'})) : null;
   // Round V1: Group by quality, beside the head group box; not shown in a Head-group-wise view
-  const gq = o.hgView ? null : el('div', {class: 'seg gbqsw', role: 'group', 'aria-label': 'Group by quality'}, el('button', {type: 'button', 'aria-pressed': gbq() ? 'true' : 'false', text: 'Group by quality',
+  const gq = o.hgView || o.noGbq ? null :   // Round V2: o.noGbq, a card of one loom at a time (By loom over time)
+    el('div', {class: 'seg gbqsw', role: 'group', 'aria-label': 'Group by quality'}, el('button', {type: 'button', 'aria-pressed': gbq() ? 'true' : 'false', text: 'Group by quality',
     title: 'Put the looms under a header row for each quality; the Sorting basis then orders the looms inside each quality and the qualities by their own figure', onclick: () => { GBQ[TAB] = !GBQ[TAB]; render(); }}));
   return el('div', {class: 'hgf' + (o.hgView ? ' off' : ''), 'data-on': f ? '1' : null}, p, chip, gq, o.hgView ? el('span', {class: 'note', text: vw}) : null);
 }

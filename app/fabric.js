@@ -13,7 +13,9 @@ const FX_START = '2026-11-01';
 const FX_COVER_MIN = 0.9;   // below this share of picks priced, a figure is greyed out with its reasons (case 40)
 let FX = null, FXP = null;  // the loaded masters (one frozen copy per load: case 25), and its loading promise
 let FXSHOW = 'pending', FXLINKS = 'unlinked', FXBASIS = FC_ASSOLD;
-let FXAPP = [], FXBYK = 'lc', FXBY_ALL = false;   // Round Y: the By loom card opens on Profit (loom cost) on every load   // the days a money approval took effect; the By loom card's figure and length
+let FXAPP = [], FXBYK = 'lc', FXBY_ALL = false;
+// Round V2, item 4a: By loom over time, kept in memory for the visit: the loom and the head group picked, its figure and reference
+let FXOT = {loom: null, hg: null}, FXOTK = 'lc', FXOTR = 'run';   // Round Y: the By loom card opens on Profit (loom cost) on every load   // the days a money approval took effect; the By loom card's figure and length
 // Product ranking (12 Nov 2026, second round): what it ranks (product / loom / head group) and the figure (profit or realisation
 // per pick, or realisation per loom per day), and the By card's reference (running, benchmark, best, target). They are kept
 // against the signed-in email (prefGet / prefSet in db.js), so they hold across reloads and devices.
@@ -985,6 +987,7 @@ function drawRealisation0(box, pend) {
     fxCoverageCard(cov, fxPerBar('cov', redraw, null, fxWk('cov', end)), tie, covRows),
     trendCard,
     fxByCard(box, fabPending, rowsOf('by'), RG.by, grow, colsOf, nums, redraw),
+    fxOverTimeCard(rowsOf('ot'), RG.ot, redraw),   // Round V2, item 4a
     wfCard,
     card('By width', 'Click a row for its loom-days. Profit on the loom cost basis' + fxBOn() + '; a width\'s profit includes the loom cost not recovered of its looms not priced, so its realisation − folded cost − that loom cost ÷ its A-grade folded picks = its profit per folded pick.', fxPerBar('width', redraw, null, fxWk('real', end)),
       ...fxWidthBars(byW, fcSum(widthRows, true)),
@@ -1183,17 +1186,26 @@ function fxByCard(box, fabPending, rows, range, grow, colsOf, nums, redraw) {
   const rl = FX_REF[ref].toLowerCase(), at = RR ? ` at ${rl} effective RPM` : '', sub = `${range.label} · ${FXBASIS}${at}`;
   const now = (g) => { const g0 = G0.get(g.key); return g0 ? ff(fig(g0)) : '—'; };
   const sortName = lc ? 'Profit per loom per day (loom cost basis)' : ppk ? 'Realisation per folded pick' : 'Realisation per loom per day';
-  const bars = B.length ? signedBars(B.map((g) => ({label: name(g), v: fig(g), text: ff(fig(g)), onClick: () => fxDaysPanel(name(g), sub, g.rows, false),
-    title: `${name(g)}: ${fl}${at} ${ff(fig(g))}${ppk ? '' : ' per loom per day'}${RR ? ` (as run ${now(g)})` : ''} over ${nLd(g)} loom-days · ${ppk ? `${fxMoney(g.real_ld)} per loom per day` : `${fxPaise(lc ? g.profit_lc_pp : g.real_fp)} paise per folded pick`}. Click for its loom-days.`})),
+  // Round V2, item 4b: the cost beside the realisation, on the same loom-days (fcCostBeside): folded cost per pick (paise) beside
+  // Realisation per folded pick, the loom cost (₹ per loom per day) beside Realisation; none beside Profit (loom cost)
+  const CB = lc ? null : new Map(G.map((g) => [g.key, fcCostBeside(g.rows, ppk ? 'pp' : 'real')]));
+  const cbTxt = (g) => { const c = CB && CB.get(g.key); if (!c) return ''; if (!ok(c.cost)) return ` · cost: none yet (no loom-day with a loom cost${fxBOn()}). Next: see Files per day on Data health`;
+    return ` · on the ${c.n} loom-day${c.n === 1 ? '' : 's'} with a loom cost${c.n < c.of ? ` (of ${c.of} priced)` : c.part ? ` (part of their realisation, ${fxMoney(c.out)}, has no loom cost yet, left out)` : ''}: realisation ${ff(c.real)} − ${ppk ? 'folded cost per pick' : 'loom cost'} ${ff(c.cost)}${fxBOn()} = profit ${ff(c.profit)}${ppk ? '' : ' per loom per day'}`; };
+  // Round V2, item 4a: a click on a bar or a row also picks that loom or head group in By loom over time (same view, figure, reference)
+  const otPick = (g) => { FXOT[hg ? 'hg' : 'loom'] = String(g.key); BVIEW['fx-ot'] = hg ? 'hg' : 'loom'; FXOTK = FXBYK === 'real' || FXBYK === 'pp' ? FXBYK : 'lc'; FXOTR = ref; };
+  const bars = B.length ? signedBars(B.map((g) => ({label: name(g), v: fig(g), text: ff(fig(g)), mk: CB && CB.get(g.key) ? CB.get(g.key).cost : null, onClick: () => { otPick(g); redraw(); fxDaysPanel(name(g), sub, g.rows, false); },
+    title: `${name(g)}: ${fl}${at} ${ff(fig(g))}${ppk ? '' : ' per loom per day'}${RR ? ` (as run ${now(g)})` : ''} over ${nLd(g)} loom-days · ${ppk ? `${fxMoney(g.real_ld)} per loom per day` : `${fxPaise(lc ? g.profit_lc_pp : g.real_fp)} paise per folded pick`}${cbTxt(g)}. Click for its loom-days (it is also picked in By loom over time).`})),
     {aria: `${lc ? 'Profit (loom cost basis)' : 'Realisation'} ${unit}${at} ${hg ? 'by head group' : 'by loom'}`, sortId: `fx-by-${hg ? 'hg' : 'loom'}-${lc ? 'lc' : FXBYK}`, limit: FXBY_ALL ? 0 : 15, sortDir: 'a', nameLabel: hg ? 'Head group' : 'Loom', sortLabel: sortName, fmt: ff, axis: ppk ? `paise realisation per folded pick${at}` : `₹ ${fl} per loom per day${at}`, labelW: hg ? 170 : 90, ref: ok(pv) ? {v: pv, label: `Plant ${ff(pv)}`} : null})
     : el('div', {class: 'empty', text: RR && G0.size && !G.length ? `No ${hg ? 'head group' : 'loom'} in this period has a ${rl} effective RPM${ref === 'tg' ? ' (set target RPMs on Targets)' : ''}.` : lc && plant.costed_ld ? 'No loom cost profit in this period: its costed days have no loom data, or no loom ran. Next: see Files per day on Data health, or pick Realisation.' : lc ? 'Nothing costed in this period yet: switch to Realisation, or see Coverage on this tab.' : 'Nothing priced in this period: see Coverage on this tab.'});
-  const trs = G.map((g) => {
+  const cTd = (g) => { const c = fcCostBeside(g.rows, 'real'); return el('td', {class: 'num', 'data-sort': ok(c.cost) ? String(c.cost) : null, title: ok(c.cost) ? `the loom cost of the ${c.n} loom-day${c.n === 1 ? '' : 's'} with a loom cost ÷ those loom-days${fxBOn()}` : 'no loom-day with a loom cost'}, ok(c.cost) ? fxMoney(c.cost) : '—'); };
+  const withC = (tr, g) => { tr.insertBefore(cTd(g), tr.children[10]); tr.addEventListener('click', () => { otPick(g); redraw(); }); return tr; };   // Round V2: the loom cost ₹/loom/day column; a row also picks it below
+  const trs = G.map((g) => withC((() => {
     if (!hg) return grow(el('span', {}, loomLink(g.key, range.to, 'Loom ' + g.key), RR ? el('div', {class: 'note', text: `as run ${now(g)}${ppk ? '' : '/loom/day'}`}) : null), g, false, 'Loom ' + g.key, sub, basis, false);
     const [h, w] = g.key.split('|'), tg = RR ? null : fxTargetLd(g.rows, w, h);
     const mark = g.rows.some((r) => r.fabric != null && fabPending(r.fabric));   // a change to its fabric or yarns waits in Approvals
     return grow(el('span', {}, hgLink(h, w, range.to), el('div', {class: 'note', text: `${w} cm${RR ? ` · as run ${now(g)}${ppk ? '' : '/loom/day'}` : tg ? ` · target ${fxMoney(tg.ld)}/loom/day at ${f0(tg.erpm)} effective RPM · now ${fxMoney(g.real_ld)}` : ''}`})), g, mark, name(g), sub, basis, false);
-  });
-  return card(hg ? 'By head group' : 'By loom', `${range.label} · ${fl}${ppk ? '' : ' per loom per day'}${at}${lc ? fxBTxt() : fxBName() ? ` · the profit and folded cost columns on ${fxBName()}` : ''} · in the Sorting basis order${RR ? ` · bars and table at each loom-day's ${rl} effective RPM × its own run + stop minutes, at its own realisation per woven pick${lc ? ' (the loom cost held at the day\'s, B grade scaled)' : ''}` : ''} · click a bar or row for its loom-days`,
+  })(), g));
+  return card(hg ? 'By head group' : 'By loom', `${range.label} · ${fl}${ppk ? '' : ' per loom per day'}${at}${lc ? fxBTxt() : fxBName() ? ` · the profit and folded cost columns on ${fxBName()}` : ''} · in the Sorting basis order${RR ? ` · bars and table at each loom-day's ${rl} effective RPM × its own run + stop minutes, at its own realisation per woven pick${lc ? ' (the loom cost held at the day\'s, B grade scaled)' : ''}` : ''} · click a bar or row for its loom-days (it is then also picked in By loom over time, below)`,
     fxPerBar('by', redraw, null, (() => {   // Round D: the figure the card's switches show, valued as the card values it
       const figL = (L) => { const t = fcSum(RR ? fxRefRows(L, ref).rows : L); return lc ? (t.lc_ld ? t.profit_lc_ld : null) : ppk ? (t.priced ? t.real_fp : null) : (t.priced_ld ? t.real_ld : null); };
       return wkPill(wkBy(fxWkRows(fxEnd()), fxEnd(), (r) => r.date, figL, 'up'),   // the day at the top, as every other card, whatever period is picked
@@ -1205,7 +1217,56 @@ function fxByCard(box, fabPending, rows, range, grow, colsOf, nums, redraw) {
     hf && rowsF.length ? el('p', {class: 'note', text: `Only the loom-days on ${hgfName(hf)}: a loom's days on another quality are left out of its figure and its loom-days. The plant line stays the whole plant's.`}) : null,
     noRef.length ? el('p', {class: 'note', text: `No ${rl} effective RPM, so left out of the bars and the table: ${noRef.map((g) => nm(g.key)).join(', ')}.`}) : null,
     B.length > 15 ? el('button', {class: 'link', type: 'button', text: FXBY_ALL ? 'Show the first 15' : `Show all ${B.length} ${hg ? 'head groups' : 'looms'}`, onclick: () => { FXBY_ALL = !FXBY_ALL; redraw(); }}) : null,
-    table([hg ? 'Head group' : 'Loom', ...cols.slice(1)], trs, nums));
+    CB && B.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--ink);width:3px'}), ppk ? 'folded cost per pick (loom cost)' : 'loom cost per loom per day'), el('span', {class: 'lg'}, legendShape('dash'), 'the plant\'s figure')) : null,
+    CB && B.length ? el('p', {class: 'note', text: `The upright mark on each bar is its ${ppk ? 'folded cost per pick' : 'loom cost per loom per day'}${fxBOn()}, on the loom-days with a loom cost. The bar is the realisation of every priced loom-day, as before; point at a bar for the realisation of the loom-days with a loom cost − that cost = the profit (loom cost) the Profit switch shows${ref === 'run' ? '' : ppk ? `; at ${rl} RPM the loom cost stays the day's, so the folded cost per pick falls with the extra picks (the realisation per folded pick stays)` : `; at ${rl} RPM only the realisation moves, the loom cost stays the day's`}. It follows the Plant file · Actual switch at the top. A bar with no mark has no loom-day with a loom cost yet. Next: see Files per day on Data health.`}) : null,
+    table([hg ? 'Head group' : 'Loom', ...cols.slice(1, 10), ['Loom cost', '₹/loom/day'], ...cols.slice(10)], trs, [...nums, 10]));
+}
+
+// Round V2, item 4a (Divyam, 30 Nov 2026): By loom over time, directly below By loom. The same controls (its own period,
+// Loom-wise / Head-group-wise, the Head group filter in Loom-wise, Profit (loom cost) / Realisation / Realisation per folded
+// pick, Running / Benchmark / Best / Target; Plant file · Actual at the top) plus a picker of ONE loom or ONE head group; a
+// click in By loom picks it here. A line, x = day, for the picked one (fcOverTime: a day with no figure is a gap, never 0),
+// a faint dashed plant line (the whole plant's figure that day), and (item 4b) on Realisation or Realisation per folded pick
+// a dashed line in the same colour for the cost on the same loom-days, so realisation − cost = the profit. Owner only (the tab).
+function fxOverTimeCard(rows, range, redraw) {
+  if (typeof wkPut === 'function') wkPut('K15', null);   // nothing picked (or on Profit): no figures for its Working, never a stale day's
+  const hg = bv('fx-ot') === 'hg', k = FXOTK, ref = FXOTR, lc = k === 'lc', ppk = k === 'pp';
+  const fl = lc ? 'profit (loom cost basis) per loom per day' : ppk ? 'realisation per folded pick, paise' : 'realisation per loom per day';
+  const ff = ppk ? (v) => ok(v) ? fxPaise(v) + ' paise' : '—' : fxMoney;   // paise named on every point and in the details bar
+  const keyOf = hg ? (r) => r.hg + '|' + r.width : (r) => String(r.loom);
+  const nm = (x) => hg ? String(x).replace('|', ' · ') + ' cm' : 'Loom ' + x;
+  const hf = hg ? null : hgf(), pickF = hf ? (r) => hgfIn(r, hf) : null;
+  const opts = [...new Set(rows.filter((r) => !pickF || pickF(r)).map((r) => String(keyOf(r))))].sort((a, b) => hg ? a.localeCompare(b) : (+a - +b) || a.localeCompare(b));
+  const cur = FXOT[hg ? 'hg' : 'loom'], picked = cur != null && opts.includes(String(cur)) ? String(cur) : null;
+  const seg = (lab, o, v0, set) => el('div', {class: 'seg', role: 'group', 'aria-label': lab}, o.map(([v, x]) => el('button', {type: 'button', 'aria-pressed': v0 === v ? 'true' : 'false', text: x, onclick: () => { set(v); redraw(); }})));
+  const picker = pickSelect({label: hg ? 'Head group' : 'Loom', aria: hg ? 'Pick one head group' : 'Pick one loom', placeholder: hg ? 'Search a head group' : 'Search a loom', value: picked || '',
+    items: [{v: '', label: hg ? 'Pick a head group' : 'Pick a loom'}, ...opts.map((o) => ({v: o, label: nm(o)}))], onPick: (v) => { FXOT[hg ? 'hg' : 'loom'] = v || null; redraw(); }});
+  const rl = FX_REF[ref].toLowerCase(), at = ref === 'run' ? '' : ` at ${rl} effective RPM`;
+  const ctl = [fxPerBar('ot', redraw), el('div', {class: 'toolbar'}, bvSeg('fx-ot', redraw), hg ? null : hgfBar(rows, {noGbq: true}), picker,
+      seg('Over time figure', [['lc', 'Profit (loom cost)'], ['real', 'Realisation'], ['pp', 'Realisation per folded pick']], k, (v) => { FXOTK = v; })),
+    el('div', {class: 'toolbar'}, seg('Over time valued at', Object.entries(FX_REF), ref, (v) => { FXOTR = v; }))];
+  const title = 'By loom over time', sub = `${range.label} · ${fl}${at}${lc || ppk ? fxBTxt() : ''} · one ${hg ? 'head group' : 'loom'}, day by day, with the plant's figure faint`;
+  const dates = fxDays().filter((d) => d >= range.from && d <= range.to);
+  if (!picked) return card(title, sub, ...ctl, el('p', {class: 'empty', text: hf && !opts.length ? `No loom ran ${hgfName(hf)} in this period. Next: clear the head group filter, or pick another period.`
+    : `Pick ${hg ? 'a head group' : 'a loom'} in the box above, or click one in By loom${hg ? ' (Head-group-wise)' : ''}, to see its ${fl} day by day. Next: pick one${opts.length ? ` (${opts.length} in this period)` : ''}.`}));
+  const RR = ref === 'run' ? null : fxRefRows(rows, ref), src = RR ? RR.rows : rows;
+  const S = fcOverTime(src, dates, keyOf, picked, k, pickF), name = nm(picked);
+  // the latest day with a cost: realisation − cost = profit, said on the card and handed to its Working (K15)
+  const iC = lc ? -1 : S.dates.map((d, j) => j).filter((j) => ok(S.v[j]) && ok(S.cost[j])).pop() ?? -1;
+  const C1 = iC >= 0 ? fcCostBeside(src.filter((r) => r.date === S.dates[iC] && String(keyOf(r)) === picked && (!pickF || pickF(r))), k) : null;
+  if (typeof wkPut === 'function') wkPut('K15', C1 && ok(C1.cost) ? {name, date: dfmt(S.dates[iC]), pp: ppk, real: C1.real, cost: C1.cost, n: C1.n} : null);
+  const fw = ppk ? fwP : fwR, idTxt = C1 && ok(C1.cost) ? ` On ${dfmt(S.dates[iC])}: realisation ${fw(C1.real)} − ${ppk ? 'folded cost' : 'loom cost'} ${fw(C1.cost)}${ppk ? ' paise per folded pick' : ' a loom per day'} = profit ${fw(C1.real - C1.cost)}.` : '';
+  const series = [{key: 'v', name: `${name}, ${lc ? 'profit (loom cost)' : ppk ? 'realisation per folded pick' : 'realisation'}`, vals: S.v, color: 'var(--c1)'}];
+  if (!lc) series.push({key: 'c', name: `${name}, ${ppk ? 'folded cost per pick (loom cost)' : 'loom cost per loom per day'}`, vals: S.cost, color: 'var(--c1)', dash: true});
+  series.push({key: 'p', name: 'Plant', vals: S.plant, color: 'var(--muted)', dash: true, faint: true});
+  const chart = S.n ? lineChart({id: `fx-ot-${k}`, dates: S.dates, series, fmt: ff, breaks: true, aria: `${name}: ${fl}${at} by day, with the plant's`,
+      onPick: (d) => fxDaysPanel(`${name}, ${dfmt(d)}`, `${dfmt(d)} · ${FXBASIS}${at}`, src.filter((r) => r.date === d && String(keyOf(r)) === picked && (!pickF || pickF(r))), false)})
+    : el('p', {class: 'empty', text: `${name} has no ${fl} on any day of this period${lc ? ' (no day with a loom cost)' : ''}${RR ? ` at ${rl} effective RPM` : ''}. Next: see Coverage on this tab, or pick another period.`});
+  const ran = S.ld.filter((n) => n > 0).length, gaps = S.dates.filter((d, i) => S.ld[i] > 0 && S.v[i] == null).map(dfmt), nocost = lc ? [] : S.dates.filter((d, i) => S.v[i] != null && S.cost[i] == null).map(dfmt);
+  return card(title, sub, ...ctl, chart,
+    S.dates.length === 1 && S.n ? el('p', {class: 'note', text: 'One day: one point. Next: pick 7 days or more to see a trend.'}) : null,
+    S.n ? el('p', {class: 'note', text: `${name} ran on ${ran} of the ${S.dates.length} day${S.dates.length === 1 ? '' : 's'}; the line has a figure on ${S.n}. A day with no figure is a gap in the line, never 0${gaps.length ? ` (ran but no figure: ${gaps.join(', ')}; not priced${lc ? ' or no loom cost yet' : ''})` : ''}.${nocost.length ? ` No loom cost yet, so no cost point: ${nocost.join(', ')}.` : ''}${hf ? ` Only its loom-days on ${hgfName(hf)}; the plant line stays the whole plant's.` : ''}${gaps.length || nocost.length ? ' Next: see Coverage on this tab, and Files per day on Data health.' : ''}`}) : null,
+    S.n && !lc ? el('p', {class: 'note', text: `Dashed, same colour: the ${ppk ? 'folded cost per pick' : 'loom cost per loom per day'}${fxBOn()} on the loom-days with a loom cost. On a day with a loom cost the line is the realisation of those same loom-days, so line − dashed cost = the profit (loom cost) on the Profit switch; a day priced but not costed yet shows the realisation of every priced loom-day and no cost point${S.part.some(Boolean) ? `. Part of the day's realisation has no loom cost yet, so it is left out of that day's point: ${S.dates.filter((d, i) => S.part[i]).map(dfmt).join(', ')}. Next: see Files per day on Data health` : ''}${ref === 'run' ? '' : ppk ? `; at ${rl} RPM the loom cost stays the day's, so the folded cost per pick falls with the extra picks (the realisation per folded pick stays)` : `; at ${rl} RPM only the realisation moves, the loom cost stays the day's`}. It follows the Plant file · Actual switch at the top.${idTxt}`}) : null);
 }
 
 // ================================================================ R2 (11 Nov 2026): realisation inside the other tabs
@@ -1496,6 +1557,18 @@ function fxRealTgt(date) {
 }
 // Round A10: each row ÷ its own picks × (1 − its quality's folding %), so a width's mix keeps each quality's own figure
 const fxTgtReal = (rows) => { let r = 0, p = 0; for (const x of rows) if (!x.gap && x.real != null && x.picks > 0 && ok(x.s) && x.s < 1) { r += x.real; p += x.picks * (1 - x.s); } return p > 0 ? 100 * r / p : null; };
+// Round V2, item 1 (Divyam, 30 Nov 2026): each quality's Looms (the looms that ran it on the day; a loom split across two
+// qualities counts in each) and its Realisation per loom (its realisation ₹ ÷ its priced looms; over several days ÷ its priced
+// loom-days, "per loom per day"), fcPerLoom. g: the quality as run; g2: the same quality on the mode's footing (Current: g;
+// Best or Target: its loom-days re-worked at that effective RPM, fxRefRows), so the figure follows Current / Best / Target
+// and Looms stays the looms that ran. A loom not priced (or with no such effective RPM) is left out of the divisor and named.
+function fxPerLoomOf(g, g2) {
+  const a = fcPerLoom(g.rows), b = !g2 || g2 === g ? a : fcPerLoom(g2.rows);
+  return {looms: a.looms, ld: a.ld, multi: a.multi, plooms: b.plooms, pld: b.pld, per: b.per, real: b.real, ref: !!g2 && g2 !== g};
+}
+const fxLoomsTxt = (pl) => !pl ? '—' : `${pl.looms} loom${pl.looms === 1 ? '' : 's'}${pl.plooms < pl.looms ? ` (${pl.plooms} in the figure; the rest ${pl.ref ? 'not priced or with no effective RPM to re-work them at' : 'not priced'})` : ''}`;
+const fxPerLoomName = (pl) => pl && pl.multi ? 'Realisation per loom per day' : 'Realisation per loom';
+const fxPerLoomTxt = (pl, sfx) => pl && ok(pl.per) ? `${fxMoney(pl.per)}${sfx || ''} (${fxMoney(pl.real)} ÷ ${pl.pld} ${pl.multi ? 'priced loom-days' : `priced loom${pl.pld === 1 ? '' : 's'}`})` : '— (no loom of it priced. Next: see Coverage on the Realisation tab)';
 // Round B3 (Divyam, 27 Nov 2026): a Bars · Pie switch on Realisation per pick by quality, and on Pie one ring of each
 // quality's share of the day's realisation ₹ with a Current · Best · Target switch (fcShare). Choices kept on the device.
 let FXRQV = 'bars', FXPIEM = 'run', FXPIESEL = null, FXRQM = 'pp';
@@ -1519,7 +1592,7 @@ function fxRealPie(rows, P, F) {
     if (!g2 || !(g2.priced > 0)) { noref.push(nm(g)); continue; }
     if (G2 && lds(g2) < lds(g)) part.push(`${nm(g)} (${lds(g) - lds(g2)} of ${lds(g)} loom-days)`);
     const pp = m === 'tg' ? F.tgt(g) : F.now(g2);
-    items.push({key: g.key, label: nm(g), real: g2.real, ...pp});
+    items.push({key: g.key, label: nm(g), real: g2.real, ...pp, pl: fxPerLoomOf(g, g2)});   // Round V2: its looms and realisation per loom, on the mode's footing
   }
   const Sh = fcShare(items), Nm = {run: 'Current', best: 'Best', tg: 'Target'};
   const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'Pie at'}, ['run', 'best', 'tg'].map((v) => el('button', {type: 'button', 'aria-pressed': m === v ? 'true' : 'false', text: Nm[v],
@@ -1538,8 +1611,10 @@ function fxRealPie(rows, P, F) {
     el('dt', {text: fcL}), el('dd', {text: ok(x.fc) ? pv(x.fc) : `— (${x.fwhy || 'not known'})`}),
     el('dt', {text: `Profit per folded pick${bn}`}), el('dd', {text: sg(x.pf)}),
     el('dt', {text: 'Realisation'}), el('dd', {text: `${fxMoney(x.real)}, ${ifm}`}),
-    el('dt', {text: 'Share of realisation'}), el('dd', {text: `${pct(x.pct)} of the pie's ${fxMoney(Sh.total)}`}));
-  const brief = (x) => el('div', {class: 'pieo'}, el('b', {text: x.label}), ` ${pct(x.pct)} · ${fxMoney(x.real)} · ${pv(x.rp)} per folded pick · folded cost ${ok(x.fc) ? pv(x.fc) : '—'} · profit ${sg(x.pf)}`);
+    el('dt', {text: 'Share of realisation'}), el('dd', {text: `${pct(x.pct)} of the pie's ${fxMoney(Sh.total)}`}),
+    el('dt', {text: 'Looms'}), el('dd', {text: fxLoomsTxt(x.pl)}),
+    el('dt', {text: fxPerLoomName(x.pl)}), el('dd', {text: fxPerLoomTxt(x.pl, m === 'run' ? '' : `, ${ifm}`)}));
+  const brief = (x) => el('div', {class: 'pieo'}, el('b', {text: x.label}), ` ${pct(x.pct)} · ${fxMoney(x.real)} · ${pv(x.rp)} per folded pick · folded cost ${ok(x.fc) ? pv(x.fc) : '—'} · profit ${sg(x.pf)} · ${fxLoomsTxt(x.pl)} · ${ok(x.pl && x.pl.per) ? fxMoney(x.pl.per) : '—'} ${x.pl && x.pl.multi ? 'per loom per day' : 'per loom'}`);
   const det = !Sh.slices.length ? null : !sel ? el('p', {class: 'note', text: 'Tap a name in the list (or a slice) for its figures.'})
     : el('div', {class: 'piedet', 'aria-live': 'polite'}, el('b', {text: sel.others ? `Others (${sel.items.length} qualities, the smaller shares)` : sel.label}),
       sel.others ? el('div', {}, sel.items.map(brief)) : one(sel));
@@ -1593,9 +1668,15 @@ function fxRealQCard() {
   const RW = ok(T.real_fp) ? fxRealWords(A, T, fcQualityMix(rows)) : null;
   const tfull = RW ? el('p', {class: 'note rtfull', text: `The Realisation per pick tile in full: ${fxPaise(T.real_fp)} paise ${RW.full}.`}) : null;
   const rsRows = bars.filter((g) => ok(prs(g))), rsOut = P.filter((g) => !ok(prs(g)));
+  // Round V2, item 1: Looms and Realisation per loom follow Current / Best / Target (the Pie's switch; the Bars are Current)
+  const plm = FXRQV === 'pie' ? FXPIEM : 'run', PLR = plm === 'run' ? null : new Map(fcGroup(fxRefRows(rows, plm).rows, (r) => r.hg + '|' + r.width).map((x) => [x.key, x]));
+  const pl = (g) => fxPerLoomOf(g, PLR ? PLR.get(g.key) || {rows: []} : g), plT = fxPerLoomOf({rows}, PLR ? {rows: [...PLR.values()].flatMap((x) => x.rows)} : null);
+  const plAt = plm === 'run' ? 'the day' : `at ${FX_REF[plm].toLowerCase()} RPM`;
+  const plTip = (g) => { const x = pl(g); return `; ${fxLoomsTxt(x)} ran it, ${fxPerLoomName(x).toLowerCase()} ${fxPerLoomTxt(x)}`; };
+  if (typeof wkPut === 'function') { const g = P.find((x) => ok(pl(x).per)), x = g ? pl(g) : null; wkPut('B2:rpl', x ? {hg: `${g.hg} · ${g.width}`, real: x.real, n: x.pld, looms: x.looms, multi: x.multi} : null); }
   const rsBars = () => [rsRows.length ? signedBars(rsRows.map((g) => { const v = prs(g);
       return {label: `${g.hg} · ${g.width}`, v, color: v < 0 ? 'var(--bad)' : 'var(--good)', text: fwR(v), lf: lf(g), real: g.real, A: g.afold_lc, onClick: () => openHg(g.hg, g.width, D.latest),
-        title: `${g.hg}, ${g.width} cm: profit (loom cost) ${fwR(v)} in the day = ${sg(lf(g))} paise per folded pick × ${fxLakh(g.afold_lc)} lakh A-grade folded picks${fxBOn()}; realisation ${fxMoney(g.real)}`}; }),
+        title: `${g.hg}, ${g.width} cm: profit (loom cost) ${fwR(v)} in the day = ${sg(lf(g))} paise per folded pick × ${fxLakh(g.afold_lc)} lakh A-grade folded picks${fxBOn()}; realisation ${fxMoney(g.real)}${plTip(g)}`}; }),
       {aria: `Profit (loom cost) in rupees for the day by quality${fxBTxt()}`, fmt: fwR, axis: `Profit (loom cost), ₹ in the day${fxBTxt()}`, labelW: 150, limit: 15, nameLabel: 'Head group', sortLabel: 'Profit ₹ in the day', sortId: 'act-real-rs',
         sortBases: [{v: 'lf', label: 'Profit per folded pick', get: (r) => ok(r.lf) ? r.lf : null}, {v: 'real', label: 'Realisation ₹ in the day', get: (r) => ok(r.real) ? r.real : null}, {v: 'A', label: 'A-grade folded picks', get: (r) => ok(r.A) ? r.A : null}]})
       : el('p', {class: 'empty', text: `No quality has a profit per folded pick on ${dfmt(D.latest)}. Next: ${tcNext()}.`}),
@@ -1610,7 +1691,7 @@ function fxRealQCard() {
     bars.length ? signedBars(bars.map((g) => { const s = sp(g), c = s.cost, d = lf(g), t = tpp(g);
       return {label: `${g.hg} · ${g.width}`, v: rv(g), split: s, lf: d, fc: c, dia: t, tp: tprof(g), prs: prs(g),
         text: ok(d) ? `${fxPaise(rv(g))} · ${sg(d)}` : `${fxPaise(rv(g))} · cost —`, onClick: () => openHg(g.hg, g.width, D.latest),
-        title: `${g.hg}, ${g.width} cm: realisation ${fxPaise(rv(g))} paise per folded pick (${fxMoney(g.real)} over ${fxLakh(g.priced)} lakh priced picks, ${fxPct(T.priced ? g.priced / T.priced : null)} of the day's priced picks); folded cost ${ok(c) ? `${fxPaise(c)} paise a pick${fnote(g)}; profit ${sg(d)} paise per folded pick` : `not known (${fwhy(g)})`}; target folded cost ${ok(t) ? `${fxPaise(t)} paise (the diamond); profit at target ${sg(tprof(g))} paise per folded pick` : `none (${twhy(g)})`}`}; }),
+        title: `${g.hg}, ${g.width} cm: realisation ${fxPaise(rv(g))} paise per folded pick (${fxMoney(g.real)} over ${fxLakh(g.priced)} lakh priced picks, ${fxPct(T.priced ? g.priced / T.priced : null)} of the day's priced picks); folded cost ${ok(c) ? `${fxPaise(c)} paise a pick${fnote(g)}; profit ${sg(d)} paise per folded pick` : `not known (${fwhy(g)})`}; target folded cost ${ok(t) ? `${fxPaise(t)} paise (the diamond); profit at target ${sg(tprof(g))} paise per folded pick` : `none (${twhy(g)})`}${plTip(g)}`}; }),
       {aria: 'Realisation per folded pick by quality, against its folded cost per pick and its target folded cost', fmt: fxPaise, wideText: true, axis: 'Paise per A-grade folded pick', labelW: 150, limit: 15, nameLabel: 'Head group', sortLabel: 'Realisation per folded pick',
         sortBases: [{v: 'lf', label: 'Profit per folded pick', get: (r) => ok(r.lf) ? r.lf : null}, {v: 'fc', label: 'Folded cost per pick', get: (r) => ok(r.fc) ? r.fc : null}, {v: 'tp', label: 'Profit per folded pick at target', get: (r) => ok(r.tp) ? r.tp : null}, {v: 'rs', label: 'Profit ₹ in the day', get: (r) => ok(r.prs) ? r.prs : null}],
         ref: ok(T.real_fp_lc) ? {v: T.real_fp_lc, label: `Floor ${fxPaise(T.real_fp_lc)}`} : null}) : el('p', {class: 'empty', text: `No priced quality has A-grade folded picks on ${dfmt(D.latest)} yet: the day's costing is not in. Next: ${tcNext()}.`}),
@@ -1619,10 +1700,11 @@ function fxRealQCard() {
       el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar);opacity:.45'}), 'folded cost not known'), el('span', {class: 'lg'}, legendShape('diamond'), 'target folded cost'), el('span', {class: 'lg'}, legendShape('dash'), 'the floor\'s realisation')),
     actCut(bars.length, 15, 'qualities')]),
     // Round C2b (audit #27): the name and its ↗ stay on one line (.hgnw), so a row is one line tall; (#19) Profit, ₹ the day
-    actTable('real', ['Head group', ['Priced picks', 'lakh'], ['Share', 'of priced picks'], ['Realisation per pick', 'paise per folded pick'], ['Realisation', '₹, the day'], ['Folded cost per pick', 'paise'], ['Profit per folded pick', 'paise'], ['Profit (loom cost)', '₹, the day'], ['Target folded cost', 'paise'], ['Profit per folded pick at target', 'paise']],
-      P.map((g) => [[el('span', {class: 'hgnw'}, actHgCell(g)), fxLakh(g.priced), fxPct(T.priced ? g.priced / T.priced : null), ok(rv(g)) ? fxPaise(rv(g)) : '—', fxMoney(g.real), ok(fpp(g)) ? fxPaise(fpp(g)) : '—', sg(lf(g)), ok(prs(g)) ? fwR(prs(g)) : '—', ok(tpp(g)) ? fxPaise(tpp(g)) : '—', sg(tprof(g))],
-        [g.hg, g.priced, g.priced, rv(g), g.real, fpp(g), lf(g), prs(g), tpp(g), tprof(g)]]), [1, 2, 3, 4, 5, 6, 7, 8, 9],
-      [el('b', {text: 'Total'}), fxLakh(T.priced), '100%', el('b', {text: ok(T.real_fp_lc) ? fxPaise(T.real_fp_lc) : '—'}), fxMoney(T.real), ok(T.cost_fp_u) ? fxPaise(T.cost_fp_u) : '—', sg(tlf), ok(tprs) ? fwR(tprs) : '—', ok(ttp) ? fxPaise(ttp) : '—', sg(ttprof)]),
+    actTable('real', ['Head group', ['Priced picks', 'lakh'], ['Share', 'of priced picks'], ['Realisation per pick', 'paise per folded pick'], ['Realisation', '₹, the day'], ['Looms', 'that ran it'], [fxPerLoomName(plT), `₹, ${plAt}`], ['Folded cost per pick', 'paise'], ['Profit per folded pick', 'paise'], ['Profit (loom cost)', '₹, the day'], ['Target folded cost', 'paise'], ['Profit per folded pick at target', 'paise']],
+      P.map((g) => { const x = pl(g); return [[el('span', {class: 'hgnw'}, actHgCell(g)), fxLakh(g.priced), fxPct(T.priced ? g.priced / T.priced : null), ok(rv(g)) ? fxPaise(rv(g)) : '—', fxMoney(g.real), el('span', {title: fxLoomsTxt(x), 'data-sort': String(x.looms), text: x.plooms < x.looms ? `${x.looms} (${x.plooms} in)` : String(x.looms)}), el('span', {title: fxPerLoomTxt(x), 'data-sort': ok(x.per) ? String(x.per) : null, text: ok(x.per) ? fxMoney(x.per) : '—'}), ok(fpp(g)) ? fxPaise(fpp(g)) : '—', sg(lf(g)), ok(prs(g)) ? fwR(prs(g)) : '—', ok(tpp(g)) ? fxPaise(tpp(g)) : '—', sg(tprof(g))],
+        [g.hg, g.priced, g.priced, rv(g), g.real, x.looms, x.per, fpp(g), lf(g), prs(g), tpp(g), tprof(g)]]; }), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+      [el('b', {text: 'Total'}), fxLakh(T.priced), '100%', el('b', {text: ok(T.real_fp_lc) ? fxPaise(T.real_fp_lc) : '—'}), fxMoney(T.real), plT.plooms < plT.looms ? `${plT.looms} (${plT.plooms} in)` : String(plT.looms), ok(plT.per) ? fxMoney(plT.per) : '—', ok(T.cost_fp_u) ? fxPaise(T.cost_fp_u) : '—', sg(tlf), ok(tprs) ? fwR(tprs) : '—', ok(ttp) ? fxPaise(ttp) : '—', sg(ttprof)]),
+    el('p', {class: 'note', text: `Looms: the looms that ran the quality on ${dfmt(D.latest)} (a loom split across two qualities counts in each; the Total counts each loom once). ${fxPerLoomName(plT)}: its realisation ${plm === 'run' ? '' : `at ${FX_REF[plm].toLowerCase()} effective RPM (the Pie's switch) `}÷ its priced looms; "(n in)": only n of them are priced${plm === 'run' ? '' : ' or have that effective RPM'}, so the rest are left out, never counted as ₹0. Next: for a loom not priced, see Coverage on the Realisation tab.`}),
     gaps.length ? el('p', {class: 'note', text: `Not priced (left out, never 0): ${gaps.map((g) => `${g.hg} · ${g.width} (${why(g)})`).join('; ')}.`}) : null,
     nofp.length ? el('p', {class: 'note', text: `No realisation per folded pick yet (left out of the bars; their rupees count in the table): ${nofp.map((g) => `${g.hg} · ${g.width} (${fwhy(g)})`).join('; ')}. Next: ${tcNext()}.`}) : null,
     unk.length ? el('p', {class: 'note', text: `Folded cost not known (its bar is faded, never a cost of 0): ${unk.map((g) => `${g.hg} · ${g.width} (${fwhy(g)})`).join('; ')}. Next: ${tcNext()}.`}) : null,

@@ -133,7 +133,7 @@ function plotSeries(svg, o, X, Y, light, wMax) {
         if (o.onPick) r.addEventListener('click', () => o.onPick(ptPick(o, p[3])));
         svg.append(r);
       }
-    } else if (!s.dots) for (const r of runs) if (r.length > 1) svg.append(svgEl('polyline', {points: r.map((p) => p[0] + ',' + p[1]).join(' '), fill: 'none', style: `stroke:${col};stroke-width:${s.avgOf ? 2.8 : 2};${s.dash ? 'stroke-dasharray:5 4;' : ''}${fade ? 'opacity:.35;' : ''}`}));
+    } else if (!s.dots) for (const r of runs) if (r.length > 1) svg.append(svgEl('polyline', {points: r.map((p) => p[0] + ',' + p[1]).join(' '), fill: 'none', style: `stroke:${col};stroke-width:${s.avgOf ? 2.8 : 2};${s.dash ? 'stroke-dasharray:5 4;' : ''}${fade || s.faint ? 'opacity:.35;' : ''}`}));   // Round V2: s.faint, a faint reference line (the plant's)
     const alone = new Set(runs.filter((r) => r.length === 1).map((r) => r[0][3]));
     const lab = !fade && !s.dots && strong.length <= 2, k = Math.max(1, Math.ceil(pts.length / 12));
     let mark = null;

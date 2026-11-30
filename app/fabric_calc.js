@@ -1449,6 +1449,12 @@ const WKLF = {
   K11: (d) => { if (!d || !fwOk(d.v) || !(d.n > 0)) return null; const v = d.v / d.n;
     return d.pp ? fwOut(`${d.name}: ${d.what}, realisation × 100 = ${fwN(d.v, 0)} paise ÷ ${fwN(d.n)} picks`, fwP(v), 'paise', v)
       : fwOut(`${d.name}: ${d.what} ${fwR(d.v)} ÷ ${fwN(d.n)} loom-days`, fwR(v), 'a loom per day', v); },
+  // Round V2: a quality's realisation per loom (item 1) and the cost beside realisation, realisation − cost = profit (item 4b)
+  RPL: (d) => { if (!d || !fwOk(d.real) || !(d.n > 0)) return null; const v = d.real / d.n;
+    return fwOut(`${d.hg}: realisation ${fwR(d.real)} ÷ ${fwN(d.n)} priced ${d.multi ? 'loom-days' : `loom${d.n === 1 ? '' : 's'}`}${d.looms > d.n ? ` (${d.looms} looms ran it; the rest are not priced, left out)` : ''}`, fwR(v), d.multi ? 'a loom per day' : 'a loom', v); },
+  K15: (d) => { if (!d || !fwOk(d.real) || !fwOk(d.cost)) return null; const v = d.real - d.cost;
+    return d.pp ? fwOut(`${d.name}, ${d.date}: realisation ${fwP(d.real)} − folded cost ${fwP(d.cost)} paise per folded pick, on the ${d.n} loom-day${d.n === 1 ? '' : 's'} with a loom cost`, fwP(v), 'paise of profit per folded pick', v)
+      : fwOut(`${d.name}, ${d.date}: realisation ${fwR(d.real)} − loom cost ${fwR(d.cost)} a loom per day, on the ${d.n} loom-day${d.n === 1 ? '' : 's'} with a loom cost`, fwR(v), 'of profit a loom per day', v); },
   K12: (d) => { if (!d || !fwOk(d.pp) || !(d.picks > 0)) return null; const v = d.picks * d.pp / 100;
     return fwOut(`Loom ${d.loom}: ${fwN(d.picks)} lost picks × ${fwP(d.pp)} paise of realisation per pick`, fwR(v), 'a day', v); },
   K13: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * d.real / d.picks;
@@ -1484,4 +1490,62 @@ function fcPieSlots(items) {
 // group with no profit per folded pick, or no A-grade folded picks, is a gap (null), never ₹0.
 function fcProfitRs(g) {
   return g && typeof g.profit_fp === 'number' && isFinite(g.profit_fp) && g.afold_lc > 0 ? g.profit_fp * g.afold_lc / 100 : null;
+}
+
+// ---- Round V2 (Divyam, 30 Nov 2026; plan claude/2026-11-30_overnight-v-rounds-plan.md, items 1 and 4)
+// Item 1: a quality's looms and its realisation per loom. rows: the analysis rows of one quality (head group × width) over a
+// day or a period. looms = the distinct looms that ran it (priced or not; a loom split across two qualities is in each
+// quality's rows, so it counts in each); ld = their loom-days; pld = the priced loom-days. per = realisation ₹ ÷ the priced
+// loom-days: on one day that is ÷ the priced looms ("Realisation per loom"); over several days "Realisation per loom per
+// day". A loom that ran but is not priced is never counted as ₹0: it is left out of the divisor and named (looms − plooms).
+function fcPerLoom(rows) {
+  const L = new Set(), PL = new Set(), LD = new Set(), PLD = new Set(), days = new Set(); let real = 0;
+  for (const r of rows || []) {
+    const k = r.date + '|' + r.loom; L.add(String(r.loom)); LD.add(k); days.add(r.date);
+    if (!r.gap && typeof r.real === 'number' && isFinite(r.real)) { real += r.real; PL.add(String(r.loom)); PLD.add(k); }
+  }
+  return {looms: L.size, plooms: PL.size, ld: LD.size, pld: PLD.size, days: days.size, multi: days.size > 1, real: PLD.size ? real : null, per: PLD.size ? real / PLD.size : null};
+}
+// Item 4b: the cost beside a realisation figure, on the same loom-days, so realisation − cost = the profit already shown.
+// rows: the analysis rows of one loom or one head group (any period, as run or re-worked at a reference: fcScaleRow keeps the
+// loom cost and scales the realisation). k 'real': ₹ per loom per day over the loom-days with a loom cost profit (lc_ld):
+// real = their realisation, cost = their loom cost (+ the legacy B grade charge on a pre-E2 run), profit = their loom cost
+// profit (fcSum's profit_lc_ld for a loom or a head group, which never carries the loom cost not recovered). k 'pp': paise per
+// A-grade folded pick on the same loom-days (fcSum's real_fp_lc, cost_fp, profit_fp). n = those loom-days, of = the priced
+// loom-days (n < of: some priced loom-days have no loom cost yet, named). out = the realisation ₹ of the priced rows with no
+// loom cost (a loom-day on two qualities can be part costed), left out of real here, so part = out > 0 is named on screen.
+// No loom cost = a gap (null), never ₹0.
+function fcCostBeside(rows, k) {
+  const t = fcSum(rows || [], false); let out = 0;
+  for (const r of rows || []) if (!r.gap && r.profit_lc == null && typeof r.real === 'number' && isFinite(r.real)) out += r.real;
+  const gap = {real: null, cost: null, profit: null, n: 0, of: t.priced_ld, out, part: false};
+  if (k === 'pp') return t.fl_ld && typeof t.cost_fp === 'number' ? {real: t.real_fp_lc, cost: t.cost_fp, profit: t.profit_fp, n: t.fl_ld, of: t.fp_ld, out, part: out > 0} : gap;
+  const ld = new Set(); let real = 0, cost = 0, prof = 0;
+  for (const r of rows || []) if (!r.gap && r.profit_lc != null) { ld.add(r.date + '|' + r.loom); real += r.real; cost += r.lcost + (r.bleg ? r.bcharge || 0 : 0); prof += r.profit_lc; }
+  return ld.size ? {real: real / ld.size, cost: cost / ld.size, profit: prof / ld.size, n: ld.size, of: t.priced_ld, out, part: out > 0} : gap;
+}
+// Item 4a: one loom's (or one head group's) figure day by day, with the whole plant's figure that day and the cost beside it.
+// rows: the period's analysis rows (as run, or re-worked at a reference); dates: the period's days in order; keyOf(r) names
+// a row's loom or head group; key: the one picked; k: 'lc' profit (loom cost) per loom per day, 'real' realisation per loom
+// per day, 'pp' realisation per A-grade folded pick. pick: the rows counted for the picked one (the head group filter, else
+// every row). The plant's figure is fcSum over every row of the day with the loom cost not recovered (as the By loom card's
+// plant line). A day with no figure is null (a gap in the line), never 0. cost: fcCostBeside's cost ('real' and 'pp' only).
+// numbers review (Round V2, main run 1; the Trend card's rule, Round C2a): on a day with a loom cost the line is the
+// realisation of the loom-days with a loom cost (fcCostBeside's real), so line − cost = the profit (loom cost) exactly; a day
+// priced but not costed keeps the realisation of every priced loom-day and has no cost point. part[i] = 1 when that day has
+// priced realisation with no loom cost, left out of its line point (named on screen).
+function fcOverTime(rows, dates, keyOf, key, k, pick) {
+  const by = new Map();
+  for (const r of rows || []) { if (!by.has(r.date)) by.set(r.date, []); by.get(r.date).push(r); }
+  const fig = (t) => k === 'lc' ? (t.lc_ld ? t.profit_lc_ld : null) : k === 'pp' ? t.real_fp : (t.priced_ld ? t.real_ld : null);
+  const v = [], cost = [], plant = [], ld = [], part = [];
+  const num = (x) => typeof x === 'number' && isFinite(x);
+  for (const d of dates) {
+    const all = by.get(d) || [], mine = all.filter((r) => String(keyOf(r)) === String(key) && (!pick || pick(r)));
+    const t = fcSum(mine, false), cb = k === 'lc' || !mine.length ? null : fcCostBeside(mine, k), c = cb ? cb.cost : null;
+    const f = !mine.length ? null : num(c) ? cb.real : fig(t);
+    v.push(num(f) ? f : null); cost.push(num(c) ? c : null); part.push(num(c) && cb.part ? 1 : 0);
+    const p = all.length ? fig(fcSum(all, true)) : null; plant.push(typeof p === 'number' && isFinite(p) ? p : null); ld.push(new Set(mine.map((r) => r.date + '|' + r.loom)).size);
+  }
+  return {dates: dates.slice(), v, cost, plant, ld, part, n: v.filter((x) => x != null).length};
 }
