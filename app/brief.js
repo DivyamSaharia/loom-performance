@@ -295,7 +295,7 @@ function brKind(x) {
 function briefNone(day) {
   const all = BRIEFS.rows || [], first = all.length ? String(all[all.length - 1].day).slice(0, 10) : null, latest = LATEST && LATEST.latest;
   const why = !all.length ? ['No Daily Brief has been written yet: it starts once the Daily Brief scheduled task is switched on.', 'Next: until then, Actions has the day\'s figures.']
-    : day === latest ? [`The brief for ${dfmt(day)} is not written yet: it is written soon after the day's loom data lands (the Daily run starts it; hourly runs, 10:40 to 16:40 IST).`, 'Next: check again after the next Daily run, or pick an earlier day with the date chip.']
+    : day === latest ? [`The brief for ${dfmt(day)} is not written yet: it is written soon after the day's loom data lands (the brief is checked hourly, 10:50 to 17:50 IST, about 10 minutes after each Daily run).`, 'Next: check again after the next hourly check, or pick an earlier day with the date chip.']
     : first && day < first ? [`No brief was written for ${dfmt(day)}: the Daily Brief started on ${dfmt(first)}.`, 'Next: pick a later day with the date chip.']
     : [`No brief was written for ${dfmt(day)} (a brief is written for the last 3 days only, so a day missed then stays without one).`, 'Next: pick another day with the date chip.'];
   return el('div', {class: 'card'}, el('p', {text: why[0]}), el('p', {class: 'note', text: why[1]}));
