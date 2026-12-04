@@ -830,8 +830,12 @@ function fxTieLine(R) {
   return el('p', {class: okd ? 'note' : 'err', text: `Loom cost check, both widths, ${R.lc_days} costed day${R.lc_days === 1 ? '' : 's'}: charged to the looms ${fxMoney(R.charged_lc)} (loom cost) ${okd ? '=' : '≠'} the plant's operating expenses and cut piece loss ${fxMoney(R.plant_lc)}, a difference of ${fxMoney(Math.abs(d) < 0.5 ? 0 : d)}${okd ? '.' : `: a costed day's cost did not reach the looms in full. Next: see Files per day on Data health.`}${R.lc_nodays ? ` ${R.lc_nodays} costed day${R.lc_nodays === 1 ? ' has' : 's have'} no loom data yet and ${R.lc_nodays === 1 ? 'is' : 'are'} left out.` : ''}`});
 }
 function drawRealisation(box, pend) {
+  // K1: a card control's redraw of the tab keeps the place too (placeTake / placePut, nav.js); a page still waiting to be
+  // swapped in is placed by render()
+  const place = box.isConnected && !box.closest('.pg-wait') ? placeTake() : null;
   FXRC = new Map();
   try { drawRealisation0(box, pend); } finally { FXRC = null; }
+  if (place && box.isConnected) { collapseAll(); fillGaps(box); fitCharts(box); placePut(place); }
 }
 function drawRealisation0(box, pend) {
   const redraw = () => drawRealisation(box, pend);
@@ -860,12 +864,15 @@ function drawRealisation0(box, pend) {
   const lk = (x) => fxLk(x), lkU = (x) => fxLkU(x);
   const spk = (vals, label) => last7.length > 1 ? el('div', {}, spark(vals, {aria: `${label}, last ${last7.length} days`, title: `${label}: ` + last7.map((d, i) => `${dfmt(d)} ${ok(vals[i]) ? lk(vals[i]) + (lkU(vals[i]) ? ' ' + lkU(vals[i]) : '') : '—'}`).join(' · ')}),
     el('div', {class: 'spk'}, el('span', {text: dfmt(last7[0])}), el('span', {}, `${last7.length} days`, el('br'), '₹'), el('span', {text: dfmt(last7.at(-1))}))) : null;
+  // K3: "nothing priced" only when loom-days are in; none at all means the day (or month) has not come into the analysis yet
+  const noLd = (t, mtd) => t.loomdays ? null : mtd ? `no day from ${dfmt(MP.from)} to ${dfmt(asOf)} is in the realisation analysis yet. Next: press Check now on Fabric health`
+    : `${dfmt(asOf)} is not in the realisation analysis yet. Next: it comes in with the next fabric read; press Check now on Fabric health`;
   const tile = (label, t, k, ppk, ldk, costed, d, sp, sub) => {
     const has = costed ? t.costed_ld : t.priced_ld;   // nothing priced: a gap, never ₹0
     // 18 Nov 2026: fxkpi = a column with the line pinned to the foot, so the four lines and their dates sit level
     return el('div', {class: 'card kpi fxkpi', style: t.coverage == null || t.coverage < FX_COVER_MIN ? 'opacity:.55' : null}, el('div', {class: 'label', text: label}),
       el('div', {class: 'val'}, has ? lk(t[k]) : '—', has && lkU(t[k]) ? el('small', {text: lkU(t[k])}) : null),
-      el('div', {class: 'note', text: has ? `${ok(t[ppk]) ? fxPaise(t[ppk]) + ' paise per folded pick' : 'per folded pick: costing not in yet'} · ${fxMoney(t[ldk])} per loom per day${sub ? ' · ' + sub : ''}` : (costed && t.priced_ld ? `no costing for ${dfmt(asOf)} yet: profit shows once that day's costing file is read${sp ? '. The line shows the days that have it' : ''}` : 'nothing priced')}), d,
+      el('div', {class: 'note', text: has ? `${ok(t[ppk]) ? fxPaise(t[ppk]) + ' paise per folded pick' : 'per folded pick: costing not in yet'} · ${fxMoney(t[ldk])} per loom per day${sub ? ' · ' + sub : ''}` : (costed && t.priced_ld ? `no costing for ${dfmt(asOf)} yet: profit shows once that day's costing file is read${sp ? '. The line shows the days that have it' : ''}` : noLd(t, t === MT) || 'nothing priced')}), d,
       sp ? el('div', {class: 'kfoot'}, sp) : null);
   };
   const dl = (k, costed) => { const c = dayVal(asOf, k, costed), p = avgPrior(k, costed), big = ok(p) && fcLkBig(c - p);   // Round C1: a change under ₹1 lakh in rupees
@@ -879,7 +886,7 @@ function drawRealisation0(box, pend) {
   const ptile = (T, label, sm, mtd) => {
     const has = T.lc_ld > 0, why = Object.keys(T.lc_gaps)[0], on = mtd ? `${dfmt(MP.from)} to ${dfmt(asOf)}` : dfmt(asOf);
     // Round A3 (risk C): nothing priced, but looms ran: the profit stays a gap and the loom cost not recovered is named
-    const gap = !T.priced_ld ? `nothing priced${T.unrec_only ? `; ${fxMoney(T.unrec)} loom cost not recovered on ${on}` : ''}. Next: see Coverage on this tab`
+    const gap = !T.loomdays ? noLd(T, mtd) : !T.priced_ld ? `nothing priced${T.unrec_only ? `; ${fxMoney(T.unrec)} loom cost not recovered on ${on}` : ''}. Next: see Coverage on this tab`
       : T.unrec_only ? `nothing with a loom cost profit; ${fxMoney(T.unrec)} loom cost not recovered on ${on}. Next: see Coverage on this tab`
       : mtd ? `no day this month up to ${dfmt(asOf)} has a loom cost profit yet: a day needs its costing, its loom data and a priced head group. Next: see Files per day on Data health, then Coverage on this tab`
       : !T.costed_ld ? `no costing for ${dfmt(asOf)} yet: profit shows once that day's costing file is read${last7.length > 1 ? '. The line shows the days that have it' : ''}. Next: see Files per day on Data health`
@@ -899,7 +906,7 @@ function drawRealisation0(box, pend) {
     const T = DT, has = T.priced_ld > 0 && T.fmetres > 0;   // Round A7: the average sale rate a metre is per folded metre (it does not change)
     return el('div', {class: 'card kpi fxkpi', style: T.coverage == null || T.coverage < FX_COVER_MIN ? 'opacity:.55' : null}, el('div', {class: 'label', text: 'Sale value at prevailing rate'}),
       el('div', {class: 'val'}, has ? lk(T.sale) : '—', has && lkU(T.sale) ? el('small', {text: lkU(T.sale)}) : null),
-      el('div', {class: 'note', text: has ? `₹${f2(T.sale / T.fmetres)} a metre on average (${f0(T.fmetres)} folded m priced) · covers ${fxPct(DT.coverage)} of picks` : 'nothing priced. Next: see Coverage on this tab'}),
+      el('div', {class: 'note', text: has ? `₹${f2(T.sale / T.fmetres)} a metre on average (${f0(T.fmetres)} folded m priced) · covers ${fxPct(DT.coverage)} of picks` : noLd(T) || 'nothing priced. Next: see Coverage on this tab'}),
       dl('sale'), last7.length > 1 ? el('div', {class: 'kfoot'}, spv('sale')) : null);
   };
   // Round A3: one profit, the loom cost basis, in the tables' three profit columns
@@ -970,7 +977,7 @@ function drawRealisation0(box, pend) {
     WD && WD.tail ? el('div', {}, el('h4', {class: 'trh', text: `Realisation to profit, zoomed${fxBTxt()}`}), waterfall(WD.tail, 'Realisation to profit per folded pick, whole plant', null, {grey: true, dec: 2})) : null,
     Wf ? el('p', {class: 'note', text: `Every step ÷ ${fxLakh(Wf.picks)} lakh A-grade folded picks${Wf.nofold_ld ? ` (${Wf.nofold_ld} loom-day${Wf.nofold_ld === 1 ? '' : 's'} with no A-grade folded picks yet left out: no costing or folding figures for the day. Next: ${tcNext()})` : ''}. Sale at A grade's rate ${fxMoney(Wf.sale)} − standard yarn ${fxMoney(Wf.yarn)} = realisation at A grade's rate ${fxMoney(Wf.real)}; − loom cost ${fxMoney(Wf.conv)} − B grade below A rate ${fxMoney(Wf.bgrade)} − the loom cost not recovered ${fxMoney(Wf.unrec)} (${Wf.unrec_ld} loom-day${Wf.unrec_ld === 1 ? '' : 's'} not priced) = profit ${fxMoney(Wf.profit)}, loom cost basis. Costed loom-days only, so the steps add up exactly. Tap any row below for the same chart for that loom or head group.`}) : null);
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
-  box.replaceChildren(
+  box.replaceChildren(...[   // K3: fxBNote and the corrections card can be null: dropped, never printed as "null"
     el('p', {class: 'note', text: `Masters as of ${FX.M.version ? fxWhen(FX.M.version.at) : '—'} · ${FX_BASIS_NOTE[FC_ASSOLD]}${fxBName() ? ` · profit and costs on ${fxBName()} (the switch at the top)` : ''}`}),
     fxCorrectionsCard(FXCOR),
     el('div', {class: 'kpis fx6'},   // Round A3: six tiles, 3 × 2 from 720 px, 2 × 3 on a phone
@@ -982,7 +989,9 @@ function drawRealisation0(box, pend) {
         last7.length > 1 ? (() => { const v = last7.map((d) => { const t = mtdOf(d); return t.priced_ld ? t.real_ld : null; }); return el('div', {}, spark(v, {aria: 'Month-to-date realisation per loom per day, last days', title: 'Month to date, ₹ per loom per day: ' + last7.map((d, i) => `${dfmt(d)} ${fxMoney(v[i])}`).join(' · ')}),
           el('div', {class: 'spk'}, el('span', {text: dfmt(last7[0])}), el('span', {}, `${last7.length} days`, el('br'), '₹/loom/day'), el('span', {text: dfmt(last7.at(-1))}))); })() : null),
       ptile(MT, 'Profit, month to date (loom cost basis)', 'Profit · MTD', true)),
-    el('p', {class: 'note', text: `${dfmt(asOf)}: ${fxLakh(DT.picks)} lakh picks in ${DT.loomdays} loom-days, ${DT.priced_ld} priced. Sale value and realisation are on folded metres, ${fxSTxt(span.S)}; per-pick figures are per A-grade folded pick (picks × (1 − its quality's folding %) − B grade picks − cut piece picks)${DT.nofold_ld ? `; ${DT.nofold_ld} priced loom-day${DT.nofold_ld === 1 ? ' has' : 's have'} no A-grade folded picks yet (no costing or folding figures for the day): left out of the per folded pick figures, their rupees count. Next: ${tcNext()}` : ''}. The tiles are the day picked at the top (and its month to date); each card below has its own period and names its shortage when it differs.`}),
+    // K3 (audit B3): a day with no loom-days in the analysis is a gap with its next step, never "0.00 lakh picks in 0 loom-days"
+    !DT.loomdays ? el('p', {class: 'note', text: `${dfmt(asOf)} is not in the realisation analysis yet: it has no loom-days here, so its tiles show "—" (the loom tabs and the Daily Brief read the day's loom data directly). A day's loom-days come in with the next fabric read, which the first Daily run from 09:00 IST and the first from 15:00 IST start. Next: wait for that read, or press Check now on Fabric health; the tiles fill in once it has run.`})
+    : el('p', {class: 'note', text: `${dfmt(asOf)}: ${fxLakh(DT.picks)} lakh picks in ${DT.loomdays} loom-days, ${DT.priced_ld} priced. Sale value and realisation are on folded metres, ${fxSTxt(span.S)}; per-pick figures are per A-grade folded pick (picks × (1 − its quality's folding %) − B grade picks − cut piece picks)${DT.nofold_ld ? `; ${DT.nofold_ld} priced loom-day${DT.nofold_ld === 1 ? ' has' : 's have'} no A-grade folded picks yet (no costing or folding figures for the day): left out of the per folded pick figures, their rupees count. Next: ${tcNext()}` : ''}. The tiles are the day picked at the top (and its month to date); each card below has its own period and names its shortage when it differs.`}),
     fxBNote(byDay.get(asOf) || [], asOf),
     fxCoverageCard(cov, fxPerBar('cov', redraw, null, fxWk('cov', end)), tie, covRows),
     trendCard,
@@ -991,7 +1000,7 @@ function drawRealisation0(box, pend) {
     wfCard,
     card('By width', 'Click a row for its loom-days. Profit on the loom cost basis' + fxBOn() + '; a width\'s profit includes the loom cost not recovered of its looms not priced, so its realisation − folded cost − that loom cost ÷ its A-grade folded picks = its profit per folded pick.', fxPerBar('width', redraw, null, fxWk('real', end)),
       ...fxWidthBars(byW, fcSum(widthRows, true)),
-      table(['Width', ...colsOf().slice(1)], byW.map((g) => grow(g.key, g, false, g.key, RG.width.label, 'lc', true)), nums)));   // Round A3 (ask 8): no Cost charged card; its check is the line under Coverage
+      table(['Width', ...colsOf().slice(1)], byW.map((g) => grow(g.key, g, false, g.key, RG.width.label, 'lc', true)), nums))].filter((x) => x != null));   // Round A3 (ask 8): no Cost charged card; its check is the line under Coverage
   collapseTables(box);
 }
 
@@ -1034,7 +1043,7 @@ function fxBeTile(date, DT) {
   // when every loom is priced)
   const has = ok(B.be), p = DT.lc_ld ? DT.profit_lc_ld : null;
   const cmp = has && ok(p) ? el('span', {class: 'delta ' + (p >= 0 ? 'up-good' : 'up-bad'), text: `Profit (loom cost basis) ${fxMoney(p)} a loom a day, so realisation is ${p >= 0 ? 'above' : 'below'} break-even by ${fxMoney(Math.abs(p))} a loom`})
-    : has ? el('span', {class: 'delta flat', text: DT.priced_ld ? 'no loom cost profit to set against it on this day. Next: see the Profit tile' : 'no profit to set against it: nothing priced on this day. Next: see Coverage on this tab'}) : null;
+    : has ? el('span', {class: 'delta flat', text: DT.priced_ld ? 'no loom cost profit to set against it on this day. Next: see the Profit tile' : !DT.loomdays ? `no profit to set against it: ${dfmt(date)} is not in the realisation analysis yet. Next: press Check now on Fabric health` : 'no profit to set against it: nothing priced on this day. Next: see Coverage on this tab'}) : null;
   const why = !B.cd ? `no costing for ${dfmt(date)} yet: it shows once that day's costing file is read. Next: see Files per day on Data health.`
     : !B.C ? `the costing for ${dfmt(date)} has no folded cost per pick or no A-grade folded picks. Next: see Files per day on Data health.`
     : `no loom ran on ${dfmt(date)}, so there is nothing to share the cost over. Next: pick another day with the date chip.`;

@@ -80,8 +80,21 @@ const perLabel = (p, fmt) => `avg ${fmt(p.v)} · ${p.n} of ${p.m} day${p.m === 1
 // loom setting the floor is brought down to its reference (lowest loom number first on a tie) and the floor is worked out
 // again. The ladder stops after `max` steps, or when a loom at the floor cannot come down (no reference, or already at or
 // below it): `held` names it. drop = how far that step lowered the floor (0 when another loom sits at the same level).
+// K4 (K chain R1, audit B2): a main pressure of 0 (or below) is not a reading: the loom file had no pressure for it.
+const pRead = (v) => ok(v) && v > 0;
+// In place on a day's data (show, loader.js), once: pressure.looms keeps the looms with a reading (pressure.noread lists the
+// others) and a floor of 0 becomes a gap (floor null, no loom named), so no tile, card, chart or ladder shows 0.00 kgf/cm².
+function pressRead(data) {
+  const P = data && data.pressure;
+  if (!P || Array.isArray(P.noread)) return data;
+  const L = P.looms || [];
+  P.noread = L.filter((l) => !pRead(l.main)).map((l) => l.loom);
+  P.looms = L.filter((l) => pRead(l.main));
+  P.floor = (P.floor || []).map((f) => pRead(f.floor) ? f : {...f, floor: null, loom: null, hg: null});
+  return data;
+}
 function floorLadder(looms, max = 5) {
-  const L = (looms || []).filter((l) => ok(l.main));
+  const L = (looms || []).filter((l) => pRead(l.main));
   if (!L.length) return {now: null, steps: [], held: null, after: null};
   const cur = new Map(L.map((l) => [l.loom, l.main]));
   const top = () => Math.max(...cur.values());
@@ -1189,8 +1202,8 @@ function lastChange(L, loom, upto) {
 // The looms at the floor pressure (the day's highest main pressure, both widths), and the next level down with its looms.
 // looms: [{loom, hg, width, main}] (D.pressure.looms). A loom is at the floor when its main pressure equals it (1e-6).
 function floorLooms(looms, floor) {
-  const L = (looms || []).filter((l) => ok(l.main));
-  if (!ok(floor) || !L.length) return {at: [], next: null, nextLooms: [], of: L.length};
+  const L = (looms || []).filter((l) => pRead(l.main));   // K4
+  if (!pRead(floor) || !L.length) return {at: [], next: null, nextLooms: [], of: L.length};
   const at = L.filter((l) => Math.abs(l.main - floor) < 1e-6), rest = L.filter((l) => l.main < floor - 1e-6);
   const next = rest.length ? Math.max(...rest.map((l) => l.main)) : null;
   return {at, next, nextLooms: next == null ? [] : rest.filter((l) => Math.abs(l.main - next) < 1e-6), of: L.length};

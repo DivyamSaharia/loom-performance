@@ -123,6 +123,7 @@ function show(data) {
   hgAliasSaved();
   applyPanna(D);
   addErpm(D);
+  pressRead(D);   // K4: a main pressure of 0 is no reading
   BM.clear();
   for (const b of D.benchmarks || []) BM.set(key(b.width, b.hg), b);
   closePanel();
@@ -146,7 +147,9 @@ async function setView(d) {
   VIEW = d || '';
   if (!VIEW) { if (LATEST) show(LATEST); return; }
   if (SNAP.has(VIEW)) { show(SNAP.get(VIEW)); return; }
-  $('#main').replaceChildren(el('div', {class: 'loading', text: `Loading ${dfmt(VIEW)}…`}));
+  // K1 (d): the page stays as it is, with a short line at the top, until the day arrives (render() then replaces both)
+  for (const x of document.querySelectorAll('#main>.dayload')) x.remove();
+  $('#main').prepend(el('div', {class: 'dayload', role: 'status', text: `Loading ${dfmt(VIEW)}…`}));
   try {
     const v = await loadDayDb(VIEW);
     SNAP.set(VIEW, v);

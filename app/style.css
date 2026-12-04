@@ -207,6 +207,11 @@ svg text{font-family:var(--f-body)}
 .why{font-size:13px;color:var(--ink);margin:4px 0 0}
 .mono{font-family:var(--f-mono);font-size:12.5px}
 .loading{padding:40px 0;color:var(--muted)}
+/* K1 (K chain R1): no browser scroll anchoring (render() keeps the place itself); a waiting redraw is laid out at the page's
+   width but takes no room and cannot be seen or clicked; the date chip's "Loading <day>…" line floats at the top */
+html{overflow-anchor:none}
+#main>.pg-wait{height:0;overflow:hidden;visibility:hidden;margin:0;padding-block:0;border:0;pointer-events:none}
+#main>.dayload{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);z-index:45;padding:6px 14px;border-radius:999px;background:var(--panel);color:var(--muted);box-shadow:0 6px 20px rgba(0,0,0,.18);font-size:13px}
 @media (prefers-reduced-motion:no-preference){section.page{animation:fade .2s ease-out}}
 @keyframes fade{from{opacity:.4}to{opacity:1}}
 .mv{white-space:nowrap}

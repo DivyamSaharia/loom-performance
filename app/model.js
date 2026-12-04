@@ -424,7 +424,11 @@ function foldMap() {
   return {};
 }
 const foldName = (h) => h.textContent.trim();
-const foldKey = (c, h) => (c.closest('dialog') ? 'panel' : TAB) + '|' + foldName(h).replace(/\d[\d,.]*/g, '#');
+// K3 (K chain R1, audit F2): the key also drops month names and a ", by loom" / ", by head group" ending, so a fold survives
+// the month and the by loom / by head group switch ("Powered down on 3 Dec" and "… on 2 Jan" are one card)
+const FOLD_MON = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b/g;
+const foldStem = (t) => t.replace(/,\s*by (?:loom|head group)$/, '').replace(/\d[\d,.]*/g, '#').replace(FOLD_MON, '').replace(/\s+/g, ' ').trim();
+const foldKey = (c, h) => (c.closest('dialog') ? 'panel' : TAB) + '|' + foldStem(foldName(h));
 const foldShut = (c, h) => { if (typeof VISIT !== 'undefined' && VISIT && TAB === VISIT.tab && brIsVisited(h)) return false;   // Round D1: the visited card opens, never saved
   const k = foldKey(c, h), F = foldMap(); return k in F ? !!F[k] : !!FOLD_DEF[foldName(h)]; };
 function foldSet(c, shut) {

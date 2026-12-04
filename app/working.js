@@ -472,13 +472,13 @@ function wkOpen(ids, label, data, kind) {
       e.x ? el('details', {class: 'wkx'}, el('summary', {text: 'Example with made-up figures'}), el('p', {text: MADE_UP + wkLimTxt(e.x)})) : null);
   };
   const sec = WK[ids[0]].sec;
-  S0.replaceChildren(
+  S0.replaceChildren(...[   // K3: a null is dropped, never printed as "null"
     el('div', {class: 'wkhead'}, el('h2', {id: 'wks-t'}, el('span', {class: 'wkeq', 'aria-hidden': 'true', text: '='}), ` Working: ${label}`),
       el('button', {type: 'button', class: 'ghost wkclose', 'aria-label': 'Close the Working', text: '×', onclick: () => S0.close()})),
     ...ids.map(one),
     ids.some((id) => wkLive(id, data)) ? el('p', {class: 'note wkrnd', text: 'The figures in a line are shown rounded and worked unrounded, so a last digit can differ by one.'}) : null,
     el('p', {class: 'wkfoot'}, el('button', {class: 'link', type: 'button', text: 'More in the Guide ›', onclick: () => { S0.close(); if (typeof navGuide === 'function' && sec) navGuide(sec); else if (typeof openGuide === 'function') openGuide(); }}),
-));
+)].filter((x) => x != null));
   if (!S0.open) S0.showModal();
   S0.scrollTop = 0;
 }

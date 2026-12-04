@@ -146,7 +146,7 @@ function bcPack(inp) {
 // grid's rule): er_* against each loom-day's target effective RPM (erpm_target_pct (93%) of its target RPM), bm_* against its benchmark (P90).
 function bcLoomParts(P, L, TG) {
   const parts = {}, levels = {floor: {kind: 'floor'}}, BM = new Map((L.benchmarks || []).map((b) => [String(b.width) + '|' + b.hg, b]));
-  const rec = (lv, d) => { const a = parts[lv] || (parts[lv] = {}); return a[d] || (a[d] = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, ld: 0, looms: [], er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0}); };
+  const rec = (lv, d) => { const a = parts[lv] || (parts[lv] = {}); return a[d] || (a[d] = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, ld: 0, looms: [], er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0}); };
   const inDays = new Set(P.days);
   for (const x of L.loomdays || []) {
     if (!inDays.has(x.date) || !(x.run > 0)) continue;
@@ -159,7 +159,8 @@ function bcLoomParts(P, L, TG) {
     for (const lv of lvs) {
       const o = rec(lv, x.date);
       o.fp += bcOk(x.fpicks) ? x.fpicks : (x.picks || 0); o.p += x.picks || 0; o.r += x.run || 0; o.s += x.stop || 0; o.a += x.air || 0; o.wb += x.warp || 0;
-      o.mw += (x.main || 0) * (x.run || 0); o.ld += 1; if (!o.looms.includes(x.loom)) o.looms.push(x.loom);
+      if (x.main > 0) { o.mw += x.main * x.run; o.mr += x.run; }   // K4: a main pressure of 0 is not a reading (no pressure data)
+      o.ld += 1; if (!o.looms.includes(x.loom)) o.looms.push(x.loom);
       if (x.run >= MIN_RUN() && x.hg !== 'Unassigned' && mm > 0) {
         if (bcOk(tE) && tE > 0) { o.er_m += mm; o.er_p += x.picks || 0; o.er_rm += tE * mm; }
         if (bcOk(bE) && bE > 0) { o.bm_m += mm; o.bm_p += x.picks || 0; o.bm_rm += bE * mm; }
@@ -177,7 +178,7 @@ function bcLoomParts(P, L, TG) {
   for (const D of Object.values(parts)) for (const o of Object.values(D)) o.looms = o.looms.length;
   P.parts = parts; P.levels = levels; P.util = ut;
   P.press = {};
-  for (const f of (L.pressure && L.pressure.floor) || []) if (inDays.has(f.date) && bcOk(f.floor)) P.press[f.date] = f.floor;
+  for (const f of (L.pressure && L.pressure.floor) || []) if (inDays.has(f.date) && bcOk(f.floor) && f.floor > 0) P.press[f.date] = f.floor;   // K4: a floor of 0 is no reading
 }
 // ---- Costing side, on Actual (costing.json `days`): one record per costing day. The folding figures come from the folding
 // set (days_entered where the file has it, as foldSrc: picks, afold, metres, cut and B grade are the same in both sets).
@@ -270,7 +271,7 @@ function bcLoomFig(P, fig, lv, from, to) {
     for (const d of ds) { const u = U[d]; if (!u) continue; off += u.off; st += u.stop; k++; }
     return k ? {v: (fig === 'off_h' ? off : off + st) / 60 / k, n: k, of: ds.length, w: fig === 'off_h' ? off : off + st} : {v: null, n: 0, of: ds.length, w: 0};
   }
-  const S = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, looms: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0};
+  const S = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, looms: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0};
   let n = 0;
   for (const d of ds) { const o = D[d]; if (!o) continue; n++; for (const k of Object.keys(S)) if (bcOk(o[k])) S[k] += o[k]; }
   const r = (v, w) => ({v: bcOk(v) ? v : null, n, of: ds.length, w});
@@ -285,7 +286,8 @@ function bcLoomFig(P, fig, lv, from, to) {
     case 'cfm': return r(S.r > 0 ? S.a / S.r : null, S.r);
     case 'air_cfm': return r(S.a / 1440 / n, S.a);
     case 'apk': return r(S.fp > 0 ? 1000 * S.a / S.fp : null, S.fp);
-    case 'main': return r(S.r > 0 ? S.mw / S.r : null, S.r);
+    case 'main': { const nm = ds.filter((d) => D[d] && D[d].mr > 0).length;   // K4: over the run minutes and the days with a reading
+      return S.mr > 0 ? {v: S.mw / S.mr, n: nm, of: ds.length, w: S.mr} : {v: null, n: 0, of: ds.length, w: 0}; }
     case 'warp': return r(S.wb / n, S.wb);
     case 'warp_rate': return r(S.p > 0 ? S.wb / S.p * 1e5 : null, S.p);
     case 'looms': return r(S.looms / n, S.looms);

@@ -204,8 +204,9 @@ function pageActions() {
       actTap(kpi('Powered down', f1(day.off_h), 'loom-h', delta(day.off_h, pr && pr.off_h, false, (x) => x.toFixed(1), ' h'), null, sp('off_h', f1, 'Powered down, loom-h')), 'off'));
     const fl = (D.pressure.floor || []).slice(-1)[0];
     const fm = new Map((D.pressure.floor || []).map((f) => [f.date, f.floor]));
-    if (fl && typeof wkPut === 'function') wkPut('B1:floor', {floor: fl.floor, loom: fl.loom, hg: fl.hg});
-    if (fl) kp.append(actTap(kpi('Floor pressure', f2(fl.floor), 'kgf/cm²', el('span', {class: 'delta flat', text: `both widths · loom ${fl.loom}, ${fl.hg}`}), null, spk(last7.map((d) => fm.has(d) ? fm.get(d) : null), f2, 'Floor pressure, kgf/cm²')), 'floor'));
+    if (fl && typeof wkPut === 'function') wkPut('B1:floor', ok(fl.floor) ? {floor: fl.floor, loom: fl.loom, hg: fl.hg} : null);
+    // K4: a day with no main pressure reading is a gap with its next step, never 0.00 kgf/cm²
+    if (fl) kp.append(actTap(kpi('Floor pressure', f2(fl.floor), ok(fl.floor) ? 'kgf/cm²' : '', el('span', {class: 'delta flat', text: ok(fl.floor) ? `both widths · loom ${fl.loom}, ${fl.hg}` : 'no main pressure reading on this day'}), ok(fl.floor) ? null : 'Next: open this tile for what to check', spk(last7.map((d) => fm.has(d) ? fm.get(d) : null), f2, 'Floor pressure, kgf/cm²')), 'floor'));
     if (typeof fxActionTiles === 'function') kp.append(...fxActionTiles(kpi, last7, spk));   // 12 Nov 2026: realisation per pick (owner) and cost per pick
     if (typeof tcActionTiles === 'function') kp.append(...tcActionTiles(kpi));   // Round F: target cost per pick, folding shortage (+ owner: target profit; Round A1: no target realisation tile)
     if (typeof fxBeActTile === 'function') { const t = fxBeActTile(kpi, last7, spk); if (t) kp.append(t); }   // Round A1: Break-even realisation (owner)
@@ -351,7 +352,7 @@ function actOffCard() {
 }
 function actFloorCard() {
   const fl = (D.pressure.floor || []).slice(-1)[0];
-  if (!fl) return card(ACTV.floor[0], dfmt(D.latest), el('p', {class: 'empty', text: 'No main pressure reading on this day. Pick another day with the date chip at the top of the page.'}));
+  if (!fl || !ok(fl.floor)) return card(ACTV.floor[0], dfmt(D.latest), el('p', {class: 'empty', text: pNoRead(D.latest)}));   // K4
   const F = floorLooms(D.pressure.looms, fl.floor), at = hgfKeep(F.at);   // Round L1: the head group filter on the table's rows; the floor stays the whole floor's
   const toLadder = el('button', {class: 'link', type: 'button', text: 'Floor ladder on Pressure ›', onclick: () => navGoCard('pressure', 'Floor ladder')});
   const row = (l) => [loomLink(l.loom, D.latest, 'Loom ' + l.loom), l.hg ? hgLink(l.hg, l.width, D.latest, `${l.hg} · ${l.width}`) : '—', l.width ? `${l.width} cm${l.type ? ' ' + l.type : ''}` : '—', f2(l.main)];
@@ -704,6 +705,14 @@ function lPerBar(g, all) {
   return el('div', {class: 'toolbar perbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     cur === 'range' ? rngCtl(all, render) : null, P.length ? el('span', {class: 'note', text: `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} day${P.length === 1 ? '' : 's'}`}) : null);
 }
+// K4 (K chain R1, audit B2): the words for a day with no main pressure reading (pressRead in calc.js turns a 0 into a gap)
+const pNoRead = (d) => `No main pressure reading on ${dfmt(d)}: every loom's main pressure is 0 or blank in the day's loom files, so there is no floor pressure for the day. Next: ${typeof isPlant === 'function' && isPlant() ? 'tell the owner the loom files have no pressure for the day' : 'check the day\'s loom files on Data health (Files per day)'}, or pick another day with the date chip.`;
+// a few looms with no reading among others: named, and left out of the floor and every pressure figure
+function pNoReadNote(looms, P) {
+  if (!looms.length) return el('p', {class: 'empty', text: pNoRead(D.latest)});
+  const n = (P.noread || []).length; if (!n) return null;
+  return el('p', {class: 'note', text: `${n} loom${n === 1 ? '' : 's'} ran with no main pressure reading (0 or blank) on ${dfmt(D.latest)}: loom${n === 1 ? '' : 's'} ${P.noread.slice(0, 8).join(', ')}${n > 8 ? ` and ${n - 8} more` : ''}, left out of the floor and every figure on this tab. Next: check ${n === 1 ? 'that loom\'s' : 'their'} pressure readings in the day's loom files.`});
+}
 // #35 Floor by day as lines: the floor (the day's highest main pressure) and each shift's highest, with today's floor after
 // the work as a dashed reference. Main pressure has no period average (section 5). A day with no figure is a gap.
 function floorDayChart(F, floorNew) {
@@ -871,11 +880,11 @@ function pagePressure() {
   const worth = pressWorth(pp);
   const kp = (label, big, unit, note) => el('div', {}, el('div', {class: 'kpi'}, el('div', {class: 'label', text: label}), el('div', {class: 'big'}, ...big, el('small', {text: unit})), note ? el('div', {class: 'note', text: note}) : null));
   const sumBox = el('div', {class: 'kpis'},
-    kp('Floor now', [f2(floorNow)], 'kgf/cm²', fl ? `loom ${fl.loom}, ${fl.hg}` : ''),
+    kp('Floor now', [f2(floorNow)], 'kgf/cm²', fl && fl.loom ? `loom ${fl.loom}, ${fl.hg}` : ''),
     kp('Floor after the work', [f2(floorNew)], 'kgf/cm²', holdNote),
     spTile(pp, M, noM),
     ...worth.tiles);
-  s.append(card('If every loom ran at its reference pressure', (PMODE === 'bm' ? 'Head group benchmark (10th percentile)' : REF_NOTE.best) + ' · what lowering the pressure is worth', el('div', {class: 'toolbar'}, mode), sumBox, spEditor(), worth.gap));
+  s.append(card('If every loom ran at its reference pressure', (PMODE === 'bm' ? 'Head group benchmark (10th percentile)' : REF_NOTE.best) + ' · what lowering the pressure is worth', el('div', {class: 'toolbar'}, mode), pNoReadNote(looms, P), sumBox, spEditor(), worth.gap));
   s.append(floorLadderCard(looms, floorNew));
   const erc = erDevCard(); if (erc) s.append(erc);   // Round V: the owner's kWh against the energy rate's fit
 
@@ -891,7 +900,7 @@ function pagePressure() {
   const pRows = phg ? pHg() : sorted, pLim = phg || PALL ? 0 : 25;   // 18 Nov 2026: the basis ranks every loom, the first 25 are drawn
   s.append(card(`Current vs benchmark and best, ${phg ? 'by head group' : 'by loom'}`, (phg ? `${pRows.length} head groups` : PALL || sorted.length <= 25 ? `All ${sorted.length} looms` : `First 25 of ${sorted.length} looms`) + ' in the Sorting basis order' + pwNote,
     el('div', {class: 'toolbar'}, bvSeg('pressure'), pressWidthSeg(), hgfBar(looms, {hgView: phg})),
-    !phg && !pRows.length && hgf() ? hgfEmpty() : sortableChart('pressure', pRows, [{v: 'name', label: phg ? 'Head group' : 'Loom', get: (r) => r.label || r.loom}, {v: 'now', label: 'Now', get: (r) => r.main}, {v: 'ref', label: 'Reference', get: (r) => ok(r.ref) ? r.ref : null}, {v: 'gap', label: 'Excess', sub: 'over reference', get: (r) => ok(r.ref) ? r.main - r.ref : null}],
+    !looms.length ? el('p', {class: 'empty', text: pNoRead(D.latest)}) : !phg && !pRows.length && hgf() ? hgfEmpty() : sortableChart('pressure', pRows, [{v: 'name', label: phg ? 'Head group' : 'Loom', get: (r) => r.label || r.loom}, {v: 'now', label: 'Now', get: (r) => r.main}, {v: 'ref', label: 'Reference', get: (r) => ok(r.ref) ? r.ref : null}, {v: 'gap', label: 'Excess', sub: 'over reference', get: (r) => ok(r.ref) ? r.main - r.ref : null}],
       (R) => el('div', {class: 'tablebox'}, pressureChart(pLim ? R.slice(0, pLim) : R, floorNow, floorNew)), {b: 'gap', d: 'd'}),
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'Current'), el('span', {class: 'lg'}, legendShape('tick'), 'Benchmark'),
       el('span', {class: 'lg'}, legendShape('circle'), 'Best'), el('span', {class: 'lg'}, legendShape('dot'), 'Floor now'), el('span', {class: 'lg'}, legendShape('dash'), 'Floor after the work')),
@@ -934,7 +943,7 @@ function pagePressure() {
     (() => { const all = (P.floor || []).map((f) => f.date).sort(), inP = new Set(lDays('pfloor', all)), F = (P.floor || []).filter((f) => inP.has(f.date)).sort((a, b) => a.date.localeCompare(b.date));
       return card('Floor by day', 'Highest main pressure per day and shift, kgf/cm²', lPerBar('pfloor', all), floorDayChart(F, floorNew),
         el('p', {class: 'note', text: `The floor is the day's highest main pressure on any loom, the compressor has to reach it; Shift A and Shift B are each shift's highest. The dashed line is today's floor after the work (each loom at its ${REF_NAME[PMODE]}, as the first card): a day above it had a loom running higher than its reference needs. Point at or tap a day for its figures. Next: see which loom set it in the table.`}),
-        table(['Date', ['Floor', 'kgf/cm²'], ['Shift A', 'kgf/cm²'], ['Shift B', 'kgf/cm²'], 'Set by'], F.slice().reverse().map((f) => [dfmt(f.date), f2(f.floor), f2(f.A), f2(f.B), el('span', {}, loomLink(f.loom, f.date, 'Loom ' + f.loom), ' · ', hgLink(f.hg, (D.machine[f.loom] || {}).width, f.date))]), [1, 2, 3])); })(),
+        table(['Date', ['Floor', 'kgf/cm²'], ['Shift A', 'kgf/cm²'], ['Shift B', 'kgf/cm²'], 'Set by'], F.slice().reverse().map((f) => [dfmt(f.date), f2(f.floor), f2(f.A), f2(f.B), f.loom ? el('span', {}, loomLink(f.loom, f.date, 'Loom ' + f.loom), ' · ', hgLink(f.hg, (D.machine[f.loom] || {}).width, f.date)) : 'no reading']), [1, 2, 3])); })(),   // K4: a day with no reading names no loom
     card('Head groups holding the floor up', 'At the top on at least half of the last 14 days. Drop decisions are yours.',
       (P.setters || []).length ? table(['Head group', 'Days at top', ['Floor → without it', 'kgf/cm²'], ['Saving', '% of compressor, from the looms'], ['Worth', '₹ a day · paise per pick, from the looms'], ['Share of picks', '%'], 'Recommendation'],
         P.setters.map((x) => [el('span', {}, hgLink(x.hg, null, D.latest), el('div', {class: 'note'}, 'Looms ', (x.looms || []).flatMap((l, i) => [i ? ', ' : '', loomLink(l.loom, D.latest)]))), `${x.days}/${x.of}`, `${f2(x.floor)} → ${f2(x.without)}`, setPct(x), setRs(x), f1(x.share),
@@ -948,7 +957,7 @@ function pagePressure() {
 function floorLadderCard(looms, floorNew) {
   const F = floorLadder(looms.map((l) => ({loom: l.loom, hg: l.hg, width: l.width, main: l.main, ref: l.ref})), 5);
   if (typeof wkPut === 'function') { const st = F.steps && F.steps[0]; wkPut('G4', st ? {loom: st.loom, from: st.from, to: st.to, before: st.before, floor: st.floor, drop: st.drop} : null); }   // Round J
-  if (!ok(F.now)) return card('Floor ladder', null, el('div', {class: 'empty', text: 'No loom pressure for this day.'}));
+  if (!ok(F.now)) return card('Floor ladder', null, el('div', {class: 'empty', text: pNoRead(D.latest)}));   // K4
   const items = [{label: 'Now', v: F.now, total: true, tip: `Floor now ${f2(F.now)} kgf/cm²`},
     ...F.steps.map((st, i) => ({label: `${i + 1}. Loom ${st.loom}`, v: -st.drop, tip: `Step ${i + 1}: loom ${st.loom} (${st.hg}) from ${f2(st.from)} to ${f2(st.to)}; floor ${f2(st.before)} → ${f2(st.floor)}`})),
     {label: F.steps.length ? `After ${F.steps.length}` : 'Now', v: F.after, total: true, tip: `Floor after ${F.steps.length} step${F.steps.length === 1 ? '' : 's'}: ${f2(F.after)} kgf/cm²`}];

@@ -99,7 +99,7 @@ function render() {
   sbGroups();
   if (typeof fxNavSpark === 'function') fxNavSpark();   // Round C: 7-day realisation line beside Realisation (owner, laptop sidebar)
   document.title = `${TITLES[TAB] || 'Loom Performance'} · W2 Looms`;
-  const y = window.scrollY;
+  const main = $('#main'), old = main.querySelector(':scope>section.page:not(.pg-wait)'), place = placeTake();   // K1: the place before the rebuild
   { // only the filters that change what the tab shows: Costing, Access and Data health don't follow the loom width or the day
     const noF = TAB === 'costing' || (ADMIN_TABS.includes(TAB) && TAB !== 'realisation');   // Realisation follows the width and the day (12 Nov 2026)
     const fl = $('.filters'); if (fl) fl.hidden = noF;
@@ -109,15 +109,81 @@ function render() {
     // Round B1: the switch beside the date chip; Round D1: none on the brief (it is on Actual)
     const bs = $('#basis'); if (bs) { const g = typeof basisSeg === 'function' && TAB !== 'data' && TAB !== 'brief' ? basisSeg() : null; if (g) bs.replaceChildren(g); else bs.replaceChildren(); bs.hidden = !g; }
     const as = $('#asof'); if (as) as.hidden = ADMIN_TABS.includes(TAB) && TAB !== 'realisation'; }
-  $('#main').replaceChildren(PAGES[TAB]());
-  if (TRTABS[TAB]) addRowTrendButtons($('#main'));
-  fixPlurals($('#main'));
-  jumpNav($('#main > section.page'));
-  applyFilter();
-  setStickTop();
-  window.scrollTo(0, y);
+  for (const w of main.querySelectorAll(':scope>.pg-wait')) w.remove();   // an earlier redraw still waiting: this one replaces it
+  const pg = PAGES[TAB]();
+  // K1 (d): a redraw of an async tab already shown keeps the old content on screen until the new content is drawn
+  const wait = KEEP_TABS.includes(TAB) && RTAB === TAB && old && old.id === pg.id ? pg.querySelector('.loading') : null;
+  RTAB = TAB;
+  if (wait) { pg.classList.add('pg-wait'); pg.setAttribute('aria-hidden', 'true'); main.append(pg); }
+  else main.replaceChildren(pg);
+  const root = wait ? pg : main;
+  if (TRTABS[TAB]) addRowTrendButtons(root);
+  fixPlurals(root);
+  jumpNav(pg.matches && pg.matches('section.page') ? pg : null);
+  if (wait) pageWhenDrawn(pg, () => { placeMeasure(place); main.replaceChildren(pg); pg.classList.remove('pg-wait'); pg.removeAttribute('aria-hidden'); renderSettle(place); });
+  else renderSettle(place);
   navPaint();
   if (typeof VISIT !== 'undefined' && VISIT) requestAnimationFrame(() => requestAnimationFrame(brVisitPaint));   // Round D1: after the fold and table pass
+}
+// K1 (K chain R1, audit 4 Dec 2026 S1–S3): a redraw keeps the place by an anchor, not a number. A click (or change) within
+// 1.5 s before render() names the control; its card (fold key, and its index among cards with the same key) and where the
+// control and the card's heading sat on the screen are noted; after the rebuild, with folds and table cuts already applied
+// (renderSettle), the same control in the same card (else the card's heading) is put back at the same distance from the top.
+// No anchor (no recent click, a control outside the page, a card gone): the old scroll number. The intentional jumps
+// (a day picked on a chart, the Costing Day list, a tab change) still scroll after render() as before.
+const KEEP_TABS = ['realisation', 'masters', 'links', 'approvals', 'fabric', 'access'];
+let RTAB = null, PL_CLICK = null;
+const PL_CTRL = 'button,a,input,select,textarea,label,summary,[role="button"],[role="tab"],[role="radio"]';
+for (const ev of ['click', 'change']) document.addEventListener(ev, (e) => { PL_CLICK = {t: performance.now(), n: e.target}; }, true);
+const plHead = (c) => c.querySelector(':scope>.cardhead>h3, :scope>summary>h3');
+const plHas = (c) => { const h = plHead(c); return !!(h && foldName(h)); };
+function plCard(n) { let c = n && n.closest ? n.closest('.card') : null; while (c && !plHas(c)) c = c.parentElement ? c.parentElement.closest('.card') : null; return c; }
+const plCards = (root, k) => [...root.querySelectorAll('.card')].filter((c) => plHas(c) && foldKey(c, plHead(c)) === k);
+const plSig = (x) => x.tagName + '|' + (x.getAttribute('aria-label') || x.textContent || '').trim().replace(/\s+/g, ' ').replace(/\d[\d,.]*/g, '#');
+const plShown = (x) => !!(x && x.isConnected && x.getClientRects().length);
+function placeTake() {
+  const a = {y: window.scrollY}, c0 = PL_CLICK, main = $('#main');
+  if (!c0 || performance.now() - c0.t > 1500 || RTAB !== TAB || !main || !c0.n || !c0.n.isConnected || !main.contains(c0.n)) return a;
+  const c = plCard(c0.n); if (!c) return a;
+  const h = plHead(c), k = foldKey(c, h), i = plCards(main, k).indexOf(c); if (i < 0) return a;
+  const x = c0.n.closest(PL_CTRL);
+  if (x && c.contains(x) && !x.closest('h3')) { const s = plSig(x); a.s = s; a.j = [...c.querySelectorAll(PL_CTRL)].filter((z) => plSig(z) === s).indexOf(x); a.x = x; }
+  Object.assign(a, {k, i, h});
+  placeMeasure(a);
+  return a;
+}
+// where the anchor's control and heading sit now (again just before a waiting page is swapped in: the person may have scrolled)
+function placeMeasure(a) {
+  if (!a.k) return;
+  a.y = window.scrollY;
+  a.ht = plShown(a.h) ? a.h.getBoundingClientRect().top : null;
+  a.xt = plShown(a.x) ? a.x.getBoundingClientRect().top : null;
+}
+function placePut(a) {
+  const c = a.k ? plCards($('#main'), a.k)[a.i] : null;
+  let t = null, top = null;
+  if (c && a.s && a.xt != null) { const x = [...c.querySelectorAll(PL_CTRL)].filter((z) => plSig(z) === a.s)[a.j]; if (plShown(x)) { t = x; top = a.xt; } }
+  if (!t && c && a.ht != null && plShown(plHead(c))) { t = plHead(c); top = a.ht; }
+  if (!t) { window.scrollTo(0, a.y); return; }
+  const d = t.getBoundingClientRect().top - top;
+  if (Math.abs(d) >= 1) window.scrollTo(0, window.scrollY + d);
+}
+// K1 (b): the passes that change the page's height (the Filter tables box, folds, "first 25" table cuts, gap filling, chart
+// widths) run before the place is put back; the MutationObserver still runs them for other redraws.
+function renderSettle(place) {
+  const main = $('#main');
+  applyFilter();
+  collapseAll(); fillGaps(main); fitCharts(main);
+  setStickTop();
+  placePut(place);
+}
+// A waiting page is swapped in once its loading box changes (its content drawn, or an error), or after 10 s at most.
+function pageWhenDrawn(pg, fn) {
+  let done = false, mo = null, tm = 0;
+  const go = () => { if (done) return; done = true; if (mo) mo.disconnect(); clearTimeout(tm); if (pg.isConnected && pg.classList.contains('pg-wait')) fn(); };
+  if ('MutationObserver' in window) { mo = new MutationObserver(() => requestAnimationFrame(go)); mo.observe(pg, {childList: true, subtree: true, attributes: true, attributeFilter: ['class']}); }
+  else requestAnimationFrame(go);
+  tm = setTimeout(go, 10e3);
 }
 // Sticky period bars sit just under the sticky section bar, which sits under the sticky loom-width row (Round A2): tell CSS
 // how tall each is (0 when the tab has none).

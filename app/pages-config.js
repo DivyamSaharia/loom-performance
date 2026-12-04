@@ -278,10 +278,10 @@ function ovrCard() {
       }});
       return el('div', {class: 'pcset'}, el('label', {}, 'Loom ', loom), ' ', el('label', {}, 'from ', from), ' ', el('label', {}, 'weaves ', hg), ' ', el('label', {}, 'while the panel says ', st), ' ', b, msg);
     })() : null;
-    body.replaceChildren(
+    body.replaceChildren(...[   // K3: no "null" text when nothing failed or no form is shown
       tr.length ? table(['Loom', 'From', 'Quality', 'Panel style texts', 'State', 'Loom-days moved', 'Set by'], tr, [5]) : el('p', {class: 'note', text: 'No override.'}),
       err ? el('p', {class: 'note', text: `The database list could not be read (${err}); showing the overrides the data was last worked with. Press Refresh (the round-arrow icon).`}) : null,
-      add, el('p', {class: 'note', text: 'Rows are never changed or deleted: a wrong row is put right by adding the right one for the same day. Past days are worked again by the next daily run; announced realisation days that move by ' + fxCorMin() + ' or more come up as corrections on Realisation.'}));
+      add, el('p', {class: 'note', text: 'Rows are never changed or deleted: a wrong row is put right by adding the right one for the same day. Past days are worked again by the next daily run; announced realisation days that move by ' + fxCorMin() + ' or more come up as corrections on Realisation.'})].filter((x) => x != null));
   })();
   return c;
 }
