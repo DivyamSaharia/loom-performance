@@ -1092,10 +1092,10 @@ const WKL = {
   F1a: (d) => d && ok(d.now) ? wkOut(`${wkN(d.now)} + ${wkN(d.gain)} fabric picks gained = ${wkN(d.now + d.gain)}; ÷ 39.37 = ${wkN((d.now + d.gain) / 39.37)} picks`, wkF((d.now + d.gain) / 39.37 / 1e5, 2), 'lakh', (d.now + d.gain) / 39.37 / 1e5) : null,
   // the Shortfall cell prints "−n" for a loom below its reference and "0" for one at or past it
   F2: (d) => { if (!d || !ok(d.ref)) return null; const s = d.ref - d.now, p = Math.max(0, s) * d.min * d.pf / 39.37;
-    return wkOut(`Loom ${d.loom}: picks short = its shortfall of ${wkN(Math.max(0, s), 1)} effective RPM × ${wkN(d.min)} minutes run and stopped${wkPn(d.pf)} ÷ 39.37 = ${wkN(p)} picks (${wkF(p / 1e5, 2)} lakh). The shortfall: reference ${wkN(d.ref, 1)} − ${wkN(d.now, 1)} now = ${wkN(Math.max(0, s), 1)}, shown as`, s > 0.5 ? '−' + f0(s) : '0', 'effective RPM', s, ' '); },
+    return wkOut(`Loom ${d.loom}${d.q || ''}: picks short = its shortfall of ${wkN(Math.max(0, s), 1)} effective RPM × ${wkN(d.min)} minutes run and stopped${wkPn(d.pf)} ÷ 39.37 = ${wkN(p)} picks (${wkF(p / 1e5, 2)} lakh). The shortfall: reference ${wkN(d.ref, 1)} − ${wkN(d.now, 1)} now = ${wkN(Math.max(0, s), 1)}, shown as`, s > 0.5 ? '−' + f0(s) : '0', 'effective RPM', s, ' '); },
   // ---- G. Pressure
-  G1n: (d) => d && ok(d.floor) ? wkOut(`the highest main pressure of any loom, both widths, on loom ${d.loom}`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': ') : null,
-  G1a: (d) => d && ok(d.floor) ? wkOut(`each loom above its reference brought down to it, the rest as they ran; the highest is then${d.held ? ` on loom ${d.held}` : ''}`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': ') : null,
+  G1n: (d) => d && ok(d.floor) ? wkOut(`the highest main pressure of any loom, both widths, on loom ${d.loom}${d.q || ''}`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': ') : null,
+  G1a: (d) => d && ok(d.floor) ? wkOut(`each loom above its reference brought down to it, the rest as they ran; the highest is then${d.held ? ` on loom ${d.held}${d.hq || ''}` : ''}`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': ') : null,
   G2: (d) => { if (!d || !ok(d.m) || !ok(d.now)) return null; const a = d.now + d.m, b = d.after + d.m;
     return wkOut(`floor now ${wkF(d.now, 2)} + margin ${wkF(d.m, 2)} = ${wkF(a, 2)}; floor after the work ${wkF(d.after, 2)} + ${wkF(d.m, 2)} = ${wkF(b, 2)}; on the tile`, `needed ${wkF(a, 2)} → ${wkF(b, 2)}`, 'kgf/cm²', a, ': '); },
   G3: (d) => { if (!d || !ok(d.sp) || !ok(d.m)) return null; const P = pressParts(d.sp, d.now, d.after, d.m, d.rule); if (!ok(P.total)) return null;
@@ -1103,19 +1103,19 @@ const WKL = {
     const p1 = d.sp > P.now ? `the set point ${wkF(d.sp, 2)} → ${wkF(P.now, 2)} needed now: ${wkF(d.sp - P.now, 2)} × ${d.rule}% = ${wkF(P.fix * 100, 1)}%` : `the set point ${wkF(d.sp, 2)} is already at or below the ${wkF(P.now, 2)} needed now: 0%`;
     const p2 = from2 > P.after ? `${wkF(from2, 2)} → ${wkF(P.after, 2)} needed after the work: ${wkF(from2 - P.after, 2)} × ${d.rule}% = ${wkF(P.looms * 100, 1)}%` : `${wkF(from2, 2)} is already at or below the ${wkF(P.after, 2)} needed after the work: 0%`;
     return wkOut(`part 1, ${p1}; part 2, ${p2}; together`, wkF(P.total * 100, 1), '%', P.total, ' '); },
-  G4: (d) => { if (!d) return null; return wkOut(`step 1: loom ${d.loom} (it sets the floor) brought from ${wkF(d.from, 2)} to its reference ${wkF(d.to, 2)}; the floor worked out again drops ${wkF(d.drop, 2)}, from ${wkF(d.before, 2)} to`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ' '); },
+  G4: (d) => { if (!d) return null; return wkOut(`step 1: loom ${d.loom}${d.q || ''} (it sets the floor) brought from ${wkF(d.from, 2)} to its reference ${wkF(d.to, 2)}; the floor worked out again drops ${wkF(d.drop, 2)}, from ${wkF(d.before, 2)} to`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ' '); },
   G5: (d) => { if (!d) return null; return wkOut(`${d.hg}: only its looms brought down to their reference (the others as they ran); the highest main pressure is then`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ' '); },
   // ---- H, I. Utilisation and Warp breaks
   H1: (d) => { if (!d) return null; const same = Math.abs(1440 - d.run - d.stop - d.off) < 0.5;   // the daily run counts under 10 minutes as 0 and a missing shift as powered down
-    return wkOut(same ? `Loom ${d.loom}: 1,440 − ${wkN(d.run)} minutes run − ${wkN(d.stop)} stopped = ${wkN(d.off)} minutes; ÷ 60`
-      : `Loom ${d.loom}: it ran ${wkN(d.run)} and stood ${wkN(d.stop)} minutes; ${wkN(d.off)} minutes powered down as counted for the day (a shift missing from the files counts as powered down; under ${wkN(LIM('off_ignore_min'))} minutes counts as 0) ÷ 60`, wkF(d.off / 60, 1), 'h', d.off / 60); },
+    return wkOut(same ? `Loom ${d.loom}${d.q || ''}: 1,440 − ${wkN(d.run)} minutes run − ${wkN(d.stop)} stopped = ${wkN(d.off)} minutes; ÷ 60`
+      : `Loom ${d.loom}${d.q || ''}: it ran ${wkN(d.run)} and stood ${wkN(d.stop)} minutes; ${wkN(d.off)} minutes powered down as counted for the day (a shift missing from the files counts as powered down; under ${wkN(LIM('off_ignore_min'))} minutes counts as 0) ÷ 60`, wkF(d.off / 60, 1), 'h', d.off / 60); },
   H3: (d) => { if (!d || !d.effs.length) return null; const v = wkSum(d.effs, (e) => e) / d.effs.length;
     const bd = lowEffBand(v, +d.line);
-    return wkOut(`Loom ${d.loom}: ${d.low} of its last ${d.effs.length} running days under ${d.line}%; Below line = ${d.line} − the average = ${wkF(d.line - v, 1)} points; the average: (${d.effs.map((e) => wkF(e, 1)).join(' + ')}) ÷ ${d.effs.length}; band ${bd ? bd.short : '—'} (85% to the line, 80–85%, 70–80%, below 70%), the list lowest average first`, wkF(v, 1), '%', v); },
+    return wkOut(`Loom ${d.loom}${d.q || ''}: ${d.low} of its last ${d.effs.length} running days under ${d.line}%; Below line = ${d.line} − the average = ${wkF(d.line - v, 1)} points; the average: (${d.effs.map((e) => wkF(e, 1)).join(' + ')}) ÷ ${d.effs.length}; band ${bd ? bd.short : '—'} (85% to the line, 80–85%, 70–80%, below 70%), the list lowest average first`, wkF(v, 1), '%', v); },
   I1: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
     return wkOut(`${d.what}${ok(d.med) && d.med > 0 ? ` (${wkF(v / d.med, 1)}× its head group's median rate of ${wkF(d.med, 2)})` : ''}: ${wkN(d.warp)} warp breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
   I2: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
-    return wkOut(`Beam ${d.beam} on loom ${d.loom} (its beam line is ${wkF(d.line, 2)}): ${wkN(d.warp)} breaks ÷ ${wkN(d.picks)} machine picks over its ${d.days} day${d.days === 1 ? '' : 's'} × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
+    return wkOut(`Beam ${d.beam} on loom ${d.loom} (${d.q ? d.q.slice(2, -1) + '; ' : ''}its beam line is ${wkF(d.line, 2)}): ${wkN(d.warp)} breaks ÷ ${wkN(d.picks)} machine picks over its ${d.days} day${d.days === 1 ? '' : 's'} × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
 };
 // ---- J. Costing (picks in lakh, as the costing days carry them)
 Object.assign(WKL, {
@@ -1552,4 +1552,12 @@ function loomQuals(recs, loom, from, to) {
   let b = null;
   for (const x of L) if (x.date < from && x.date >= lo && x.run >= 1 && (!b || x.date > b.date || (x.date === b.date && x.run > b.run))) b = x;
   return b ? {qs: [b.hg || 'Unassigned'], last: b.date} : {qs: [], last: null};
+}
+// K chain R3 (section 7.1): the words inside the brackets from loomQuals' answer, one source for the screens (loomQTxt,
+// app/model.js) and the Daily Brief's pack (brief_calc.js): "A", "A / B", "A / B +n", "A, last ran 1 Dec"; Unassigned is
+// "no head group"; no quality: ''.
+function loomQStr(r) {
+  const n = ((r && r.qs) || []).map((q) => q === 'Unassigned' ? 'no head group' : q);
+  if (!n.length) return '';
+  return `${n.length > 2 ? `${n[0]} / ${n[1]} +${n.length - 2}` : n.join(' / ')}${r.last ? `, last ran ${dfmt(r.last)}` : ''}`;
 }

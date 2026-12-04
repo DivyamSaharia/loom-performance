@@ -105,7 +105,7 @@ function pageData() {
     (D.files || []).slice().reverse().map((f) => [f.checked_at, f.folder_date, f.file_name, f.date, f.shift, f.looms,
       el('span', {class: 'pill ' + ({ingested: 'good', quarantined: 'bad', duplicate: 'muted', skipped: 'muted', superseded: 'muted'}[f.status] || 'muted'), text: f.status}), f.reason]), [5])));
   const info = (D.alerts || []).filter((a) => a.level !== 'Critical');
-  s.append(card('Other alerts', 'Warnings and info items from the daily run', info.length ? el('ul', {class: 'alerts'}, info.map((a) => el('li', {}, el('span', {class: 'pill ' + (a.level === 'Warning' ? 'warn' : 'info'), text: a.scope}), el('span', {}, linkify(a.msg))))) : el('div', {class: 'empty', text: 'None.'})));
+  s.append(card('Other alerts', 'Warnings and info items from the daily run', info.length ? el('ul', {class: 'alerts'}, info.map((a) => el('li', {}, el('span', {class: 'pill ' + (a.level === 'Warning' ? 'warn' : 'info'), text: a.scope}), el('span', {}, linkify(a.msg, null, true))))) : el('div', {class: 'empty', text: 'None.'})));
   const st = S();
   s.append(card('Settings in use', 'Edit these in the Settings tab of the W2 Loom Performance Config sheet',
     table(['Setting', 'Value'], [
@@ -241,8 +241,8 @@ function missedCard() {
   const kw = {shift: 'missing from a shift file', short: `under ${lim} minutes run + stopped`, both: `missing from a shift file and under ${lim} minutes`};
   const grid = G.looms.length ? el('div', {class: 'tablebox'}, el('table', {class: 'missgrid'},
     el('thead', {}, el('tr', {}, el('th', {scope: 'col', text: 'Loom'}), G.days.map((d, j) => el('th', {scope: 'col', title: dfmt(d), class: j && +d.slice(8, 10) % 5 ? 'sk' : null, text: d.slice(8, 10).replace(/^0/, '')})))),
-    el('tbody', {}, G.looms.map((l) => el('tr', {}, el('td', {}, loomLink(l, D.latest, 'Loom ' + l), el('span', {class: 'note', text: ` ${G.n[l]}`})),
-      G.days.map((d) => { const k = G.cell[l + '|' + d], oq = onM(l, d) ? '' : ' · on another quality'; return el('td', {}, k ? el('button', {type: 'button', class: 'mg ' + k + (oq ? ' hgfgrey' : ''), title: `Loom ${l}, ${dfmt(d)}: ${kw[k]}${oq}`, 'aria-label': `Loom ${l}, ${dfmt(d)}: ${kw[k]}${oq}`, onclick: () => openLoom(l, d)}) : el('span', {class: 'mg', 'aria-hidden': 'true'})); })))))) : null;
+    el('tbody', {}, G.looms.map((l) => el('tr', {}, el('td', {}, G.days.length ? loomLinkQ(l, G.days[0], G.days[G.days.length - 1]) : loomLink(l, D.latest, 'Loom ' + l), el('span', {class: 'note', text: ` ${G.n[l]}`})),   /* K chain R3: its qualities over these days */
+      G.days.map((d) => { const k = G.cell[l + '|' + d], oq = onM(l, d) ? '' : ' · on another quality'; return el('td', {}, k ? el('button', {type: 'button', class: 'mg ' + k + (oq ? ' hgfgrey' : ''), title: loomTipQ(`Loom ${l}, ${dfmt(d)}: ${kw[k]}${oq}`, l, d), 'aria-label': loomTipQ(`Loom ${l}, ${dfmt(d)}: ${kw[k]}${oq}`, l, d), onclick: () => openLoom(l, d)}) : el('span', {class: 'mg', 'aria-hidden': 'true'})); })))))) : null;
   return card('Missed loom readings', `last ${((D.complete_days || []).slice(-31)).length} days · a loom missing from a shift file, or a loom-day under ${lim} minutes`,
     el('div', {class: 'toolbar'}, hgfBar(P31)),
     mf && M0.length && !M.length ? hgfEmpty((n) => `No loom that ran ${n} in these days has a missed reading`) : null,
@@ -400,27 +400,31 @@ function pageBench() {
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'qdot', style: 'background:var(--good)'}), 'benchmark'),
       el('span', {class: 'lg'}, el('span', {class: 'qdot', style: 'background:var(--info)'}), 'single loom'), el('span', {class: 'lg'}, el('span', {class: 'qdot', style: 'background:var(--warn)'}), 'provisional')),
     typeof fxBenchListNote === 'function' ? fxBenchListNote() : null);
-  const [w, hg] = BQ.split('|'); const b = bench(w, hg);
-  const day = agg((D.loomdays || []).filter((x) => x.date === D.latest && String(x.width) === w && x.hg === hg && x.run >= MIN_RUN()));
-  const met = el('div', {class: 'chips', role: 'group', 'aria-label': 'Metric'}, BMET_LIST.map(([k, l]) => el('button', {type: 'button', class: 'chip', 'aria-pressed': BMET === k ? 'true' : 'false', text: l, onclick: () => { BMET = k; render(); }})));
-  const view = BMET === 'apk' ? {view: 'cfm', rpm: day && day.rpm} : {};
-  const R = b.runs && b.runs[BMET];
-  // Benchmark (percentile) or Best (single best loom-day); warp breaks has no best because its benchmark is a median.
-  const kind = BKIND === 'best' && BEST_OK[BMET] ? 'best' : 'pct';
-  const kindSeg = el('div', {class: 'segmented', role: 'group', 'aria-label': 'Benchmark or best', style: 'min-width:260px'},
-    el('button', {type: 'button', 'aria-pressed': kind === 'pct' ? 'true' : 'false', text: 'Benchmark', onclick: () => { BKIND = 'pct'; render(); }}),
-    el('button', {type: 'button', 'aria-pressed': kind === 'best' ? 'true' : 'false', text: 'Best', disabled: BEST_OK[BMET] ? null : true,
-      title: BEST_OK[BMET] ? 'The single best loom-day' : 'Warp breaks are benchmarked on the median, so there is no best', onclick: () => { BKIND = 'best'; render(); }}));
-  if (typeof wkPut === 'function') wkPut('D1', kind === 'best' ? null : wkBench(w, hg, BMET));   // Round J
-  const right = el('div', {id: 'bdetail', style: 'display:grid;gap:16px;min-width:0;scroll-margin-top:12px'},
-    el('div', {class: 'card'},
-      el('div', {class: 'cardhead'}, el('div', {}, el('h2', {}, hgLink(hg, w, D.latest)), el('div', {class: 'note', text: `${w} cm · ${b.n} loom-days on ${b.dates} dates from ${b.looms} looms · click the name for every loom that ran it on ${dfmt(D.latest)}`})),
-        el('div', {class: 'sw'}, el('span', {class: 'pill ' + ({published: 'good', 'single-loom': 'info', provisional: 'warn'}[b.status] || 'muted'), text: b.status === 'published' ? 'benchmark' : b.status}))),
-      benchSummary(w, hg, day, day ? `Latest day, ${dfmt(D.latest)}` : `Latest day (did not run)`)),
-    el('div', {class: 'toolbar', style: 'margin:0'}, kindSeg, met),
-    kind === 'best'
-      ? el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: best loom-day`})), ...bmDetail(w, hg, BMET, 'best', view))
-      : el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: benchmark${R ? ' · ' + pctText(R.pct) : ''}`})), ...bmDetail(w, hg, BMET, 'pct', view)));
+  // K chain R3: the detail column is one build function; the metric chips and Benchmark / Best redraw it alone (a quality
+  // picked on the left changes the list too: render())
+  const right = cardFn(() => {
+    const [w, hg] = BQ.split('|'); const b = bench(w, hg);
+    const day = agg((D.loomdays || []).filter((x) => x.date === D.latest && String(x.width) === w && x.hg === hg && x.run >= MIN_RUN()));
+    const met = el('div', {class: 'chips', role: 'group', 'aria-label': 'Metric'}, BMET_LIST.map(([k, l]) => el('button', {type: 'button', class: 'chip', 'aria-pressed': BMET === k ? 'true' : 'false', text: l, onclick: (e) => { BMET = k; redrawCard(e.currentTarget); }})));
+    const view = BMET === 'apk' ? {view: 'cfm', rpm: day && day.rpm} : {};
+    const R = b.runs && b.runs[BMET];
+    // Benchmark (percentile) or Best (single best loom-day); warp breaks has no best because its benchmark is a median.
+    const kind = BKIND === 'best' && BEST_OK[BMET] ? 'best' : 'pct';
+    const kindSeg = el('div', {class: 'segmented', role: 'group', 'aria-label': 'Benchmark or best', style: 'min-width:260px'},
+      el('button', {type: 'button', 'aria-pressed': kind === 'pct' ? 'true' : 'false', text: 'Benchmark', onclick: (e) => { BKIND = 'pct'; redrawCard(e.currentTarget); }}),
+      el('button', {type: 'button', 'aria-pressed': kind === 'best' ? 'true' : 'false', text: 'Best', disabled: BEST_OK[BMET] ? null : true,
+        title: BEST_OK[BMET] ? 'The single best loom-day' : 'Warp breaks are benchmarked on the median, so there is no best', onclick: (e) => { BKIND = 'best'; redrawCard(e.currentTarget); }}));
+    if (typeof wkPut === 'function') wkPut('D1', kind === 'best' ? null : wkBench(w, hg, BMET));   // Round J
+    return el('div', {id: 'bdetail', style: 'display:grid;gap:16px;min-width:0;scroll-margin-top:12px'},
+      el('div', {class: 'card'},
+        el('div', {class: 'cardhead'}, el('div', {}, el('h2', {}, hgLink(hg, w, D.latest)), el('div', {class: 'note', text: `${w} cm · ${b.n} loom-days on ${b.dates} dates from ${b.looms} looms · click the name for every loom that ran it on ${dfmt(D.latest)}`})),
+          el('div', {class: 'sw'}, el('span', {class: 'pill ' + ({published: 'good', 'single-loom': 'info', provisional: 'warn'}[b.status] || 'muted'), text: b.status === 'published' ? 'benchmark' : b.status}))),
+        benchSummary(w, hg, day, day ? `Latest day, ${dfmt(D.latest)}` : `Latest day (did not run)`)),
+      el('div', {class: 'toolbar', style: 'margin:0'}, kindSeg, met),
+      kind === 'best'
+        ? el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: best loom-day`})), ...bmDetail(w, hg, BMET, 'best', view))
+        : el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: benchmark${R ? ' · ' + pctText(R.pct) : ''}`})), ...bmDetail(w, hg, BMET, 'pct', view)));
+  });
   s.append(el('div', {class: 'bench-layout'}, left, right));
   return s;
 }

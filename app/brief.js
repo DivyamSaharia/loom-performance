@@ -69,7 +69,7 @@ function brText(t, B, E) {
     const m = part.match(/^\{(c\w+)\}$/);
     if (m) { out.append(el('b', {class: 'brv', text: brClaim(claims[m[1]], (E || {})[m[1]])})); continue; }
     if (/^\{e\d+\}$/.test(part)) continue;   // an event backs a sentence; its words are in the sentence
-    if (part) out.append(document.createTextNode(part));
+    if (part) out.append(document.createTextNode(B && B.day ? loomsQText(part, String(B.day).slice(0, 10)) : part));   // K chain R3: "Loom 37 (quality)"; a brief that already has the brackets is left as it is
   }
   return out;
 }
@@ -90,7 +90,7 @@ function brChart(f, B, E) {
   const u = String(ev.unit || ''), fmt = (v) => brNum(v, u.startsWith('₹') ? '₹' : u.startsWith('%') ? '%' : '', ev.dp);
   if (ch.kind === 'bars' && ev.bars && ev.bars.length) {
     const neg = ev.bars.some((b) => b.v < 0);
-    const rows = ev.bars.map((b) => ({label: b.name, v: b.v, val: b.v, text: fmt(b.v), title: `${b.name}: ${fmt(b.v)}`, color: b.lv === ev.lv ? 'var(--c1)' : 'var(--muted)'}));
+    const rows = ev.bars.map((b) => ({label: b.name, v: b.v, val: b.v, text: fmt(b.v), title: `${b.name}${b.q ? ` (${b.q})` : ''}: ${fmt(b.v)}`,   /* K chain R3: a loom's quality in the hover text, the label stays short */ color: b.lv === ev.lv ? 'var(--c1)' : 'var(--muted)'}));
     const ax = `${ev.name}, ${u.split(' (')[0]}`;
     return el('div', {class: 'brchart'}, neg ? signedBars0(rows, {fmt, aria: ev.name, axis: ax}) : hbars0(rows, {fmt, aria: ev.name, axis: ax}));
   }
@@ -277,7 +277,7 @@ function pageBrief() {
   if ((B.also || []).length) s.append(card('Also noted', null, el('ul', {class: 'bralso'}, ...B.also.map((a) => el('li', {}, brText(a.text, B, E), a.link ? ' ' : null, a.link ? brLink(a.link) : null)))));
   const nc = r.not_covered || [];
   s.append(card('Not covered in this brief', null, nc.length
-    ? el('ul', {class: 'bralso'}, ...nc.map((x) => el('li', {}, `${x.name}, ${x.lvname}: ${brKind(x)}${x.from !== x.to ? ` (${dfmt(x.from)}–${dfmt(x.to)})` : ''}, worth about ${brNum(x.rs, '₹', 0)} a day. `, brLink({place: x.place}))))
+    ? el('ul', {class: 'bralso'}, ...nc.map((x) => el('li', {}, `${x.name}, ${loomsQText(x.lvname, day)}: ${brKind(x)}${x.from !== x.to ? ` (${dfmt(x.from)}–${dfmt(x.to)})` : ''}, worth about ${brNum(x.rs, '₹', 0)} a day. `, brLink({place: x.place}))))
     : el('p', {class: 'note', text: 'Nothing worth rupees was left out of this brief.'})));
   return s;
 }
@@ -422,10 +422,11 @@ function diCard(r) {
     : r.src === 'costing' ? `${isDays(r.days)}, and every later day of the same month through its month to date` : isDays(r.days);
   const today = new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Kolkata'});   // the day in India, as the costing file's folders
   const old = r.src === 'costing' && r.last_day && r.last_day < isAdd(today, -IS_REREAD_DAYS);
-  const looms = (r.looms || []).length > 1 ? el('p', {class: 'note', text: `Looms: ${isLoomList(r.looms)} (${r.looms.length})`}) : null;
+  const qd = r.first_day || r.last_day || D.latest, qt = r.last_day || qd;   // K chain R3: the qualities over the issue's own days
+  const looms = (r.looms || []).length > 1 ? el('p', {class: 'note', text: `Looms: ${[...new Set(r.looms)].sort((a, b) => a - b).map((l) => l + loomQTxt(+l, qd, qt)).join(', ')} (${r.looms.length})`}) : null;
   return el('div', {class: 'dicard'},
     el('div', {class: 'dipart'}, el('h4', {text: 'Problem'}),
-      el('p', {text: r.what}), looms,
+      el('p', {text: loomsQText(r.what, qd, qt)}), looms,
       el('p', {class: 'note', text: `Where: ${r.where_ || IS_SRC[r.src] || r.src}`}),
       el('p', {class: 'note', text: `Why it is suspect: ${r.why || isCheckTitle(r.check)} (check ${r.check})`}),
       diStrip(r),
@@ -458,8 +459,8 @@ function diTable(rows, sec) {
     const open = DIOPEN.has(r.key), mark = r.sec === 'V7' ? '✓' : r.sec === 'V6' ? '○' : r.sec === 'V5' ? '↺' : r.sec === 'V4' ? (r.still ? '!' : '…') : r.sure === 'likely' ? '●' : '◐';
     const short = isImpactShort(r.impact) + (isRsOf(r.impact) != null && r.days.length > 1 ? ` over ${r.days.length} days` : ''), who = (IS_WHO[r.who] || r.who || '—').replace(/, in the fabric app|, in this app| through Claude/, '');
     const btn = el('button', {type: 'button', class: 'lk dirow', 'aria-expanded': open ? 'true' : 'false', title: open ? 'Close the issue' : 'Open the issue',
-      onclick: () => { if (DIOPEN.has(r.key)) DIOPEN.delete(r.key); else DIOPEN.add(r.key); render(); }},
-      el('span', {class: 'dimark ' + (r.sure === 'likely' ? 'likely' : 'look'), 'aria-label': {V7: 'Resolved', V6: 'Known', V5: 'Covered by a correction', V4: r.still ? 'Still found after its prompt' : 'Solution given'}[r.sec] || IS_SURE[r.sure] || '', text: mark}), ' ', (open ? '▾ ' : '▸ ') + r.what);
+      onclick: (e) => { if (DIOPEN.has(r.key)) DIOPEN.delete(r.key); else DIOPEN.add(r.key); redrawCard(e.currentTarget); }},   // K chain R3: its section's card alone
+      el('span', {class: 'dimark ' + (r.sure === 'likely' ? 'likely' : 'look'), 'aria-label': {V7: 'Resolved', V6: 'Known', V5: 'Covered by a correction', V4: r.still ? 'Still found after its prompt' : 'Solution given'}[r.sec] || IS_SURE[r.sure] || '', text: mark}), ' ', (open ? '▾ ' : '▸ ') + loomsQText(r.what, r.first_day || r.last_day || D.latest, r.last_day || r.first_day || D.latest));   // K chain R3
     const cells = [el('td', {}, btn, el('div', {class: 'note onph', text: `${isDays(r.days) || 'undated'} · ${short} · ${who}`}), r.still ? el('span', {class: 'pill warn', text: 'still found'}) : null),
       kind ? el('td', {text: KIND[r.kgroup] || ''}) : null,
       el('td', {text: isDays(r.days) || 'undated'}),
@@ -511,10 +512,13 @@ function pageIssues(day) {
         rows.length ? diTable(rows, 'V5') : el('p', {class: 'note', text: 'No issue is covered by a correction. Next: nothing to do.'})));
       continue;
     }
-    const rows = V.sec[id];
-    const note = rows.length ? `${rows.length} issue${rows.length === 1 ? '' : 's'}${id === 'V4' && rows.some((r) => r.still) ? ` · ${rows.filter((r) => r.still).length} still found` : ''}` : 'none';
-    const empty = DIF.src || DIF.who ? 'None with these filters. Next: Clear the filters to see every issue.' : DI_EMPTY[id];
-    out.append(card(name, note, rows.length ? diTable(rows, id) : el('p', {class: 'note', text: empty}), id === 'V4' ? diKept() : null));
+    // K chain R3: a section is one build function; opening or closing an issue redraws its section alone
+    out.append(cardFn(() => {
+      const rows = V.sec[id];
+      const note = rows.length ? `${rows.length} issue${rows.length === 1 ? '' : 's'}${id === 'V4' && rows.some((r) => r.still) ? ` · ${rows.filter((r) => r.still).length} still found` : ''}` : 'none';
+      const empty = DIF.src || DIF.who ? 'None with these filters. Next: Clear the filters to see every issue.' : DI_EMPTY[id];
+      return card(name, note, rows.length ? diTable(rows, id) : el('p', {class: 'note', text: empty}), id === 'V4' ? diKept() : null);
+    }));
   }
   out.append(diGenBar(all, 'bottom'));
   out.append(el('p', {class: 'note', text: 'Tap an issue to open it. Within a section the largest impact comes first, then "size not known"; Likely wrong (●) before Worth a look (◐); the other marks: … a solution given, ! still found after its prompt, ↺ covered by a correction, ○ Known, ✓ resolved. The count on the Data issues button is the open issues that touch this day (the first two sections) and any fix still found 3 days after its prompt.'}));

@@ -107,8 +107,9 @@ function cardFn(build) {
 }
 function redrawCard(ctrl, fall) {
   const back = fall || render;
-  let c = ctrl && ctrl.closest ? ctrl.closest('.card') : null;
-  while (c && !c.__build) c = c.parentElement ? c.parentElement.closest('.card') : null;
+  // K chain R3: a box made by cardFn that is not a .card (Benchmarks' detail column) counts too
+  let c = ctrl && ctrl.closest ? ctrl.closest('.card, [data-cardfn]') : null;
+  while (c && !c.__build) c = c.parentElement ? c.parentElement.closest('.card, [data-cardfn]') : null;
   const main = $('#main');
   if (!c || !c.isConnected || !main || !main.contains(c) || c.closest('dialog') || c.closest('.pg-wait')) return back();
   const place = placeTake(), n = c.__build();
@@ -126,12 +127,10 @@ function redrawCard(ctrl, fall) {
 // display only (loomQuals in calc.js picks the qualities): the head group name as the app shows it; two that day, both, the
 // one with more run minutes first; a period, the qualities it ran, three or more as the first two "+n"; no run that day, its
 // last quality in the 7 days before with the day; none, no brackets; Unassigned, "no head group". Every role (no money).
-const loomQName = (q) => q === 'Unassigned' ? 'no head group' : q;
 function loomQTxt(loom, from, to) {
   if (!D || loom == null || loom === '' || loom === '—') return '';
-  const r = loomQuals(D.loomdays || [], loom, from || D.latest, to), n = r.qs.map(loomQName);
-  if (!n.length) return '';
-  return ` (${n.length > 2 ? `${n[0]} / ${n[1]} +${n.length - 2}` : n.join(' / ')}${r.last ? `, last ran ${dfmt(r.last)}` : ''})`;
+  const q = loomQStr(loomQuals(D.loomdays || [], loom, from || D.latest, to));   // K chain R3: the words from calc.js, as the brief's pack
+  return q ? ` (${q})` : '';
 }
 const loomQ = (loom, from, to) => `Loom ${loom}${loomQTxt(loom, from, to)}`;
 // A loom link, then its quality in brackets (small print beside the link, so the link and its label stay "Loom 8")
@@ -146,6 +145,15 @@ function loomTipQ(text, loom, from, to) {
   if (!re.test(String(text))) return text;
   const q = loomQTxt(loom, from, to);
   return q ? String(text).replace(re, `$1${q}`) : text;
+}
+// K chain R3 (7.1): a line of plain text: the brackets after every "Loom n" / "loom n" of a loom in the machine master, and after
+// each number of a list ("looms 3, 5 and 7"), unless the quality already sits beside it (" (" or " ·" straight after the number).
+// from / to as loomQTxt (a day, or a period). Text that is not a string comes back as it is.
+function loomsQText(text, from, to) {
+  if (typeof text !== 'string' || !D || !/[Ll]oom/.test(text)) return text;
+  const M = D.machine || {};
+  return text.replace(/\b([Ll]ooms?) (\d{1,2}(?:(?:, | and | or )\d{1,2})*)\b(?! \(| ·|\d|,\d|\.\d|–|-)/g, (m, w, list) =>
+    `${w} ${list.split(/(, | and | or )/).map((p, i) => i % 2 || !M[p] ? p : p + loomQTxt(+p, from, to)).join('')}`);
 }
 function th(label, unit, num, sm) { return el('th', {class: num ? 'num' : null, scope: 'col', 'data-sm': sm || null}, label, unit ? el('span', {class: 'unit', text: unit}) : null); }
 function table(headers, rows, numCols = []) {

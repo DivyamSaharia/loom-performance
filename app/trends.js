@@ -578,8 +578,10 @@ function addRowTrendButtons(root) {
   for (const tr of root.querySelectorAll('tbody > tr')) {
     if (tr.closest('.trendcard')) continue;
     const td = tr.querySelector(':scope > td'); if (!td) continue;
-    const a = td.querySelector('button.lk, button.hgl'); if (!a || a.nextElementSibling && a.nextElementSibling.classList.contains('trb')) continue;
-    if (a.classList.contains('lk')) { const l = +a.dataset.loom; if ((D.machine || {})[l]) a.after(trendBtn({kind: 'loom', loom: l})); }
+    const a = td.querySelector('button.lk, button.hgl'); if (!a) continue;
+    const at = a.parentElement && a.parentElement.classList.contains('lq') ? a.parentElement : a;   // K chain R3: after "Loom n (quality)", not between them
+    if (at.nextElementSibling && at.nextElementSibling.classList.contains('trb')) continue;
+    if (a.classList.contains('lk')) { const l = +a.dataset.loom; if ((D.machine || {})[l]) at.after(trendBtn({kind: 'loom', loom: l})); }
     else if (a.dataset.w) a.after(trendBtn({kind: 'hg', w: a.dataset.w, hg: a.dataset.hg}));
   }
 }
@@ -660,7 +662,7 @@ function trendsView(s, st, ctx) {
       pick: (ns) => loomStepGo(() => trendsView(ns, st))}) : null,
       el('div', {class: 'toolbar', style: 'margin:0'}, trSearch(s, true, (ns) => { STACK[STACK.length - 1] = () => trendsView(ns, st); drawPanel(); })),
       el('div', {class: 'toolbar', style: 'margin:0'}, per, mseg, s.kind === 'hg' ? benchTag(b) : null,
-        s.kind === 'loom' ? el('button', {class: 'link', type: 'button', text: `Loom ${s.loom} on ${dfmt(D.latest)} ›`, onclick: () => openLoom(s.loom, D.latest)}) : el('button', {class: 'link', type: 'button', text: `Looms on ${dfmt(D.latest)} ›`, onclick: () => openHg(s.hg, s.w, D.latest)}), trWk(s, 'erpm', st.mode)),
+        s.kind === 'loom' ? el('button', {class: 'link', type: 'button', text: `${loomQ(s.loom, D.latest)} on ${dfmt(D.latest)} ›`, onclick: () => openLoom(s.loom, D.latest)}) : el('button', {class: 'link', type: 'button', text: `Looms on ${dfmt(D.latest)} ›`, onclick: () => openHg(s.hg, s.w, D.latest)}), trWk(s, 'erpm', st.mode)),
       el('p', {class: 'note', style: 'margin:0', text: notes.join(' ')}),
       tiles, trRefToggles(trRefKeys(Object.values(T)), null), charts, compTrendBlock(s, dates), recs]};
 }

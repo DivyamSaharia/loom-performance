@@ -114,10 +114,22 @@ function bcFigDef(P, fig) { if (BC_FIGS[fig]) return BC_FIGS[fig]; if (String(fi
 const bcRsFig = (P, fig) => { const f = bcFigDef(P, fig); return !!(f && (f.side === 'money' || /₹|paise/.test(f.unit))); };
 // Level ids: 'floor', 'w|190', 'q|280|Salsa Butty', 'l|37'
 const bcLvKind = (lv) => lv === 'floor' ? 'floor' : lv.startsWith('w|') ? 'width' : lv.startsWith('q|') ? 'quality' : lv.startsWith('l|') ? 'loom' : null;
-function bcLvName(lv) {
-  const k = bcLvKind(lv), p = String(lv).split('|');
-  return k === 'floor' ? 'the floor' : k === 'width' ? p[1] + ' cm looms' : k === 'quality' ? p.slice(2).join('|') + ' · ' + p[1] : k === 'loom' ? 'loom ' + p[1] : String(lv);
+function bcLvName(lv, P) {   // K chain R3: with the pack, a loom carries its quality in brackets ("loom 37 (Rangila Twill 54)")
+  const k = bcLvKind(lv), p = String(lv).split('|'), q = k === 'loom' && P && P.levels && P.levels[lv] ? P.levels[lv].q : '';
+  return k === 'floor' ? 'the floor' : k === 'width' ? p[1] + ' cm looms' : k === 'quality' ? p.slice(2).join('|') + ' · ' + p[1] : k === 'loom' ? 'loom ' + p[1] + (q ? ` (${q})` : '') : String(lv);
 }
+// K chain R3 (plan section 7.1, Divyam 4 Dec 2026): each loom level of the pack carries the quality it ran on the pack's day,
+// as the screens print it (loomQuals and loomQStr, calc.js): q = the words in the brackets ('' when none), name = "Loom 37
+// (Rangila Twill 54)". The writer names every loom with it (BRIEF_RUNBOOK.md), the headline excepted.
+function bcLoomNames(P, L) {
+  for (const [lv, o] of Object.entries(P.levels || {})) {
+    if (o.kind !== 'loom') continue;
+    const n = lv.slice(2), q = P.day ? loomQStr(loomQuals(L.loomdays || [], n, P.day)) : '';
+    o.q = q; o.name = `Loom ${n}${q ? ` (${q})` : ''}`;
+  }
+}
+// The same words for a loom on another day (an event's or a check's own day), with the brackets: ' (…)' or ''
+const bcLoomQ = (L, loom, d) => { const q = d ? loomQStr(loomQuals(L.loomdays || [], loom, d)) : ''; return q ? ` (${q})` : ''; };
 
 // ================================================================ 3. The pack
 // inp = {loom (app_data 'loom'), costing (app_data 'costing'), masters (fm_* rows), targets (0001 rows), tg (TG by shown name,
@@ -129,6 +141,7 @@ function bcPack(inp) {
   const days = (L.complete_days || []).filter((d) => !T || d <= T);
   const P = {v: BC_V, day: T, made_at: inp.made_at || null, days, basis: 'Actual', settings: L.settings || {}};
   bcLoomParts(P, L, inp.tg || {});
+  bcLoomNames(P, L);   // K chain R3
   bcCostDays(P, C, L);
   bcMoneyBase(P, inp, L, C);
   P.figs = bcFigList(P);
@@ -585,7 +598,7 @@ function bcEvents(P, inp, L, C) {
   for (const r of inp.compsp || []) if (r && r.eff_from && (!T || String(r.eff_from).slice(0, 10) <= T)) ev.push({kind: 'set point', date: String(r.eff_from).slice(0, 10), kgf: bcOk(+r.kgf) ? +r.kgf : null});
   for (const r of inp.rates || []) if (r && r.mode !== 'import' && r.eff_from) ev.push({kind: 'rate approval', date: String(r.eff_from).slice(0, 10), at: String(r.created_at || '').slice(0, 10), fabric: r.fabric_uid, field: r.field});
   for (const r of inp.targets || []) { const id = String(r.id || ''); if (r && r.updated_at && !id.startsWith('power__') && !id.startsWith('panna__')) { const d = String(r.updated_at).slice(0, 10); if (!first || d >= first) ev.push({kind: 'target change', date: d, width: String(r.width || ''), hg: r.hg}); } }
-  for (const w of L.loom_overrides || []) if (w && w.eff_from) ev.push({kind: 'loom override', date: w.eff_from, loom: w.loom, lv: 'l|' + w.loom});
+  for (const w of L.loom_overrides || []) if (w && w.eff_from) ev.push({kind: 'loom override', date: w.eff_from, loom: w.loom, lv: 'l|' + w.loom, name: `Loom ${w.loom}${bcLoomQ(L, w.loom, w.eff_from)}`});   // K chain R3: name, its quality that day
   for (const d of (C.excluded || [])) if (d) ev.push({kind: 'dropped costing day', date: typeof d === 'string' ? d : d.date});
   for (const [d, why] of Object.entries(C.skipped_why || {})) ev.push({kind: 'costing day left out', date: d, why: String(why).slice(0, 140)});
   return ev.filter((e) => e.date && (!T || e.date <= T)).sort((a, b) => a.date.localeCompare(b.date)).map((e, i) => Object.assign({id: 'e' + (i + 1)}, e));
@@ -610,7 +623,7 @@ function bcChecks(P, inp, L, C) {
   for (const m of L.missed || []) if (m && m.date) nmiss[m.date] = (nmiss[m.date] || new Set()).add(m.loom);
   for (const d of P.days) nrun[d] = bcOk(bcFig(P, 'looms', 'floor', d, d).v) ? bcFig(P, 'looms', 'floor', d, d).v : 0;
   const wide = (d) => nmiss[d] && nrun[d] > 0 && nmiss[d].size / nrun[d] >= 0.05;
-  for (const m of L.missed || []) if (m && m.date && (!d31 || m.date >= d31) && (!T || m.date <= T)) out.push({kind: 'missed loom reading', what: `loom ${m.loom}: ${m.kind === 'shift' ? `missing from shift ${m.shift}'s file` : 'run + stopped under the day\'s minutes'}${m.likely ? ' (likely missed)' : ''}`, days: [m.date], figs: BC_LOOMF.concat(BC_MONEYF), lvs: ['l|' + m.loom].concat(m.hg ? ['q|' + String(m.width) + '|' + m.hg] : [], wide(m.date) ? ['floor', 'w|' + String(m.width || '')] : []), next: 'see Missed loom readings on Data health'});
+  for (const m of L.missed || []) if (m && m.date && (!d31 || m.date >= d31) && (!T || m.date <= T)) out.push({kind: 'missed loom reading', what: `loom ${m.loom}${bcLoomQ(L, m.loom, m.date)}: ${m.kind === 'shift' ? `missing from shift ${m.shift}'s file` : 'run + stopped under the day\'s minutes'}${m.likely ? ' (likely missed)' : ''}`, days: [m.date], figs: BC_LOOMF.concat(BC_MONEYF), lvs: ['l|' + m.loom].concat(m.hg ? ['q|' + String(m.width) + '|' + m.hg] : [], wide(m.date) ? ['floor', 'w|' + String(m.width || '')] : []), next: 'see Missed loom readings on Data health'});
   if (T) {
     const nocfm = (L.loomdays || []).filter((x) => x.date === T && x.run > 0 && !(bcOk(x.cfm) && x.cfm > 0));
     if (nocfm.length) out.push({kind: 'no CFM reading', what: `${nocfm.length} loom${nocfm.length === 1 ? '' : 's'} ran with no CFM reading`, days: [T], figs: ['cfm', 'air_cfm', 'apk', 'profit', 'profit_fp', 'cost_fp', 'profit_ld'], lvs: nocfm.map((x) => 'l|' + x.loom).concat(['floor', 'w|190', 'w|280']), next: 'see Files per day on Data health'});
@@ -698,6 +711,9 @@ const BC_MON = '(Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|June?|July?|Aug(us
 // hold no digit (every figure is a claim, so a mistyped number cannot reach the screen)
 function bcDigitsLeft(P, text) {
   let t = String(text).replace(/\{(c\w+|e\d+)\}/g, ' ');
+  // K chain R3: "Loom 37 (Rangila Twill 54)" (or a list number with its brackets): the brackets of a loom in the pack, as its
+  // level names them, are taken out first, so a quality's "+1" or "last ran 1 Dec" is not a typed number
+  t = t.replace(/\b(\d{1,2}) \(([^()]*)\)/g, (m, n, q) => P.levels && P.levels['l|' + n] && P.levels['l|' + n].q && P.levels['l|' + n].q === q ? n : m);
   for (const n of bcQNames(P)) if (/\d/.test(n)) t = t.split(n).join(' ');
   t = t.replace(new RegExp(`\\b\\d{1,2}(st|nd|rd|th)? ${BC_MON}\\b( \\d{4})?`, 'g'), ' ').replace(new RegExp(`\\b${BC_MON} \\d{1,2}\\b`, 'g'), ' ')
     .replace(/\b\d{4}-\d\d-\d\d\b/g, ' ').replace(/\b(190|280) cm\b/g, ' ');
@@ -822,7 +838,7 @@ function bcEvidence(P, B) {
     const from = c.vs && c.vs.from && c.vs.from < c.from ? c.vs.from : bcAdd(c.from, -7);
     const k = bcLvKind(c.lv), first = (F.side === 'loom' ? P.days : Object.keys(P.cost).sort())[0] || c.from;
     const line = bcDaily(P, c.fig, c.lv, from < first ? first : from, c.to).map((x) => [x[0], bcOk(x[1]) ? +x[1].toPrecision(10) : null]);
-    const rank = k === 'floor' ? null : bcLvOf(P, k).map((lv) => ({lv, name: bcLvName(lv), v: bcFig(P, c.fig, lv, c.from, c.to).v})).filter((x) => bcOk(x.v))
+    const rank = k === 'floor' ? null : bcLvOf(P, k).map((lv) => ({lv, name: bcLvName(lv), ...(k === 'loom' && (P.levels[lv] || {}).q ? {q: P.levels[lv].q} : {}), v: bcFig(P, c.fig, lv, c.from, c.to).v})).filter((x) => bcOk(x.v))
       .sort((a, b) => (F.good < 0 ? a.v - b.v : b.v - a.v));
     let bars = null;
     if (rank) { const i = rank.findIndex((x) => x.lv === c.lv); bars = rank.slice(0, 5); if (i >= 5) bars = bars.slice(0, 4).concat([rank[i]]); }
@@ -835,7 +851,7 @@ function bcNotCovered(P, B, n = 8) {
   const said = new Set(Object.values((B && B.claims) || {}).map((c) => c.fig + '|' + c.lv));
   return (P.cands || []).filter((c) => bcOk(c.rs) && !said.has(c.fig + '|' + c.lv))
     .filter((c, i, a) => a.findIndex((x) => x.fig === c.fig && x.lv === c.lv) === i).slice(0, n)
-    .map((c) => ({id: c.id, kind: c.kind, fig: c.fig, lv: c.lv, name: (bcFigDef(P, c.fig) || {}).name, lvname: bcLvName(c.lv), rs: c.rs, from: c.from, to: c.to, place: bcPlaceOf(c.fig),
+    .map((c) => ({id: c.id, kind: c.kind, fig: c.fig, lv: c.lv, name: (bcFigDef(P, c.fig) || {}).name, lvname: bcLvName(c.lv, P), rs: c.rs, from: c.from, to: c.to, place: bcPlaceOf(c.fig),
       dir: c.dir || null, n: c.n || null, hi: c.hi != null ? c.hi : null, up: c.up != null ? c.up : null, slope: c.slope != null ? c.slope : null, before: c.before != null ? c.before : null, after: c.after != null ? c.after : null}));
 }
 // The place a figure is best opened at (for the scoreboard and Not covered)

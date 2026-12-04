@@ -354,7 +354,7 @@ function loomView(loom, date, ctx) {
   const m = (TR[TAB] && TR[TAB].metric) || (TRTABS[TAB] ? TRTABS[TAB].metrics[0] : 'erpm');   // the panel's 7-day trend's metric
   body.unshift(loomStep({loom, date, ctx, metric: m === 'hours' ? 'erpm' : m, where: 'panel', go: (l, dir) => loomStepGo(() => loomView(l, date, ctx), dir),
     pick: (ns) => loomStepGo(ns.kind === 'loom' ? () => loomView(ns.loom, date) : () => hgView(ns.hg, String(ns.w), date))}));
-  return {title: `Loom ${loom}`, sub: `${mc.width || '?'} cm ${mc.type || ''} · ${dfmt(date)}`, body};
+  return {title: loomQ(loom, date), sub: `${mc.width || '?'} cm ${mc.type || ''} · ${dfmt(date)}`, body};   // K chain R3: the quality in brackets after the loom number
 }
 
 // Head group: benchmark, best and target, plus every loom that ran it on the day.
