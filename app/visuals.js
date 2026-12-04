@@ -15,6 +15,9 @@ function fitted(build, min) {
 const svgRoot = (W, H, aria) => svgEl('svg', {width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': aria || 'Chart', style: 'display:block;max-width:none'});
 const tx = (attrs, text, style) => { const t = svgEl('text', {...attrs, style: style || 'fill:var(--muted);font-size:11px'}); t.textContent = text; return t; };
 const tip = (node, text) => { const t = svgEl('title'); t.textContent = text; node.append(t); return node; };
+// K chain R2 (6.1): a bar row of one loom (r.loom) gets its quality in brackets in its hover text (o.qFrom / o.qTo: the
+// chart's period; else the day shown). The bar label stays "Loom 8".
+const lqTip = (r, t, o) => r && r.loom != null && typeof loomTipQ === 'function' ? loomTipQ(t, r.loom, o && o.qFrom, o && o.qTo) : t;
 // Clip a label to about n characters so it never runs into the plot.
 // Round C1 (audit #6): a label that ends in its loom width (" · 190", " · 280 cm") keeps it and cuts the name instead, so two
 // widths of one quality stay apart on a phone.
@@ -128,6 +131,7 @@ function spark(vals, o = {}) {
 // o: {aria, fmt, axis (unit under the axis), ref: {v, label} (one line across every row), labelW}
 function hbars0(rows0, o = {}) {
   const fmt = o.fmt || pn, G = gbqLay(rows0, {...o, gqId: o.sortId || o.aria || 'hbars', gqDef: {b: 'val', d: o.sortDir || 'd'}, fmt}), rows = G.rows;   // Round V1
+  const tq = (r, t) => lqTip(r, t, o);   // K chain R2 (6.1): the quality in brackets in a loom row's hover text, never on its label
   return fitted((W) => {
     const rowH = 24, L = Math.round(Math.max(64, Math.min(o.labelW || 170, W * (W < 480 ? 0.38 : 0.32)))), R = (W < 420 ? 52 : 70) + (o.wideText ? 44 : 0), T = o.ref ? 20 : 6, B = 32;   // Round C2a: o.wideText leaves room for a two-part value
     const H = T + B + (rows.length + G.bands.length) * rowH, hiV = Math.max(...rows.map((r) => Math.max(r.v || 0, r.tol || 0, r.tick || 0)), o.ref && ok(o.ref.v) ? o.ref.v : 0, 1e-9);
@@ -142,11 +146,11 @@ function hbars0(rows0, o = {}) {
       const y = T + G.slot[i] * rowH, v = Math.max(0, r.v || 0), col = r.color || 'var(--bar)';
       const lt = tx({x: L - 8, y: y + 16, 'text-anchor': 'end', class: r.onClick ? 'lkt' : null, 'data-loom': r.loom != null ? String(r.loom) : null}, clip(r.label, chars), 'fill:var(--ink);font-size:11.5px');   // Round L1: r.loom, read by a filtered card's stepper (hgfCtx)
       if (r.onClick) lt.addEventListener('click', r.onClick);
-      tip(lt, r.title || r.label); svg.append(lt);
+      tip(lt, tq(r, r.title || r.label)); svg.append(lt);
       if (r.segs) {   // Round C2a (audit #31): the bar in parts, left to right (e.g. day and night metres); each part its own hover text
         let run = 0;
         for (const g of r.segs) { const gv = Math.max(0, g.v || 0); if (!gv) continue;
-          svg.append(tip(svgEl('rect', {x: x(run), y: y + 6, width: Math.max(1, x(run + gv) - x(run)), height: 12, rx: 2, class: 'hseg', style: `fill:${g.color || col};${g.op ? `opacity:${g.op}` : ''}`}), `${r.title || r.label} · ${g.name}: ${fmt(gv)}`)); run += gv; }
+          svg.append(tip(svgEl('rect', {x: x(run), y: y + 6, width: Math.max(1, x(run + gv) - x(run)), height: 12, rx: 2, class: 'hseg', style: `fill:${g.color || col};${g.op ? `opacity:${g.op}` : ''}`}), tq(r, `${r.title || r.label} · ${g.name}: ${fmt(gv)}`))); run += gv; }
       } else if (ok(r.tol) && r.tol > 0) {
         // Round C3 (audit #13, #47): r.past = the colour past the line (the bar up to it full strength in its own colour)
         svg.append(svgEl('rect', {x: x(0), y: y + 6, width: Math.max(0, x(Math.min(v, r.tol)) - x(0)), height: 12, rx: 2, class: r.past ? 'hpre' : null, style: `fill:${col};${r.past ? '' : 'opacity:.35'}`}));
@@ -155,7 +159,7 @@ function hbars0(rows0, o = {}) {
       } else svg.append(svgEl('rect', {x: x(0), y: y + 6, width: Math.max(1, x(v) - x(0)), height: 12, rx: 2, style: `fill:${col}`}));
       if (ok(r.tick)) svg.append(svgEl('rect', {x: x(r.tick) - 1, y: y + 2, width: 2, height: 20, class: 'htick', style: 'fill:var(--barline)'}));   // Round C3 (#47): a reference tick
       const hit = svgEl('rect', {x: L, y, width: W - L - R, height: rowH, style: `fill:transparent;${r.onClick ? 'cursor:pointer' : ''}`});
-      tip(hit, r.title || `${r.label}: ${fmt(r.v)}`); if (r.onClick) hit.addEventListener('click', r.onClick); svg.append(hit);
+      tip(hit, tq(r, r.title || `${r.label}: ${fmt(r.v)}`)); if (r.onClick) hit.addEventListener('click', r.onClick); svg.append(hit);
       const te = Math.max(v, r.notol ? 0 : r.tol || 0, r.tick || 0);
       svg.append(tx({x: Math.min(W - 2, x(te) + 6), y: y + 16, 'text-anchor': x(te) + 6 > W - R + 30 ? 'end' : 'start'}, r.text != null ? r.text : fmt(r.v), 'fill:var(--ink);font-size:11px;font-weight:600'));
     });
@@ -175,7 +179,7 @@ function hbars0(rows0, o = {}) {
 // from the cost up to v, or red from v up to the cost. split {cost: null} = cost not known: the bar alone, faded.
 // Round A7 (25 Nov 2026): a row's dia (a number) draws a hollow diamond there, the app's target mark (the target folded cost).
 function signedBars0(rows, o = {}) {
-  const fmt = o.fmt || pn;
+  const fmt = o.fmt || pn, tq = (r, t) => lqTip(r, t, o);   // K chain R2 (6.1)
   return fitted((W) => {
     const rowH = 24, L = Math.round(Math.max(64, Math.min(o.labelW || 170, W * (W < 480 ? 0.38 : 0.32)))), R = (W < 420 ? 52 : 70) + (o.wideText ? 40 : 0), T = o.ref ? 20 : 6, B = 32;   // Round A5: o.wideText leaves room for a two-figure value
     const H = T + B + rows.length * rowH;
@@ -192,7 +196,7 @@ function signedBars0(rows, o = {}) {
       const y = T + i * rowH, v = ok(r.v) ? r.v : 0, neg = v < 0, col = r.color || (neg ? 'var(--bad)' : 'var(--bar)');
       const lt = tx({x: L - 8, y: y + 16, 'text-anchor': 'end', class: r.onClick ? 'lkt' : null, 'data-loom': r.loom != null ? String(r.loom) : null}, clip(r.label, chars), 'fill:var(--ink);font-size:11.5px');   // Round L1: r.loom, read by a filtered card's stepper (hgfCtx)
       if (r.onClick) lt.addEventListener('click', r.onClick);
-      tip(lt, r.title || r.label); svg.append(lt);
+      tip(lt, tq(r, r.title || r.label)); svg.append(lt);
       const sp = r.split, top = sp && ok(sp.cost) ? Math.max(v, sp.cost) : v;
       if (ok(r.v) && sp && ok(sp.cost)) {   // Round A5: cost covered, then what is left above it or how far the cost runs past
         if (sp.cover > 0) seg(y, 0, sp.cover, 'var(--muted-2)', 0.55);
@@ -203,7 +207,7 @@ function signedBars0(rows, o = {}) {
       if (ok(r.mk)) svg.append(svgEl('rect', {x: x(r.mk) - 1.5, y: y + 2, width: 3, height: 20, rx: 1, class: 'costmk', style: 'fill:var(--ink)'}));
       if (ok(r.dia)) { const cx = x(r.dia), cy = y + 12; svg.append(svgEl('path', {d: `M${cx} ${cy - 7}L${cx + 6} ${cy}L${cx} ${cy + 7}L${cx - 6} ${cy}Z`, style: 'fill:var(--panel);stroke:var(--barline);stroke-width:2'})); }
       const hit = svgEl('rect', {x: L, y, width: W - L - R, height: rowH, style: `fill:transparent;${r.onClick ? 'cursor:pointer' : ''}`});
-      tip(hit, r.title || `${r.label}: ${fmt(r.v)}`); if (r.onClick) hit.addEventListener('click', r.onClick); svg.append(hit);
+      tip(hit, tq(r, r.title || `${r.label}: ${fmt(r.v)}`)); if (r.onClick) hit.addEventListener('click', r.onClick); svg.append(hit);
       const vx = (ok(r.v) ? Math.max(x(0), x(top), ok(r.dia) ? x(r.dia) + 4 : -1e9, ok(r.mk) ? x(r.mk) + 2 : -1e9) : x(0)) + 6;
       svg.append(tx({x: Math.min(W - 2, vx), y: y + 16, 'text-anchor': vx > W - R + 30 ? 'end' : 'start'}, r.text != null ? r.text : fmt(r.v), 'fill:var(--ink);font-size:11px;font-weight:600'));
     });

@@ -45,9 +45,12 @@ function hgLink(hg, w, date, label) {
     label || hg, label ? null : wTag(w));
 }
 // Turn "Loom 12" in alert text into a link.
-function linkify(text, date) {
+// K chain R2 (6.1): q = true also puts the loom's quality in brackets after it (loomLinkQ), unless the text already gives
+// one beside it (" (…" or " · …" straight after the number).
+function linkify(text, date, q) {
   const parts = String(text).split(/(\b[Ll]oom \d{1,2}\b)/);
-  return parts.map((p) => { const m = /^[Ll]oom (\d{1,2})$/.exec(p); return m && (D.machine || {})[m[1]] ? loomLink(+m[1], date, p) : p; });
+  return parts.map((p, i) => { const m = /^[Ll]oom (\d{1,2})$/.exec(p); if (!m || !(D.machine || {})[m[1]]) return p;
+    return q && !/^ (\(|·)/.test(parts[i + 1] || '') ? loomLinkQ(+m[1], date || D.latest, null, p) : loomLink(+m[1], date, p); });
 }
 
 let dlg = null; const STACK = []; let LSTEP_PANEL = null;

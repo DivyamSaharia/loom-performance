@@ -216,7 +216,7 @@ function trRefToggles(keys, m) {
   return el('div', {class: 'togs', role: 'group', 'aria-label': 'Reference lines shown'}, keys.map((k) => {
     const on = !TRHIDE.has(k), [, col, dash] = TRREF[k];
     return el('button', {type: 'button', class: 'tog', 'aria-pressed': on ? 'true' : 'false', title: (on ? 'Hide ' : 'Show ') + name(k).toLowerCase(),
-      onclick: (e) => { if (on) TRHIDE.add(k); else TRHIDE.delete(k); try { localStorage.setItem('w2-trend-hide', JSON.stringify([...TRHIDE])); } catch (x) {} if (e.currentTarget.closest('dialog')) drawPanel(true); else render(); }},
+      onclick: (e) => { if (on) TRHIDE.add(k); else TRHIDE.delete(k); try { localStorage.setItem('w2-trend-hide', JSON.stringify([...TRHIDE])); } catch (x) {} if (e.currentTarget.closest('dialog')) drawPanel(true); else redrawCard(e.currentTarget); }},
       el('i', {style: k === 'avg' ? `background:repeating-linear-gradient(90deg,${col} 0 2px,transparent 2px 5px)` : dash ? `background:repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 7px)` : `background:${col}`}), name(k));
   }));
 }
@@ -525,7 +525,7 @@ function trendCard(tab, def) {
     el('button', {type: 'button', 'aria-pressed': s.kind === 'hg' ? 'true' : 'false', text: 'Head group', onclick: () => { if (s.kind === 'hg') return; const h = hgChoices(allW); const l = mainRec((loomRecs(s.loom).get(D.latest)) || []); const pickH = l && h.find((c2) => c2.hg === l.hg && c2.w === String(l.width)); st.subj = pickH ? {kind: 'hg', w: pickH.w, hg: pickH.hg} : h[0] ? Object.assign({kind: 'hg'}, h[0]) : s; render(); }}),
     el('button', {type: 'button', 'aria-pressed': s.kind === 'loom' ? 'true' : 'false', text: 'Loom', onclick: () => { if (s.kind === 'loom') return; const L = (D.loomdays || []).filter((x) => x.date === D.latest && x.hg === s.hg && String(x.width) === String(s.w)).sort((a, b) => a.loom - b.loom); const ls = loomChoices(allW); st.subj = {kind: 'loom', loom: L[0] ? L[0].loom : ls[0]}; render(); }}));
   const sel = trSearch(s, allW, (ns) => { st.subj = ns; render(); const c2 = $('#trend-card'); if (c2) c2.scrollIntoView({block: 'nearest'}); });
-  const per = perSeg(s, () => render());
+  const per = perSeg(s, (e) => redrawCard(e && e.currentTarget));   // K chain R2: the card alone (render() where the card has no build function)
   c.append(el('div', {class: 'toolbar'}, kindSeg, sel, per, trWk(s, (cfg.stack || [st.metric === 'hours' && s.kind === 'hg' ? 'looms' : st.metric])[0], cfg.mode())));
   // Round L1: on Loom, the stepper through the looms of its head group on the day at the top of the app
   if (s.kind === 'loom') c.append(loomStep({loom: s.loom, date: D.latest, metric: (cfg.stack || [st.metric])[0], where: 'card', root: c,
@@ -545,7 +545,7 @@ function trendCard(tab, def) {
     if (metrics.length > 1) c.append(el('h4', {class: 'trh', text: TM[k].label}));
     c.append(drawTrend(T));
   }
-  const sub = [subjName(s), s.kind === 'loom' ? `${(D.machine[s.loom] || {}).width} cm ${(D.machine[s.loom] || {}).type || ''}` : null, `references: latest ${mode === 'tgt' ? 'target (benchmark where unset)' : mode === 'best' ? 'best (benchmark where none)' : 'benchmark'}`, ...notes].filter(Boolean).join(' · ');
+  const sub = [s.kind === 'loom' && dates.length ? loomQ(s.loom, dates[0], dates[dates.length - 1]) : subjName(s), s.kind === 'loom' ? `${(D.machine[s.loom] || {}).width} cm ${(D.machine[s.loom] || {}).type || ''}` : null, `references: latest ${mode === 'tgt' ? 'target (benchmark where unset)' : mode === 'best' ? 'best (benchmark where none)' : 'benchmark'}`, ...notes].filter(Boolean).join(' · ');
   head.insertBefore(el('span', {class: 'note', text: sub}), head.lastChild);
   return c;
 }
@@ -564,10 +564,10 @@ function trWk(s, m, mode) {
   return wkPill(wkBy(days0(), D.latest, (d) => d, fig, M.hi ? 'up' : 'down'), {what: o.what || M.label, fmt: M.fmt, unit: o.unit || M.unit, dunit: o.dunit});
 }
 function perSeg(s, redraw) {
-  const b = (v, text) => el('button', {type: 'button', 'aria-pressed': TRP[s.kind] === v ? 'true' : 'false', text, onclick: () => { setPer(s.kind, v); redraw(); }});
+  const b = (v, text) => el('button', {type: 'button', 'aria-pressed': TRP[s.kind] === v ? 'true' : 'false', text, onclick: (e) => { setPer(s.kind, v); redraw(e); }});
   const seg = s.kind === 'hg' ? el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days'), b('14', '14 days'), b('30', '30 days'), b('rng', 'Dates'))
     : el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days'), b('co', coLabel(changeover(s.loom))), b('rng', 'Dates'));
-  return TRP[s.kind] === 'rng' ? el('span', {class: 'rng'}, seg, rngCtl(days0(), redraw)) : seg;
+  return TRP[s.kind] === 'rng' ? el('span', {class: 'rng'}, seg, rngCtl(days0(), () => redraw())) : seg;   // K chain R2: the shared dates: no event, so a card redraw falls back to render()
 }
 // ↗ next to the first loom or head group in each table row: load it into this tab's Trend card.
 function trendBtn(subj) {

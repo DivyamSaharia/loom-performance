@@ -189,7 +189,7 @@ function prodCheckActions() {
   }
   const sh = M.filter((m) => m.kind === 'shift'), st = M.filter((m) => m.kind === 'short');
   const lk = x.chk ? st.filter((m) => missedLikely(m, x.chk)).length : 0;
-  body.push(el('p', {class: 'note'}, M.length ? `Missed loom readings: ${sh.length ? `${sh.length} loom-shift${sh.length === 1 ? '' : 's'} missing from a shift file (looms ${[...new Set(sh.map((m) => m.loom))].join(', ')})` : 'no shift file short of looms'}; ${st.length} loom-day${st.length === 1 ? '' : 's'} under ${f0((D.settings || {}).missed_reading_min || 1380)} minutes run + stopped${lk ? `, ${lk} likely missed (its quality reads below the costing file)` : ''}.` : 'Missed loom readings: none on this day.',
+  body.push(el('p', {class: 'note'}, M.length ? `Missed loom readings: ${sh.length ? `${sh.length} loom-shift${sh.length === 1 ? '' : 's'} missing from a shift file (looms ${[...new Set(sh.map((m) => m.loom))].map((l) => l + loomQTxt(l, d)).join(', ')})` : 'no shift file short of looms'}; ${st.length} loom-day${st.length === 1 ? '' : 's'} under ${f0((D.settings || {}).missed_reading_min || 1380)} minutes run + stopped${lk ? `, ${lk} likely missed (its quality reads below the costing file)` : ''}.` : 'Missed loom readings: none on this day.',
     M.length ? (isPlant() ? ' Next: tell the owner.' : ' Next: ask the plant for the missing readings.') : '',
     !isPlant() ? ' ' : null, !isPlant() ? el('button', {class: 'link', type: 'button', text: 'Open Data health ›', onclick: () => setTab('data')}) : null));
   return card(PC_TITLE, `${dfmt(d)} · by quality and loom width · ${pcLevels()}`, ...body, pcFoot());

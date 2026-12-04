@@ -526,6 +526,8 @@ ol.prio p{margin:3px 0 0;line-height:1.45}
 .card .stickper{background:var(--panel)}
 .pergrp{display:grid;gap:16px;min-width:0}
 .card td button.lk{white-space:nowrap}
+/* K chain R2 (6.1): the quality in brackets after a loom number; a long name wraps (no sideways scroll on a phone) */
+.lqn{font-weight:400;color:var(--muted);overflow-wrap:break-word}
 
 /* Realisation coverage bar (R1, 11 Nov 2026): costed, priced only, gap */
 .covbar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--soft);margin:4px 0 8px}

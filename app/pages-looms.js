@@ -111,8 +111,8 @@ function priorityCard() {
   const P = priorityList(5);
   if (typeof wkPut === 'function') {   // Round J: the top loom, for its Working (cost valuation; owner: realisation)
     const o = P.rows[0], real = o && o.pickBy === 'realisation';
-    wkPut('B6', o ? {loom: o.x.loom, by: o.pickBy, picks: o.lakh * 1e5, pp: o.lakh > 0 ? 100 * o.rsPicks / (o.lakh * 1e5) : null, rsPicks: o.pickBy ? o.rsPicks : null, ft3: o.ft3, rsFt3: P.cc ? P.cc.sRsFt3 : null, rsAir: P.cc ? o.rsAir : null, press: o.press, rsPress: P.cc ? o.rsPress : null} : null);
-    wkPut('K12', real ? {loom: o.x.loom, picks: o.lakh * 1e5, pp: 100 * o.rsPicks / (o.lakh * 1e5)} : null);
+    wkPut('B6', o ? {loom: o.x.loom, q: loomQTxt(o.x.loom), by: o.pickBy, picks: o.lakh * 1e5, pp: o.lakh > 0 ? 100 * o.rsPicks / (o.lakh * 1e5) : null, rsPicks: o.pickBy ? o.rsPicks : null, ft3: o.ft3, rsFt3: P.cc ? P.cc.sRsFt3 : null, rsAir: P.cc ? o.rsAir : null, press: o.press, rsPress: P.cc ? o.rsPress : null} : null);
+    wkPut('K12', real ? {loom: o.x.loom, q: loomQTxt(o.x.loom), picks: o.lakh * 1e5, pp: 100 * o.rsPicks / (o.lakh * 1e5)} : null);
   }
   // Round A1 (Divyam, 24 Nov 2026): the day of the quality change, for a loom left out and for each loom listed
   const sk = P.skipped.length ? el('p', {class: 'note co-skip', text: `${P.skipped.length} loom${P.skipped.length === 1 ? '' : 's'} left out: head group changed in the last 2 shifts (${P.skipped.map((c) => `loom ${c.loom}, changed on ${dfmt(c.date)} in shift ${c.shift}${c.to && c.to.length ? ` to ${c.to.join(', ')}` : ''}`).join('; ')}). ${P.skipped.length === 1 ? 'It comes' : 'They come'} back once 2 shifts pass on the new head group.`}) : null;
@@ -215,11 +215,11 @@ function pageActions() {
   if (day) { const v = actView(); if (v) s.append(v); }   // Round A1: the open tile's view, under the tiles
   if (day) s.append(priorityCard());
   if (day && typeof tcCard === 'function') { const c = tcCard(); if (c) s.append(c); }   // Round F: Where the saving is (opens from the Target cost per pick tile)
-  s.append(trendCard('actions', trendSubj0()));   // Round A2 (Divyam, 24 Nov 2026): the Trend card, moved here from Quality
+  s.append(cardFn(() => trendCard('actions', trendSubj0())));   // K chain R2: its period and line boxes redraw this card alone   // Round A2 (Divyam, 24 Nov 2026): the Trend card, moved here from Quality
 
   if (day && typeof prodCheckActions === 'function') s.append(prodCheckActions());   // Round A9 (Divyam, 26 Nov 2026): every role, metres only
   const al = (D.alerts || []).filter((a) => a.level === 'Critical');
-  if (al.length) s.append(card('Data and floor flags', null, el('ul', {class: 'alerts'}, al.slice(0, 8).map((a) => el('li', {}, el('span', {class: 'pill bad', text: a.scope}), el('span', {}, linkify(a.msg)))))));
+  if (al.length) s.append(card('Data and floor flags', null, el('ul', {class: 'alerts'}, al.slice(0, 8).map((a) => el('li', {}, el('span', {class: 'pill bad', text: a.scope}), el('span', {}, linkify(a.msg, null, true)))))));   // K chain R2: each loom named with its quality
   return s;
 }
 
@@ -254,6 +254,10 @@ function actTap(k, id) {
   return k;
 }
 function actView() {
+  if (!ACTOPEN || !actOwn()) return null;
+  return cardFn(actView0);   // K chain R2: a control inside the open view that only changes the view redraws it alone
+}
+function actView0() {
   if (!ACTOPEN || !actOwn()) return null;
   const f = {picks: actPicksCard, eff: actEffCard, cfm: actCfmCard, off: actOffCard, floor: actFloorCard,
     real: typeof fxRealQCard === 'function' ? fxRealQCard : null, fold: typeof tcFoldCard === 'function' ? tcFoldCard : null, be: typeof fxBeTrendCard === 'function' ? fxBeTrendCard : null, fq: typeof fxFoldQCard === 'function' ? fxFoldQCard : null}[ACTOPEN];

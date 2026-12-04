@@ -379,10 +379,10 @@ function toggleChart(id, o, defaults) {
     const can = avail(s), pressed = can && on.has(s.key);
     return el('button', {type: 'button', class: 'tog', 'aria-pressed': pressed ? 'true' : 'false', disabled: can ? null : true,
       title: can ? (pressed ? 'Hide ' : 'Show ') + s.name : (s.off || 'Not available for this period'),
-      onclick: (e) => { if (on.has(s.key)) on.delete(s.key); else on.add(s.key); if (e.currentTarget.closest('dialog')) drawPanel(true); else render(); }},
+      onclick: (e) => { if (on.has(s.key)) on.delete(s.key); else on.add(s.key); if (e.currentTarget.closest('dialog')) drawPanel(true); else redrawCard(e.currentTarget); }},
       el('i', {style: `background:${cols[s.key]};${s.dash ? `background:repeating-linear-gradient(90deg,${cols[s.key]} 0 4px,transparent 4px 7px);` : ''}${s.dots ? 'border-radius:50%;opacity:.6;' : ''}`}), s.name);
   }), hasAvg ? el('button', {type: 'button', class: 'tog tavg', 'aria-pressed': on.has(PAVG) ? 'true' : 'false', title: (on.has(PAVG) ? 'Hide' : 'Show') + ' the period average of each line shown (dotted)',
-    onclick: (e) => { if (on.has(PAVG)) on.delete(PAVG); else on.add(PAVG); if (e.currentTarget.closest('dialog')) drawPanel(true); else render(); }},
+    onclick: (e) => { if (on.has(PAVG)) on.delete(PAVG); else on.add(PAVG); if (e.currentTarget.closest('dialog')) drawPanel(true); else redrawCard(e.currentTarget); }},
     el('i', {style: 'background:repeating-linear-gradient(90deg,var(--muted) 0 2px,transparent 2px 5px)'}), 'Period average') : null);
   const shown = o.series.filter((s) => avail(s) && on.has(s.key)).map((s) => ({...s, color: cols[s.key]}));
   const notes = o.series.filter((s) => s.off).map((s) => el('p', {class: 'note', text: `${s.name}: ${s.off}`}));

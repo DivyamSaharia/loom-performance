@@ -1456,7 +1456,7 @@ const WKLF = {
     return d.pp ? fwOut(`${d.name}, ${d.date}: realisation ${fwP(d.real)} − folded cost ${fwP(d.cost)} paise per folded pick, on the ${d.n} loom-day${d.n === 1 ? '' : 's'} with a loom cost`, fwP(v), 'paise of profit per folded pick', v)
       : fwOut(`${d.name}, ${d.date}: realisation ${fwR(d.real)} − loom cost ${fwR(d.cost)} a loom per day, on the ${d.n} loom-day${d.n === 1 ? '' : 's'} with a loom cost`, fwR(v), 'of profit a loom per day', v); },
   K12: (d) => { if (!d || !fwOk(d.pp) || !(d.picks > 0)) return null; const v = d.picks * d.pp / 100;
-    return fwOut(`Loom ${d.loom}: ${fwN(d.picks)} lost picks × ${fwP(d.pp)} paise of realisation per pick`, fwR(v), 'a day', v); },
+    return fwOut(`Loom ${d.loom}${d.q || ''}: ${fwN(d.picks)} lost picks × ${fwP(d.pp)} paise of realisation per pick`, fwR(v), 'a day', v); },   // K chain R2: d.q, the quality in brackets
   K13: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * d.real / d.picks;
     return fwOut(`${d.date}: realisation ${fwR(d.real)} ÷ ${fwN(d.picks)} A-grade folded picks × 100`, fwP(v), 'paise per folded pick', v); },
   K14: (d) => { if (!d || !fwOk(d.now) || !fwOk(d.tgt)) return null; const v = d.now - d.tgt;

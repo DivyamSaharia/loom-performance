@@ -1041,7 +1041,7 @@ const WKL = {
     if (ok(d.rsAir) && d.ft3 > 0) parts.push(`extra air ${wkN(d.ft3)} ft³ × ₹${wkF(d.rsFt3 * 1000, 2)} per 1,000 ft³ = ${wkR(d.rsAir)}`);
     if (ok(d.rsPress) && d.press > 0) parts.push(`its step of the floor ladder (the compressor saving when its pressure comes down to its reference) ${wkR(d.rsPress)}`);
     if (!parts.length) return null; const v = (ok(d.rsPicks) ? d.rsPicks : 0) + (ok(d.rsAir) ? d.rsAir : 0) + (ok(d.rsPress) ? d.rsPress : 0);
-    return wkOut(`Loom ${d.loom}: ${parts.join(' + ')}${parts.length > 1 ? '; together' : '; in all'}`, wkR(v), 'a day', v, ' '); },
+    return wkOut(`Loom ${d.loom}${d.q || ''}: ${parts.join(' + ')}${parts.length > 1 ? '; together' : '; in all'}`, wkR(v), 'a day', v, ' '); },   // K chain R2: d.q, the quality in brackets
   C1: (d) => { if (!d || !ok(d.now) || !ok(d.ref) || d.ref === 0) return null; const p = (d.now - d.ref) / Math.abs(d.ref) * 100;
     return wkOut(`${d.hg}, ${d.what}: (${wkN(d.now, d.dp)} − ${d.name} ${wkN(d.ref, d.dp)}) ÷ ${wkN(d.ref, d.dp)} × 100`, `${gapNone(p) ? '±' : p > 0 ? '+' : '−'}${Math.abs(p).toFixed(1)}%`, '', p); },
   D1: (d) => { if (!d || !(d.n > 0)) return null; const k = (d.n - 1) * d.p, f = Math.floor(k), w = k - f, v = d.lo + (d.hi - d.lo) * w;
@@ -1528,4 +1528,28 @@ function hgfOpts(recs) {
   const m = new Map();
   for (const x of recs || []) if (x && x.hg && x.hg !== '—' && x.width != null) m.set(key(x.width, x.hg), {hg: x.hg, w: String(x.width)});
   return [...m.values()].sort((a, b) => (a.hg === 'Unassigned') - (b.hg === 'Unassigned') || a.hg.localeCompare(b.hg) || a.w.localeCompare(b.w));
+}
+
+// ---- K chain R2 (section 6.1, Divyam 4 Dec 2026): the quality in brackets after a loom number. The qualities a loom ran
+// from `from` to `to` (one day when to is left out): the head group name of each record of 1 minute or more (the records
+// already follow the loom quality overrides and today's head groups), most run minutes first (a tie keeps the order of the
+// records). None in the span (powered down all day): its last quality in the 7 days before `from`, with that day (last);
+// none there either: no quality. recs = D.loomdays; the records of one loom are indexed once per array.
+const LQ_IDX = new WeakMap();
+function lqIndex(recs) {
+  let m = LQ_IDX.get(recs);
+  if (!m) { m = new Map(); for (const x of recs) { const l = +x.loom; if (!m.has(l)) m.set(l, []); m.get(l).push(x); } LQ_IDX.set(recs, m); }
+  return m;
+}
+function loomQuals(recs, loom, from, to) {
+  if (!recs || !from) return {qs: [], last: null};
+  to = to || from;
+  const L = Array.isArray(recs) ? lqIndex(recs).get(+loom) || [] : [];
+  const run = new Map();
+  for (const x of L) if (x.date >= from && x.date <= to && x.run >= 1) { const q = x.hg || 'Unassigned'; run.set(q, (run.get(q) || 0) + x.run); }
+  if (run.size) return {qs: [...run.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]), last: null};
+  const lo = addDays(from, -7);
+  let b = null;
+  for (const x of L) if (x.date < from && x.date >= lo && x.run >= 1 && (!b || x.date > b.date || (x.date === b.date && x.run > b.run))) b = x;
+  return b ? {qs: [b.hg || 'Unassigned'], last: b.date} : {qs: [], last: null};
 }

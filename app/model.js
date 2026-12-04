@@ -94,6 +94,59 @@ const priorDates = () => (D.complete_days || []).filter((d) => d < D.latest).sli
 function card(title, note, ...body) {
   return el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: title}), note ? el('span', {class: 'note', text: note}) : null), ...body);
 }
+// ---- K chain R2 (K2 part 1, audit 4 Dec 2026): redraw only the card that changed. cardFn(build) makes a card with its build
+// function and keeps the function on it; redrawCard(control, fall) rebuilds that one card in place (the card nearest the
+// control that carries a build function), runs the per-redraw passes on it (row trend buttons, plurals, the Filter tables
+// box, folds and "first 25" table cuts, the Working marks, gap filling, chart widths) and keeps the place (R1's anchor). No
+// such card (a tab not converted yet, a panel, a page waiting to be swapped in): fall() (default render()). Only controls
+// whose effect stays inside their own card use it; anything another card reads stays on render() (README, Round R2).
+function cardFn(build) {
+  const c = build();
+  if (c && c.nodeType === 1) { c.__build = build; c.dataset.cardfn = '1'; }
+  return c;
+}
+function redrawCard(ctrl, fall) {
+  const back = fall || render;
+  let c = ctrl && ctrl.closest ? ctrl.closest('.card') : null;
+  while (c && !c.__build) c = c.parentElement ? c.parentElement.closest('.card') : null;
+  const main = $('#main');
+  if (!c || !c.isConnected || !main || !main.contains(c) || c.closest('dialog') || c.closest('.pg-wait')) return back();
+  const place = placeTake(), n = c.__build();
+  if (!n || n.nodeType !== 1) return back();
+  n.__build = c.__build; n.dataset.cardfn = '1';
+  if (c.id && !n.id) n.id = c.id;
+  c.replaceWith(n);
+  if (TRTABS[TAB]) addRowTrendButtons(n);
+  fixPlurals(n);
+  applyFilter(); collapseAll(); fillGaps(n.parentElement || main); fitCharts(n);
+  placePut(place);
+  return n;
+}
+// ---- K chain R2 (section 6.1, Divyam 4 Dec 2026): "Loom 8 (Rangila Twill 54)". The quality in brackets after a loom number,
+// display only (loomQuals in calc.js picks the qualities): the head group name as the app shows it; two that day, both, the
+// one with more run minutes first; a period, the qualities it ran, three or more as the first two "+n"; no run that day, its
+// last quality in the 7 days before with the day; none, no brackets; Unassigned, "no head group". Every role (no money).
+const loomQName = (q) => q === 'Unassigned' ? 'no head group' : q;
+function loomQTxt(loom, from, to) {
+  if (!D || loom == null || loom === '' || loom === '—') return '';
+  const r = loomQuals(D.loomdays || [], loom, from || D.latest, to), n = r.qs.map(loomQName);
+  if (!n.length) return '';
+  return ` (${n.length > 2 ? `${n[0]} / ${n[1]} +${n.length - 2}` : n.join(' / ')}${r.last ? `, last ran ${dfmt(r.last)}` : ''})`;
+}
+const loomQ = (loom, from, to) => `Loom ${loom}${loomQTxt(loom, from, to)}`;
+// A loom link, then its quality in brackets (small print beside the link, so the link and its label stay "Loom 8")
+function loomLinkQ(loom, from, to, label, ctx) {
+  const a = loomLink(loom, to || from || D.latest, label != null ? label : 'Loom ' + loom, ctx), q = loomQTxt(loom, from, to);
+  return q ? el('span', {class: 'lq'}, a, el('span', {class: 'lqn', text: q})) : a;
+}
+// A tooltip or a line of text: the brackets after its first "Loom n" that has none and no " · quality" already beside it
+function loomTipQ(text, loom, from, to) {
+  if (text == null || loom == null) return text;
+  const re = new RegExp(`\\b([Ll]oom ${+loom})\\b(?! \\(| ·|\\d)`);
+  if (!re.test(String(text))) return text;
+  const q = loomQTxt(loom, from, to);
+  return q ? String(text).replace(re, `$1${q}`) : text;
+}
 function th(label, unit, num, sm) { return el('th', {class: num ? 'num' : null, scope: 'col', 'data-sm': sm || null}, label, unit ? el('span', {class: 'unit', text: unit}) : null); }
 function table(headers, rows, numCols = []) {
   const t = el('table');
