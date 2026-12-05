@@ -437,7 +437,8 @@ const WK_ON = {loomday: 'for that one loom-day (By loom: tap the loom\'s row to 
 function wkSheet() {
   if (!WKS) {
     WKS = el('dialog', {class: 'wks', 'aria-labelledby': 'wks-t'});
-    WKS.addEventListener('click', (e) => { if (e.target === WKS) WKS.close(); });
+    WKS.addEventListener('click', (e) => { if (e.target === WKS && !(WKS.glAte && Date.now() - WKS.glAte < 800)) WKS.close(); });   // N2b: a tap that closed a term's card leaves the sheet open
+    WKS.addEventListener('close', () => { if (typeof GL_OPEN !== 'undefined' && GL_OPEN && WKS.contains(GL_OPEN.card)) glClose(false); });
     document.body.append(WKS);
   }
   return WKS;
@@ -461,17 +462,19 @@ function wkOpen(ids, label, data, kind) {
   const S0 = wkSheet();
   const one = (id) => {
     const e = WK[id], L = wkLive(id, data), part = (k, ...v) => el('div', {class: 'wkp'}, el('div', {class: 'wkk', text: k}), ...v);
+    const prose = (k, ...v) => { const p = part(k, ...v); p.classList.add('wkpr'); return p; };   // N2b: the prose the term links go in
     const g0 = e.g ? wkNext(e.g) : WK_GAP;   // every gap ends with a next step in plain words
     const gap = e.g ? g0 : `${g0} Next: pick another day with ${wkNext('{day}')}; if it stays, ${wkOwner() ? 'see Files per day on Data health' : 'tell the owner'}.`;
     return el('section', {class: 'wke', 'data-wk-id': id},
       ids.length > 1 ? el('h3', {text: e.t}) : null,
-      part('In words', ...wkWords(wkLimTxt(isPlant() && e.wp ? e.wp : e.w))),   // Round B1: the plant role's own wording
+      prose('In words', ...wkWords(wkLimTxt(isPlant() && e.wp ? e.wp : e.w))),   // Round B1: the plant role's own wording
       e.words ? null : part('With this day\'s figures', el('p', {class: 'wkl', text: L ? L.line : 'Not available for the day shown. The part headed When it shows "—", below, says why and what to do next.'})),
       e.words ? null : part('Result', el('p', {}, el('b', {class: 'wkr', 'data-wk-res': L ? L.res : '', text: L ? wkShownRes(L) : '—'}), L ? `, ${WK_ON[e.on || kind] || WK_ON.screen}.` : '')),
-      e.words ? null : part('When it shows "—"', el('p', {text: gap})),
+      e.words ? null : prose('When it shows "—"', el('p', {text: gap})),
       e.x ? el('details', {class: 'wkx'}, el('summary', {text: 'Example with made-up figures'}), el('p', {text: MADE_UP + wkLimTxt(e.x)})) : null);
   };
   const sec = WK[ids[0]].sec;
+  if (typeof GL_OPEN !== 'undefined' && GL_OPEN && S0.contains(GL_OPEN.card)) glClose(false);
   S0.replaceChildren(...[   // K3: a null is dropped, never printed as "null"
     el('div', {class: 'wkhead'}, el('h2', {id: 'wks-t'}, el('span', {class: 'wkeq', 'aria-hidden': 'true', text: '='}), ` Working: ${label}`),
       el('button', {type: 'button', class: 'ghost wkclose', 'aria-label': 'Close the Working', text: '×', onclick: () => S0.close()})),
@@ -479,6 +482,7 @@ function wkOpen(ids, label, data, kind) {
     ids.some((id) => wkLive(id, data)) ? el('p', {class: 'note wkrnd', text: 'The figures in a line are shown rounded and worked unrounded, so a last digit can differ by one.'}) : null,
     el('p', {class: 'wkfoot'}, el('button', {class: 'link', type: 'button', text: 'More in the Guide ›', onclick: () => { S0.close(); if (typeof navGuide === 'function' && sec) navGuide(sec); else if (typeof openGuide === 'function') openGuide(); }}),
 )].filter((x) => x != null));
+  if (typeof glLinkSheet === 'function') glLinkSheet(S0, [label, ...ids.map((id) => WK[id].t)]);   // N chain N2b: the Guide's term links in the prose
   if (!S0.open) S0.showModal();
   S0.scrollTop = 0;
 }

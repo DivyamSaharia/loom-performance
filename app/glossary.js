@@ -1,10 +1,12 @@
 // W2 Looms · app/glossary.js — Guide term links (N chain round N2, Divyam 5 Dec 2026): a term that is not obvious is a blue
 // dotted word in the Guide; a click (a tap on a phone) opens a small card with its meaning and, where the Guide explains it
-// further, "More in the Guide ›". One of the classic scripts index.html loads in order; they share one scope.
+// further, "More in the Guide ›". Round N2b (Divyam 6 Dec 2026): the same links in each Working sheet's prose (glLinkSheet).
+// One of the classic scripts index.html loads in order; they share one scope.
 // GLOSS: t the term as written · also other spellings and plurals · d the meaning (plain words, 280 characters or fewer with
 // the limits filled in; {L:key} = LIM(key), {eff} = the efficiency line; never a rupee figure) · dp the plant view's wording
 // where d names money or a costing basis, read by every role but the owner (without it such a term is linked for the owner
 // only: money stays the owner's) · own: only the owner ·
+// wk: found in the Working sheets, not in the Guide (N2b) ·
 // to [Guide section id, entry title] for "More in the Guide ›" · src where the meaning comes from: 'conventions' (the
 // settled definitions), 'working' (the Working's In words), 'guide' (the Guide's own entry) or 'guess' (from how the Guide
 // uses it; listed for Divyam in the N chain plan, section 9) · cs: match the case as written · x: phrases where the word
@@ -19,6 +21,7 @@ const GLOSS = [
   {t: 'panna', also: ['double panna', 'single panna'], src: 'guide', to: ['g-panna'], d: 'The cloth woven across the loom. Double panna: a 280 cm loom weaving two panels side by side, so each machine pick makes two fabric picks. Single panna: one panel.'},
   {t: 'picks per inch', also: ['PPI'], src: 'working', d: 'Weft threads in one inch of a fabric, fixed for each quality. Picks as the app counts them (fabric picks ÷ 39.37) = metres × picks per inch.'},
   {t: 'picks per metre', src: 'guide', d: 'How many picks, as the app counts them, make one metre of a quality, from the day\'s costing file. Extra picks ÷ picks per metre = extra metres.'},
+  {t: 'production picks', src: 'working', d: 'The costing file\'s picks for the day: its metres produced × each quality\'s picks per inch. The loom readings count the same picks (fabric picks ÷ 39.37), so the two differ only a little.'},
   {t: 'lakh', src: 'guess', d: 'One lakh = 1,00,000 (a hundred thousand). Picks are shown in lakh.'},
   {t: 'paise', src: 'guess', d: 'Hundredths of a rupee. Costs per pick are in paise because one pick costs well under a rupee.'},
   {t: 'RPM', cs: true, src: 'working', d: 'Speed while running: machine picks ÷ minutes run. For a head group or the floor the picks and minutes are added up first, never an average of the looms\' own RPM.'},
@@ -35,6 +38,7 @@ const GLOSS = [
   {t: 'tgt', src: 'guide', to: ['g-targets'], d: 'Target: the figure you set for a head group and width on the Targets tab. The effective RPM target is {L:erpm_target_pct}% of the target RPM.'},
   {t: 'provisional', src: 'guide', to: ['g-bench'], d: 'A benchmark that rests on fewer than 15 loom-days on 5 dates from 2 looms, shown in yellow. Read its gaps as indicative until it has that much behind it.'},
   {t: 'percentile', also: ['90th percentile', '10th percentile'], src: 'guide', to: ['g-bench'], d: 'The 90th percentile of a set of loom-days is the figure only 1 day in 10 beats; the 10th, the figure only 1 day in 10 is below. One odd day cannot set it.'},
+  {t: 'reference', also: ['references'], src: 'working', to: ['g-bench'], d: 'What a loom\'s or head group\'s figure is compared with: its benchmark, best or target, whichever the card\'s switch picks. Where it has none, the figure stays as it ran and is named.'},
   {t: 'median', src: 'working', to: ['g-warp'], d: 'The middle value: half the loom-days are above it and half below. Warp breaks are judged against the head group\'s median rate.'},
   {t: 'range bar', also: ['range bars'], src: 'guide', to: ['g-bench'], d: 'A small bar on one scale: lime for now, a tick for the benchmark, a green dot for the best and a hollow diamond for the target. A missing mark means that reference is not set.'},
   {t: 'bridge', src: 'guide', d: 'A chart that walks from one figure to another in steps that add up exactly to the change, each step a bar of its own.'},
@@ -61,20 +65,24 @@ const GLOSS = [
   {t: 'kWh', cs: true, src: 'guess', d: 'Kilowatt-hour, the unit of electric energy (one unit on the power bill). The compressor\'s kWh a day come from the costing sheet\'s Power (Compressor) line.'},
   {t: 'energy rate', src: 'working', to: ['g-cfm', 'Energy rate'], d: 'The kWh that cutting 1,000 ft³ of air takes off the compressor: the slope of its kWh a day against the floor\'s air over the last {L:er_window_days} days, or their average until that fit is good enough.'},
   {t: 'R²', cs: true, src: 'guide', to: ['g-cfm', 'Energy rate'], d: 'How well a straight-line fit explains the days, from 0 (not at all) to 1 (exactly). The energy rate uses its fit only at R² {L:er_r2_min} or more.'},
+  {t: 'window average', wk: true, src: 'working', to: ['g-cfm', 'Energy rate'], d: 'The energy rate when the fitted line is not good enough (too few days, R² under {L:er_r2_min}, or a slope out of range): the window\'s total kWh ÷ its total air, over the last {L:er_window_days} days.'},
   {t: 'outlier', also: ['outliers'], src: 'guide', to: ['g-pressure', 'Compressor kWh against the fit'], d: 'A day far from the fit: more than {L:er_outlier_sd} robust standard deviations away. It counts for less in the fit; check that day\'s reading in the power register.'},
   // where the data comes from
   {t: 'IST', cs: true, src: 'guess', d: 'Indian Standard Time, the plant\'s clock (UTC + 5:30). Every time in the app is IST.'},
   {t: 'daily run', also: ['daily runs'], src: 'guide', to: ['g-data', 'Reload data'], d: 'The hourly job, 10:40 to 16:40 IST, that reads the plant\'s new files, works out every figure and loads it into the app. Reload data starts one at once.'},
-  {t: 'Toyota report', also: ['Toyota reports', 'Toyota shift reports'], src: 'guess', d: 'The shift report each loom\'s controller gives (the looms are Toyota air-jets): minutes run and stopped, warp and weft stops, picks, RPM, air and main pressure for each loom.'},
+  {t: 'Toyota report', also: ['Toyota reports', 'Toyota shift reports', 'shift file', 'shift files', 'loom file'], src: 'guess', d: 'The shift report each loom\'s controller gives (the looms are Toyota air-jets): minutes run and stopped, warp and weft stops, picks, RPM, air and main pressure for each loom.'},
   {t: 'Config Sheet', src: 'guide', to: ['g-data', 'Settings in use'], d: 'The Google Sheet that holds the app\'s setup: the Style map (style names to head groups), the Settings tab\'s limits and the day rules.'},
   {t: 'Style map', also: ['Style-map'], src: 'guide', d: 'The Config Sheet tab that puts every loom style name under its head group. A head group\'s Style-map name stays the same when the app shows it under its fabric\'s name.'},
   {t: 'Settings tab', src: 'conventions', to: ['g-data', 'Settings in use'], d: 'The Config Sheet tab with one row per limit the app works with (key in column A, value in column B). A missing row falls back to the built-in value, named on Data health.'},
   {t: 'loom quality override', also: ['loom quality overrides'], src: 'guide', to: ['g-data', 'Loom quality overrides'], d: 'A row saying a loom is booked under another quality than its panel style says, from a day until its panel style changes. Rows are never changed or deleted.'},
   {t: 'month to date', also: ['MTD', 'month-to-date'], src: 'conventions', d: 'From the 1st of the month up to the day shown. On costing, a daily average month to date is over the costing days only (a day left out of costing is not one).'},
+  {t: 'costing day', also: ['costing days'], src: 'conventions', d: 'A day with the plant\'s costing file uploaded and read. A day left out of costing, or with no costing file, is not one; a month-to-date average a day divides by the costing days.'},
   // costing
   {t: 'cost per pick', src: 'working', to: ['g-costing', 'Cost per pick'], d: '(Total expenses + cut piece loss) ÷ picks, in paise; picks = fabric picks ÷ 39.37, as the costing sheet counts them. The B grade loss is shown apart, not added.'},
   {t: 'folded cost per pick', src: 'guide', to: ['g-costing', 'Folded cost per pick'], d: 'A cost per pick over the A-grade folded picks instead of every pick woven, so it moves the other way on a day folding runs ahead of or behind production.'},
   {t: 'A-grade folded pick', also: ['A-grade folded picks', 'folded pick', 'folded picks'], src: 'conventions', d: 'Picks that come out as A grade cloth: picks × (1 − the quality\'s folding %) − B grade picks − cut piece picks. Folded figures per pick divide by these.'},
+  {t: 'folded metres', also: ['folded metre'], src: 'working', d: 'Woven metres × (1 − the quality\'s own folding %): the cloth that comes out of folding, A grade, B grade and cut pieces together. Sale value and realisation are worked on folded metres.',
+    dp: 'Woven metres × (1 − the quality\'s own folding %): the cloth that comes out of folding, A grade, B grade and cut pieces together.'},
   {t: 'folding shortage', also: ['folding %'], src: 'conventions', to: ['g-actions', 'Folding shortage by day'], d: 'The share of the picks woven that do not come out as folded A grade, B grade or cut pieces: 1 − (A-grade folded + B grade + cut piece picks) ÷ production picks. Each quality has its own.'},
   {t: 'B grade', also: ['B-grade'], src: 'conventions', d: 'Second-quality cloth found at folding, booked in the plant\'s B grade register by metres. In the money figures it is valued in sale value below A grade, not added as a cost.',
     dp: 'Second-quality cloth found at folding, booked in the plant\'s B grade register by metres. The costing\'s B grade loss line is what it gives up against A grade.'},
@@ -90,6 +98,8 @@ const GLOSS = [
   // fabrics
   {t: 'reed space', src: 'guess', d: 'The width the warp is spread to in the reed, in inches. It is part of a fabric\'s name in the fabric app, so two records of the same fabric can differ by it.'},
   {t: 'greige', src: 'guess', d: 'Grey cloth: straight off the loom, not processed. A head group can be linked to a greige record and an RFD record in the fabric app.'},
+  {t: 'VATAV', cs: true, own: true, wk: true, src: 'working', d: 'The trade\'s discount taken off the sale price, as a %. Greige is valued net of VATAV; RFD net of VATAV, brokering, processing and transport.'},
+  {t: 'denier', own: true, wk: true, src: 'working', d: 'A yarn\'s thickness by weight: the grams that 9,000 metres of it weigh. The standard yarn cost uses it: grams per metre = the number of threads × denier ÷ 9,000.'},
   {t: 'RFD', cs: true, src: 'guess', d: 'Ready for dyeing: the cloth after its first processing, with a record of its own in the fabric app beside the greige one.'},
   {t: 'fabric app', also: ['fabric database app'], src: 'guide', to: ['g-fabric'], d: 'The Hanuman fabric database app, where the fabrics, yarns and rates are kept. This app reads it view-only and never changes it.'},
   // money: the owner only
@@ -154,17 +164,42 @@ function glWalk(root, title, seen, may) {
   while (tw.nextNode()) nodes.push(tw.currentNode);
   for (const n of nodes) {
     const s = n.nodeValue, out = [];
-    let m, last = 0;
-    GL_RX.lastIndex = 0;
-    while ((m = GL_RX.exec(s))) {
-      const f = GL_FORM.get(m[0].toLowerCase()), g = f && GLOSS[f.i];
-      if (!g || (g.cs && m[0] !== f.form) || seen.has(f.i) || !may(g) || glIsTitle(g, title) || glPlain(g, s, m.index, m[0].length)) continue;
-      seen.add(f.i);
-      out.push(s.slice(last, m.index), el('button', {type: 'button', class: 'gterm', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'data-g': f.i, text: m[0], onclick: (e) => glToggle(e.currentTarget)}));
-      last = m.index + m[0].length;
+    let last = 0;
+    for (const h of glPick(s, title, seen, may)) {
+      out.push(s.slice(last, h.at), el('button', {type: 'button', class: 'gterm', 'aria-expanded': 'false', 'aria-haspopup': 'dialog', 'data-g': h.i, text: h.text, onclick: (e) => glToggle(e.currentTarget)}));
+      last = h.at + h.text.length;
     }
     if (out.length) { out.push(s.slice(last)); n.replaceWith(...out.filter((o) => o !== '')); }
   }
+}
+// The terms one text links, in order: {at, text, i (GLOSS index)}; seen carries the entry's (or the sheet's) first mentions.
+function glPick(s, title, seen, may) {
+  glIndex();
+  const out = [];
+  let m;
+  GL_RX.lastIndex = 0;
+  while ((m = GL_RX.exec(s))) {
+    const f = GL_FORM.get(m[0].toLowerCase()), g = f && GLOSS[f.i];
+    if (!g || (g.cs && m[0] !== f.form) || seen.has(f.i) || !may(g) || glIsTitle(g, title) || glPlain(g, s, m.index, m[0].length)) continue;
+    seen.add(f.i);
+    out.push({at: m.index, text: m[0], i: f.i});
+  }
+  return out;
+}
+
+// N chain N2b (Divyam, 6 Dec 2026): the same links in a Working sheet (app/working.js wkOpen), the sheet counted as one
+// entry: the first mention of each term in its prose (In words, When it shows "—" with its Next lines, the rounding note:
+// the elements marked .wkpr and .wkrnd), never in the heading, the lines with the day's figures, the result, the example,
+// a button or "More in the Guide ›"; not the term the sheet is about (its label, and each entry's own heading). The same
+// roles rule as the Guide.
+function glLinkSheet(root, titles) {
+  if (!root) return;
+  glIndex();
+  if (!GL_SECS.size && typeof guideSections === 'function') { try { guideSections(); } catch (e) { /* no "More in the Guide ›" then */ } }   // the sections this role's Guide has
+  const owner = typeof fxIsOwner === 'function' && fxIsOwner(), T = (titles || []).map(glNorm).filter(Boolean);
+  const may = (g) => (owner || glPlantOk(g)) && !T.some((t) => glIsTitle(g, t));
+  const seen = new Set();
+  for (const p of root.querySelectorAll('.wkpr > :not(.wkk), .wkrnd')) glWalk(p, '', seen, may);
 }
 
 // The card: under the word on a laptop, a sheet at the foot of the screen at 560 px or narrower; one open at a time;
@@ -177,13 +212,13 @@ function glToggle(btn) {
 function glShow(btn) {
   const g = GLOSS[+btn.dataset.g];
   if (!g) return;
-  const owner = typeof fxIsOwner === 'function' && fxIsOwner(), to = g.to && GL_SECS.has(g.to[0]) ? g.to : null;
+  const owner = typeof fxIsOwner === 'function' && fxIsOwner(), to = g.to && GL_SECS.has(g.to[0]) ? g.to : null, wks = btn.closest('dialog.wks');
   const card = el('div', {class: 'gcard', id: 'gcard', role: 'dialog', 'aria-label': 'Meaning of ' + g.t, tabindex: '-1'},
     el('div', {class: 'gct'}, el('b', {text: g.t}),
       el('button', {type: 'button', class: 'gcx', 'aria-label': 'Close the meaning', text: '×', onclick: () => glClose(true)})),
     el('p', {text: glMeaning(g, owner)}),
-    to ? el('button', {type: 'button', class: 'link gmore', text: 'More in the Guide ›', onclick: () => glMore(to)}) : null);
-  const phone = matchMedia('(max-width: 560px)').matches, host = btn.closest('.gsec') || btn.closest('.guide') || btn.parentElement;
+    to ? el('button', {type: 'button', class: 'link gmore', text: 'More in the Guide ›', onclick: () => { if (wks) { glClose(false); wks.close(); } glMore(to); }}) : null);   // N2b: from a Working sheet, as its own link: the sheet closes
+  const phone = matchMedia('(max-width: 560px)').matches, host = btn.closest('.gsec') || btn.closest('.guide') || btn.closest('.wke, .wkrnd') || btn.parentElement;
   if (phone) card.classList.add('sheet');
   host.append(card);
   if (!phone) {
@@ -193,7 +228,7 @@ function glShow(btn) {
     card.style.top = (br.bottom - hr.top + 6) + 'px';
   }
   btn.setAttribute('aria-expanded', 'true'); btn.setAttribute('aria-controls', 'gcard');
-  const away = (e) => { if (!card.contains(e.target) && e.target !== btn) glClose(true); };
+  const away = (e) => { if (!card.contains(e.target) && e.target !== btn) { if (dlg && e.target === dlg) dlg.glAte = Date.now(); glClose(true); } };   // N2b: a tap on the sheet's backdrop closes the card only (wkSheet reads glAte)
   const esc = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); glClose(true); } };
   const cancel = (e) => { e.preventDefault(); glClose(true); };   // Escape on the open Guide panel closes the card, not the panel
   const dlg = btn.closest('dialog');
@@ -215,7 +250,7 @@ function glClose(focus) {
 function glMore(to) {
   glClose(false);
   const find = () => {
-    const root = typeof panelEl === 'function' ? panelEl() : document, sec = root.querySelector('#' + to[0]);
+    const root = typeof panelEl === 'function' ? panelEl() : document, sec = root.open === false ? null : root.querySelector('#' + to[0]);   // N2b: a closed panel keeps its last Guide: open it afresh
     if (!sec) return false;
     const want = glNorm(to[1]), li = want ? [...sec.querySelectorAll('ul.gl > li')].find((l) => { const b = l.querySelector('b'); return b && glNorm(b.textContent).startsWith(want); }) : null;
     const t = li || sec;

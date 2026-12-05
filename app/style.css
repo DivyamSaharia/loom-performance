@@ -424,17 +424,17 @@ body:not(.admin) #sb-access,body:not(.admin) .more [data-tab="access"],body:not(
    somewhere: 6.2:1 on the Guide's background (--bg) in light, 9.8:1 in dark. The card sits under the word; a sheet at 560 px or narrower. */
 :root{--term:#1857b8}:root[data-theme="dark"]{--term:#7ab4ff}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--term:#7ab4ff}}
-.guide .gsec{position:relative}
-.guide button.gterm{display:inline;font:inherit;line-height:inherit;color:var(--term);background:none;border:0;padding:0;margin:0;text-align:inherit;cursor:pointer;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px;-webkit-tap-highlight-color:transparent}
-.guide button.gterm:hover,.guide button.gterm[aria-expanded="true"]{text-decoration-style:solid}
-.guide button.gterm:focus-visible{outline:2px solid var(--term);outline-offset:2px;border-radius:3px}
-.guide .gcard{position:absolute;z-index:3;width:min(340px,calc(100vw - 32px));background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px 14px 12px}
-.guide .gcard:focus{outline:none}
-.guide .gcard .gct{display:flex;align-items:flex-start;gap:8px;margin-bottom:4px}.guide .gcard .gct b{flex:1;min-width:0;color:var(--term)}
-.guide .gcard .gcx{border:0;background:none;font-size:20px;line-height:1;padding:0 2px;color:var(--muted);cursor:pointer}
-.guide .gcard p{margin:0 0 6px;font-size:14px;line-height:1.45}
-.guide .gcard .gmore{padding:0;font-size:14px}
-.guide .gcard.sheet{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:60vh;overflow-y:auto;border-radius:14px 14px 0 0;border-width:1px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));z-index:20}
+.guide .gsec{position:relative}.wks .wke,.wks .wkrnd{position:relative}   /* N2b: the same words and card in a Working sheet; the card draws inside the sheet, above it */
+.guide button.gterm,.wks button.gterm{display:inline;font:inherit;line-height:inherit;color:var(--term);background:none;border:0;padding:0;margin:0;text-align:inherit;cursor:pointer;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px;-webkit-tap-highlight-color:transparent}
+.guide button.gterm:hover,.wks button.gterm:hover,.guide button.gterm[aria-expanded="true"],.wks button.gterm[aria-expanded="true"]{text-decoration-style:solid}
+.guide button.gterm:focus-visible,.wks button.gterm:focus-visible{outline:2px solid var(--term);outline-offset:2px;border-radius:3px}
+.guide .gcard,.wks .gcard{position:absolute;z-index:3;width:min(340px,calc(100vw - 32px));background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:10px 14px 12px}
+.guide .gcard:focus,.wks .gcard:focus{outline:none}
+.guide .gcard .gct,.wks .gcard .gct{display:flex;align-items:flex-start;gap:8px;margin-bottom:4px}.guide .gcard .gct b,.wks .gcard .gct b{flex:1;min-width:0;color:var(--term)}
+.guide .gcard .gcx,.wks .gcard .gcx{border:0;background:none;font-size:20px;line-height:1;padding:0 2px;color:var(--muted);cursor:pointer}
+.guide .gcard p,.wks .gcard p{margin:0 0 6px;font-size:14px;line-height:1.45}
+.guide .gcard .gmore,.wks .gcard .gmore{padding:0;font-size:14px}
+.guide .gcard.sheet,.wks .gcard.sheet{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-height:60vh;overflow-y:auto;border-radius:14px 14px 0 0;border-width:1px 0 0;padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));z-index:20}
 .guide ul.gl li{scroll-margin-top:96px}@media (max-width:560px){.guide ul.gl li{scroll-margin-top:150px}}.guide .gflash{background:var(--accent-soft);border-radius:6px;transition:background .6s}
 .bridge td:nth-child(2){white-space:nowrap}
 
