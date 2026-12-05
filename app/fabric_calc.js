@@ -196,6 +196,16 @@ function fcCostDay(day) {
 // or missing construction is a gap with its reason, counted in coverage (cases 17, 32, 40). "As sold" values each loom-day
 // on its link's default record (fcLinkDefault), so greige-only and RFD-only groups are both priced on one screen; Greige and
 // RFD stay as what-if views. Each row carries the basis it was valued on (r.basis).
+// Round N1 (N chain, 5 Dec 2026): the links that value a loom-day x ({hg, hg0, width, styles}) on day d, in one place for the
+// engine below and the data issue sweep's F1, so the two cannot drift. A head-group link is saved under 'hg:' + the head
+// group's Style-map name (hg0) and width; when one is in force it alone counts (one that marks the group "not a fabric to
+// value" too). Without one, each style name on the loom-day is looked up on its own: [] or a null entry = unlinked.
+function fcDayLinks(M, x, d) {
+  const w = String(x.width), hl = x.hg && x.hg !== 'Unassigned' ? fcInForce(M.links[FC_HG + (x.hg0 || x.hg) + '|' + w], d) : null;
+  return hl ? [hl] : (x.styles || []).map((s) => fcInForce(M.links[s + '|' + w], d));
+}
+// linked = the engine would not call the loom-day an "unlinked style" gap
+function fcDayLinked(M, x, d) { const L = fcDayLinks(M, x, d); return L.length > 0 && L.every(Boolean); }
 function fcAnalyse(inp) {
   const {M, basis} = inp;
   // Round A7 (Divyam, 25 Nov 2026; design 2026-11-25_folded-basis-design.md): realisation on folded metres = woven metres ×
@@ -252,8 +262,7 @@ function fcAnalyse(inp) {
     const outs = new Set();
     let gap = null;
     // the link is saved under the head group's Style-map name (hg0); its shown name is the linked fabric's (12 Nov 2026)
-    const hl = r.hg && r.hg !== 'Unassigned' ? fcInForce(M.links[FC_HG + r.hg0 + '|' + r.width], x.date) : null;
-    const links = hl ? [hl] : r.styles.map((s) => fcInForce(M.links[s + '|' + r.width], x.date));
+    const links = fcDayLinks(M, r, x.date);
     for (const l of links) {
       if (!l) { gap = 'unlinked style'; break; }
       const want = basis === FC_ASSOLD ? fcLinkDefault(l.value) : basis;   // the record this loom-day is valued on

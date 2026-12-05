@@ -838,10 +838,11 @@ const ISSUE_CHECKS = [
   {id: 'F1', src: 'fabric', title: 'A running head group × width with no fabric link', sure: 'likely', who: 'divyam', route: 'fabric', figs: ['real', 'profit', 'coverage'], lvl: 'quality', needs: ['masters'],
    next: 'Link the head group to its fabric on Head-group links',
    run(X) {
-     const M = X.M, last = X.L.latest, out = [], seen = new Map();
-     for (const x of X.L.loomdays || []) if (x.run > 0 && x.hg0 && x.hg0 !== 'Unassigned' && x.date >= isAdd(last, -6)) { const k = x.hg0 + '|' + x.width; (seen.get(k) || seen.set(k, new Set()).get(k)).add(x.date); }
-     for (const [k, ds] of seen) { const e = fcInForce(M.links[k], last); if (!e || !e.value || (e.value.greige == null && e.value.rfd == null)) out.push({entry: `link ${k}`, days: [...ds].sort(), what: `${k.replace('|', ' · ')} ran in the last 7 days with no fabric link`}); }
-     return out;
+     // Round N1 (N chain, 5 Dec 2026): each loom-day asks the engine's own question (fcDayLinked: the 'hg:' head-group link in
+     // force on its day, else every style name linked on that width); before, the key had no 'hg:' and every group was flagged
+     const M = X.M, last = X.L.latest, seen = new Map();
+     for (const x of X.L.loomdays || []) if (x.run > 0 && x.hg0 && x.hg0 !== 'Unassigned' && x.date >= isAdd(last, -6) && !fcDayLinked(M, x, x.date)) { const k = x.hg0 + '|' + x.width; (seen.get(k) || seen.set(k, new Set()).get(k)).add(x.date); }
+     return [...seen].map(([k, ds]) => ({entry: `link ${k}`, days: [...ds].sort(), what: `${k.replace('|', ' · ')} ran in the last 7 days with no fabric link`}));
    }},
   {id: 'F2', src: 'fabric', title: 'A master\'s picks per inch against the costing file\'s PICK', sure: 'likely', who: 'divyam', route: 'fabric', figs: ['real', 'profit', 'fold_s'], lvl: 'quality', needs: ['masters', 'costing'],
    next: 'Correct the picks per inch in the fabric app (or ask the plant for the right PICK), then approve it here',
@@ -850,7 +851,8 @@ const ISSUE_CHECKS = [
      for (const d of X.C.days || []) for (const p of d.prod || []) if (p.root && isOk(p.ppi)) filePpi.set(p.root, {ppi: Math.round(p.ppi), d: d.date, q: p.q});
      for (const [k, es] of Object.entries(M.links || {})) {
        const e = fcInForce(es, last), uid = e && e.value ? e.value.greige : null; if (uid == null) continue;
-       const f = fcFabricAt(M, uid, last), mp = f ? isNum(f.ppi) : null, root = k.split('|')[0], fp = filePpi.get(root);
+       // Round N1: a head-group link's key is 'hg:<root>|<width>'; the costing file's lines carry the bare Style-map root
+       const f = fcFabricAt(M, uid, last), mp = f ? isNum(f.ppi) : null, root = fcHgName(k.split('|')[0]), fp = filePpi.get(root);
        if (mp != null && fp && Math.abs(mp - fp.ppi) >= 1) out.push({entry: `quality ${root}`, days: [fp.d], what: `${root}: picks per inch ${mp} in the fabric master, ${fp.ppi} in the costing file ("${isTxt(fp.q)}")`});
      }
      const seen = new Set(); return out.filter((o) => !seen.has(o.entry) && seen.add(o.entry));
