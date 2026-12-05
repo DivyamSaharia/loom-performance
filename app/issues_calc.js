@@ -98,6 +98,7 @@ const ISSUE_FIELDS = [
   isF('loom.main_max', 'loom', 'Highest main pressure', 'loomdays[].main_max', {kind: 'meter', unit: 'kgf/cm²', zero: false, lo: 0, hi: 8, per: 'loom', figs: ['main', 'floor_p'], steady: true, band: false}),
   isF('loom.warp', 'loom', 'Warp stops', 'loomdays[].warp', {kind: 'count', unit: 'stops', lo: 0, per: 'loom', figs: ['warp', 'warp_rate'], band: false}),
   isF('loom.warp_min', 'loom', 'Warp stop minutes', 'loomdays[].warp_min', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', figs: ['warp', 'warp_rate'], band: false, occ: true}),
+  isF('loom.weft_min', 'loom', 'Weft stop minutes', 'loomdays[].weft_min', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', band: false, occ: true}),   // Round U-V
   isF('loom.beam', 'loom', 'Beam number', 'loomdays[].beam', {kind: 'name', per: 'loom', band: false, steady: true, occ: true}),
   isF('loom.styles', 'loom', 'Style text', 'loomdays[].styles', {kind: 'name', per: 'loom', figs: IS_LOOMF, band: false, steady: true}),
   isF('loom.off', 'loom', 'Powered down minutes', 'util[].off', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', figs: ['off_h', 'lost_h'], band: false, occ: true}),
@@ -149,7 +150,7 @@ const ISSUE_FIELDS = [
 // What the pipeline's outputs carry that is not a plant entry (worked out by the pipeline from the entries above, or a
 // label): the coverage test accepts these keys without a field of their own.
 const ISSUE_NOT_ENTRIES = {
-  loomdays: ['date', 'loom', 'hg', 'hg0', 'width', 'type', 'erpm', 'apk', 'fpicks', 'panna', 'air', 'warp_rate', 'eligible'],
+  loomdays: ['date', 'loom', 'hg', 'hg0', 'width', 'type', 'erpm', 'apk', 'fpicks', 'panna', 'air', 'warp_rate', 'eligible', 'weft'],   // weft: the loom-day's sum of store.shifts[].weft (Round U-V)
   day: ['date', 'total', 'prog_total', 'cut', 'cpp', 'cpp_ex', 'fcpp', 'cpp_month', 'fcpp_month', 'ppl', 'eff', 'pfix', 'lines', 'fixed_share', 'fixed_amt', 'cpp_smooth', 'bridge', 'bridge_mtd', 'hg', 'prod', 'power', 'labour', 'bgrade', 'stock', 'mtd', 'health'],
   line: ['n', 'pp', 't', 'g', 'avg', 'mt', 'prog', 'spike', 'new'],
   prod: ['root'],
