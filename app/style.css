@@ -787,6 +787,8 @@ dialog.wks::backdrop{background:rgba(0,0,0,.38)}
 .brlinks{display:flex;flex-wrap:wrap;gap:4px 14px}
 .bralso{margin:6px 0 0;padding-left:18px;line-height:1.5}
 .bralso li{margin:2px 0}
+/* N chain N3: the Fabric comparison view's lines */
+.fclist li{margin:0 0 9px}.fcwhat{overflow-wrap:anywhere}.fcnext{font-size:13px;margin-top:1px}.fcpart>summary .note{white-space:nowrap}
 .brbig{white-space:nowrap}
 .brdoubt{margin:4px 0 0}
 .brtile .val{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:3px}

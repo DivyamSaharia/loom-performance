@@ -13,8 +13,8 @@ const BR_OPEN_DEF = !location.hash || location.hash === '#';   // a fresh open w
 let BR_OPEN_USED = false;
 let BR_EARLIER = '';   // a day whose earlier version is shown (this session only)
 async function briefLoad() {
-  if (!fxIsOwner()) { BRIEFS = {rows: null, err: '', at: 0}; ISSUES = DI_NONE(); return; }
-  await Promise.all([briefRead(), issuesLoad()]);   // Round D3 push 2: the data issues with the briefs
+  if (!fxIsOwner()) { BRIEFS = {rows: null, err: '', at: 0}; ISSUES = DI_NONE(); FCMP = FC_NONE(); return; }
+  await Promise.all([briefRead(), issuesLoad(), fcmpLoad()]);   // Round D3 push 2: the data issues with the briefs; N3: the fabric comparison
 }
 async function briefRead() {
   try {
@@ -255,8 +255,9 @@ function pageBrief() {
   if (!fxIsOwner()) { s.append(el('p', {class: 'note', text: 'This screen is for the owner only. Next: open Actions.'})); return s; }
   const day = D.latest;
   s.append(el('div', {}, el('h2', {text: `Daily Brief for ${dfmt(day)}`})));
-  s.append(brSwitch(day));   // Round D3 push 2: Brief · Data issues
+  s.append(brSwitch(day));   // Round D3 push 2: Brief · Data issues; N chain N3: · Fabric comparison
   if (BRVIEW === 'issues') { s.append(pageIssues(day)); return s; }
+  if (BRVIEW === 'cmp') { s.append(pageFabricCompare()); return s; }
   if (BRIEFS.err) { s.append(el('p', {class: 'err', text: `Could not read the briefs: ${BRIEFS.err}. Next: press Refresh (the round-arrow icon).`})); return s; }
   if (!BRIEFS.rows) { s.append(el('div', {class: 'loading', text: 'Loading the brief…'})); return s; }
   const vs = briefRows(day), r = BR_EARLIER === day && vs[1] ? vs[1] : vs[0];
@@ -348,7 +349,8 @@ function brSwitch(day) {
   const n = ISSUES.rows ? diViewOf(day).count : null;
   const b = (v, ...kids) => el('button', {type: 'button', 'aria-pressed': BRVIEW === v ? 'true' : 'false', onclick: () => { if (BRVIEW !== v) brView(v); }}, ...kids);
   return el('div', {class: 'toolbar brswbar'}, el('div', {class: 'seg brsw', role: 'group', 'aria-label': 'Daily Brief view'}, b('brief', 'Brief'),
-    b('issues', 'Data issues', n ? el('span', {class: 'dicount', 'aria-label': `${n} open issue${n === 1 ? '' : 's'} touch this day`, text: String(n)}) : null)));
+    b('issues', 'Data issues', n ? el('span', {class: 'dicount', 'aria-label': `${n} open issue${n === 1 ? '' : 's'} touch this day`, text: String(n)}) : null),
+    b('cmp', 'Fabric comparison')));
 }
 // IST time, as the brief's written line
 const diWhen = (iso) => { const t = iso ? new Date(iso) : null; return t && !isNaN(t) ? t.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'}) + ' IST, ' + t.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) : '—'; };
@@ -674,8 +676,73 @@ function diSheet(P, err, info) {
   if (!DISHEET.open) DISHEET.showModal();
 }
 // The search (nav.js): the view's sections are places on the Daily Brief tab; picking one switches to Data issues first
-const DI_SEARCH = () => typeof fxIsOwner === 'function' && fxIsOwner() ? IS_SECTIONS.filter(([id]) => id !== 'V8').map(([, name]) => name) : [];
+const DI_SEARCH = () => typeof fxIsOwner === 'function' && fxIsOwner() ? IS_SECTIONS.filter(([id]) => id !== 'V8').map(([, name]) => name).concat(FC_PARTS.map((p) => p[1])) : [];
 function diSearchView(name) {
-  const want = IS_SECTIONS.some(([, n]) => n === name) ? 'issues' : 'brief';   // Also noted and Not covered are on the brief
+  // Also noted and Not covered are on the brief; N3: the comparison's two parts open the Fabric comparison view
+  const want = IS_SECTIONS.some(([, n]) => n === name) ? 'issues' : FC_PARTS.some((p) => p[1] === name) ? 'cmp' : 'brief';
   if (BRVIEW !== want) { BRVIEW = want; if (TAB === 'brief') render(); }
+}
+
+// ================================================================ N chain N3: the Fabric comparison view (Divyam, 5 Dec 2026; plan
+// 2026-12-05_n-chain-plan.md section 7). Owner only, as the tab (0008: fm_settings is the owner's to read). Where the fabric
+// database app and this app disagree, as at Monday: part A against this app's copy of the masters, part B against the plant
+// data. The sync builds it at the first fabric read of each week (pipeline/fabric_masters.py weekly_compare) and keeps it in
+// fm_settings 'weekly_compare' as {current, previous}; every line, count and value here is the stored one (no arithmetic).
+const FC_NONE = () => ({snap: null, paused: false, imported: null, err: '', at: 0});
+let FCMP = FC_NONE();
+const FC_PARTS = [['a', 'Fabric app against the masters', ['A1', 'A2', 'A3']], ['b', 'Fabric app and masters against the plant data', ['B1', 'B2', 'B3', 'B4', 'B5']]];
+const FC_SECS = {A1: 'In the fabric app, not in the masters (or cannot be read)', A2: 'In the masters, gone from the fabric app', A3: 'Fields that differ',
+  B1: 'Ran in the last 7 days with no fabric link', B2: 'Picks per inch against the costing file\'s PICK', B3: 'Warp or weft shortage blank or outside 0–15%',
+  B4: 'Linked to a retired or gone fabric', B5: 'Linked fabric carries none of the group\'s style-name codes'};
+const FC_GO = {links: ['Head-group links', '#links'], approvals: ['Approvals', '#approvals'], masters: ['Fabric masters', '#masters'], fabric: ['Fabric health', '#fabric']};
+async function fcmpLoad() {
+  if (!fxIsOwner()) { FCMP = FC_NONE(); return; }
+  try {
+    const [set, imp] = await Promise.all([sbRows('fm_settings', (q) => q.select('key, value, set_at').in('key', ['weekly_compare', 'sync_paused'])),
+      sbRows('fm_imports', (q) => q.select('id').limit(1))]);
+    const v = (k) => (set.find((r) => r.key === k) || {}).value;
+    const w = v('weekly_compare');
+    FCMP = {snap: w && typeof w === 'object' && w.current ? w.current : null, paused: v('sync_paused') === true, imported: imp.length > 0, err: '', at: Date.now()};
+  } catch (e) { FCMP = {snap: null, paused: false, imported: null, err: sbErr(e), at: Date.now()}; }
+}
+// a stored day (YYYY-MM-DD) or time (ISO) in words, IST
+const fcDay = (d, year) => d ? new Date(String(d).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', Object.assign({weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'}, year ? {year: 'numeric'} : {})).replace(',', '') : '—';
+const fcAt = (iso) => { const t = iso ? new Date(iso) : null; return t && !isNaN(t) ? t.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) + ' ' + t.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'}) + ' IST' : '—'; };
+function fcNext(x) {
+  const g = FC_GO[x.go];
+  return el('div', {class: 'fcnext'}, `Next: ${x.next}`, g ? ' · ' : null, g ? el('a', {href: g[1], text: `${g[0]} ›`}) : el('span', {class: 'note', text: ' (in the fabric app)'}));
+}
+function fcLine(x) {
+  return el('li', {class: 'fcline'}, el('span', {class: 'fcwhat', text: x.what}), ' ', x.new ? el('span', {class: 'pill info', text: 'new this week'}) : null,
+    el('div', {class: 'note', text: [`since the week of ${dfmt(x.since)}`, x.first ? `first seen ${dfmt(x.first)}` : null, x.state || null].filter(Boolean).join(' · ')}), fcNext(x));
+}
+function fcPart(P, [k, name, secs]) {
+  const lines = P[k] || [], n = P.n || {}, cl = P.cleared;
+  const body = [], notes = k === 'b' ? P.notes || [] : [];
+  // a check that could not look is said first, so an empty part never reads as clear when part of it did not run
+  for (const t of notes) body.push(el('p', {class: 'note brwait', text: t}));
+  if (!lines.length) body.push(el('p', {class: 'note', text: notes.length ? 'No line from the checks that could run; the note above names what could not be checked, so this part is not clear. Next: see the note above.' : 'Nothing differs this week. Next: nothing to do.'}));
+  for (const sc of secs) {
+    const xs = lines.filter((x) => x.sec === sc);
+    if (!xs.length) continue;
+    body.push(el('h4', {class: 'dih', text: `${sc} · ${FC_SECS[sc]} (${n[sc]})`}), el('ul', {class: 'bralso fclist'}, ...xs.map(fcLine)));
+  }
+  if (k === 'b') {
+    body.push(el('p', {class: 'note', text: 'Not checked: a fabric\'s reed space against the loom width it is linked on (the rule is Divyam\'s to decide).'}));
+  }
+  body.push(el('p', {class: 'note', text: cl ? `Cleared since last week: ${cl[k]}` : 'Cleared since last week: — (the first comparison; next week shows what cleared)'}));
+  return el('details', {class: 'card collapsible fcpart', open: true}, el('summary', {}, el('h3', {text: name}), el('span', {class: 'note', text: `${n[k]} line${n[k] === 1 ? '' : 's'}${notes.length ? ' · not all checked' : ''}`})), ...body);
+}
+function pageFabricCompare() {
+  const out = el('div', {class: 'fcview'});
+  if (FCMP.err) { out.append(el('p', {class: 'err', text: `Could not read the fabric comparison: ${FCMP.err}. Next: press Refresh (the round-arrow icon).`})); return out; }
+  if (!FCMP.at) { out.append(el('div', {class: 'loading', text: 'Loading the fabric comparison…'})); return out; }
+  const P = FCMP.snap;
+  out.append(el('p', {class: 'lead brmeta', text: P ? `Week of ${fcDay(P.week_of, true)} · built ${fcAt(P.built_at)} · next revision ${fcDay(P.next_rev)}` : 'Where the fabric app and this app disagree, revised every Monday.'}));
+  if (FCMP.imported === false) { out.append(el('p', {class: 'note brwait'}, 'The first import into the fabric masters is not accepted yet, so there is nothing to compare. Next: review and accept it on ', el('a', {href: '#masters', text: 'Fabric masters ›'}))); return out; }
+  if (FCMP.paused) out.append(el('p', {class: 'note brwait'}, `The fabric sync is paused, so this comparison is not revised${P ? ' (the one below is the last built)' : ''}. Next: resume the sync on `, el('a', {href: '#fabric', text: 'Fabric health ›'})));
+  if (!P) { if (!FCMP.paused) out.append(el('p', {class: 'note brwait', text: 'No comparison yet: the first one lands with the next fabric read (after the first Daily run from 09:00 IST, and the first from 15:00 IST). Next: check back after it.'})); return out; }
+  out.append(el('p', {class: 'note', text: 'Part A: the fabric app against this app\'s copy of the masters. Part B: the fabric app and the masters against the plant data. Each line says what differs, since which week, and its next step; "new this week" marks a line that was not there last week.'}));
+  for (const part of FC_PARTS) out.append(fcPart(P, part));
+  return out;
 }
