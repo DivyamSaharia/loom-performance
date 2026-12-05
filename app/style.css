@@ -574,6 +574,8 @@ tr.tot td{border-top:1px solid var(--line)}
 @media (min-width:720px){.kpis.sc.sc4{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .rlbox{margin-top:10px}
 .rlbox .toolbar{flex-wrap:wrap}
+.rlbox .rltick{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:var(--ink);min-height:32px;cursor:pointer}
+.rlbox .rltick input{margin:0;width:16px;height:16px}
 .rlmsg{flex:1 1 220px;min-width:0}
 /* This week vs last week on a period bar (Round D, 17 Nov 2026): its own line under the period buttons, wrapping on a phone. */
 .wkcmp{flex:1 1 100%;font-size:12.5px;color:var(--muted);line-height:1.45;font-variant-numeric:tabular-nums}

@@ -449,7 +449,7 @@ function pageFabric() {
 // groups and targets saved in the app apply at once. While a run is open the button is greyed out and the app asks every 30 s
 // how it is going (reload_status); when it ends, the app fetches the new figures and a bar says so, once, to the person who
 // pressed it (reload_seen), on this device or the next one they open. The run also sends a phone notice.
-let RL = null, RL_T = null, RL_ERR = '';
+let RL = null, RL_T = null, RL_ERR = '', RL_REWRITE = false;   // Round B1: the tick "Also rewrite the brief", off by default, never saved
 const RL_SHOWN = new Set();
 const rlOpen = (r) => !!r && (r.status === 'asked' || r.status === 'running');
 const rlDay = (d) => d.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'});
@@ -471,13 +471,17 @@ function rlState() {
 function rlPaint() {
   const st = rlState();
   for (const b of document.querySelectorAll('.rlbtn')) { b.disabled = st.busy || !canEdit(); b.textContent = rlOpen(RL) ? 'Reloading…' : 'Reload data'; }
-  for (const m of document.querySelectorAll('.rlmsg')) { m.className = 'rlmsg ' + (RL_ERR ? 'err' : 'meta'); m.textContent = RL_ERR || st.text; }
+  for (const t of document.querySelectorAll('.rltick input')) { t.disabled = st.busy || !canEdit(); t.checked = RL_REWRITE; }
+  const rw = rlOpen(RL) ? (RL.rewrite_brief ? ' The Daily Brief is rewritten after it if the data changed.' : '') : '';
+  for (const m of document.querySelectorAll('.rlmsg')) { m.className = 'rlmsg ' + (RL_ERR ? 'err' : 'meta'); m.textContent = RL_ERR || (st.text + rw); }
 }
 function reloadBox() {
   if (!canEdit()) return null;
   const btn = el('button', {class: 'primary rlbtn', type: 'button', text: 'Reload data', onclick: rlPress});
-  const box = el('div', {class: 'rlbox'}, el('div', {class: 'toolbar'}, btn, el('span', {class: 'rlmsg meta'})),
-    el('p', {class: 'note', text: 'Reload data starts the daily run now (it otherwise runs every hour, 10:40 to 16:40 IST), so head groups you have saved apply at once. Only saved answers apply: press Save or Save all first.'}));
+  // Round B1 (Divyam, 5 Dec 2026): ask for the latest day's Daily Brief to be written again from the reloaded data (0022)
+  const tick = el('label', {class: 'rltick'}, el('input', {type: 'checkbox', onchange: (e) => { RL_REWRITE = e.target.checked; rlPaint(); }}), ' Also rewrite the brief');
+  const box = el('div', {class: 'rlbox'}, el('div', {class: 'toolbar'}, btn, tick, el('span', {class: 'rlmsg meta'})),
+    el('p', {class: 'note', text: 'Reload data starts the daily run now (it otherwise runs every hour, 10:40 to 16:40 IST), so head groups you have saved apply at once. Only saved answers apply: press Save or Save all first. Also rewrite the brief: the latest day\'s Daily Brief is written again at the next hourly brief check (:50), only if the reloaded data changed it.'}));
   setTimeout(rlPaint, 0);
   return box;
 }
@@ -485,8 +489,10 @@ async function rlPress() {
   RL_ERR = '';
   for (const b of document.querySelectorAll('.rlbtn')) b.disabled = true;
   try {
-    const c = await sbClient(); const {data, error} = await c.rpc('reload_request'); if (error) throw error;
+    const c = await sbClient(); const {data, error} = await (RL_REWRITE ? c.rpc('reload_request', {p_rewrite: true}) : c.rpc('reload_request')); if (error) throw error;
     RL = data && data.id ? data : RL;
+    if (RL_REWRITE && RL && RL.reused && !RL.rewrite_brief) RL_ERR = 'A reload is already running without "Also rewrite the brief", so the brief is not rewritten. Next: press Reload data again with the tick once this one has finished.';
+    RL_REWRITE = false;
   } catch (e) { RL_ERR = saveFail(e, 'start the reload', 'Reload data'); }
   rlPaint(); rlWatch();
 }
