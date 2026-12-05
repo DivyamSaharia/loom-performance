@@ -1405,10 +1405,99 @@ function erLine(f, xs, sp, fl) {
   const c0 = f.a + (f.useC && ok(f.c) && ok(sp) ? f.c * sp : 0) + (f.press && ok(f.p) && ok(fl) ? f.p * fl : 0);
   return [[lo, c0 + f.b * lo], [hi, c0 + f.b * hi]];
 }
-// #14 the utilisation heat strip: hours lost in a loom's day (stopped + powered down, of 24) in four steps, under 2 h, 2–4 h,
-// 4–8 h, 8 h or more (level 0–3); a day with no record has no level (null).
-const LOST_BANDS = [2, 4, 8], LOST_TXT = ['under 2 h', '2–4 h', '4–8 h', '8 h or more'], LOST_LV = [0.12, 0.32, 0.56, 0.85];
-function lostBand(h) { if (!ok(h)) return null; let i = 0; while (i < LOST_BANDS.length && h >= LOST_BANDS[i]) i++; return i; }
+// ---- Round U-V (Divyam 5 Dec 2026; design 2026-12-05_utilisation-views-design.md section 2): the Run, stopped and powered
+// down calendar's six views (it was hours lost alone, Round C3 #14 `lostBand`). Each view: what a loom-day's cell holds, its
+// hue (a CSS variable) and its colour steps, set from 2,304 loom-days (2 Nov–4 Dec), one set for both widths, the lightest
+// the typical day. A step's lower edge belongs to it. Powered down: 0 h is blank (step −1), then four steps.
+const UTIL_VIEWS = [
+  {v: 'lost', label: 'Hours lost', what: 'hours lost, stopped + powered down', hue: '--u-lost', cuts: [3, 6, 12]},
+  {v: 'off', label: 'Powered down', what: 'hours powered down, 24 h − run − stopped', hue: '--u-off', cuts: [1, 4, 12], blank0: true},
+  {v: 'stop', label: 'Stopped', what: 'hours stopped while powered on', hue: '--u-stop', cuts: [2.5, 4, 7]},
+  {v: 'warp', label: 'Stopped (Warp)', what: 'hours stopped on warp breaks', hue: '--u-warp', cuts: [0.5, 1.5, 3], split: true},
+  {v: 'weft', label: 'Stopped (Weft)', what: 'hours stopped on weft breaks', hue: '--u-weft', cuts: [1.25, 1.75, 2.5], split: true},   // set 5 Dec from 2,231 back-filled loom-days: 55 / 22 / 14 / 9%
+  {v: 'other', label: 'Stopped (Other)', what: 'hours stopped on anything else, stopped − warp − weft', hue: '--u-other', cuts: [0.25, 0.5, 1.5], split: true}];   // 51 / 26 / 13 / 9%
+const UTIL_LV = [0.12, 0.32, 0.56, 0.85];
+const utilView = (v) => UTIL_VIEWS.find((x) => x.v === v) || UTIL_VIEWS[0];
+const utilHTxt = (x) => String(+x.toFixed(2));
+// the steps' words, lightest first; Powered down starts with '0 h' (blank)
+function utilBandTxt(v) {
+  const V = utilView(v), [a, b, c] = V.cuts.map(utilHTxt);
+  return [...(V.blank0 ? ['0 h'] : []), `under ${a} h`, `${a}–${b} h`, `${b}–${c} h`, `${c} h or more`];
+}
+// the step of h hours in view v: 0–3, −1 for Powered down's 0 h, null for no figure
+function utilBand(v, h) {
+  if (!ok(h)) return null; const V = utilView(v);
+  if (V.blank0 && h <= 0) return -1;
+  let i = 0; while (i < V.cuts.length && h >= V.cuts[i]) i++; return i;
+}
+// One loom-day's cell in view v. u: its run/stopped/powered down minutes {run, stop, off}; m: its warp and weft stop minutes
+// {warp, weft} (null = not in the loom file: a gap, never 0). → {h} hours, or {gap: 'none'} (no minutes for a split view) or
+// {gap: 'data'} (warp + weft minutes past the stopped minutes by more than 1 minute: never a negative cell).
+function utilCell(v, u, m) {
+  if (!u) return {gap: 'none'};
+  const st = u.stop || 0, wp = m && ok(m.warp) ? m.warp : null, wf = m && ok(m.weft) ? m.weft : null;
+  if (v === 'lost') return {h: (st + (u.off || 0)) / 60};
+  if (v === 'off') return {h: (u.off || 0) / 60};
+  if (v === 'stop') return {h: st / 60};
+  const own = v === 'warp' ? wp : v === 'weft' ? wf : null;
+  if (v === 'other' ? wp == null || wf == null : own == null) return {gap: 'none'};
+  if ((wp || 0) + (wf || 0) > st + 1) return {gap: 'data'};
+  return {h: v === 'other' ? Math.max(0, st - wp - wf) / 60 : own / 60};
+}
+// A loom-day's warp and weft stop minutes from its loom-day records (a changeover day has two): each the sum, null when the
+// day has no record or any record has none.
+function utilMins(recs) {
+  if (!recs || !recs.length) return {warp: null, weft: null};
+  const add = (k) => recs.every((x) => ok(x[k])) ? recs.reduce((a, x) => a + x[k], 0) : null;
+  return {warp: add('warp_min'), weft: add('weft_min')};
+}
+// The calendar's rows, most hours first (the view's total over the days shown, gaps left out), then by loom number; a loom
+// with no figure on any day last. rows: [{loom, cells: [{h} | {gap}]}] → the same rows with tot, sorted.
+function utilRank(rows) {
+  return rows.map((r) => { const v = r.cells.filter((c) => c && ok(c.h)); return {...r, tot: v.length ? v.reduce((a, c) => a + c.h, 0) : null}; })
+    .sort((a, b) => (a.tot == null) - (b.tot == null) || (b.tot || 0) - (a.tot || 0) || a.loom - b.loom);
+}
+// Round U-V section 3: Powered down over a period, one row a loom: each day's hours powered down (null = no record), the
+// period's total, the days at or past the long power-down (longMin minutes). A loom is listed when it had any such day; most
+// hours first, then by loom number. util: the period's util records of the looms in view.
+function offRows(util, dates, longMin) {
+  const by = new Map();
+  for (const u of util || []) { if (!dates.includes(u.date)) continue; if (!by.has(u.loom)) by.set(u.loom, {loom: u.loom, width: u.width, type: u.type, by: {}}); by.get(u.loom).by[u.date] = u; }
+  const out = [];
+  for (const r of by.values()) {
+    const cells = dates.map((d) => r.by[d] ? (r.by[d].off || 0) / 60 : null);
+    const long = dates.filter((d) => r.by[d] && (r.by[d].off || 0) >= longMin).length;
+    if (!long) continue;
+    const runM = dates.reduce((a, d) => a + (r.by[d] ? r.by[d].run || 0 : 0), 0), stopM = dates.reduce((a, d) => a + (r.by[d] ? r.by[d].stop || 0 : 0), 0);
+    out.push({loom: r.loom, width: r.width, type: r.type, cells, long, tot: cells.reduce((a, h) => a + (h || 0), 0), run: runM / 60, stop: stopM / 60});
+  }
+  return out.sort((a, b) => b.tot - a.tot || a.loom - b.loom);
+}
+// Round U-V section 4: Consistently low efficiency's stop split and handling times, over a loom's window days (the days of
+// its average). days: [{date, stop, warp, weft, wb, fb}] (stopped, warp and weft stop minutes, warp and weft breaks; a
+// minute or break field null = not in the loom file). Split: of the stopped minutes, on the days with both warp and weft
+// minutes whose sum is not past the stopped minutes by more than 1 minute; the other days are named (out, why). Handling
+// time = Σ minutes ÷ Σ breaks over the days with both; no break: null (a gap, never 0). top: the one or two days carrying
+// more than half the minutes, when three or more days have some.
+function lowEffSplit(days) {
+  const D0 = days || [], inn = [], out = [];
+  for (const d of D0) {
+    if (!ok(d.warp) || !ok(d.weft)) out.push({date: d.date, why: 'none'});
+    else if (d.warp + d.weft > (d.stop || 0) + 1) out.push({date: d.date, why: 'data'});
+    else inn.push(d);
+  }
+  const W = inn.reduce((a, d) => a + d.warp, 0), F = inn.reduce((a, d) => a + d.weft, 0), O = inn.reduce((a, d) => a + Math.max(0, (d.stop || 0) - d.warp - d.weft), 0), T = W + F + O;
+  const hand = (mk, bk) => {
+    const H = D0.filter((d) => ok(d[mk]) && ok(d[bk])), min = H.reduce((a, d) => a + d[mk], 0), br = H.reduce((a, d) => a + d[bk], 0);
+    if (!H.length || !(br > 0)) return {v: null, min, br, top: null};
+    const s = H.filter((d) => d[mk] > 0).sort((a, b) => b[mk] - a[mk] || a.date.localeCompare(b.date));
+    let top = null;
+    if (s.length >= 3 && min > 0) { if (s[0][mk] / min > 0.5) top = {dates: [s[0].date], share: s[0][mk] / min}; else if ((s[0][mk] + s[1][mk]) / min > 0.5) top = {dates: [s[0].date, s[1].date], share: (s[0][mk] + s[1][mk]) / min}; }
+    return {v: min / br, min, br, top};
+  };
+  return {warp: T > 0 ? W / T : null, weft: T > 0 ? F / T : null, other: T > 0 ? O / T : null, n: inn.length, m: D0.length, out,
+    wh: hand('warp', 'wb'), fh: hand('weft', 'fb')};
+}
 // #13 warp breaks by quality: each quality's share of the period's breaks (its breaks ÷ the total), a gap with no total.
 function shareOf(rows, get) {
   const t = (rows || []).reduce((a, r) => a + (ok(get(r)) ? get(r) : 0), 0);

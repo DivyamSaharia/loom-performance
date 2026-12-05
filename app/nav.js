@@ -103,12 +103,13 @@ function render() {
   { // only the filters that change what the tab shows: Costing, Access and Data health don't follow the loom width or the day
     const noF = TAB === 'costing' || (ADMIN_TABS.includes(TAB) && TAB !== 'realisation');   // Realisation follows the width and the day (12 Nov 2026)
     const fl = $('.filters'); if (fl) fl.hidden = noF;
-    const wb = $('#wbar'); if (wb) wb.hidden = noF || TAB === 'pressure' || TAB === 'data' || TAB === 'brief';   // Round A2: the sticky width row (one compressor: none on Pressure); Round D1: none on the brief
+    const wb = $('#wbar'); if (wb) { const off = noF || TAB === 'pressure' || TAB === 'data' || TAB === 'brief'; wb.hidden = off; if (off) wb.dataset.wOff = '1'; else delete wb.dataset.wOff; }   // Round A2: the sticky width row (one compressor: none on Pressure); Round D1: none on the brief; Round U-V: dateRowPlace may show it for the date row alone
     const gs = $('#gsearch'); if (gs) gs.hidden = TAB === 'brief';   // Round D1: the brief has no table to filter
     const dy = $('#day'); if (dy) dy.hidden = TAB === 'data';
     // Round B1: the switch beside the date chip; Round D1: none on the brief (it is on Actual)
     const bs = $('#basis'); if (bs) { const g = typeof basisSeg === 'function' && TAB !== 'data' && TAB !== 'brief' ? basisSeg() : null; if (g) bs.replaceChildren(g); else bs.replaceChildren(); bs.hidden = !g; }
-    const as = $('#asof'); if (as) as.hidden = ADMIN_TABS.includes(TAB) && TAB !== 'realisation'; }
+    const as = $('#asof'); if (as) as.hidden = ADMIN_TABS.includes(TAB) && TAB !== 'realisation';
+    dateRowPlace(); }
   for (const w of main.querySelectorAll(':scope>.pg-wait')) w.remove();   // an earlier redraw still waiting: this one replaces it
   const pg = PAGES[TAB]();
   // K1 (d): a redraw of an async tab already shown keeps the old content on screen until the new content is drawn
@@ -189,10 +190,24 @@ function pageWhenDrawn(pg, fn) {
 // how tall each is (0 when the tab has none).
 function setStickTop() {
   const j = $('#main .jump'), w = $('#wbar'), r = document.documentElement.style;
-  r.setProperty('--w-top', (w && !w.hidden ? w.offsetHeight : 0) + 'px');
+  const cd = dateRowLap() ? $('#main .page>.cdayrow') : null;   // Round U-V: Costing's Day row sticks alone on a laptop
+  r.setProperty('--w-top', ((w && !w.hidden ? w.offsetHeight : 0) + (cd ? cd.offsetHeight : 0)) + 'px');
   r.setProperty('--stick-top', (j && !j.hidden ? j.offsetHeight : 0) + 'px');
 }
-window.addEventListener('resize', () => setStickTop());
+window.addEventListener('resize', () => { dateRowPlace(); setStickTop(); });
+// Round U-V (Divyam 5 Dec 2026, design section 1): on a laptop the date chip and the Plant file · Actual switch (.frow) join
+// the sticky top row (#wbar) with the loom-width switch, on every tab that shows the date chip; a tab with no width row
+// (Pressure, the Daily Brief) keeps the date row alone there. On a phone the row stays where it was, under the search box.
+const dateRowLap = () => window.matchMedia('(min-width: 641px)').matches;
+function dateRowPlace() {
+  const fr = $('.frow'), fl = $('.filters'), wb = $('#wbar'); if (!fr || !fl || !wb) return;
+  const seg = wb.querySelector('.segmented'), dy = $('#day');
+  const widthRow = !wb.dataset.wOff, dateOn = !fl.hidden && dy && !dy.hidden;
+  if (dateRowLap() && dateOn) { if (fr.parentElement !== wb) wb.prepend(fr); }
+  else if (fr.parentElement !== fl) fl.append(fr);
+  if (seg) seg.hidden = !widthRow;
+  wb.hidden = !widthRow && fr.parentElement !== wb;
+}
 // No half-empty rows anywhere in the app: in a grid of cards or charts, the last item of a short final row stretches across
 // the space left (a lone card in a two-column grid takes the full width). Runs after every redraw and on resize.
 const GAPGRIDS = '.grid,.split,.trgrid,.sdgrid,.kpis';   // .kpis too (R2, 11 Nov 2026): a lone fifth tile stretches across its row

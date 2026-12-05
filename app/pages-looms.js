@@ -698,7 +698,9 @@ function qPhoneBars(cols, rows, groups, P) {
 let LPG = {};
 try { const g = JSON.parse(localStorage.getItem('w2-loom-periods') || '{}'); if (g && typeof g === 'object') LPG = g; } catch (e) {}
 const LPER_OK = ['7', '14', '30', 'mtd', 'range'];
-const lPer = (g) => LPER_OK.includes(LPG[g]) ? LPG[g] : '14';
+// Round U-V: a card may start on the date chip's day alone ('1', its bar's first button "Day"): LPER_DAY names those cards
+const LPER_DAY = {offper: true};
+const lPer = (g) => LPER_OK.includes(LPG[g]) || (LPER_DAY[g] && LPG[g] === '1') ? LPG[g] : LPER_DAY[g] ? '1' : '14';
 function lDays(g, all) {
   const per = lPer(g), up = (all || []).filter((d) => d <= D.latest);
   if (per === 'mtd') return up.filter((d) => d.slice(0, 7) === D.latest.slice(0, 7));
@@ -709,8 +711,8 @@ function lPerBar(g, all) {
   const cur = lPer(g), P = lDays(g, all);
   const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (e) => { LPG[g] = v; try { localStorage.setItem('w2-loom-periods', JSON.stringify(LPG)); } catch (x) {} redrawCard(e.currentTarget); }},   // K chain R3: the card alone
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
-  return el('div', {class: 'toolbar perbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
-    cur === 'range' ? rngCtl(all, render) : null, P.length ? el('span', {class: 'note', text: `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} day${P.length === 1 ? '' : 's'}`}) : null);
+  return el('div', {class: 'toolbar perbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, LPER_DAY[g] ? b('1', `The day (${dfmt(D.latest)})`, 'Day') : null, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
+    cur === 'range' ? rngCtl(all, render) : null, P.length ? el('span', {class: 'note', text: P.length === 1 ? `${dfmt(P[0])} · 1 day` : `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} days`}) : null);
 }
 // K4 (K chain R1, audit B2): the words for a day with no main pressure reading (pressRead in calc.js turns a 0 into a gap)
 const pNoRead = (d) => `No main pressure reading on ${dfmt(d)}: every loom's main pressure is 0 or blank in the day's loom files, so there is no floor pressure for the day. Next: ${typeof isPlant === 'function' && isPlant() ? 'tell the owner the loom files have no pressure for the day' : 'check the day\'s loom files on Data health (Files per day)'}, or pick another day with the date chip.`;
@@ -1386,11 +1388,25 @@ function pageErpm() {
 }
 
 // ---------------------------------------------------------------- Utilisation
+// Round U-V (design section 4): a listed loom's stop split (warp, weft, other, % of its stopped minutes) and its warp and weft
+// handling times (minutes a break) over its window days; a gap is "–", never 0; the tooltip names the days left out.
+function lowEffSplitCells(r) {
+  const S0 = r.sp, pc = (v) => ok(v) ? f0(100 * v) : '–';
+  const outW = S0.out.length ? ' Left out: ' + S0.out.map((o) => `${dfmt(o.date)} (${o.why === 'data' ? 'warp + weft past the stopped minutes' : 'no warp or weft minutes in the loom file'})`).join(', ') + '.' : '';
+  const tip = `${S0.n} of ${S0.m} days with warp and weft minutes.${outW}`;
+  const pcell = (v) => sortAs(el('span', {title: ok(v) ? tip : `No day in the window has warp and weft minutes.${outW}`, text: pc(v)}), ok(v) ? 100 * v : null);
+  const hcell = (H, w) => {
+    if (!ok(H.v)) return sortAs(el('span', {title: H.br === 0 && H.min > 0 ? `${f0(H.min)} ${w} stop minutes but no ${w} breaks counted: no time a break` : `No ${w} breaks with minutes in the window`, text: '–'}), null);
+    const top = H.top ? ` Most of it on ${H.top.dates.map(dfmt).join(' and ')} (${f0(100 * H.top.share)}% of the minutes).` : '';
+    return sortAs(el('span', {title: `${f0(H.min)} ${w} stop minutes ÷ ${f0(H.br)} ${w} breaks = ${f1(H.v)} min a break.${top}`, text: f1(H.v)}), H.v);
+  };
+  return [pcell(S0.warp), pcell(S0.weft), pcell(S0.other), hcell(S0.wh, 'warp'), hcell(S0.fh, 'weft')];
+}
 function pageUtil() {
   const s = el('section', {class: 'page', id: 'utilisation'});
   s.append(el('div', {}, el('h2', {text: `Powered-down and low-efficiency looms, ${wLabel()}`}),
     el('p', {class: 'lead', text: `Looms powered down for ${LIM('off_long_min') / 60} h or more on ${dfmt(D.latest)}, and looms that ran below ${f0(EFF_BAD())}% efficiency on at least ${LIM('low_eff_days')} of their last ${LIM('low_eff_window')} running days.`})));
-  s.append(utilCalendar());
+  s.append(cardFn(utilCalendar));   // Round U-V: its view switch redraws this card alone
   const U = (D.util || []).filter((u) => u.date === D.latest && inW(u.width));
   const hgOf = (loom) => (D.loom_hg || {})[loom] || '—';
   // Round L1: the head group filter. A loom-day's head groups = the qualities it ran that day, else its latest (as Actions' Powered down)
@@ -1402,8 +1418,41 @@ function pageUtil() {
   if (typeof wkPut === 'function') { const u = offLong[0], r = u && money && typeof fxIdleRs === 'function' ? fxIdleRs(u.loom, u.date, u.off) : null;   // Round J
     wkPut('H1', u ? {loom: u.loom, q: loomQTxt(u.loom, u.date), run: u.run, stop: u.stop, off: u.off} : null);
     wkPut('H2', r && r.rs != null ? {loom: u.loom, off: u.off, rpm: r.rpm, pf: r.pf, pp: r.pp} : null); }
-  s.append(card(`Powered down on ${dfmt(D.latest)} · ${offLong.length} loom${offLong.length === 1 ? '' : 's'}`, `${LIM('off_long_min') / 60} h or more out of 24 h. ${offShort} more loom${offShort === 1 ? ' was' : 's were'} off between 1 and ${LIM('off_long_min') / 60} h. A loom missing from a shift file counts as powered down for that shift.`,
-    el('div', {class: 'toolbar'}, hgfBar(U.flatMap((u) => dayHgs(u).map((h) => ({hg: h, width: u.width}))))),
+  // Round U-V (Divyam 5 Dec 2026, design section 3, Option B): its own period, the date chip's day to begin with. One day:
+  // the table as before. A period: the looms off for the long power-down or more on any of its days, as ranked grey bars of
+  // their hours off over the period, then a strip a loom × day of the hours powered down (the calendar's grey steps) with a
+  // Total column; most hours first. With the head group filter, a loom that ran it on any day; its other days greyed.
+  s.append(cardFn(() => {
+    const pAll = (D.complete_days || []).slice().sort(), P = lDays('offper', pAll), one = P.length <= 1 && (!P.length || P[0] === D.latest);
+    if (!one) {
+      const inP = new Set(P), UP = (D.util || []).filter((u) => inP.has(u.date) && inW(u.width));
+      const fLooms = uf ? new Set(UP.filter((u) => uIn(u)).map((u) => u.loom)) : null;
+      const R = offRows(UP.filter((u) => !fLooms || fLooms.has(u.loom)), P, LIM('off_long_min'));
+      const lo = (P.length ? dfmt(P[0]) : '') + ' – ' + (P.length ? dfmt(P[P.length - 1]) : '');
+      const st = el('table', {class: 'ucal fixsort', 'data-fcap': 'Powered down, h'});
+      st.append(el('thead', {}, el('tr', {}, el('th', {scope: 'col', text: 'Loom'}), P.map((d, i) => el('th', {scope: 'col', title: dfmt(d)}, d.slice(8, 10).replace(/^0/, ''), i === 0 || d.slice(8, 10) === '01' ? el('span', {class: 'unit', text: dfmt(d).split(' ')[1]}) : el('span', {class: 'unit', text: ' '}))), el('th', {scope: 'col'}, 'Total', el('span', {class: 'unit', text: 'h'})))));
+      const tb = el('tbody');
+      const byLD = new Map(UP.map((u) => [u.loom + '|' + u.date, u]));
+      for (const r of R) tb.append(el('tr', {'data-fv': String(r.tot)}, el('td', {}, loomLinkQ(r.loom, P[0], P[P.length - 1]), el('div', {class: 'note', text: `${r.width} cm · ${r.long} day${r.long === 1 ? '' : 's'} ≥ ${LIM('off_long_min') / 60} h`})),
+        r.cells.map((hh, i) => {
+          const d = P[i], u = byLD.get(r.loom + '|' + d);
+          if (hh == null) return el('td', {}, el('span', {class: 'ucell', title: loomTipQ(`Loom ${r.loom}, ${dfmt(d)}: no record`, r.loom, d)}));
+          const lv = utilBand('off', hh), oq = uf && !uIn(u) ? ' · on another quality' : '';
+          const tip = loomTipQ(`Loom ${r.loom}, ${dfmt(d)}: powered down ${f1(hh)} h · run ${f1(u.run / 60)} h · stopped ${f1(u.stop / 60)} h${oq}`, r.loom, d);
+          return el('td', {'data-sort': f2(hh)}, el('button', {type: 'button', class: 'ucell uh l' + lv + (oq ? ' hgfgrey' : ''), title: tip, 'aria-label': tip, onclick: () => openLoom(r.loom, d), style: `background:${uHue('off', lv)}`}, el('span', {text: lv < 0 ? '' : uHTxt(hh)})));
+        }), el('td', {class: 'num'}, el('b', {text: f1(r.tot)}))));
+      st.append(tb);
+      return card(`Powered down on ${lo} · ${R.length} loom${R.length === 1 ? '' : 's'}`, `Looms off ${LIM('off_long_min') / 60} h or more out of 24 h on at least one of these ${P.length} days · each cell the hours powered down that day · most hours first. A loom missing from a shift file counts as powered down for that shift.`,
+        el('div', {class: 'toolbar'}, hgfBar(UP.flatMap((u) => dayHgs(u).map((hg) => ({hg, width: u.width}))))), lPerBar('offper', pAll),
+        R.length ? hbars(R.map((r) => ({label: `Loom ${r.loom} · ${hgOf(r.loom)}`, loom: r.loom, v: r.tot, color: 'var(--muted-2)', text: f1(r.tot) + ' h', onClick: () => openLoom(r.loom, P[P.length - 1]),
+          title: `Loom ${r.loom} (${hgOf(r.loom)}, ${r.width} cm): powered down ${f1(r.tot)} h over ${P.length} days, ${r.long} of them ${LIM('off_long_min') / 60} h or more · run ${f1(r.run)} h · stopped ${f1(r.stop)} h`})),
+          {aria: 'Hours powered down by loom over the period', axis: `Hours powered down, of ${P.length * 24}`, fmt: f1, labelW: 150, nameLabel: 'Loom', sortLabel: 'Hours powered down', sortId: 'util-offp'}) : null,
+        R.length ? el('div', {class: 'tablebox'}, st) : uf ? hgfEmpty((n) => `No loom on ${n} was powered down for ${LIM('off_long_min') / 60} h or more on any of these days`, {period: true}) : el('div', {class: 'empty', text: `No loom was powered down for ${LIM('off_long_min') / 60} h or more on any of these days. Next: pick a longer period.`}),
+        R.length ? uLegend('off', {lead: 'Hours powered down', noGap: true}) : null,
+        R.length ? el('p', {class: 'note', text: 'Each cell prints the hours the loom was powered down that day (blank when it was never off); the Total column adds the days. Click a bar or a cell to open the loom. Pick "The day" (on a phone "Day") for one day with its run and stopped hours' + (money ? ' and the realisation forgone.' : '.')}) : null);
+    }
+    return card(`Powered down on ${dfmt(D.latest)} · ${offLong.length} loom${offLong.length === 1 ? '' : 's'}`, `${LIM('off_long_min') / 60} h or more out of 24 h. ${offShort} more loom${offShort === 1 ? ' was' : 's were'} off between 1 and ${LIM('off_long_min') / 60} h. A loom missing from a shift file counts as powered down for that shift.`,
+    el('div', {class: 'toolbar'}, hgfBar(U.flatMap((u) => dayHgs(u).map((h) => ({hg: h, width: u.width}))))), lPerBar('offper', pAll),
     // Round C3 (audit #38): above the table, the looms' hours powered down as ranked grey bars (the same looms, every role)
     offLong.length ? hbars(offLong.map((u) => ({label: `Loom ${u.loom} · ${hgOf(u.loom)}`, loom: u.loom, v: u.off / 60, color: 'var(--muted-2)', text: f1(u.off / 60) + ' h', onClick: () => openLoom(u.loom, u.date),
       title: `Loom ${u.loom} (${hgOf(u.loom)}, ${u.width} cm): powered down ${f1(u.off / 60)} h · run ${f1(u.run / 60)} h · stopped ${f1(u.stop / 60)} h`})),
@@ -1412,8 +1461,9 @@ function pageUtil() {
       offLong.map((u) => {
         const prev = (D.util || []).filter((v) => v.loom === u.loom && v.date < D.latest && v.off >= LIM('off_long_min')).length;
         return [el('span', {}, loomLink(u.loom, u.date), el('div', {class: 'note', text: `${u.width} cm ${u.type}`})), hgLink(hgOf(u.loom), u.width, u.date), f1(u.off / 60), f1(u.run / 60), f1(u.stop / 60), ...(money ? [fxIdleCell(u.loom, u.date, u.off)] : []), prev ? `${prev} earlier day${prev > 1 ? 's' : ''} ≥ ${LIM('off_long_min') / 60} h` : '—'];
-      }), money ? [2, 3, 4, 5] : [2, 3, 4]) : uf ? hgfEmpty((n) => `No loom on ${n} was powered down for ${LIM('off_long_min') / 60} h or more on ${dfmt(D.latest)}`) : el('div', {class: 'empty', text: `No loom was powered down for ${LIM('off_long_min') / 60} h or more.`}),
-    money && offLong.length ? el('p', {class: 'note', text: 'Realisation forgone = the powered-down minutes × the RPM the loom runs on its current quality × that quality\'s realisation per pick on this loom (the day\'s own, else the loom\'s latest priced day on it), As sold, from the Realisation tab. What the idle hours would have made at the going rate, less standard yarn.'}) : null));
+      }), money ? [2, 3, 4, 5] : [2, 3, 4]) : uf ? hgfEmpty((n) => `No loom on ${n} was powered down for ${LIM('off_long_min') / 60} h or more on ${dfmt(D.latest)}`) : el('div', {class: 'empty', text: `No loom was powered down for ${LIM('off_long_min') / 60} h or more. Next: pick 7 days to see the last week.`}),
+    money && offLong.length ? el('p', {class: 'note', text: 'Realisation forgone = the powered-down minutes × the RPM the loom runs on its current quality × that quality\'s realisation per pick on this loom (the day\'s own, else the loom\'s latest priced day on it), As sold, from the Realisation tab. What the idle hours would have made at the going rate, less standard yarn.'}) : null);
+  }));
 
   // consistently low efficiency
   const byLoom = new Map();
@@ -1429,7 +1479,10 @@ function pageUtil() {
       const avg = win.reduce((a, x) => a + x.eff, 0) / win.length;
       const wr = win.filter((x) => ok(x.warp_rate)); const warp = wr.length ? wr.reduce((a, x) => a + x.warp_rate, 0) / wr.length : null;
       const beam = ok(warp) && warp > Math.max((S().warp_multiple || 2) * (b.warp_med || 0), S().warp_min_rate || 3);
-      bad.push({loom, cur, b, win, low, avg, warp, beam, gap: EFF_BAD() - avg, band: lowEffBand(avg, EFF_BAD())});
+      // Round U-V (design section 4): the stop split and handling times over the same window days (calc.js lowEffSplit)
+      const sum = (R, k) => R.every((x) => ok(x[k])) ? R.reduce((a, x) => a + x[k], 0) : null;
+      const sd = days.map((d) => { const R = L.filter((x) => x.date === d); return {date: d, stop: R.reduce((a, x) => a + (x.stop || 0), 0), warp: sum(R, 'warp_min'), weft: sum(R, 'weft_min'), wb: sum(R, 'warp'), fb: sum(R, 'weft')}; });
+      bad.push({loom, cur, b, win, low, avg, warp, beam, gap: EFF_BAD() - avg, band: lowEffBand(avg, EFF_BAD()), sp: lowEffSplit(sd)});
     }
   }
   // Round E1 (audit U3, Divyam 29 Nov 2026): graded in bands by the average, lowest average first (calc.js lowEffRank)
@@ -1443,56 +1496,85 @@ function pageUtil() {
     badF.length ? el('p', {class: 'note', text: `By band, worst first: ${lowEffCounts(badF, EFF_BAD()).filter((c) => c.n).map((c) => `${c.short} ${c.n} loom${c.n === 1 ? '' : 's'}`).join(' · ')}. Next: start at the top of the list; open a loom for its days.`}) : null,
     // Round C3 (audit #39): a cell strip of each loom's running days in the window, oldest first, each its efficiency; red
     // below the line, grey at or above it
-    badF.length ? table(['Loom', 'Head group', ['Band', 'average efficiency'], ['Days low', `of last ${LIM('low_eff_window')}`], ['Its days', `efficiency %, oldest first`], ['Average efficiency', '%'], ['Below line', 'points'], ['Latest day', '%'], ['Warp breaks', 'avg /100k picks']],
+    badF.length ? table(['Loom', 'Head group', ['Band', 'average efficiency'], ['Days low', `of last ${LIM('low_eff_window')}`], ['Its days', `efficiency %, oldest first`], ['Average efficiency', '%'], ['Below line', 'points'], ['Latest day', '%'], ['Warp breaks', 'avg /100k picks'],
+      ['Warp', '% of stopped'], ['Weft', '% of stopped'], ['Other', '% of stopped'], ['Warp handling', 'min a break'], ['Weft handling', 'min a break']],
       badF.map((r) => [el('span', {}, loomLink(r.loom, r.cur.date), el('div', {class: 'note', text: `${r.cur.width} cm ${r.cur.type}`})), el('span', {}, hgLink(r.cur.hg, r.cur.width, r.cur.date), r.beam ? el('div', {}, el('span', {class: 'pill info', text: 'likely beam'})) : null),
         sortAs(el('span', {class: 'pill ' + (r.band.i >= 2 ? 'bad' : 'warn'), title: r.band.above ? `average ${f1(r.avg)}%: at or above the ${f0(EFF_BAD())}% line, though low on ${r.low.length} days` : null, text: r.band.short}), r.avg),
         `${r.low.length}/${r.win.length}`, sortAs(el('span', {class: 'estrip'},
           r.win.map((x) => el('button', {type: 'button', class: [x.eff < EFF_BAD() ? 'low' : '', onF(r, x.date) ? '' : 'hgfgrey'].join(' ').trim() || null, title: `${dfmt(x.date)}: ${f1(x.eff)}%${x.eff < EFF_BAD() ? ` (below the ${f0(EFF_BAD())}% line)` : ''}${onF(r, x.date) ? '' : ' · on another quality'}`, onclick: () => openLoom(r.loom, x.date), text: f0(x.eff)}))), r.low.length),
-        f1(r.avg), f1(r.gap), r.win[r.win.length - 1].date === D.latest ? f1(r.win[r.win.length - 1].eff) : `ran ${dfmt(r.cur.date)}`, f1(r.warp)]), [3, 5, 6, 7, 8])
+        f1(r.avg), f1(r.gap), r.win[r.win.length - 1].date === D.latest ? f1(r.win[r.win.length - 1].eff) : `ran ${dfmt(r.cur.date)}`, f1(r.warp),
+        ...lowEffSplitCells(r)]), [3, 5, 6, 7, 8, 9, 10, 11, 12, 13])
       : lf && bad.length ? hgfEmpty((n) => `No loom that ran ${n} in its recent days is below ${f0(EFF_BAD())}% on most of them`) : el('div', {class: 'empty', text: `No loom has been below ${f0(EFF_BAD())}% on most of its recent days. Next: nothing to do here; Powered down above lists the looms that were off.`})));
   const u0 = bad[0] ? bad[0].loom : offLong[0] ? offLong[0].loom : null;
   s.append(cardFn(() => trendCard('utilisation', u0 != null ? {kind: 'loom', loom: u0} : null)));   // K chain R3: its period and line boxes redraw this card alone
   return s;
 }
 
-// Loom × day for the last 14 complete days: each cell is the loom's hours lost that day (Round C3, audit #14: a heat strip in
-// four steps, calc.js lostBand; it was a small stacked column of run, stopped and powered down). Looms that lost the most
-// hours first; a cell opens that loom on that day.
+// Loom × day for the last 14 complete days (Round C3, audit #14: a heat strip). Round U-V (Divyam 5 Dec 2026, design section
+// 2): six views of the same calendar (calc.js UTIL_VIEWS: hours lost, powered down, stopped, and the stopped hours split into
+// warp, weft and other), each with its own hue and colour steps (utilBand); a split view's day without warp or weft minutes in
+// the loom file is a gap cell, warp + weft past the stopped minutes a data-gap cell, never 0 or negative. Always most hours
+// first over the days shown (utilRank), loom number on a tie; no Sorting basis on this card (Group by quality follows the same
+// order: each quality's total hours, most first). The view is kept on the device; it redraws this card alone.
+let UVIEW = 'lost';
+try { const v = localStorage.getItem('w2-ucal-view'); if (UTIL_VIEWS.some((x) => x.v === v)) UVIEW = v; } catch (e) {}
+const UV_SHORT = {lost: ['Hours lost', 'Lost', 'lost'], off: ['Powered down', 'Off', 'powered down'], stop: ['Stopped', 'Stop', 'stopped'],
+  warp: ['Stopped (Warp)', 'Warp', 'on warp'], weft: ['Stopped (Weft)', 'Weft', 'on weft'], other: ['Stopped (Other)', 'Other', 'on other stops']};
+const uHue = (v, i) => i == null ? 'var(--soft)' : i < 0 ? 'transparent' : `color-mix(in srgb, var(${utilView(v).hue}) ${Math.round(100 * UTIL_LV[i])}%, var(--soft))`;
+const uHTxt = (h) => h < 9.95 ? f1(h) : f0(h);
+// the legend of a view: its steps, then the cells that carry no figure
+function uLegend(v, o = {}) {
+  const V = utilView(v), T = utilBandTxt(v), off = V.blank0 ? -1 : 0;
+  return el('div', {class: 'legend'}, el('span', {text: (o.lead || V.label) + ':'}),
+    T.map((x, i) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:${uHue(v, i + off)}${i + off < 0 ? ';outline:1px solid var(--line)' : ''}`}), x + (i + off < 0 ? ' (blank)' : ''))),
+    V.split && !o.noGap ? el('span', {class: 'lg'}, el('span', {class: 'sq ugapk'}), 'no warp or weft minutes in the loom file') : null,
+    V.split && !o.noGap ? el('span', {class: 'lg'}, el('span', {class: 'sq ugapk udata', text: '!'}), 'warp + weft past the stopped minutes') : null,
+    el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--soft);outline:1px dashed var(--line)'}), 'no record'));
+}
 function utilCalendar() {
-  const dates = (D.complete_days || []).filter((d) => d <= D.latest).slice(-14);
+  const V = utilView(UVIEW), dates = (D.complete_days || []).filter((d) => d <= D.latest).slice(-14);
   const U = new Map((D.util || []).filter((u) => inW(u.width)).map((u) => [u.loom + '|' + u.date, u]));
   // Round L1 (rule 1, period form): with the head group filter, the looms that ran it on any of these days; their other days greyed
   const cf = hgf(), inD = new Set(dates), pr = (D.loomdays || []).filter((x) => inD.has(x.date) && inW(x.width)), cL = cf ? hgfLooms(pr, cf) : null;
   const onC = (l, d) => !cf || pr.some((x) => x.loom === l && x.date === d && x.run >= 1 && hgfIn(x, cf));
+  const LD = new Map(); for (const x of pr) { const k = x.loom + '|' + x.date; if (!LD.has(k)) LD.set(k, []); LD.get(k).push(x); }
   const looms = Object.keys(D.machine || {}).map(Number).filter((l) => inW(D.machine[l].width) && (!cL || cL.has(l)));
-  const lost = (l) => dates.reduce((a, d) => { const u = U.get(l + '|' + d); return a + (u ? (u.stop || 0) + (u.off || 0) : 1440); }, 0);
-  const rows = looms.map((l) => ({l, lost: lost(l)})).sort((a, b) => b.lost - a.lost || a.l - b.l);
-  const h = (m) => f1((m || 0) / 60);
-  const t = el('table', {class: 'ucal'});
-  t.append(el('thead', {}, el('tr', {}, el('th', {scope: 'col', text: 'Loom'}), dates.map((d, i) => el('th', {scope: 'col', title: dfmt(d)}, d.slice(8, 10).replace(/^0/, ''), i === 0 || d.slice(8, 10) === '01' ? el('span', {class: 'unit', text: dfmt(d).split(' ')[1]}) : el('span', {class: 'unit', text: '\u00a0'}))))));
+  const rows = utilRank(looms.map((l) => ({loom: l, cells: dates.map((d) => { const u = U.get(l + '|' + d); if (!u) return null; const m = utilMins(LD.get(l + '|' + d)); return {u, m, ...utilCell(V.v, u, m)}; })})));
+  const h = (m) => f1((m || 0) / 60), [, , word] = UV_SHORT[V.v];
+  const t = el('table', {class: 'ucal fixsort', 'data-fcap': `${V.label}, h`});
+  t.append(el('thead', {}, el('tr', {}, el('th', {scope: 'col', text: 'Loom'}), dates.map((d, i) => el('th', {scope: 'col', title: dfmt(d)}, d.slice(8, 10).replace(/^0/, ''), i === 0 || d.slice(8, 10) === '01' ? el('span', {class: 'unit', text: dfmt(d).split(' ')[1]}) : el('span', {class: 'unit', text: ' '}))))));
   const tb = el('tbody');
-  for (const {l, lost: lm} of rows) {
-    const m = D.machine[l] || {};
-    tb.append(el('tr', {}, el('td', {title: `Loom ${l}: ${h(dates.length * 1440 - lm)} h run of ${dates.length * 24} in these ${dates.length} days`}, dates.length ? loomLinkQ(l, dates[0], dates[dates.length - 1]) : loomLink(l, D.latest, 'Loom ' + l), el('div', {class: 'note', text: `${m.width} cm · ${h(dates.length * 1440 - lm)} h run`})),   // K chain R3: its qualities over these days
-      dates.map((d) => {
-        const u = U.get(l + '|' + d);
-        if (!u) return el('td', {}, el('span', {class: 'ucell', title: loomTipQ(`Loom ${l}, ${dfmt(d)}: no record`, l, d)}));   // a gap: sorts last
-        // Round C3 (audit #14): one cell a day, one hue, stronger = more hours lost (stopped + powered down) in four steps,
-        // the hours printed in it; pointing or a tap gives the split, a click opens the loom on that day
-        const hl = ((u.stop || 0) + (u.off || 0)) / 60, lv = lostBand(hl), oq = !onC(l, d) ? ' · on another quality' : '';
-        return el('td', {'data-sort': f2(hl)}, el('button', {type: 'button', class: 'ucell uh l' + lv + (oq ? ' hgfgrey' : ''), 'aria-label': loomTipQ(`Loom ${l}, ${dfmt(d)}: ${h(hl * 60)} h lost: run ${h(u.run)} h, stopped ${h(u.stop)} h, powered down ${h(u.off)} h${oq}`, l, d),
-          title: loomTipQ(`Loom ${l}, ${dfmt(d)}: ${h(hl * 60)} h lost · run ${h(u.run)} h · stopped ${h(u.stop)} h · powered down ${h(u.off)} h${oq}`, l, d), onclick: () => openLoom(l, d),
-          style: `background:color-mix(in srgb, var(--bad) ${Math.round(100 * LOST_LV[lv])}%, var(--soft))`}, el('span', {text: hl < 9.95 ? f1(hl) : f0(hl)})));
+  for (const r of rows) {
+    const l = r.loom, m = D.machine[l] || {}, tot = r.tot == null ? '—' : f1(r.tot);
+    tb.append(el('tr', {'data-fv': r.tot == null ? '' : String(r.tot)}, el('td', {title: `Loom ${l}: ${tot} h ${word} in these ${dates.length} days`}, dates.length ? loomLinkQ(l, dates[0], dates[dates.length - 1]) : loomLink(l, D.latest, 'Loom ' + l), el('div', {class: 'note', text: `${m.width} cm · ${tot} h ${word}`})),   // K chain R3: its qualities over these days
+      r.cells.map((c, i) => {
+        const d = dates[i];
+        if (!c) return el('td', {}, el('span', {class: 'ucell', title: loomTipQ(`Loom ${l}, ${dfmt(d)}: no record`, l, d)}));   // no record
+        const u = c.u, oq = !onC(l, d) ? ' · on another quality' : '';
+        const sp = V.split || V.v === 'stop' ? ` (warp ${ok(c.m.warp) ? h(c.m.warp) + ' h' : 'no minutes'} · weft ${ok(c.m.weft) ? h(c.m.weft) + ' h' : 'no minutes'})` : '';
+        const base = `run ${h(u.run)} h · stopped ${h(u.stop)} h${sp} · powered down ${h(u.off)} h${oq}`;
+        if (c.gap) {
+          const why = c.gap === 'data' ? `warp + weft minutes (${f0((c.m.warp || 0) + (c.m.weft || 0))}) are past the ${f0(u.stop)} stopped minutes: a data gap` : `no ${V.v === 'other' ? 'warp or weft' : V.v} minutes in the loom file: a gap, not 0`;
+          return el('td', {'data-sort': ''}, el('button', {type: 'button', class: 'ucell uh ugap' + (c.gap === 'data' ? ' udata' : '') + (oq ? ' hgfgrey' : ''), 'aria-label': loomTipQ(`Loom ${l}, ${dfmt(d)}: ${why}; ${base}`, l, d),
+            title: loomTipQ(`Loom ${l}, ${dfmt(d)}: ${why} · ${base}`, l, d), onclick: () => openLoom(l, d)}, el('span', {text: c.gap === 'data' ? '!' : ''})));
+        }
+        const lv = utilBand(V.v, c.h);
+        return el('td', {'data-sort': f2(c.h)}, el('button', {type: 'button', class: 'ucell uh l' + lv + (oq ? ' hgfgrey' : ''), 'aria-label': loomTipQ(`Loom ${l}, ${dfmt(d)}: ${uHTxt(c.h)} h ${word}; ${base}`, l, d),
+          title: loomTipQ(`Loom ${l}, ${dfmt(d)}: ${uHTxt(c.h)} h ${word} · ${base}`, l, d), onclick: () => openLoom(l, d),
+          style: `background:${uHue(V.v, lv)}`}, el('span', {text: lv < 0 ? '' : uHTxt(c.h)})));
       })));
   }
   t.append(tb);
-  return card(`Run, stopped and powered down · last ${dates.length} days`, `${wLabel()} · each cell is one loom's day: the hours lost of 24 · most hours lost first`,
-    el('div', {class: 'toolbar'}, hgfBar(pr)),
-    !dates.length ? el('div', {class: 'empty', text: 'No complete day yet.'}) : cf && !rows.length ? hgfEmpty((n) => `No loom ran ${n} in the last ${dates.length} days`) : el('div', {class: 'tablebox'}, t),
+  const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'}, UTIL_VIEWS.map((x) => el('button', {type: 'button', 'aria-pressed': x.v === V.v ? 'true' : 'false', 'aria-label': x.label,
+    onclick: (e) => { UVIEW = x.v; try { localStorage.setItem('w2-ucal-view', x.v); } catch (er) {} redrawCard(e.currentTarget); }}, el('span', {class: 'lgl', text: x.label}), el('span', {class: 'sml', text: UV_SHORT[x.v][1]}))));
+  const nGap = rows.reduce((a, r) => a + r.cells.filter((c) => c && c.gap).length, 0);
+  const next = typeof fxIsOwner === 'function' && fxIsOwner() ? 'check Files per day on Data health.' : 'tell the owner if it should have run.';
+  return card(`Run, stopped and powered down · ${V.label} · last ${dates.length} days`, `${wLabel()} · each cell is one loom's day: its ${V.what} · most hours first`,
+    el('div', {class: 'toolbar'}, seg, hgfBar(pr)),
+    !dates.length ? el('div', {class: 'empty', text: 'No complete day yet. Next: check Files per day on Data health once the first day has both shift files.'}) : cf && !rows.length ? hgfEmpty((n) => `No loom ran ${n} in the last ${dates.length} days`) : el('div', {class: 'tablebox'}, t),
     cf && rows.length ? el('p', {class: 'note', text: `Only the looms that ran ${hgfName(cf)} on any of these days; a pale cell is a day on another quality (or not run).`}) : null,
-    el('div', {class: 'legend'}, el('span', {text: 'Hours lost (stopped + powered down):'}), LOST_TXT.map((x, i) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:color-mix(in srgb, var(--bad) ${Math.round(100 * LOST_LV[i])}%, var(--soft))`}), x)),
-      el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--soft);outline:1px dashed var(--line)'}), 'no record')),
-    el('p', {class: 'note', text: 'Each cell prints the hours the loom lost that day, stopped while powered on plus powered down (a loom missing from a shift file counts as powered down for that shift); the stronger the red, the more it lost. Point at a cell (on a phone, press and hold it) for run, stopped and powered down; click it to open that loom on that day. A "no record" cell (pale, no number) means no shift file had that loom that day. Next: ' + (typeof fxIsOwner === 'function' && fxIsOwner() ? 'check Files per day on Data health.' : 'tell the owner if it should have run.')}));
+    uLegend(V.v),
+    el('p', {class: 'note', text: `Each cell prints the loom's ${V.what} that day${V.blank0 ? ' (blank when it was never off)' : ''}; the stronger the colour, the more hours. ${V.split ? `Stopped splits into warp, weft and other by the minutes the loom file gives for warp and weft stops; ${nGap ? `${nGap} cell${nGap === 1 ? '' : 's'} here ${nGap === 1 ? 'has' : 'have'} no figure (a gap, not 0)` : 'a day without them is a gap, not 0'}. ` : ''}The looms with the most hours over these days come first. Point at a cell (on a phone, press and hold it) for run, stopped and powered down; click it to open that loom on that day. A "no record" cell (pale, no number) means no shift file had that loom that day. Next: ${next}`}));
 }
 
 // ---------------------------------------------------------------- Warp

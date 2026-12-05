@@ -451,6 +451,19 @@ table.heat td.hc.none{background:var(--soft);color:var(--muted);font-weight:400;
 .ucell i{display:block;width:100%}
 .ucell.uh{display:flex;align-items:center;justify-content:center;width:26px;height:20px;font-size:9.5px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .ucell.uh.l2,.ucell.uh.l3{color:#fff}
+/* Round U-V (5 Dec 2026): the calendar's six view hues (heat steps, not chart series): red hours lost, grey powered down,
+   amber stopped, purple warp, teal weft, blue other; each mixed with --soft in four steps (UTIL_LV). */
+:root{--u-lost:var(--bad);--u-off:#5f5f66;--u-stop:#b86e00;--u-warp:#6a4ce2;--u-weft:#0b8a80;--u-other:#257de0}
+:root[data-theme="dark"]{--u-off:#aeaeb5;--u-stop:#f2a600;--u-warp:#9887ef;--u-weft:#2cc2b4;--u-other:#4c9cf0}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--u-off:#aeaeb5;--u-stop:#f2a600;--u-warp:#9887ef;--u-weft:#2cc2b4;--u-other:#4c9cf0}}
+.ucell.ugap,.sq.ugapk{background:transparent;outline:1px dashed var(--muted-2);outline-offset:-1px}
+.ucell.ugap.udata,.sq.ugapk.udata{color:var(--bad);font-weight:700;font-size:10px;display:inline-flex;align-items:center;justify-content:center}
+span.ucell{outline:1px dashed var(--line);outline-offset:-1px}
+/* Round U-V section 1: on a laptop the date chip and the Plant file · Actual switch sit in the sticky top row with the
+   loom-width switch (nav.js dateRowPlace); Costing's Day row sticks alone */
+.wbar{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.wbar>.frow{flex:0 1 auto}
+@media (min-width:641px){.page>.cdayrow{position:sticky;top:0;z-index:21;background:var(--bg);padding:8px 0;margin-top:0;box-shadow:0 .5px 0 var(--line)}}
 .estrip{display:inline-flex;gap:2px}
 .estrip button{border:0;padding:0;font:inherit;font-size:10px;font-weight:600;width:22px;height:18px;border-radius:3px;background:var(--soft);color:var(--ink);cursor:pointer;font-variant-numeric:tabular-nums}
 @media (max-width:560px){.estrip button{width:18px;font-size:9px}}

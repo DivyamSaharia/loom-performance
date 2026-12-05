@@ -372,6 +372,15 @@ function sortTables(root) {
     if (total) main = main.slice(0, -1);
     const heads = [...t.querySelectorAll(':scope>thead>tr:last-child>th')];
     if (main.length < 3 || heads.length < 2 || !heads[0].textContent.trim()) continue;   // a blank first heading = rows of figures, not records
+    // Round U-V: a table with a fixed order (the Utilisation calendar: most hours first) has no sort bar; Group by quality
+    // orders its qualities by each row's data-fv summed (its data-fcap names it), most first
+    if (t.classList.contains('fixsort')) {
+      main.forEach((r, i) => { if (r.dataset.o == null) r.dataset.o = i; });
+      const order = main.slice().sort((a, b) => a.dataset.o - b.dataset.o);
+      if (!order.every((r, i) => r === main[i])) { const frag = document.createDocumentFragment(); for (const r of order) frag.append(r); if (total) frag.append(total); tb.prepend(frag); }
+      gbqTable(t, tb, order, total, heads, -1, null, {val: (r) => r.dataset.fv === '' || r.dataset.fv == null ? null : +r.dataset.fv, cap: t.dataset.fcap || ''});
+      continue;
+    }
     const k = 't:' + tableKey(t);
     main.forEach((r, i) => { if (r.dataset.o == null) r.dataset.o = i; });
     let bar = box.previousElementSibling && box.previousElementSibling.classList.contains('sortbar') ? box.previousElementSibling : null;
@@ -400,17 +409,17 @@ function sortTables(root) {
 // total where the column's Total row is the sum of its rows, else the average), the looms in the table's own order inside
 // each group, the groups ordered by their figure in the same direction. A loom is under the quality of its main record on the
 // day shown. Rows with no loom link and the Total row stay where they are.
-function gbqTable(t, tb, order, total, heads, col, st) {
+function gbqTable(t, tb, order, total, heads, col, st, fix) {
   if (!gbq() || !t.closest('#main') || !t.closest('.card,section') || !t.closest('.card,section').querySelector('.gbqsw')) return;
   const loomOf = (r) => { const a = r.querySelector(':scope > td button.lk[data-loom]'); return a ? a.dataset.loom : null; };
   const rows = order.filter((r) => loomOf(r) != null);
   if (rows.length < 2 || rows.length < order.length * 0.6) return;
-  const cell = (r) => { const v = col >= 0 && r.children[col] ? sortVal(r.children[col]) : null; return v && typeof v.n === 'number' ? v.n : null; };
+  const cell = fix ? fix.val : (r) => { const v = col >= 0 && r.children[col] ? sortVal(r.children[col]) : null; return v && typeof v.n === 'number' ? v.n : null; };
   const tot = total && col >= 0 && total.children[col] ? sortVal(total.children[col]) : null;
-  const rule = col >= 0 ? gbqRule(rows.map(cell), tot && typeof tot.n === 'number' ? tot.n : null) : 'avg';
-  const dir = col >= 0 && st && st.b && st.b !== 'none' ? (st.d === 'a' ? 'a' : 'd') : null;
+  const rule = fix ? 'sum' : col >= 0 ? gbqRule(rows.map(cell), tot && typeof tot.n === 'number' ? tot.n : null) : 'avg';
+  const dir = fix ? 'd' : col >= 0 && st && st.b && st.b !== 'none' ? (st.d === 'a' ? 'a' : 'd') : null;
   const G = gbqGroups(rows, (r) => gbqQualOf(D.loomdays, loomOf(r), D.latest), cell, rule, dir);
-  const cap = col >= 0 ? headLabel(heads[col]) : '';
+  const cap = fix ? fix.cap : col >= 0 ? headLabel(heads[col]) : '';
   const frag = document.createDocumentFragment();
   for (const g of G) {
     frag.append(el('tr', {class: 'gbqhead'}, el('td', {colspan: heads.length, text: `${g.name} · ${g.n} loom${g.n === 1 ? '' : 's'}${g.fig == null || !cap ? '' : ` · ${cap}, ${rule === 'sum' ? 'total' : 'average'} ${(+g.fig.toFixed(2)).toLocaleString('en-IN')}`}`})));
