@@ -378,7 +378,7 @@ function pageFabric() {
   const STATUS = {ok: ['good', 'Read'], unreachable: ['bad', 'Sheet not reached'], stopped: ['bad', 'Stopped'], skipped: ['muted', 'Skipped']};
   const pill = (st) => el('span', {class: 'pill ' + (STATUS[st] || ['muted'])[0], text: (STATUS[st] || [null, st])[1]});
   const draw = async () => {
-    let reads, open, reps;
+    let reads, open, reps, sync = null;
     try {
       [reads, open] = await Promise.all([
         sbRows('fabric_reads', (q) => q.select('id, started_at, finished_at, trigger, status, reason').order('started_at', {ascending: false}).limit(15)),
@@ -387,6 +387,10 @@ function pageFabric() {
       const lastOk = reads.find((r) => r.status === 'ok'), latest = reads.find((r) => r.status !== 'skipped');
       const ids = [...new Set([lastOk && lastOk.id, latest && latest.id].filter(Boolean))];
       reps = ids.length ? await sbRows('fabric_reads', (q) => q.select('id, report').in('id', ids)) : [];
+      // Round F-2 (6 Dec 2026): when the sync last saved (its latest link suggestions), so a read whose sync was stopped or
+      // failed is seen here; nothing before the first import (the sync saves only a proposal then) or without 0007
+      sync = await Promise.all([sbRows('fm_imports', (q) => q.select('id').limit(1)), sbRows('fm_link_suggestions', (q) => q.select('created_at').order('id', {ascending: false}).limit(1)),
+        sbRows('fm_settings', (q) => q.select('value').eq('key', 'sync_paused'))]).then(([im, sg, ps]) => im.length ? {saved: sg[0] && sg[0].created_at, paused: !!ps[0] && ps[0].value === true} : null, () => null);
     } catch (e) { box.className = ''; box.replaceChildren(el('p', {class: 'err', text: /fabric_|relation|schema cache/i.test(sbErr(e)) ? 'The database has no fabric tables yet: the 0006 migration has not been applied.' : 'Could not load the fabric reads: ' + sbErr(e)})); return; }
     const rep = (r) => (r && (reps.find((x) => x.id === r.id) || {}).report) || {};
     const lastOk = reads.find((r) => r.status === 'ok'), latest = reads.find((r) => r.status !== 'skipped');
@@ -413,6 +417,8 @@ function pageFabric() {
     const btn = ctl ? el('button', {type: 'button', class: 'primary', text: 'Check now', onclick: () => ask('fabric_check_now')}) : null;
     const waiting = open.length ? el('span', {class: 'note', text: `Asked ${when(open.sort((a, b) => String(a.asked_at).localeCompare(String(b.asked_at)))[0].asked_at)}; waiting for the read.`}) : null;
     const out = [kp, el('div', {class: 'toolbar', style: 'margin-top:12px'}, btn, waiting, msg)];
+    const sy = sync && fcSyncLine({saved: sync.saved, lastOk: lastOk && lastOk.started_at, now: Date.now(), paused: sync.paused, ctl}, when);
+    if (sy) out.push(el('p', {class: 'note', id: 'fabric-sync', style: 'margin-top:8px'}, sy.k === 'behind' ? el('span', {class: 'pill bad', text: 'sync behind'}) : sy.k === 'paused' ? el('span', {class: 'pill muted', text: 'sync paused'}) : null, sy.k === 'behind' || sy.k === 'paused' ? ' ' : null, sy.text));
 
     if (latest && latest.status !== 'ok') {
       const items = [];

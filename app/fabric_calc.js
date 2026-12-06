@@ -1558,3 +1558,48 @@ function fcOverTime(rows, dates, keyOf, key, k, pick) {
   }
   return {dates: dates.slice(), v, cost, plant, ld, part, n: v.filter((x) => x != null).length};
 }
+
+// ---------------------------------------------------------------- Round F-2 (6 Dec 2026): Head-group links without waiting on the sync
+// The list of head groups to link, built from the loom data the page holds (D.loomdays) joined to the latest suggestions
+// snapshot the sync saved (fm_link_suggestions). Divyam 6 Dec: a head group that starts on the looms is listed at once,
+// not after the next sync. A snapshot row keeps its own figures (its loom-days, picks and dates come from every loom-day the
+// sync has copied, beyond the 60 days the page holds) and its code matches; a head group in the loom data and not in the
+// snapshot is listed from the page's loom-days with no code matches yet (`fresh: true`). Never Unassigned; 190 and 280 cm
+// only, keyed by the Style-map name (hg0, else hg) as the sync's head_groups() does.
+function fcLinkRows(loomdays, snap) {
+  const out = (snap || []).map((r) => Object.assign({}, r));
+  const have = new Set(out.map((r) => r.style + '|' + String(r.width)));
+  const acc = new Map();
+  for (const x of loomdays || []) {
+    const root = String(x.hg0 || x.hg || ''), w = String(x.width || '');
+    if (!root || root === 'Unassigned' || (w !== '190' && w !== '280')) continue;
+    const k = FC_HG + root + '|' + w;
+    if (have.has(k)) continue;
+    let a = acc.get(k);
+    if (!a) { a = {style: FC_HG + root, hg: root, name: x.hg || root, width: w, loomdays: 0, fpicks: 0, first: x.date, last: x.date, styles: new Set(), codes: [], greige: [], rfd: [], pick_greige: null, pick_rfd: null, why: [], fresh: true}; acc.set(k, a); }
+    a.loomdays += 1; a.fpicks += +x.fpicks > 0 ? +x.fpicks : 0;
+    if (x.date < a.first) a.first = x.date;
+    if (x.date >= a.last) { a.last = x.date; a.name = x.hg || root; }
+    for (const s of x.styles || []) if (s) a.styles.add(s);
+  }
+  const fresh = [...acc.values()].map((a) => Object.assign(a, {styles: [...a.styles].sort()}))
+    .sort((a, b) => b.fpicks - a.fpicks || a.style.localeCompare(b.style) || a.width.localeCompare(b.width));
+  return fresh.concat(out);   // new head groups first: they are the ones waiting for a link
+}
+
+// When the sync last saved, against the last good read (Round F-2). saved: the latest fm_link_suggestions.created_at (null if
+// none); lastOk: the latest fabric_reads started_at with status 'ok'; now: ms; paused: the sync switch; ctl: the viewer can
+// press Check now (the admin). A read's sync finishes within its step limit (9 min), so for 15 minutes after a read it is
+// "being saved", not behind. Returns {k: 'ok'|'saving'|'behind'|'none'|'paused', text}; when(t) formats a time.
+const FC_SYNC_GRACE_MIN = 15;
+function fcSyncLine(o, when) {
+  const ms = (t) => t ? Date.parse(t) : NaN, saved = ms(o.saved), ok = ms(o.lastOk);
+  const next = o.ctl ? 'Next: tap Check now on Fabric health; if it is still behind after that read, the Fabric read run on GitHub says why.' : 'Next: tell Divyam.';
+  if (o.paused) return {k: 'paused', text: `The sync is paused${isFinite(saved) ? `; it last saved ${when(o.saved)}` : ''}: head groups new since then have no code matches, and their loom-days are not valued. ${o.ctl ? 'Next: switch it back on under Switches on Fabric masters.' : 'Next: tell Divyam.'}`};
+  if (!isFinite(saved)) return isFinite(ok) && o.now - ok > FC_SYNC_GRACE_MIN * 60e3
+    ? {k: 'behind', text: `The sync has not saved since the first import, though the fabric app was read ${when(o.lastOk)}. ${next}`}
+    : {k: 'none', text: `The sync has not saved yet. Next: it saves after the next fabric read${o.ctl ? ' (or tap Check now on Fabric health)' : ''}.`};
+  if (!isFinite(ok) || saved >= ok) return {k: 'ok', text: `Sync last saved ${when(o.saved)}, after the last read.`};
+  if (o.now - ok <= FC_SYNC_GRACE_MIN * 60e3) return {k: 'saving', text: `Sync last saved ${when(o.saved)}; the read of ${when(o.lastOk)} is still being saved. Next: refresh this screen in a few minutes.`};
+  return {k: 'behind', text: `Sync last saved ${when(o.saved)}, before the last read (${when(o.lastOk)}): that read's head groups, code matches, approval requests and loom-days were not saved, so new loom-days are not valued yet. ${next}`};
+}

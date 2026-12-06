@@ -13,6 +13,7 @@ const FX_START = '2026-11-01';
 const FX_COVER_MIN = 0.9;   // below this share of picks priced, a figure is greyed out with its reasons (case 40)
 let FX = null, FXP = null;  // the loaded masters (one frozen copy per load: case 25), and its loading promise
 let FXSHOW = 'pending', FXLINKS = 'unlinked', FXBASIS = FC_ASSOLD;
+let FXLSYNC = null;   // Round F-2: fcSyncLine for Head-group links, set when the page loads
 let FXAPP = [], FXBYK = 'lc', FXBY_ALL = false;
 // Round V2, item 4a: By loom over time, kept in memory for the visit: the loom and the head group picked, its figure and reference
 let FXOT = {loom: null, hg: null}, FXOTK = 'lc', FXOTR = 'run';   // Round Y: the By loom card opens on Profit (loom cost) on every load   // the days a money approval took effect; the By loom card's figure and length
@@ -383,7 +384,13 @@ function pageLinks() {
       const imp = await sbRows('fm_imports', (q) => q.select('id').limit(1));
       if (!imp.length) { box.className = ''; box.replaceChildren(el('p', {class: 'note', text: 'Links can be confirmed once the first import is accepted on Fabric masters.'})); return; }
       await fxLoad(true);
-      const sug = await sbRows('fm_link_suggestions', (q) => q.select('id, created_at, rows').order('id', {ascending: false}).limit(1));
+      // Round F-2 (6 Dec 2026): the snapshot gives code matches; the list itself comes from the loom data (fcLinkRows), and the
+      // sync's last save is shown against the last good read so a stopped sync is seen here, not only on GitHub
+      const [sug, rd] = await Promise.all([
+        sbRows('fm_link_suggestions', (q) => q.select('id, created_at, rows').order('id', {ascending: false}).limit(1)),
+        sbRows('fabric_reads', (q) => q.select('started_at').eq('status', 'ok').order('started_at', {ascending: false}).limit(1)),
+        fxSettings().catch(() => null)]);
+      FXLSYNC = fcSyncLine({saved: sug[0] && sug[0].created_at, lastOk: rd[0] && rd[0].started_at, now: Date.now(), paused: fxSet.sync_paused === true, ctl: true}, fxWhen);
       drawLinks(box, sug[0] || {rows: []});
     } catch (e) { fxErr(box, e); }
   })();
@@ -394,7 +401,7 @@ function drawLinks(box, sug) {
   const all = Object.keys(M.fab).map(Number).filter((u) => FX.srcOf[u] && fcVal(M.fab[u], 'status', today) !== 'retired');
   const greigeAll = all.filter((u) => fcVal(M.fab[u], 'finish', today) !== 'RFD').sort((a, b) => fxName(a).localeCompare(fxName(b)));
   const rfdAll = all.filter((u) => fcVal(M.fab[u], 'finish', today) === 'RFD').sort((a, b) => fxName(a).localeCompare(fxName(b)));
-  const rows = (sug.rows || []).map((r) => Object.assign({}, r, {cur: fcInForce(M.links[r.style + '|' + r.width], '9999-12-31')}));
+  const rows = fcLinkRows((D && D.loomdays) || [], sug.rows).map((r) => Object.assign(r, {cur: fcInForce(M.links[r.style + '|' + r.width], '9999-12-31')}));
   const unlinked = rows.filter((r) => !r.cur);
   const shown = FXLINKS === 'all' ? rows : unlinked;
   const sel = (label, cands, pick, pool, curv) => {
@@ -442,7 +449,9 @@ function drawLinks(box, sug) {
     const num = (s) => s.value === '' ? null : +s.value;
     return el('div', {class: 'req', style: 'padding:10px 0;border-top:1px solid var(--line)'},
       el('div', {}, el('b', {text: name}), wTag(r.width), ' ', isHg ? el('span', {class: 'pill muted', text: 'head group'}) : null, ' ',
-        el('span', {class: 'note', text: `${r.loomdays} loom-days · ${f2((r.fpicks || 0) / FC_PICKS_PER_INCH / 1e5)} lakh picks · ${dfmt(r.first)} to ${dfmt(r.last)}`})),
+        r.fresh ? el('span', {class: 'pill warn', text: 'new on the looms'}) : null, ' ',
+        el('span', {class: 'note', text: `${r.loomdays} loom-day${r.loomdays === 1 ? '' : 's'}${r.fresh ? ' in the loom data' : ''} · ${f2((r.fpicks || 0) / FC_PICKS_PER_INCH / 1e5)} lakh picks · ${dfmt(r.first)} to ${dfmt(r.last)}`})),
+      r.fresh ? el('div', {class: 'note', text: `Not in the suggestions the sync last saved, so it has no ★ code matches yet; its picks are valued once a fabric read has copied its loom-days. Next: pick its fabric below and confirm, or wait for the next fabric read for its code matches.`}) : null,
       isHg && name !== root ? el('div', {class: 'note', text: `Style-map name: ${root}`}) : null,
       mates.length ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `One head group with ${mates.join(', ')} on ${r.width} cm${grp[0] === root ? '; its targets and switches are used' : `; targets and switches from ${grp[0]}`}. Each keeps its own link.`})) : null,
       next ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `Takes the name ${next} on the next hourly run`})) : null,
@@ -461,8 +470,10 @@ function drawLinks(box, sug) {
   const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'Styles shown'}, [['unlinked', `Unlinked (${unlinked.length})`], ['all', `All (${rows.length})`]].map(([v, t]) =>
     el('button', {type: 'button', 'aria-pressed': FXLINKS === v ? 'true' : 'false', text: t, onclick: () => { FXLINKS = v; drawLinks(box, sug); }})));
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
-  box.replaceChildren(card('Head-group links', `Suggestions from ${fxWhen(sug.created_at)} · one greige and one RFD fabric per head group and loom width (case 18). ★ marks a fabric carrying a code from the group's style names.`,
-    el('div', {class: 'toolbar'}, seg), items.length ? el('div', {}, items) : el('div', {class: 'empty', text: FXLINKS === 'unlinked' ? 'Every head group the looms ran is linked.' : 'No head groups yet: they come from the loom data.'})));
+  const sy = FXLSYNC || {k: 'none', text: ''};
+  box.replaceChildren(card('Head-group links', `Listed from the loom data the page holds · one greige and one RFD fabric per head group and loom width (case 18). ★ marks a fabric carrying a code from the group's style names.`,
+    sy.text ? el('p', {class: 'note', id: 'links-sync'}, sy.k === 'behind' ? el('span', {class: 'pill bad', text: 'sync behind'}) : sy.k === 'paused' ? el('span', {class: 'pill muted', text: 'sync paused'}) : null, sy.k === 'behind' || sy.k === 'paused' ? ' ' : null, sy.text) : null,
+    el('div', {class: 'toolbar'}, seg), items.length ? el('div', {}, items) : el('div', {class: 'empty', text: FXLINKS === 'unlinked' ? 'Every head group the looms ran is linked.' : 'No head groups yet: they come from the loom data. Next: they are listed once the looms have run a head group set on the Style map.'})));
 }
 
 // The name a head group carries now (the pipeline's, from the data) and the one its current link gives it on the next run.
