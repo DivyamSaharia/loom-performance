@@ -408,7 +408,7 @@ section.page>*,.stack>*{min-width:0}
 .sdgrid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));margin-top:10px}
 /* Plant view (database mode): the Costing tab only */
 /* Access: admin only. Plant view: no Data health (10 Nov 2026) */
-body:not(.admin) #sb-access,body:not(.admin) .more [data-tab="access"],body:not(.admin) #sb-fabric,body:not(.admin) .more [data-tab="fabric"],body:not(.admin) .sb-fx,body:not(.admin) .more [data-tab="approvals"],body:not(.admin) .more [data-tab="masters"],body:not(.admin) .more [data-tab="links"],body.plant #sb-data,body.plant .more [data-tab="data"]{display:none!important}
+body:not(.admin) #sb-access,body:not(.admin) .more [data-tab="access"],body:not(.admin):not(.owner) #sb-fabric,body:not(.admin):not(.owner) .more [data-tab="fabric"],body:not(.admin):not(.owner) .sb-fx,body:not(.admin) .more [data-tab="approvals"],body:not(.admin) .more [data-tab="masters"],body:not(.admin) .more [data-tab="links"],body.plant #sb-data,body.plant .more [data-tab="data"],body.owner a[data-tab="approvals"],body.owner a[data-tab="masters"],body.owner a[data-tab="links"],body.owner a[data-tab="access"]{display:none!important}
 #access .card+.card{margin-top:14px}
 .guide .gsearch{width:100%;height:38px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);padding:0 12px;font:inherit;margin:0 0 12px}
 .guide .gtoc{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;margin-bottom:6px}

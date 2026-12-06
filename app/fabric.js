@@ -25,7 +25,10 @@ const fxByRef = () => ['run', 'bm', 'best', 'tg'].includes(prefGet('fx_by_ref'))
 const fxSet = {};           // fm_settings, by key, as last loaded
 const fxWhen = (t) => t ? new Date(t).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'}) : '—';
 const fxToday = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-const fxIsOwner = () => isAdmin() && ME && String(ME.email || '').toLowerCase() === FX_OWNER;
+// N chain N4 (0023): fxIsAdmin() = the Admin (the owner email with role admin): every control, as before. fxIsOwner() = may
+// see money: the Admin or the Owner role (the database's may_see_money()); it gates figures and screens, never a control.
+const fxIsAdmin = () => isAdmin() && !!ME && String(ME.email || '').toLowerCase() === FX_OWNER;
+const fxIsOwner = () => fxIsAdmin() || (typeof isOwnerRole === 'function' && isOwnerRole());
 const fxAnalysisOn = () => fxIsOwner() && fxSet.analysis_on === true;
 
 // All rows of a table, 1,000 at a time (the database answers at most 1,000 rows per request).
@@ -71,6 +74,7 @@ async function fxCorrLoad() {
   return FXCOR;
 }
 function fxCorrSeen() {
+  if (!fxIsAdmin()) return;   // N4: the Owner reads the corrections; the read mark stays the Admin's
   const top = FXCOR && FXCOR.length ? FXCOR[0].id : 0;
   if (!top || top <= fxCorSeen()) return;
   fxRpc('fm_corrections_seen', {p_id: top}).then((v) => { fxSet.corrections_seen = v; setCorrectionsBadge(0); }, () => {});
@@ -105,17 +109,20 @@ function fxCorrectionsCard(cors) {
   return card(title, `${what} Last sent ${fxWhen(cors[0].created_at)} IST. Tap a day to open it.`, body,
     el('p', {class: 'note', text: '"new" marks a day not read yet; "—" is a figure that could not be worked out (nothing priced, no costing day, or for the loom cost basis no loom data), or a profit told before the loom cost method of 24 Nov 2026 (the method changed again on 25 Nov 2026: the 2 paise a pick came out, then the folded basis came in), never a zero; a day is re-checked at the folding shortage it was told with, so a move only from the shortage is never a correction; corrections sent before 23 Nov 2026 have no loom cost figure. The last 31 days are checked every hour the daily run runs (10:40 to 16:40 IST); the card keeps the last 30 corrections sent. The phone notice for a correction names the days only.'}));
 }
-// After sign-in (admin only): settings for the nav (the Realisation item shows only when switched on) and the badges.
+// After sign-in (the admin and the Owner role): settings for the nav (the Realisation item shows only when switched on) and the badges.
 async function fxAfterSignIn() {
-  if (!isAdmin()) return;
-  for (const a of document.querySelectorAll('.sb-fx')) if (!fxIsOwner()) a.hidden = true;   // the owner's screens (database: 0008)
+  if (!isAdmin() && !(typeof isOwnerRole === 'function' && isOwnerRole())) return;
+  // the owner's screens (database: 0008); N4: the Owner role keeps Daily Brief and Realisation, not Approvals, Fabric masters or Head-group links
+  for (const a of document.querySelectorAll('.sb-fx')) if (!fxIsOwner() || (!fxIsAdmin() && FX_ADMIN_TABS.includes(a.dataset.tab))) a.hidden = true;
   if (!fxIsOwner()) return;
   try { await fxSettings(); } catch (e) {}
   if (typeof briefLoad === 'function') { navOwnerBar(true); await briefLoad(); }   // Round D1: the owner's phone bar (first: it rebuilds More) and Daily Brief
-  fxBadge();
+  if (fxIsAdmin()) fxBadge();
   fxNavRealisation();
   if (fxAnalysisOn()) fxCorrLoad().catch(() => setCorrectionsBadge(0));
 }
+// The fabric screens with controls: the Admin's alone (N4). The Owner role sees neither them nor a link into them.
+const FX_ADMIN_TABS = ['approvals', 'masters', 'links'];
 // The Realisation item (sidebar and More sheet) shows only once the analysis is switched on.
 function fxNavRealisation() { for (const a of document.querySelectorAll('[data-tab="realisation"]')) a.hidden = !fxAnalysisOn(); if (typeof sbGroups === 'function') sbGroups(); }
 
@@ -246,7 +253,7 @@ const fxErr = (box, e) => { box.className = ''; box.replaceChildren(el('p', {cla
 function fxPage(id, lead, h2) {
   const s = el('section', {class: 'page', id});
   s.append(el('div', {}, h2 ? el('h2', {text: h2}) : null, lead ? el('p', {class: 'lead', text: lead}) : null));
-  if (!fxIsOwner()) { s.append(el('p', {class: 'note', text: 'Only Divyam can see this screen.'})); return [s, null]; }
+  if (id === 'realisation' ? !fxIsOwner() : !fxIsAdmin()) { s.append(el('p', {class: 'note', text: 'Only Divyam can see this screen.'})); return [s, null]; }   // N4: Realisation for the Owner role too
   const box = fxLoading(); s.append(box);
   return [s, box];
 }
@@ -343,7 +350,7 @@ async function drawMasters(box) {
   const reviewed = fxSet.analysis_review && fxSet.analysis_review.passed === true;
   const am = el('span', {class: 'meta'});
   const on = fxSet.analysis_on === true;
-  const sw = fxIsOwner() ? el('button', {type: 'button', class: on ? 'ghost' : 'primary', text: on ? 'Switch the analysis off' : 'Switch the analysis on', onclick: async () => {
+  const sw = fxIsAdmin() ? el('button', {type: 'button', class: on ? 'ghost' : 'primary', text: on ? 'Switch the analysis off' : 'Switch the analysis on', onclick: async () => {
     try { await fxRpc('fm_set_analysis', {p_on: !on}); await fxSettings(); fxNavRealisation(); render(); } catch (e) { am.className = 'err'; am.textContent = saveFail(e, 'switch the analysis', ''); } }}) : el('span', {class: 'note', text: 'Only Divyam can switch it on.'});
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
   box.replaceChildren(
@@ -789,6 +796,9 @@ function fxDaysPanel(title, sub, rows, withU) {
 }
 // Coverage as one bar: costed, priced only, gap; each reason with its picks and a link to where it is put right.
 const FX_GO = {links: ['Head-group links', '#links'], approvals: ['Approvals', '#approvals'], masters: ['Fabric masters', '#masters'], costing: ['Costing', '#costing']};
+// "Fix on <tab> ›", or for a sign-in that cannot open that tab (the Owner role, N4) the same step as words: Divyam does it there
+const fxGo = (k) => typeof tabAllowed !== 'function' || tabAllowed(FX_GO[k][1].slice(1)) ? el('a', {href: FX_GO[k][1], text: `Fix on ${FX_GO[k][0]} ›`})
+  : el('span', {class: 'note', text: `Next: tell Divyam, who fixes it on ${FX_GO[k][0]}.`});
 function fxCoverageCard(cov, per, R, Rr) {
   if (typeof wkPut === 'function') wkPut('K8', cov.picks ? {priced: cov.priced, picks: cov.picks} : null);   // Round J
   const seg = (v, cls, label) => cov.picks && v > 0 ? el('span', {class: 'covseg ' + cls, style: `width:${(100 * v / cov.picks).toFixed(2)}%`, title: `${label}: ${fxLakh(v)} lakh picks, ${fxPct(v / cov.picks)}`}) : null;
@@ -797,12 +807,12 @@ function fxCoverageCard(cov, per, R, Rr) {
   const key = el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--good)'}), `priced and costed ${fxPct(cov.picks ? cov.costed / cov.picks : null)}`),
     el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--info)'}), `priced, no costing yet ${fxPct(cov.picks ? (cov.priced - cov.costed) / cov.picks : null)}`),
     el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--muted-2)'}), `gap ${fxPct(cov.picks ? cov.gap / cov.picks : null)}`));
-  const rows = cov.reasons.map((x) => [el('span', {}, el('span', {class: x.soft ? 'note' : null, text: x.reason}), x.go ? el('div', {}, el('a', {href: FX_GO[x.go][1], text: `Fix on ${FX_GO[x.go][0]} ›`})) : null), fxLakh(x.picks), fxPct(x.share)]);
+  const rows = cov.reasons.map((x) => [el('span', {}, el('span', {class: x.soft ? 'note' : null, text: x.reason}), x.go ? el('div', {}, fxGo(x.go)) : null), fxLakh(x.picks), fxPct(x.share)]);
   const low = cov.coverage == null || cov.coverage < FX_COVER_MIN;
   // Round Y (D2, D3): the loom cost of running loom-days that are not priced, by reason; it is taken off the floor's and each
   // width's Profit (loom cost basis), never shared into a priced loom or head group
   const urows = (cov.unrec || []).map((x) => [el('span', {}, el('span', {text: x.reason === 'no fabric record' ? 'ran in the loom data, no fabric record' : x.reason === 'no picks' || x.reason === 'no picks woven' ? 'ran, no picks woven' : x.reason}),
-    x.go ? el('div', {}, el('a', {href: FX_GO[x.go][1], text: `Fix on ${FX_GO[x.go][0]} ›`})) : x.reason === 'no fabric record' ? el('div', {class: 'note', text: 'Next: see Fabric health'})
+    x.go ? el('div', {}, fxGo(x.go)) : x.reason === 'no fabric record' ? el('div', {class: 'note', text: 'Next: see Fabric health'})
       : x.reason === 'no picks' || x.reason === 'no picks woven' ? el('div', {class: 'note', text: 'Next: check the loom on the floor (it ran but wove nothing)'}) : null), String(x.ld), fxMoney(x.rs)]);
   return card('Coverage', `${fxLakh(cov.picks)} lakh picks in ${cov.loomdays} loom-days · priced ${fxPct(cov.coverage)} · costed ${fxPct(cov.cost_coverage)}`,
     per || null, bar, key, rows.length ? table(['Reason', ['Picks', 'lakh'], 'Share'], rows, [1, 2]) : el('p', {class: 'note', text: 'Every pick in the period is priced and costed.'}),
@@ -961,7 +971,7 @@ function drawRealisation0(box, pend) {
       {key: 'cost', name: 'Cost per folded pick (loom cost)', get: (d) => d.lc_ld ? d.cost_fp_u : null, agg: 'w', w: (d) => d.lc_ld && ok(d.cost_fp_u) ? d.afold_lc : null, wk: lcCostWeek, color: CSL.cost, avg: false},
       {key: 'sale', name: 'Sale value', get: (d) => d.sale_fp, agg: 'w', w: (d) => d.afold, color: CSL.sale, dash: true, avg: false}], ['real', 'cost'],
       {key: 'lc', name: 'Profit (loom cost)', head: `Profit (loom cost) per folded pick, paise${fxBTxt()}`, aria: 'Profit (loom cost basis) per folded pick by day', get: (d) => d.lc_ld ? d.profit_lc_pp : null, agg: 'w', w: (d) => d.lc_ld && ok(d.profit_lc_pp) ? d.afold_lc : null, wk: lcWeek, color: CSL.profit})
-    : el('div', {class: 'empty'}, `Nothing priced in this period${tcov.reasons.length ? ': ' + tcov.reasons[0].reason + ` (${fxPct(tcov.reasons[0].share)} of picks)` : ''}. `, tcov.reasons.length && tcov.reasons[0].go ? el('a', {href: FX_GO[tcov.reasons[0].go][1], text: `Fix on ${FX_GO[tcov.reasons[0].go][0]} ›`}) : null);
+    : el('div', {class: 'empty'}, `Nothing priced in this period${tcov.reasons.length ? ': ' + tcov.reasons[0].reason + ` (${fxPct(tcov.reasons[0].share)} of picks)` : ''}. `, tcov.reasons.length && tcov.reasons[0].go ? fxGo(tcov.reasons[0].go) : null);
   return card('Trend', `Paise per A-grade folded pick each day${cWeekly('fx', daily.length) ? ', week by week (weighted by A-grade folded picks)' : ''} · ${fxSTxt(rows.S, true)}${fxBTxt()}`, fxPerBar('trend', redraw, viewSeg('fx', daily.length), fxWk('real', end)), trend,
     marks.length ? el('p', {class: 'note', text: `Short ticks at the top of the chart: days a money approval took effect (${marks.map((m) => dfmt(m.date)).join(', ')}). Point at a tick to read it; point at or tap that day on the chart and its dashed line shows.`}) : null,
     ...notePh('Two panels on one date axis. Top: Realisation (sale value less yarn) against Cost per folded pick (loom cost): each loom\'s loom cost and the loom cost not recovered, ÷ the A-grade folded picks of the loom-days with a loom cost. Green shading: realisation above cost; red: below. Sale value (dashed) is a box above the chart. Bottom: Profit (loom cost) per folded pick as bars, green above 0, red below. A day with nothing priced breaks the lines and has no bar ("—" in the details bar); week by week its loom cost not recovered is still taken off. On a day with a loom cost, realisation is that of the loom-days with a loom cost (as in the tables below), so the shading is the profit bar; a day priced but not costed yet shows realisation alone. Dotted lines: each line\'s period average. Point at or tap a day for its figures, then Open this day for its loom-days. Next: for a day with no bar, see Coverage on this tab.',
@@ -2249,7 +2259,7 @@ const fxRTSaved = (mix) => {   // shown names back to the primaries' Style-map n
   return out;
 };
 function fxTargetsCard() {
-  if (!fxOn()) return null;
+  if (!fxOn() || !fxIsAdmin()) return null;   // N4: on Targets, the Admin's alone
   const A = fxAll();
   if (!A) return card('Realisation targets', 'owner only', el('p', {class: 'note', text: 'Loading the fabric masters…'}));
   const RT = fxRT(), ld = RT.ld || {}, mix = RT.mix || {};
@@ -2372,7 +2382,7 @@ function fxSearchHits(q) {
     const f = fcFabricAt(FX.M, uid, fxToday()); if (!f || f.status === 'retired') continue;
     const hgs = Object.values(FX.M.links).map((L) => fcInForce(L, '9999-12-31')).filter((l) => l && (l.value.greige === uid || l.value.rfd === uid)).map((l) => `${fcHgName(l.style)} ${l.width}`);
     out.push({k: 'Fabric', label: name, sub: `${f.finish || 'greige'} · ${ok(f.price) ? '₹' + f.price : 'no price'}${hgs.length ? ' · ' + [...new Set(hgs)].join(', ') : ' · not linked'}`,
-      go: () => { if (!fxAll()) { setTab('masters'); return; } const P = fxPeriod(); const rows = fxRows(P, true).filter((r) => r.fabric === uid); /* a search covers both widths */ if (rows.length) fxDaysPanel(name, `${P.label} · ${FXBASIS}`, rows); else setTab('masters'); }});
+      go: () => { if (!fxAll()) { setTab(fxIsAdmin() ? 'masters' : 'realisation'); return; } const P = fxPeriod(); const rows = fxRows(P, true).filter((r) => r.fabric === uid); /* a search covers both widths */ if (rows.length) fxDaysPanel(name, `${P.label} · ${FXBASIS}`, rows); else setTab(fxIsAdmin() ? 'masters' : 'realisation'); }});
     if (out.length >= 6) break;
   }
   return out;

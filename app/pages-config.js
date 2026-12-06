@@ -85,7 +85,8 @@ function pageTargets() {
   s.append(card('Targets by head group', targetsLoaded ? `${Object.keys(TG).length} head group${Object.keys(TG).length === 1 ? '' : 's'} with targets` : 'Loading saved targets…', allBar(), tb, el('div', {class: 'toolbar', style: 'margin-top:10px'}, (() => { const b = el('button', {class: 'primary', type: 'button', text: 'Save all', disabled: !db, onclick: saveAll}); allBtns.push(b); return b; })()),
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'now'), el('span', {class: 'lg'}, legendShape('tick'), 'benchmark'), el('span', {class: 'lg'}, legendShape('circle'), 'best'), el('span', {class: 'lg'}, legendShape('diamond'), 'target, as typed')),
     el('p', {class: 'note', text: '"now" is the latest day (pressure: highest the head group ran at). Benchmark CFM is shown at the RPM run on the latest day. The small bar beside each box puts now, benchmark, best and the target on one scale, so a target looser than the benchmark shows at a glance; it follows what you type. Targets are saved to the App targets tab of the Config Sheet.'}),
-    !db ? el('p', {class: 'err', text: 'Saving targets is not connected yet (the app has no backend address).'}) : null));
+    !db ? (typeof isOwnerRole === 'function' && isOwnerRole() ? el('p', {class: 'note', text: 'Read only: Divyam sets the targets.'})   // N4 (6 Dec 2026)
+      : el('p', {class: 'err', text: 'Saving targets is not connected yet (the app has no backend address).'})) : null));
   s.append(powerRuleCard());
   if (typeof fxTargetsCard === 'function') { const rt = fxTargetsCard(); if (rt) s.append(rt); }   // R2: realisation targets (owner, analysis on)
   return s;
@@ -151,7 +152,7 @@ let PCHK = {pct: 2, m: 100, by: '', at: '', err: ''}, OVR_MSG = '';
 const PC_TITLE = 'Production check: loom readings vs the costing file';
 let PC_NAMES = null, PC_NAMES_OF = null;
 function pcNames() { if (PC_NAMES_OF !== D) { PC_NAMES = prodNames(D.loomdays || []); PC_NAMES_OF = D; } return PC_NAMES; }
-const pcNext = () => isAdmin() ? 'see Files per day on Data health' : 'tell the owner';
+const pcNext = () => isAdmin() || isOwnerRole() ? 'see Files per day on Data health' : 'tell the owner';   // N4: the Owner role reads Data health
 // One day's check, or why there is none (never a check of 0 against a missing side).
 function pcDay(d) {
   const C = typeof COST !== 'undefined' && COST ? COST : null;
@@ -216,7 +217,7 @@ function prodCheckCard() {
       catch (e) { msg.textContent = ' Not saved: ' + sbErr(e) + ' Check its role on Access.'; b.disabled = false; }
     }});
     return el('div', {class: 'pcset'}, el('label', {}, 'Flag over ', p, ' %'), ' and ', el('label', {}, m, ' m'), ' ', b, msg);
-  })() : el('p', {class: 'note', text: 'The levels are set here by the owner or an admin.'});
+  })() : el('p', {class: 'note', text: 'The levels are set here by an admin.'});
   return card(PC_TITLE, `last ${days.length} days · by quality and loom width · ${pcLevels()}`, lv, edit,
     rows.length ? table(['Day', ...PC_HEAD], rows, [3, 4, 5, 6])
       : el('p', {class: 'note', text: 'No flagged row in these days.'}),

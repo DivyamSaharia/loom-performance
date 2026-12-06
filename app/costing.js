@@ -493,7 +493,7 @@ function pageCosting() {
     const FB = fb ? foldBridge(fb, dfmt(b.prev_date), dfmt(cur.date)) : null;
     if (fb) s.append(card('Folded cost per pick', `Cost of A-grade folded picks: OPEX, net B grade and cut-piece loss, over picks folded${bTxt()}`,
       FB ? waterfall(FB, 'Folded cost per pick, step by step from the previous costing day', null, {dec: 2}) : null,
-      el('div', {class: 'nosort'}, table(['Step', ['Effect', 'paise per pick']], [[dfmt(b.prev_date), pn(fb.prev, 2)], ['Picks folded (timing of folding)', sg(fb.folding)], ['OPEX', sg(fb.opex)], ['Net B grade', ok(fb.bgrade) ? sg(fb.bgrade) : el('span', {class: 'note', text: 'bgrade' in fb ? '— the costing file has no B grade loss or revenue on one of the two days, so this card leaves it out. Next: ' + (isAdmin() ? 'see Files per day on Data health' : 'tell the owner') : '— until the next daily run (it runs every hour, 10:40 to 16:40 IST)'})], ['Cut-piece loss', sg(fb.cut)], [dfmt(cur.date), el('b', {text: pn(fb.now, 2)})]], [1])),   // a bridge from one day to the next: its steps are not a list to sort
+      el('div', {class: 'nosort'}, table(['Step', ['Effect', 'paise per pick']], [[dfmt(b.prev_date), pn(fb.prev, 2)], ['Picks folded (timing of folding)', sg(fb.folding)], ['OPEX', sg(fb.opex)], ['Net B grade', ok(fb.bgrade) ? sg(fb.bgrade) : el('span', {class: 'note', text: 'bgrade' in fb ? '— the costing file has no B grade loss or revenue on one of the two days, so this card leaves it out. Next: ' + (isAdmin() || isOwnerRole() ? 'see Files per day on Data health' : 'tell the owner') : '— until the next daily run (it runs every hour, 10:40 to 16:40 IST)'})], ['Cut-piece loss', sg(fb.cut)], [dfmt(cur.date), el('b', {text: pn(fb.now, 2)})]], [1])),   // a bridge from one day to the next: its steps are not a list to sort
       el('p', {class: 'note', text: `${f0(fb.folded_m)} m were folded against ${f0(fb.produced_m)} m produced, so folded cost per pick can move the other way from cost per pick on a day when folding runs ahead of or behind production.`})));
   }
 
@@ -678,7 +678,7 @@ function pageCosting() {
 
   // ---- 7. file health (not in the plant view, which ends with who is signed in)
   if (isPlant()) {
-    s.append(el('p', {}, el('span', {class: 'note', text: `Data generated ${COST.generated_at} IST · signed in as ${ME.email} (Plant view). `}), el('button', {class: 'ghost', type: 'button', text: 'Sign out', onclick: signOut})));
+    s.append(el('p', {}, el('span', {class: 'note', text: `Data generated ${COST.generated_at} IST · signed in as ${ME.email} (Plant). `}), el('button', {class: 'ghost', type: 'button', text: 'Sign out', onclick: signOut})));
     return s;
   }
   const H = D0.slice(-14).reverse();
@@ -1146,7 +1146,7 @@ function compTrendBlock(s, dates) {
 function powerRuleCard() {
   const inp = el('input', {type: 'number', step: '0.5', min: '1', max: '30', value: String(POWER_PCT), 'aria-label': 'Percent of compressor energy saved per 1 kgf/cm²', style: 'width:90px'});
   const msg = el('span', {class: 'meta'});
-  const btn = el('button', {class: 'primary', type: 'button', text: 'Save', onclick: async () => {
+  const btn = el('button', {class: 'primary', type: 'button', text: 'Save', disabled: !db, onclick: async () => {   // N4: disabled without write access, as Targets' own Save
     const v = parseFloat(inp.value); if (!(v >= 1 && v <= 30)) { msg.className = 'err'; msg.textContent = 'Enter a number from 1 to 30.'; return; }
     btn.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
     try { if (!db) throw new Error('no write access'); await db.collection('targets').doc('power__pct').set({width: 'all', hg: 'all', main: v}); POWER_PCT = v; msg.className = 'saved'; msg.textContent = 'Saved. Applies straight away.'; if (D) setTimeout(render, 600); }
@@ -1284,7 +1284,8 @@ function tcCard() {
   // the next step for a row's gap: a missing target → Targets; no picks per metre → Costing; a missing reading → Data health (owner) or tell the owner
   const gapCell = (o) => { const g = o.gap, tg = /no target/.test(g), pm = g.includes('picks per metre');
     const rd = /no CFM reading|no picks recorded/.test(g), next = [];   // one next step per kind of gap the row has
-    if (tg) next.push(el('button', {class: 'link', type: 'button', text: 'Set a target on Targets', onclick: () => setTab('targets')}));
+    if (tg) next.push((typeof tabAllowed !== 'function' || tabAllowed('targets')) && !(typeof isOwnerRole === 'function' && isOwnerRole()) ? el('button', {class: 'link', type: 'button', text: 'Set a target on Targets', onclick: () => setTab('targets')})
+      : el('span', {class: 'note', text: 'Next: tell Divyam, who sets the targets on Targets.'}));   // N4: the Owner role reads Targets but sets none
     if (pm) next.push(el('button', {class: 'link', type: 'button', text: 'Check the day on Costing', onclick: () => toCosting('Production by quality head group').click()}));
     if (rd || !next.length) next.push(tcOwner() ? el('button', {class: 'link', type: 'button', text: 'See Files per day on Data health', onclick: () => setTab('data')}) : el('span', {class: 'note', text: 'Next: tell the owner'}));
     return el('div', {}, el('span', {class: 'pill muted', style: 'white-space:normal', text: g}), ...next.map((n) => el('div', {}, n))); };

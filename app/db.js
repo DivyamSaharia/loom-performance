@@ -4,7 +4,8 @@
 // ---------------------------------------------------------------- Database mode (Supabase): sign in by email, roles, Access screen
 // Switchover done (14 Nov 2026): email sign-in is the only view; the passcode view and the public sealed files are gone.
 // Data: app_data (loom, costing) and loom_days;
-// targets and head-group answers: the targets and assignments tables; who may sign in: app_users (view, edit targets, admin).
+// targets and head-group answers: the targets and assignments tables; who may sign in: app_users (N chain N4, 0023: Admin =
+// the owner email with role admin; Owner = role owner; Plant = role plant; view and edit targets became plant and are gone).
 const SB_URL = 'https://peyxkraamjopjlydqcwt.supabase.co';
 const SB_KEY = 'sb_publishable_tpS9HRGmgqnAzvhjrvAWkg_NYOdvDgz';   // the publishable key: safe in the page, every row is guarded by RLS
 const SB_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4';   // the package's UMD build (dist/umd/supabase.js)
@@ -14,6 +15,9 @@ const canEdit = () => !!(ME && (ME.role === 'edit' || ME.role === 'admin'));
 // Plant view: every loom tab (read-only) and the Costing tab in the plant's own figures; no Data health, no Access (0005).
 const isPlant = () => MODE === 'db' && !!ME && ME.role === 'plant';
 const isAdmin = () => MODE === 'db' && !!ME && ME.role === 'admin';
+// N chain N4 (0023): the Owner role reads every figure the Admin reads, money included, and changes nothing but its own
+// preferences. "May see money" is fxIsOwner() (fabric.js: the Admin or this role); every control keeps the Admin's test.
+const isOwnerRole = () => MODE === 'db' && !!ME && ME.role === 'owner';
 // The email a code was last sent to, kept on this device for an hour, so switching to the mail app (or the page being
 // reloaded meanwhile) comes back to the code box instead of the email box.
 const OTP_KEY = 'w2-otp', OTP_TTL = 60 * 60e3;
@@ -44,14 +48,14 @@ function saveFail(e, did = 'save', again = 'Save') {
     return `Could not reach the database: check the connection and ${retry}.`;
   if (code === 'PGRST301' || /jwt|not signed in/i.test(m))
     return `Could not ${did}: your sign-in has expired. Tap the round-arrow icon (Refresh), sign in again, then ${retry}.`;
-  const fix = isAdmin() ? 'Check its role on Access.' : 'Tell the owner.';
+  const fix = isAdmin() ? 'Check its role on Access.' : isOwnerRole() ? 'Tell Divyam.' : 'Tell the owner.';
   if (code === '42501' && /row-level security|permission denied/i.test(m) || /row-level security|permission denied|no write access/i.test(m))
     return `Could not ${did}: this sign-in has no write access. ${fix}`;
   if (/^(P0001|42501)$/.test(code) && m) {   // a sentence the database wrote for people
     const t = m.replace(/^(STALE|JUMP|DATE): /, '');
     return `Could not ${did}: ${t}${/[.!?]$/.test(t) ? '' : '.'}${code === '42501' ? ' ' + fix : ''}`;
   }
-  return `Could not ${did}: the database did not accept it. ${retry[0].toUpperCase() + retry.slice(1)}; if it repeats, ${isAdmin() ? 'see Data health.' : 'tell the owner.'}`;
+  return `Could not ${did}: the database did not accept it. ${retry[0].toUpperCase() + retry.slice(1)}; if it repeats, ${isAdmin() ? 'see Data health.' : isOwnerRole() ? 'tell Divyam.' : 'tell the owner.'}`;
 }
 // A sign-in link that failed (expired, already used, replaced by a newer code) comes back as #error=...&error_code=...
 function takeAuthError() {
@@ -268,7 +272,14 @@ async function loadDayDb(d) {
 }
 
 // Access screen (admin only): requests waiting for approval, who may use the app and with which role, and rejected emails.
-const ROLE_NAMES = {view: 'View', edit: 'Edit targets', admin: 'Admin', plant: 'Plant view'};
+// N chain N4 (0023): three kinds of user. Admin = the owner email (not assignable); Owner and Plant are the two offered. Any
+// other admin is listed under "Needs a new role" and keeps today's access until a new role is picked. 0023 moved every View and
+// Edit targets holder to Plant and removed both roles (Divyam, 6 Dec 2026).
+const ROLE_NAMES = {admin: 'Admin', owner: 'Owner', plant: 'Plant'};
+const ROLE_PICK = ['owner', 'plant'];
+const ROLE_WHAT = {owner: 'every figure, money included, and Targets read-only; changes nothing', plant: 'the loom tabs, Targets read-only and Costing in the plant\'s own figures; no money'};
+const accIsAdmin = (u) => u.role === 'admin' && String(u.email || '').toLowerCase() === (typeof FX_OWNER === 'string' ? FX_OWNER : '');
+const accNeedsRole = (u) => !accIsAdmin(u) && !ROLE_PICK.includes(u.role);
 function pageAccess() {
   const s = el('section', {class: 'page', id: 'access'});
   s.append(el('div', {}, el('p', {class: 'lead', text: 'Anyone can sign in with a one-time code sent to their email, but a new email sees nothing until you approve it here with a role.'})));
@@ -276,8 +287,10 @@ function pageAccess() {
   const box = el('div', {class: 'loading', text: 'Loading…'});
   s.append(box);
   const when = (t) => t ? new Date(t).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'}) : '—';
+  // Owner and Plant only; a role no longer offered shows as "Pick a new role" (nothing is saved until one is picked)
   const roleSel = (label, cur, dis) => el('select', {'aria-label': label, disabled: dis ? true : null},
-    ...Object.entries(ROLE_NAMES).map(([v, t]) => el('option', {value: v, text: t, selected: (cur || 'view') === v ? true : null})));
+    ROLE_PICK.includes(cur) ? null : el('option', {value: '', text: 'Pick a new role', selected: true, disabled: true}),
+    ...ROLE_PICK.map((v) => el('option', {value: v, text: ROLE_NAMES[v], selected: cur === v ? true : null})));
   const isMe = (u) => u.email.toLowerCase() === ME.email.toLowerCase();
   const save = async (email, patch, msg) => {
     msg.className = 'meta'; msg.textContent = 'Saving…';
@@ -289,35 +302,38 @@ function pageAccess() {
     try { users = await sbRows('app_users', (q) => q.select('email, role, status, invited_by, invited_at, requested_at, decided_at, last_seen').order('invited_at')); }
     catch (e) { box.replaceChildren(el('p', {class: 'err', text: 'Could not load the list: ' + sbErr(e)})); return; }
     const pending = users.filter((u) => u.status === 'pending'), rejected = users.filter((u) => u.status === 'rejected');
-    const people = users.filter((u) => !u.status || u.status === 'approved');
+    const approved = users.filter((u) => !u.status || u.status === 'approved');
+    const people = approved.filter((u) => !accNeedsRole(u)), needs = approved.filter(accNeedsRole);
     setAccessBadge(pending.length);
 
     const reqRows = pending.map((u) => {
-      const sel = roleSel('Role for ' + u.email, 'view'), msg = el('span', {class: 'meta'});
+      const sel = roleSel('Role for ' + u.email, 'plant'), msg = el('span', {class: 'meta'});
       const ok = el('button', {type: 'button', class: 'primary', text: 'Approve', onclick: async () => { if (await save(u.email, {status: 'approved', role: sel.value}, msg)) draw(); }});
       const no = el('button', {type: 'button', class: 'ghost', text: 'Reject', onclick: async () => { if (await save(u.email, {status: 'rejected', role: null}, msg)) draw(); }});
       return el('div', {class: 'req', style: 'padding:10px 0;border-top:1px solid var(--line)'},
         el('div', {}, el('b', {text: u.email}), ' ', el('span', {class: 'meta', text: '· asked ' + when(u.requested_at || u.invited_at)})),
         el('div', {class: 'toolbar', style: 'margin-top:8px;flex-wrap:wrap'}, sel, ok, no, msg));
     });
-    const peopleRows = people.map((u) => {
-      const sel = roleSel('Role for ' + u.email, u.role, isMe(u)), msg = el('span', {class: 'meta'});
-      sel.addEventListener('change', async () => { if (await save(u.email, {role: sel.value}, msg)) msg.textContent = 'Saved'; });
+    const personRow = (u, moved) => {
+      const sel = accIsAdmin(u) ? el('span', {text: 'Admin'}) : roleSel('Role for ' + u.email, u.role, isMe(u)), msg = el('span', {class: 'meta'});
+      if (!accIsAdmin(u)) sel.addEventListener('change', async () => { if (!sel.value) return; if (await save(u.email, {role: sel.value}, msg)) { if (moved) draw(); else msg.textContent = 'Saved'; } });
       const rm = el('button', {type: 'button', class: 'ghost', text: 'Remove', disabled: isMe(u) ? true : null, onclick: async () => {
         if (!confirm(`Remove ${u.email}? They lose access at once. If they sign in again, it comes back to you as a new request.`)) return;
         try { const c = await sbClient(); const {error} = await c.from('app_users').delete().eq('email', u.email); if (error) throw error; draw(); }
         catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'remove', ''); }
       }});
-      return [u.email, sel, when(u.decided_at || u.invited_at), when(u.last_seen), el('span', {}, rm, ' ', msg)];
-    });
+      return moved ? [u.email, ROLE_NAMES[u.role] || u.role, sel, when(u.last_seen), el('span', {}, rm, ' ', msg)]
+        : [u.email, sel, when(u.decided_at || u.invited_at), when(u.last_seen), el('span', {}, rm, ' ', msg)];
+    };
+    const peopleRows = people.map((u) => personRow(u, false)), needRows = needs.map((u) => personRow(u, true));
     const rejRows = rejected.map((u) => {
-      const sel = roleSel('Role for ' + u.email, 'view'), msg = el('span', {class: 'meta'});
+      const sel = roleSel('Role for ' + u.email, 'plant'), msg = el('span', {class: 'meta'});
       const ok = el('button', {type: 'button', class: 'ghost', text: 'Approve after all', onclick: async () => { if (await save(u.email, {status: 'approved', role: sel.value}, msg)) draw(); }});
       return [u.email, when(u.decided_at), sel, el('span', {}, ok, ' ', msg)];
     });
 
     const email = el('input', {type: 'email', placeholder: 'name@example.com', 'aria-label': 'Email to add', autocomplete: 'off', style: 'min-width:240px;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink)'});
-    const role = roleSel('Role', 'view');
+    const role = roleSel('Role', 'plant');
     const add = el('button', {type: 'button', class: 'primary', text: 'Add'});
     const amsg = el('span', {class: 'meta'});
     add.addEventListener('click', async () => {
@@ -332,7 +348,9 @@ function pageAccess() {
     box.replaceChildren(...[
       card('Requests', pending.length ? `${pending.length} waiting · pick a role and approve, or reject` : 'No requests waiting. New emails that sign in appear here.',
         pending.length ? el('div', {}, reqRows) : null),
-      card('People', `${people.length} ${people.length === 1 ? 'person' : 'people'} · Plant view: the Costing tab only, in the plant's own figures. View: read everything. Edit targets: also save targets, head-group answers and switches. Admin: also this screen.`,
+      needs.length ? card('Needs a new role', `${needs.length} · ${needs.length === 1 ? 'holds a role' : 'hold roles'} no longer offered (Admin on another email). Each keeps today's access until you pick Owner or Plant here. Next: pick one for each.`,
+        table(['Email', 'Holds now', 'New role', 'Last seen', ''], needRows)) : null,
+      card('People', `${people.length} ${people.length === 1 ? 'person' : 'people'} · Admin: you, every setting (not given to anyone else). Owner: ${ROLE_WHAT.owner}. Plant: ${ROLE_WHAT.plant}.`,
         table(['Email', 'Role', 'Since', 'Last seen', ''], peopleRows)),
       rejected.length ? card('Rejected', `${rejected.length} · they can sign in but see nothing`, table(['Email', 'Rejected', 'Role', ''], rejRows)) : null,
       card('Add someone directly', 'Approved at once, no request needed. They open the same app link, enter this email and get a code.',
@@ -351,7 +369,8 @@ const FAB_BAD = new Set(['no_price', 'price', 'no_ppi', 'ppi', 'no_warp', 'no_we
 function pageFabric() {
   const s = el('section', {class: 'page', id: 'fabric'});
   s.append(el('div', {}, el('p', {class: 'lead', text: "What the dashboard last read from the fabric database app for Weavelon 2. The read is view-only: nothing here changes the fabric app, and no figure in this app uses these values yet."})));
-  if (!isAdmin()) { s.append(el('p', {class: 'note', text: 'Only an admin can see this screen.'})); return s; }
+  if (!isAdmin() && !isOwnerRole()) { s.append(el('p', {class: 'note', text: 'Only an admin can see this screen.'})); return s; }
+  const ctl = isAdmin();   // N chain N4: the Owner role reads this screen; Check now and "These changes are right" stay the admin's
   const box = el('div', {class: 'loading', text: 'Loading…'});
   s.append(box);
   const when = (t) => t ? new Date(t).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'}) : '—';
@@ -387,11 +406,11 @@ function pageFabric() {
       } catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'ask', ''); }
     };
     const kp = el('div', {class: 'kpis'},
-      el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Last successful read'}), el('div', {class: 'val', style: 'font-size:20px', text: lastOk ? when(lastOk.started_at) : 'None yet'}), el('div', {class: 'note', text: lastOk ? ago(lastOk.started_at) : 'The first read runs with the next hourly run, or tap Check now.'})),
+      el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Last successful read'}), el('div', {class: 'val', style: 'font-size:20px', text: lastOk ? when(lastOk.started_at) : 'None yet'}), el('div', {class: 'note', text: lastOk ? ago(lastOk.started_at) : ctl ? 'The first read runs with the next hourly run, or tap Check now.' : 'The first read runs with the next hourly run.'})),
       el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Latest read'}), el('div', {class: 'val', style: 'font-size:20px'}, latest ? pill(latest.status) : '—'), el('div', {class: 'note', text: latest ? when(latest.started_at) + ' · ' + latest.trigger : ''})),
       el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Weavelon 2 fabrics'}), el('div', {class: 'val', text: lastOk ? String(rows.length) : '—'}), el('div', {class: 'note', text: R.unit ? `assigned to ${R.unit.name} in the fabric app` : ''})),
       el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Flagged'}), el('div', {class: 'val', text: lastOk ? String(flagged.length) : '—'}), el('div', {class: 'note', text: lastOk ? `${rows.length - flagged.length} with no flags` : ''})));
-    const btn = el('button', {type: 'button', class: 'primary', text: 'Check now', onclick: () => ask('fabric_check_now')});
+    const btn = ctl ? el('button', {type: 'button', class: 'primary', text: 'Check now', onclick: () => ask('fabric_check_now')}) : null;
     const waiting = open.length ? el('span', {class: 'note', text: `Asked ${when(open.sort((a, b) => String(a.asked_at).localeCompare(String(b.asked_at)))[0].asked_at)}; waiting for the read.`}) : null;
     const out = [kp, el('div', {class: 'toolbar', style: 'margin-top:12px'}, btn, waiting, msg)];
 
@@ -399,7 +418,8 @@ function pageFabric() {
       const items = [];
       if (latest.status === 'unreachable') items.push(el('p', {}, `The sheet could not be read at ${when(latest.started_at)}. The last good copy is kept.`, L.error ? el('span', {class: 'note', text: ' ' + String(L.error).slice(0, 200)}) : null));
       else items.push(el('p', {text: L.text || `The read at ${when(latest.started_at)} stopped (${latest.reason || 'no reason given'}). Nothing was written.`}));
-      if (latest.reason === 'breaker' && (L.tripped || []).length) {
+      if (latest.reason === 'breaker' && (L.tripped || []).length && !ctl) items.push(table(['Fabric', 'What happened'], L.tripped.map((t) => [t.name, t.what === 'vanished' ? 'no longer in the read' : 'changed'])), el('p', {class: 'note', text: 'Next: tell Divyam, who accepts the changes here.'}));
+      else if (latest.reason === 'breaker' && (L.tripped || []).length) {
         items.push(table(['Fabric', 'What happened'], L.tripped.map((t) => [t.name, t.what === 'vanished' ? 'no longer in the read' : 'changed'])));
         const am = el('span', {class: 'meta'});
         items.push(el('div', {class: 'toolbar', style: 'margin-top:10px'},
@@ -435,7 +455,7 @@ function pageFabric() {
     }
     const WHY = {breaker: 'too many fabrics changed (stop switched off since 11 Nov 2026)', missing_columns: 'a column is missing', missing_tab: 'a tab is missing', duplicate_column: 'two columns share a name', unit: 'Weavelon 2 not confirmed', unreachable: 'sheet not reached'};
     const hist = reads.slice(0, 10).map((r) => [el('span', {}, when(r.started_at), el('div', {class: 'note', text: r.trigger === 'check-now' ? 'Check now' : r.trigger})), el('span', {}, pill(r.status), r.reason && r.status !== 'unreachable' ? el('div', {class: 'note', text: WHY[r.reason] || r.reason}) : null)]);
-    if (hist.length) out.push(card('Recent reads', 'Reads run after each hourly run (10:40 to 16:40) and when you tap Check now.', table(['Started', 'Result'], hist)));
+    if (hist.length) out.push(card('Recent reads', `Reads run after each hourly run (10:40 to 16:40)${ctl ? ' and when you tap Check now' : ''}.`, table(['Started', 'Result'], hist)));
     box.className = '';
     box.replaceChildren(...out);
     if (typeof collapseTables === 'function') collapseTables(box);

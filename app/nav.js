@@ -306,8 +306,13 @@ function jumpNav(page) {
 }
 
 // Access and the fabric screens are the admin's only; Realisation only once Divyam has switched it on; the plant view has no
-// Data health either (10 Nov 2026). The database enforces the same with RLS.
-const tabAllowed = (t) => !!PAGES[t] && (t !== 'brief' || fxIsOwner()) && (!ADMIN_TABS.includes(t) || isAdmin()) && (!['approvals', 'masters', 'links'].includes(t) || fxIsOwner()) && (t !== 'realisation' || fxAnalysisOn()) && !(t === 'data' && isPlant());
+// Data health either (10 Nov 2026). The database enforces the same with RLS. N chain N4: the Owner role opens Fabric health and
+// Realisation (no controls on them for it) and Targets read-only as the plant does (Divyam, 6 Dec 2026), and never Approvals,
+// Fabric masters, Head-group links or Access.
+const OWNER_TABS = ['fabric', 'realisation'], OWNER_NOT = ['approvals', 'masters', 'links', 'access'];
+const ownerRole = () => typeof isOwnerRole === 'function' && isOwnerRole();
+const tabAllowed = (t) => !!PAGES[t] && (t !== 'brief' || fxIsOwner()) && (!ADMIN_TABS.includes(t) || isAdmin() || (ownerRole() && OWNER_TABS.includes(t)))
+  && (!['approvals', 'masters', 'links'].includes(t) || fxIsAdmin()) && (t !== 'realisation' || fxAnalysisOn()) && !(t === 'data' && isPlant()) && !(ownerRole() && OWNER_NOT.includes(t));
 function setTab(t) {
   if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions
   const was = TAB;

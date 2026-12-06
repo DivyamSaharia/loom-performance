@@ -1,5 +1,5 @@
 // W2 Looms · app/brief.js — The Daily Brief tab (Round D1, Divyam 29 Nov 2026; design 2026-11-29_daily-brief-design.md,
-// section 2). Owner only (fxIsOwner(), and the database: 0020 daily_briefs is the owner's to read). It draws the brief the
+// section 2). Admin and Owner (fxIsOwner(), and the database: 0020 daily_briefs, read through may_see_money(), 0023). It draws the brief the
 // Brief load Action stored for the day on the date chip: the bottom line, the scoreboard (ten tiles worked by code), the
 // sections and findings the brief chose (no fixed list, no cap), Also noted and Not covered in this brief (folded), each
 // finding's evidence as it was when the brief was written. Every figure in a sentence is a claim printed here in its own
@@ -574,6 +574,10 @@ function diControls(r) {
   const box = el('div', {class: 'disol'}, el('h4', {text: 'Your solution'}));
   const n = r.notes || {};
   if (r.sec === 'V7' || r.sec === 'V5') return null;   // resolved, or covered by a correction: nothing to type
+  if (!fxIsAdmin()) {   // N chain N4: the Owner role reads the solutions given, and types, marks and generates nothing
+    const given = r.sec === 'V4' ? (n.sols || []).filter((x) => !r.reopened_at || Date.parse(x.at) > Date.parse(r.reopened_at)) : [];
+    return given.length ? el('div', {class: 'disol'}, el('h4', {text: 'Solution given'}), el('ul', {class: 'bralso'}, ...given.map((x) => el('li', {}, el('span', {class: 'note', text: `${diWhen(x.at)}: `}), `“${x.body}”`)))) : null;
+  }
   if (r.sec === 'V6') {
     const off = r.kgroup === 'off';
     box.append(el('p', {class: 'note', text: off ? 'The check is off for this entry. Next: switch it back on if the entry should be checked again.' : 'Marked Known. Next: undo it if it should be open again.'}),
@@ -615,7 +619,7 @@ function diControls(r) {
 // The bar: "n solutions ready · Generate prompt" (top of the view; on a phone it sticks to the bottom)
 function diGenBar(V, where) {
   const ready = (V.ready || []), on = ready.filter((k) => !DIUNTICK.has(k));
-  if (!ready.length) return document.createDocumentFragment();   // nothing ready: no bar
+  if (!ready.length || !fxIsAdmin()) return document.createDocumentFragment();   // nothing ready, or the Owner role (N4): no bar
   return el('div', {class: 'digen ' + where, role: 'region', 'aria-label': 'Generate prompt'},
     el('span', {text: `${on.length} solution${on.length === 1 ? '' : 's'} ready${ready.length > on.length ? ` (${ready.length - on.length} unticked)` : ''}`}),
     el('button', {type: 'button', class: 'primary', text: 'Generate prompt', disabled: on.length && !DIBUSY ? null : true, onclick: () => diGenerate(on)}),
@@ -646,7 +650,7 @@ function diKept() {
   if (!B.length) return null;
   return el('div', {class: 'dikept'}, el('h4', {class: 'dih', text: 'Prompts generated'}),
     el('ul', {class: 'bralso'}, ...B.map((b) => el('li', {}, el('b', {text: b.batch}), el('span', {class: 'note', text: ` · ${diWhen(b.at)} · ${b.keys.length} issue${b.keys.length === 1 ? '' : 's'} `}),
-      el('button', {type: 'button', class: 'link', text: 'Copy again', onclick: () => {
+      !fxIsAdmin() ? null : el('button', {type: 'button', class: 'link', text: 'Copy again', onclick: () => {   // N4: the prompts are the Admin's to send
         const P = isPrompt(ISSUES.rows || [], ISSUES.notes, b.keys, {batch: b.batch, upTo: b.id, fig: diFig});
         const gone = b.keys.filter((k) => !(ISSUES.rows || []).some((r) => r.key === k)).length;
         if (!P.length) { DIMSG.set('kept', {cls: 'note', text: `Nothing to copy for ${b.batch}: its issues are no longer listed (resolved over ${IS_RESOLVED_DAYS} days ago). Next: nothing more to do.`}); render(); return; }
@@ -709,8 +713,8 @@ async function fcmpLoad() {
 const fcDay = (d, year) => d ? new Date(String(d).slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', Object.assign({weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'}, year ? {year: 'numeric'} : {})).replace(',', '') : '—';
 const fcAt = (iso) => { const t = iso ? new Date(iso) : null; return t && !isNaN(t) ? t.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'}) + ' ' + t.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'}) + ' IST' : '—'; };
 function fcNext(x) {
-  const g = FC_GO[x.go];
-  return el('div', {class: 'fcnext'}, `Next: ${x.next}`, g ? ' · ' : null, g ? el('a', {href: g[1], text: `${g[0]} ›`}) : el('span', {class: 'note', text: ' (in the fabric app)'}));
+  const g = FC_GO[x.go], can = !g || typeof tabAllowed !== 'function' || tabAllowed(g[1].slice(1));   // N4: the Owner role cannot open Links, Approvals or Masters
+  return el('div', {class: 'fcnext'}, `Next: ${x.next}`, g ? ' · ' : null, g ? (can ? el('a', {href: g[1], text: `${g[0]} ›`}) : el('span', {class: 'note', text: `Divyam does this on ${g[0]}.`})) : el('span', {class: 'note', text: ' (in the fabric app)'}));
 }
 function fcLine(x) {
   return el('li', {class: 'fcline'}, el('span', {class: 'fcwhat', text: x.what}), ' ', x.new ? el('span', {class: 'pill info', text: 'new this week'}) : null,
@@ -739,8 +743,9 @@ function pageFabricCompare() {
   if (!FCMP.at) { out.append(el('div', {class: 'loading', text: 'Loading the fabric comparison…'})); return out; }
   const P = FCMP.snap;
   out.append(el('p', {class: 'lead brmeta', text: P ? `Week of ${fcDay(P.week_of, true)} · built ${fcAt(P.built_at)} · next revision ${fcDay(P.next_rev)}` : 'Where the fabric app and this app disagree, revised every Monday.'}));
-  if (FCMP.imported === false) { out.append(el('p', {class: 'note brwait'}, 'The first import into the fabric masters is not accepted yet, so there is nothing to compare. Next: review and accept it on ', el('a', {href: '#masters', text: 'Fabric masters ›'}))); return out; }
-  if (FCMP.paused) out.append(el('p', {class: 'note brwait'}, `The fabric sync is paused, so this comparison is not revised${P ? ' (the one below is the last built)' : ''}. Next: resume the sync on `, el('a', {href: '#fabric', text: 'Fabric health ›'})));
+  if (FCMP.imported === false) { out.append(el('p', {class: 'note brwait'}, 'The first import into the fabric masters is not accepted yet, so there is nothing to compare. Next: ', fxIsAdmin() ? 'review and accept it on ' : 'Divyam reviews and accepts it on Fabric masters.', fxIsAdmin() ? el('a', {href: '#masters', text: 'Fabric masters ›'}) : null)); return out; }
+  if (FCMP.paused) out.append(el('p', {class: 'note brwait'}, `The fabric sync is paused, so this comparison is not revised${P ? ' (the one below is the last built)' : ''}. Next: ${typeof isOwnerRole === 'function' && isOwnerRole() ? 'tell Divyam, who resumes it on Fabric masters.' : 'resume the sync on '}`,
+    typeof isOwnerRole === 'function' && isOwnerRole() ? null : el('a', {href: '#masters', text: 'Fabric masters ›'})));   // N4 review: the switch is on Fabric masters
   if (!P) { if (!FCMP.paused) out.append(el('p', {class: 'note brwait', text: 'No comparison yet: the first one lands with the next fabric read (after the first Daily run from 09:00 IST, and the first from 15:00 IST). Next: check back after it.'})); return out; }
   out.append(el('p', {class: 'note', text: 'Part A: the fabric app against this app\'s copy of the masters. Part B: the fabric app and the masters against the plant data. Each line says what differs, since which week, and its next step; "new this week" marks a line that was not there last week.'}));
   for (const part of FC_PARTS) out.append(fcPart(P, part));

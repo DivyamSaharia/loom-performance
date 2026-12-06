@@ -186,7 +186,8 @@ async function load(quiet) {
   if (VIEW === (LATEST.snapshots || []).slice(-1)[0]) VIEW = '';
   document.body.classList.toggle('plant', isPlant());
   document.body.classList.toggle('admin', isAdmin());
-  if (isAdmin()) await fxAfterSignIn();   // fabric settings (the Realisation switch) and the Approvals badge
+  document.body.classList.toggle('owner', isOwnerRole());   // N chain N4: the Owner role (style.css hides its Setup and Access items)
+  if (isAdmin() || isOwnerRole()) await fxAfterSignIn();   // fabric settings (the Realisation switch) and the Approvals badge
   { const o = typeof briefOpening === 'function' ? briefOpening() : null; if (o) { TAB = o; history.replaceState(null, '', '#' + o); } }   // Round D1: the owner opens on the Daily Brief when the latest day has one
   if (!tabAllowed(TAB)) TAB = 'actions';
   if (isPlant() && TAB === 'data') TAB = 'actions';
@@ -201,7 +202,7 @@ $('#day').addEventListener('change', (ev) => setView(ev.target.value));
 const basePageData = PAGES.data;
 PAGES.data = () => {
   const s = basePageData();
-  s.append(el('p', {}, el('span', {class: 'note', text: `Signed in as ${ME ? ME.email : '—'} (${ME && ME.role ? ROLE_NAMES[ME.role] : 'no role'}). `}),
+  s.append(el('p', {}, el('span', {class: 'note', text: `Signed in as ${ME ? ME.email : '—'} (${ME && ME.role ? (ROLE_NAMES[ME.role] || ME.role) : 'no role'}). `}),
     el('button', {class: 'ghost', type: 'button', text: 'Sign out', onclick: signOut})));
   return s;
 };

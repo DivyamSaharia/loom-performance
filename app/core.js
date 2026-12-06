@@ -60,14 +60,18 @@ const fxCorMin = () => '₹' + LIM('correction_min_rs').toLocaleString('en-IN');
 const KGF = 0.980665, PATM = 1.01325;
 
 const $ = (s, r = document) => r.querySelector(s);
+// N chain N4: the Owner role is told "tell Divyam" where a next step says "tell the owner" (that is Divyam, the Admin); every
+// other role keeps "tell the owner" (REVIEW_RULES). One place, so every screen, Working and note follows.
+const owText = (v) => typeof v === 'string' && v.includes(' the owner') && typeof isOwnerRole === 'function' && isOwnerRole()
+  ? v.replace(/\b([Tt])ell the owner\b/g, '$1ell Divyam').replace(/\bthe owner assigns it\b/g, 'Divyam assigns it') : v;
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null || v === false) continue;
-    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v;
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = owText(v);
     else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? '' : v);
   }
-  for (const k of kids.flat()) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  for (const k of kids.flat()) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(owText(String(k))));
   return n;
 };
 const ok = (x) => x != null && isFinite(x);
