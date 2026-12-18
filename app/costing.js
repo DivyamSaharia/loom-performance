@@ -143,12 +143,16 @@ function dayChart(g, P, pre, o, specs, defaults) {
   const wk = cWeekly(g, P.length), long = P.length > LONGP;
   specs = specs.map((s, i) => ({...s, key: s.key || 's' + i, color: s.color || ccAt(i), per: perAvg(P, s)}));
   const exOf = (vals) => (o.extra || []).map((x) => ({...x, vals: vals(x)}));
+  // o.spikes (18 Dec 2026): a one-off day does not stretch the axis: each line's window (calc.js spikeWin), a day outside it an
+  // arrow at the edge with its value, the line broken there (o.breaks); 7-day averages keep every day
+  if (o.spikes) o = {...o, breaks: true};
+  const spk = (ser) => o.spikes ? ser.map((s) => s.avgOf ? s : {...s, win: spikeWin(s.vals)}) : ser;
   if (wk) {
     const Bk = weekBuckets(P);
     o = {...o, extra: exOf((x) => Bk.map((L) => aggDays(L, x)))};
     const tips = Bk.map((L) => `${shortRange(L[0].date, L[L.length - 1].date)}${L.length < 7 ? ` (${L.length} day${L.length === 1 ? '' : 's'})` : ''}`);
     return lineChart({...o, id: o.id ? o.id + ':w' : undefined, dates: Bk.map((L) => L[0].date), xlabels: Bk.map((L) => shortRange(L[0].date, L[L.length - 1].date)), tips,
-      pickDates: Bk.map((L) => L[L.length - 1].date), defaults, pan: PAN, px: true, series: specs.map((s) => ({...s, vals: Bk.map((L) => aggDays(L, s))}))});
+      pickDates: Bk.map((L) => L[L.length - 1].date), defaults, pan: PAN, px: true, series: spk(specs.map((s) => ({...s, vals: Bk.map((L) => aggDays(L, s))})))});
   }
   o = {...o, extra: exOf((x) => P.map((d) => x.get(d)))};
   const series = specs.map((s) => ({...s, vals: P.map((d) => s.get(d))}));
@@ -159,7 +163,7 @@ function dayChart(g, P, pre, o, specs, defaults) {
         vals: P.map((d, i) => aggDays(all.slice(Math.max(0, off + i - 6), off + i + 1), s, true))});
     }
   }
-  return lineChart({...o, dates: P.map((d) => d.date), defaults, pan: PAN, series});
+  return lineChart({...o, dates: P.map((d) => d.date), defaults, pan: PAN, series: spk(series)});
 }
 // Round C2a (Divyam, 28 Nov 2026, audit #3): two panels on one date axis. Top: specs as lines, the axis fitted to the lines
 // shown (o.fit), a day with no figure a break in each line, the gap between the two lines o.shade names shaded green where the
@@ -521,7 +525,7 @@ function pageCosting() {
   const lyFrom = dfmt(`${fm === 12 ? fy + 1 : fy}-${String(fm === 12 ? 1 : fm + 1).padStart(2, '0')}-01`);
   const lyOff = M.some((d) => d.ly && ok(d.ly.cpp)) ? null : (M.every((d) => d.date.slice(0, 7) === first.slice(0, 7)) ? `no data until ${lyFrom}, because this tab holds data from ${monthName(first)} onward.` : 'not available for this period.');
   s.append(cardFn(() => card('Cost per pick', `paise, incl. cut piece loss${bTxt()}`, perBar('cpp'),
-    dayChart('cpp', M, mPre, {id: 'cpp', w: Math.round(Math.max(340, Math.min(1000, (document.documentElement.clientWidth || 1000) - (document.documentElement.clientWidth >= 1024 ? 300 : 64)))), h: (document.documentElement.clientWidth || 1000) < 700 ? 260 : 280, aria: 'Cost per pick', fmt: (v) => pn(v, 1), onPick}, [
+    dayChart('cpp', M, mPre, {id: 'cpp', w: Math.round(Math.max(340, Math.min(1000, (document.documentElement.clientWidth || 1000) - (document.documentElement.clientWidth >= 1024 ? 300 : 64)))), h: (document.documentElement.clientWidth || 1000) < 700 ? 260 : 280, aria: 'Cost per pick', fmt: (v) => pn(v, 1), onPick, fine: (document.documentElement.clientWidth || 1000) < 700 ? 5 : 8, spikes: true}, [
       {key: 'cpp', name: 'Cost per pick', get: (d) => d.cpp, agg: 'w', w: wPk, color: CSL.cpp, avg: true},
       {key: 'fcpp', name: 'Folded', get: (d) => d.fcpp, agg: 'w', w: wFpk, color: CSL.fcpp, dash: true, avg: true},
       {key: 'mtd', name: 'Month-to-date cost per pick', get: (d) => d.mtd.cpp, agg: 'last', color: 'var(--muted)', dash: true, avg: false, per: false},

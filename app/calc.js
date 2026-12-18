@@ -1367,6 +1367,26 @@ function dotWin(lead, pad) {
   const v = (lead || []).filter(ok);
   return v.length ? [Math.min(...v) - pad, Math.max(...v) + pad] : null;
 }
+// Cost per pick axis (18 Dec 2026, Divyam: "the y axis needs to be bifurcated better"). spikeWin: the axis window of a line
+// with one-off days (late folding, a lumpy line): its quartiles widened by the larger of 3 × the spread between them and 10% of
+// the middle value; a day outside it is drawn at the axis edge as an arrow with its value. null under 7 days with a figure.
+function qtl(s, p) { const i = (s.length - 1) * p, f = Math.floor(i); return f + 1 < s.length ? s[f] + (s[f + 1] - s[f]) * (i - f) : s[f]; }
+function spikeWin(vals) {
+  const s = (vals || []).filter(ok).sort((x, y) => x - y);
+  if (s.length < 7) return null;
+  const q1 = qtl(s, 0.25), q3 = qtl(s, 0.75), w = Math.max(3 * (q3 - q1), 0.1 * Math.abs(qtl(s, 0.5)));
+  return [q1 - w, q3 + w];
+}
+// fineAxis: the values' range padded 5%, cut into about n steps of 1, 2 or 5 (× a power of 10), the ends on a step: so close
+// values fill the panel and each gridline is labelled (15.9 to 22.6 paise, n 8: 15 to 23, a line every paise).
+function fineAxis(lo, hi, n = 8) {
+  if (!ok(lo) || !ok(hi)) return [0, 1, [0, 1]];
+  const pad = (hi - lo) * 0.05 || Math.max(Math.abs(hi) * 0.05, 0.5), L = lo - pad, H = hi + pad, raw = (H - L) / n;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 5, 10].map((m) => m * mag).find((x) => x >= raw - 1e-12);
+  const a = Math.floor(L / step + 1e-9) * step, b = Math.ceil(H / step - 1e-9) * step, t = [];
+  for (let v = a; v <= b + step / 2; v += step) t.push(+v.toFixed(6));
+  return [+a.toFixed(6), +b.toFixed(6), t];
+}
 // A share as a % with d decimals, a proper minus, and no sign on a figure that shows as zero ("0.0%", never "−0.0%").
 function pcz(v, d = 1) {
   if (!ok(v)) return '—';

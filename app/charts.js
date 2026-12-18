@@ -15,6 +15,7 @@ function niceRange(lo, hi) {
 // 5% and rounded out to whole units (paise), so two close lines fill the panel; else a nice range (from 0 with o.zero).
 function yAxis(o, lo, hi) {
   if (o.max != null) return [0, o.max, [0, o.max / 2, o.max]];
+  if (o.fine && ok(lo) && ok(hi)) return fineAxis(lo, hi, o.fine);   // 18 Dec 2026: a labelled line every 1, 2 or 5 (calc.js)
   if (o.fit && ok(lo) && ok(hi)) {
     const pad = (hi - lo) * 0.05 || Math.max(Math.abs(hi) * 0.05, 0.5), a = Math.floor(lo - pad), b = Math.max(Math.ceil(hi + pad), a + 1);
     const t = niceRange(a, b)[2].filter((v) => v >= a - 1e-9 && v <= b + 1e-9);
