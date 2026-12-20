@@ -2,41 +2,37 @@
 // One of the classic scripts index.html loads in order; they share one scope (no modules, no build step).
 'use strict';
 // ---------------------------------------------------------------- small SVG charts
-function niceRange(lo, hi) {
-  if (!ok(lo) || !ok(hi)) return [0, 1, [0, 1]];
-  if (hi - lo < 1e-9) { hi = lo + Math.max(Math.abs(lo) * 0.1, 1); lo = lo - Math.max(Math.abs(lo) * 0.1, 1) * 0.0; }
-  const span = hi - lo, raw = span / 4, mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
-  const a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, t = [];
-  for (let v = a; v <= b + step / 2; v += step) t.push(+v.toFixed(6));
-  return [a, b, t];
-}
+// Audit 20 Dec 2026: every axis steps by 1, 2 or 5 × a power of 10 (calc.js niceAxis; it was 1, 2, 2.5 or 5 over 4 steps),
+// and a flat series sits mid-axis, not on the bottom line.
+function niceRange(lo, hi) { return niceAxis(lo, hi, 5); }
 // The Y axis of a line chart. o.max: 0 to max; o.fit (Round C2a, audit #3): from the lowest to the highest value drawn, padded
-// 5% and rounded out to whole units (paise), so two close lines fill the panel; else a nice range (from 0 with o.zero).
+// 5% and rounded out to a step, so two close lines fill the panel; else a nice range (from 0 with o.zero).
 function yAxis(o, lo, hi) {
   if (o.max != null) return [0, o.max, [0, o.max / 2, o.max]];
   if (o.fine && ok(lo) && ok(hi)) return fineAxis(lo, hi, o.fine);   // 18 Dec 2026: a labelled line every 1, 2 or 5 (calc.js)
-  if (o.fit && ok(lo) && ok(hi)) {
-    const pad = (hi - lo) * 0.05 || Math.max(Math.abs(hi) * 0.05, 0.5), a = Math.floor(lo - pad), b = Math.max(Math.ceil(hi + pad), a + 1);
-    const t = niceRange(a, b)[2].filter((v) => v >= a - 1e-9 && v <= b + 1e-9);
-    return [a, b, t.length >= 2 ? t : [a, b]];
-  }
+  // audit 20 Dec 2026: a fitted axis ends on a step and labels every step (fineAxis; about 6 steps, 5 under 700 px), so two
+  // close lines fill the panel and the top and bottom of the axis carry a figure (it had as few as two labelled lines)
+  if (o.fit && ok(lo) && ok(hi)) return fineAxis(lo, hi, (document.documentElement.clientWidth || 1000) < 700 ? 5 : 6);
   if (o.barPad && ok(lo) && ok(hi)) {   // bars (Round C2a): room past the longest bar for its value label
     const sp = Math.max(hi, 0) - Math.min(lo, 0) || 1; lo = lo < 0 ? lo - 0.2 * sp : lo; hi = hi > 0 ? hi + 0.2 * sp : hi;
   }
   return o.zero ? niceRange(Math.min(0, lo), Math.max(0, hi)) : niceRange(lo, hi);
 }
-function axisFmt(v) { const a = Math.abs(v); return a >= 1e5 ? (v / 1e5).toFixed(v % 1e4 ? 2 : 1) + 'L' : a >= 1000 ? (v / 1000).toFixed(v % 100 ? 2 : v % 1000 ? 1 : 0) + 'k' : (+v.toFixed(2)).toString(); }   // enough decimals that no two ticks read the same
+// A figure drawn on a chart: a proper minus, and none on a figure that shows as zero ("−54.03", "0.00", never "-0.00").
+const minusTxt = (t) => String(t).replace(/^-(?=.*[1-9])/, '−').replace(/^-/, '');
+// One label: kept for a figure on its own; an axis writes all its labels together (calc.js axisLabels), so they share one form.
+function axisFmt(v) { return axisLabels([v])[0]; }
 function frame(o, lo, hi, n) {
   const W = o.w || 680, H = o.h || 230, L = 50, R = o.w && o.w < 420 ? 14 : 26, T = 18, B = 34;
   const [a, b, ticks] = yAxis(o, lo, hi);
   const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': o.aria || 'Chart', style: 'max-width:100%;height:auto;display:block'});
   // o.padX (Round C2a): room between the axis and the first day, so a bar there clears the axis labels (two panels keep one value)
   const PX = o.padX || 0, X = (i) => L + PX + (n <= 1 ? (W - L - R - PX) / 2 : (i * (W - L - R - PX)) / (n - 1)), Y = (v) => T + (H - T - B) * (1 - (v - a) / ((b - a) || 1));
-  for (const t of ticks) {
+  const tl = axisLabels(ticks);
+  ticks.forEach((t, k) => {
     svg.append(svgEl('line', {x1: L, x2: W - R, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'}));
-    const tx = svgEl('text', {x: L - 6, y: Y(t) + 4, 'text-anchor': 'end', style: 'fill:var(--muted);font-size:11px'}); tx.textContent = axisFmt(t); svg.append(tx);
-  }
+    const tx = svgEl('text', {x: L - 6, y: Y(t) + 4, 'text-anchor': 'end', class: 'ytick', style: 'fill:var(--muted);font-size:11px'}); tx.textContent = tl[k]; svg.append(tx);
+  });
   const every = Math.max(1, Math.ceil(n / Math.max(3, Math.floor((W - L - R) / (o.xlabels ? 110 : 62)))));
   (o.dates || []).forEach((d, i) => {
     if (i % every && i !== n - 1) return;
@@ -73,7 +69,7 @@ function plotEdge(svg, o, X, a, b, top, bottom) {
       const up = v > b, x = X(i), y = up ? top + 1 : bottom - 1, d = up ? 7 : -7;
       const p = svgEl('path', {d: `M${x - 5} ${y + d}L${x} ${y}L${x + 5} ${y + d}Z`, class: 'edgear', style: `fill:${col}`});
       const tt = svgEl('title'); tt.textContent = `${s.name} · ${ptLabel(o, i)}: ${fmt(v)} (off the axis)`; p.append(tt); svg.append(p);
-      const ty = up ? y + 19 : y - 11, txt = fmt(v), bx = labBox(x, ty, txt, 'middle');
+      const ty = up ? y + 19 : y - 11, txt = minusTxt(fmt(v)), bx = labBox(x, ty, txt, 'middle');
       if (drawn.some((q) => labHit(bx, q))) return;   // the value stays in the hover text and the details bar
       const t = svgEl('text', {x, y: ty, 'text-anchor': 'middle', class: 'edgel', style: 'fill:var(--ink);font-size:10px;font-weight:600;paint-order:stroke;stroke:var(--panel);stroke-width:3px'});
       t.textContent = txt; svg.append(t); drawn.push(bx);
@@ -150,7 +146,7 @@ function plotSeries(svg, o, X, Y, light, wMax) {
       }
       if (lab && (light ? mark.has(p[3]) : (j % k === 0 || j === pts.length - 1))) {
         const x0 = X(0), edge = p[0] - x0 < 18 && p[0] < 80 ? 'start' : wMax && p[0] > wMax - 30 ? 'end' : 'middle';  // keep edge labels inside the chart
-        const lx = edge === 'start' ? Math.max(1, p[0] - 2) : edge === 'end' ? p[0] + 4 : p[0], txt = (o.fmt || pn)(p[2]);
+        const lx = edge === 'start' ? Math.max(1, p[0] - 2) : edge === 'end' ? p[0] + 4 : p[0], txt = minusTxt((o.fmt || pn)(p[2]));   // audit 20 Dec 2026: a proper minus on a value label, as on the axis
         const keep = j === pts.length - 1 || (light ? true : (mark0(pts, j)));
         cand.push({keep, si, x: lx, y: s.bars && p[2] < 0 ? p[1] + 13 : p[1] - (s.bars ? 5 : 8), edge, col: s.bars ? 'var(--ink)' : col, txt});
       }
@@ -300,7 +296,8 @@ function panChart(o) {
     const PW = Math.round(PADL + step * (n - 1) + R);
     const Y = (v) => T + (H - T - B) * (1 - (v - a) / ((b - a) || 1)), X = (i) => PADL + i * step;
     const ax = svgEl('svg', {width: AX, height: H, viewBox: `0 0 ${AX} ${H}`, role: 'presentation', style: 'display:block'});
-    for (const t of ticks) { const tx = svgEl('text', {x: AX - 6, y: Y(t) + 4, 'text-anchor': 'end', style: 'fill:var(--muted);font-size:11px'}); tx.textContent = axisFmt(t); ax.append(tx); }
+    const tl = axisLabels(ticks);
+    ticks.forEach((t, k) => { const tx = svgEl('text', {x: AX - 6, y: Y(t) + 4, 'text-anchor': 'end', class: 'ytick', style: 'fill:var(--muted);font-size:11px'}); tx.textContent = tl[k]; ax.append(tx); });
     const svg = svgEl('svg', {width: PW, height: H, viewBox: `0 0 ${PW} ${H}`, role: 'img', 'aria-label': o.aria || 'Chart', style: 'display:block;max-width:none'});
     for (const t of ticks) svg.append(svgEl('line', {x1: 0, x2: PW, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'}));
     const every = Math.max(1, Math.ceil((o.xlabels ? 70 : 46) / step));
@@ -412,9 +409,10 @@ function waterfall(items, aria, Wd, o = {}) {
   svg.__w = W; svg.__min = Math.max(360, n * 80); svg.__redraw = (w) => waterfall(items, aria, w, o).querySelector('svg');
   const unit = o.unit || 'paise', dec = o.dec != null ? o.dec : 1;
   const Y = (v) => T + (H - T - B) * (1 - (v - a0) / ((b0 - a0) || 1)), slot = (W - L - R) / n, bw = Math.min(54, slot * 0.66);
+  const wtl = axisLabels(ticks);   // audit 20 Dec 2026: one form for every label, a proper minus
   for (const t of ticks) {
     svg.append(svgEl('line', {x1: L, x2: W - R, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'}));
-    const tx = svgEl('text', {x: L - 6, y: Y(t) + 4, 'text-anchor': 'end', style: 'fill:var(--muted);font-size:11px'}); tx.textContent = (+t.toFixed(2)).toString(); svg.append(tx);
+    const tx = svgEl('text', {x: L - 6, y: Y(t) + 4, 'text-anchor': 'end', class: 'ytick', style: 'fill:var(--muted);font-size:11px'}); tx.textContent = wtl[ticks.indexOf(t)]; svg.append(tx);
   }
   bars.forEach((b, i) => {
     const cx = L + slot * i + slot / 2, y1 = Y(Math.max(b.a, b.b)), y2 = Y(Math.min(b.a, b.b));

@@ -731,12 +731,15 @@ const fxPeriod = () => fxRange('by');   // search: the By loom / head group card
 // One card's period switch: Last day (not on the trend), 7, 14, 30 days, month to date, Dates; the dates boxes when Dates is
 // on; anything extra (the trend's Daily / Weekly); and the span it covers. Sticks while the card scrolls, like Costing's.
 function fxPerBar(id, redraw, extra, wk) {
-  const cur = fxPer(id), R = fxRange(id), n = fxDays().filter((d) => d >= R.from && d <= R.to).length;
+  const cur = fxPer(id), R = fxRange(id), inP = fxDays().filter((d) => d >= R.from && d <= R.to), n = inP.length;
+  // audit 20 Dec 2026: the span reads as on every other period bar ("24 Nov – 30 Nov · 7 days": the first and last day it
+  // holds; it read "7 days to 30 Nov · 7 days"); a period with no day keeps its own words
+  const span = n ? (inP[0] === inP[n - 1] ? dfmt(inP[0]) : `${dfmt(inP[0])} – ${dfmt(inP[n - 1])}`) : R.label;
   const opts = [['day', 'Last day', 'Day'], ['7', '7 days', '7d'], ['14', '14 days', '14d'], ['30', '30 days', '30d'], ['mtd', 'Month to date', 'MTD'], ['range', 'Dates', 'Dates']].filter(([v]) => id !== 'trend' || v !== 'day');
   const sg = el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, opts.map(([v, t, sh]) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t,
     onclick: (ev) => { FXSP[id] = v; lsSet('w2-fx-periods', FXSP); redrawCard(ev.currentTarget, redraw); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
   return el('div', {class: 'toolbar perbar stickper', 'data-fxper': id}, sg, cur === 'range' ? rngCtl(fxDays(), redraw) : null, extra || null,
-    el('span', {class: 'note', text: `${R.label} · ${n} day${n === 1 ? '' : 's'}`}), wk || null);
+    el('span', {class: 'note', text: `${span} · ${n} day${n === 1 ? '' : 's'}`}), wk || null);
 }
 // This week vs last week on a Realisation period bar (Round D, Divyam 17 Nov 2026): the card's own headline figure (D2) from
 // fcSum over each week's rows (so it is worked exactly as the card works its period), the 7 days to the day picked at the
@@ -1544,7 +1547,7 @@ function fxBeTrendCard() {
   const avg = (L) => { const c = L.reduce((a, r) => a + r.B.cost, 0), n = L.reduce((a, r) => a + r.B.running, 0); return n > 0 ? c / n : null; };
   const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': FXBEPER === v ? 'true' : 'false', 'aria-label': t, onclick: (ev) => { FXBEPER = v; lsSet('w2-act-be-period', v); redrawCard(ev.currentTarget); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
   const ok7 = all.filter((r) => ok(r.B.be));
-  const bar = el('div', {class: 'toolbar perbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
+  const bar = el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     FXBEPER === 'range' ? rngCtl(ds, render) : null, per.length ? el('span', {class: 'note', text: `${FXBEPER === 'mtd' ? 'Month to date: ' : ''}${dfmt(per[0].d)} – ${dfmt(per.at(-1).d)} · ${rows.length} of ${per.length} costing day${per.length === 1 ? '' : 's'}`}) : null,
     wkPill(wkBy(ok7, D.latest, (r) => r.d, avg, 'down'), {what: 'Break-even realisation (Σ cost ÷ Σ looms running)', fmt: fxMoney, unit: 'a loom a day'}));
   const A = avg(rows);
@@ -2144,7 +2147,8 @@ function fxErpmRealCard(recs) {
   const noTg = rows.filter((r) => !ok(r.tg)).length, gaps = L.filter((y) => y.gap).length;
   return card(`${title}, ${hg ? 'by head group' : 'by loom'}`, `${dfmt(D.latest)} · ₹ of realisation in the day at each effective RPM · in the Sorting basis order`,
     el('div', {class: 'toolbar'}, bvSeg('erpm-real'), hgfBar(L.map((y) => y.r.x), {hgView: hg})),   // Round L1: the head group filter (loom-wise only)
-    !hg && !rows.length && hgf() ? hgfEmpty() : rows.length ? refBars(rows, {limit: hg || FXER_ALL ? 0 : 25, step: every / 2, labelEvery: every, axis: `₹ realisation ${hg ? 'per loom-day' : 'in the day'} (sale value less yarn)`, axisShort: '₹ realisation', aria: `Realisation ${hg ? 'by head group' : 'per loom'}: now against benchmark, best and target`, dec: 0, exSign: '−', fmt: (v) => Math.round(v).toLocaleString('en-IN'), tick: (v) => v >= 1000 ? (v / 1000).toLocaleString('en-IN') + 'k' : String(v),
+    // audit 20 Dec 2026: with the head group filter on, looms that ran it but are not priced are named as that (it said "No loom ran …")
+    !hg && !rows.length && hgf() ? hgfEmpty(hgfKeep(L, (y) => y.r.x).length ? (n) => `No loom on ${n} is priced on ${dfmt(D.latest)} (see Coverage on the Realisation tab)` : null) : rows.length ? refBars(rows, {limit: hg || FXER_ALL ? 0 : 25, step: every / 2, labelEvery: every, axis: `₹ realisation ${hg ? 'per loom-day' : 'in the day'} (sale value less yarn)`, axisShort: '₹ realisation', aria: `Realisation ${hg ? 'by head group' : 'per loom'}: now against benchmark, best and target`, dec: 0, exSign: '−', fmt: (v) => Math.round(v).toLocaleString('en-IN'), tick: (v) => v >= 1000 ? (v / 1000).toLocaleString('en-IN') + 'k' : String(v),
       gapId: hg ? 'real-hg' : 'real-loom', refDefault: 'tg', refName: 'target', unit: 'rupees', legend: chartLegend('realisation', '−n after the value = rupees short of the target (the benchmark where no target is set)')})
       : el('div', {class: 'empty', text: 'No loom with a head group is priced on this day: see Coverage on the Realisation tab.'}),
     !hg && rows.length > 25 ? el('button', {class: 'link', type: 'button', text: FXER_ALL ? 'Show the first 25' : `Show all ${rows.length} looms`, onclick: () => { FXER_ALL = !FXER_ALL; render(); }}) : null,

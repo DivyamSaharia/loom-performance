@@ -1387,6 +1387,56 @@ function fineAxis(lo, hi, n = 8) {
   for (let v = a; v <= b + step / 2; v += step) t.push(+v.toFixed(6));
   return [+a.toFixed(6), +b.toFixed(6), t];
 }
+// Axes on every chart (Divyam 20 Dec 2026: "audit the axes of all the visualisations ... fix them"; design
+// claude/2026-12-20_axes-filters-audit.md). One step rule for every axis: 1, 2 or 5 × a power of 10, never 2.5, so a
+// gridline is a figure a person would say and a count never gets a half step.
+// niceStep(raw): the smallest such step at or above raw (0.23 → 0.5, 3 → 5, 67 → 100).
+function niceStep(raw) {
+  if (!ok(raw) || !(raw > 0)) return 1;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw) + 1e-9));
+  return +([1, 2, 5, 10].map((m) => m * mag).find((x) => x >= raw * (1 - 1e-9)) || 10 * mag).toPrecision(12);
+}
+// niceAxis(lo, hi, n = 5): [from, to, ticks]: the range rounded out to a step of about (hi − lo) ÷ n, a tick on every step.
+// A flat series (lo = hi) sits in the middle of an axis 5% of its value either side (0.5 at least), not on the bottom line;
+// a series flat at 0 keeps 0 to 1 (nothing is drawn below a figure that cannot go below 0).
+function niceAxis(lo, hi, n = 5) {
+  if (!ok(lo) || !ok(hi)) return [0, 1, [0, 1]];
+  if (hi - lo < 1e-9) { if (Math.abs(lo) < 1e-9) return [0, 1, [0, 1]]; const h = Math.max(Math.abs(lo) * 0.05, 0.5); lo -= h; hi += h; }
+  const step = niceStep((hi - lo) / n), a = Math.floor(lo / step + 1e-9) * step, b = Math.ceil(hi / step - 1e-9) * step, t = [];
+  for (let v = a; v <= b + step / 2; v += step) t.push(+v.toFixed(9));
+  return [+a.toFixed(9), +b.toFixed(9), t];
+}
+// ticksIn(lo, hi, n = 6, min = 0): the steps that fall inside an axis whose ends are already set (the Trend cards keep their
+// own room above and below the line): about n steps, never finer than min (the figure's own rounding, so two gridlines never
+// read the same). Fewer than two inside: the two ends.
+function ticksIn(lo, hi, n = 6, min = 0) {
+  if (!ok(lo) || !ok(hi) || !(hi > lo)) return [];
+  const step = Math.max(niceStep((hi - lo) / n), niceStep(min || 1e-9)), t = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) t.push(+v.toFixed(9));
+  return t.length >= 2 ? t : [lo, hi];
+}
+// axisLabels(ticks): one way of writing for every label on an axis, so no axis reads "950, 1k, 1.05k" or "4.5, 4.55":
+// 1 lakh and over in lakh with the decimals the step needs (2 at most: "22.0L, 22.5L"); thousands as "3k" only when every
+// tick is a whole thousand, else the whole number with Indian commas ("1,050") (a lakh axis that would need a third decimal:
+// thousands with a decimal, "102.5k"); under 1,000 the same decimals on every label (4 at most); 0 is "0"; a proper minus.
+function axisLabels(ticks) {
+  const T = (ticks || []).filter(ok); if (!T.length) return [];
+  const mx = Math.max(...T.map(Math.abs)), mn = (s) => /[1-9]/.test(s) ? s.replace(/^-/, '−') : s.replace(/^-/, '');
+  const dec = (V, cap) => { for (let d = 0; d <= cap; d++) if (V.every((v) => Math.abs(v - +v.toFixed(d)) < 1e-9)) return d; return null; };
+  const fx = (V, d, u) => V.map((v) => Math.abs(v) < 1e-12 ? '0' : mn(v.toFixed(d)) + u);
+  if (mx >= 1e5) { const L = T.map((v) => v / 1e5), d = dec(L, 2); if (d != null) return fx(L, Math.max(d, 1), 'L'); const K = T.map((v) => v / 1000), dk = dec(K, 2); return fx(K, dk == null ? 2 : dk, 'k'); }
+  if (mx >= 1000) { if (T.every((v) => Math.abs(v / 1000 - Math.round(v / 1000)) < 1e-9)) return fx(T.map((v) => v / 1000), 0, 'k'); const d = dec(T, 2);
+    return T.map((v) => Math.abs(v) < 1e-12 ? '0' : mn(v.toLocaleString('en-IN', {minimumFractionDigits: d || 0, maximumFractionDigits: d == null ? 2 : d}))); }
+  const d = dec(T, 4); return fx(T, d == null ? 4 : d, '');
+}
+// gridAt: the gridlines of a reference or bullet chart (pages-looms.js refChart, bulletChart) never crowd into a hatch on a narrow chart. Every step is
+// drawn while steps sit 12 px or more apart; closer than that, only the labelled steps' own line (every labelEvery; closer
+// still, only the lines that carry a label). px = pixels per unit of the axis; skip = the labels' own spacing.
+function gridAt(v, o, px, skip) {
+  if (o.step * px >= 12) return true;
+  const k = v / o.labelEvery, whole = Math.abs(k - Math.round(k)) < 1e-9;
+  return whole && (o.labelEvery * px >= 12 || Math.round(k) % skip === 0);
+}
 // A share as a % with d decimals, a proper minus, and no sign on a figure that shows as zero ("0.0%", never "−0.0%").
 function pcz(v, d = 1) {
   if (!ok(v)) return '—';

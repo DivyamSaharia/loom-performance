@@ -711,7 +711,7 @@ function lPerBar(g, all) {
   const cur = lPer(g), P = lDays(g, all);
   const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (e) => { LPG[g] = v; try { localStorage.setItem('w2-loom-periods', JSON.stringify(LPG)); } catch (x) {} redrawCard(e.currentTarget); }},   // K chain R3: the card alone
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
-  return el('div', {class: 'toolbar perbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, LPER_DAY[g] ? b('1', `The day (${dfmt(D.latest)})`, 'Day') : null, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
+  return el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, LPER_DAY[g] ? b('1', `The day (${dfmt(D.latest)})`, 'Day') : null, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     cur === 'range' ? rngCtl(all, render) : null, P.length ? el('span', {class: 'note', text: P.length === 1 ? `${dfmt(P[0])} · 1 day` : `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} days`}) : null);
 }
 // K4 (K chain R1, audit B2): the words for a day with no main pressure reading (pressRead in calc.js turns a 0 into a gap)
@@ -1017,7 +1017,7 @@ function refChart(rows0, o, Wd0) {
   const muted = css('--muted'), line = css('--line'), ink = css('--barline'), bar = css('--bar');
   const skip = Math.max(1, Math.ceil(36 / ((Wd - m.l - m.r) * o.labelEvery / xmax)));   // labels at least 36 px apart
   for (let v = 0; v <= xmax + 1e-9; v += o.step) {
-    svg.append(svgEl('line', {x1: x(v), x2: x(v), y1: m.t - 6, y2: H - m.b, stroke: line}));
+    if (gridAt(v, o, (Wd - m.l - m.r) / xmax, skip)) svg.append(svgEl('line', {x1: x(v), x2: x(v), y1: m.t - 6, y2: H - m.b, stroke: line, class: 'bgrid'}));
     if (Math.abs(v / o.labelEvery - Math.round(v / o.labelEvery)) < 1e-9 && Math.round(v / o.labelEvery) % skip === 0) { const t = svgEl('text', {x: x(v), y: H - m.b + 16, 'text-anchor': 'middle', 'font-size': 11.5, fill: muted}); t.textContent = o.tick ? o.tick(v) : v; svg.append(t); }
   }
   const ax = svgEl('text', {x: m.l + (Wd - m.l - m.r) / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 12, fill: muted}); ax.textContent = narrow && o.axisShort ? o.axisShort : o.axis; svg.append(ax);
@@ -1085,7 +1085,7 @@ function bulletChart(rows0, o, key, Wd0) {
   const skip = Math.max(1, Math.ceil(36 / ((Wd - m.l - m.r) * o.labelEvery / xmax)));
   const tk = o.tick || nf;
   for (let v = 0; v <= xmax + 1e-9; v += o.step) {
-    svg.append(svgEl('line', {x1: x(v), x2: x(v), y1: m.t - 6, y2: H - m.b, stroke: line}));
+    if (gridAt(v, o, (Wd - m.l - m.r) / xmax, skip)) svg.append(svgEl('line', {x1: x(v), x2: x(v), y1: m.t - 6, y2: H - m.b, stroke: line, class: 'bgrid'}));
     if (Math.abs(v / o.labelEvery - Math.round(v / o.labelEvery)) < 1e-9 && Math.round(v / o.labelEvery) % skip === 0) { const t = svgEl('text', {x: x(v), y: H - m.b + 16, 'text-anchor': 'middle', 'font-size': 11.5, fill: muted}); t.textContent = tk(v); svg.append(t); }
   }
   const ax = svgEl('text', {x: m.l + (Wd - m.l - m.r) / 2, y: H - 6, 'text-anchor': 'middle', 'font-size': 12, fill: muted}); ax.textContent = narrow && o.axisShort ? o.axisShort : o.axis; svg.append(ax);
@@ -1105,7 +1105,7 @@ function bulletChart(rows0, o, key, Wd0) {
     }
     if (R != null) { const tr = svgEl('rect', {x: x(0), y: y + 3, width: Math.max(1, x(R) - x(0)), height: 18, rx: 2, fill: line, class: 'bttrack'}); tip(tr, tipLine); svg.append(tr); }
     if (hasV) { const br = svgEl('rect', {x: x(0), y: y + 8, width: Math.max(1, x(r.v) - x(0)), height: 8, rx: 2, fill: bar, class: 'btbar', style: 'cursor:pointer'}); br.addEventListener('click', open); tip(br, tipLine); svg.append(br); }
-    const vt = svgEl('text', {x: x(Math.max(hasV ? r.v : 0, R || 0)) + 10, y: y + 16, 'font-size': 11.5, fill: ink, 'font-family': 'IBM Plex Mono, monospace'}); vt.textContent = words; svg.append(vt);
+    const vt = svgEl('text', {x: x(Math.max(hasV ? r.v : 0, R || 0)) + 10, y: y + 16, 'font-size': 11.5, fill: ink, 'font-family': 'IBM Plex Mono, monospace', class: 'btval', style: 'paint-order:stroke;stroke:var(--panel);stroke-width:3px'}); vt.textContent = words; svg.append(vt);   // audit 20 Dec 2026: the halo (btval), so a gridline behind the figure does not cut through it
   });
   return svg;
 }

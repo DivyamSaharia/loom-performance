@@ -126,6 +126,10 @@ function spark(vals, o = {}) {
   return s;
 }
 
+// Audit 20 Dec 2026: how many gridlines apart the labels of a bar chart's value axis sit, so two never touch: the widest
+// label (6.3 px a character) plus 10 px against the gap between two gridlines; 1 = every gridline labelled.
+const tickEvery = (labels, gap) => Math.max(1, Math.ceil((Math.max(1, ...labels.map((s) => String(s).length)) * 6.3 + 10) / Math.max(1, Math.abs(gap))));
+
 // ---------------------------------------------------------------- ranked bars (horizontal, from zero)
 // rows: {label, v, tol (a tick at this row's tolerance; the part past it is drawn strong), color, text, title, onClick}
 // o: {aria, fmt, axis (unit under the axis), ref: {v, label} (one line across every row), labelW}
@@ -138,7 +142,8 @@ function hbars0(rows0, o = {}) {
     const [, b, ticks] = niceRange(0, hiV);
     const x = (v) => L + (W - L - R) * Math.max(0, v) / (b || 1);
     const svg = svgRoot(W, H, o.aria);
-    for (const t of ticks) { svg.append(svgEl('line', {x1: x(t), x2: x(t), y1: T - 4, y2: H - B, style: 'stroke:var(--line);stroke-width:1'})); svg.append(tx({x: x(t), y: H - B + 14, 'text-anchor': 'middle'}, axisFmt(t))); }
+    const tl = axisLabels(ticks), ev = tickEvery(tl, ticks.length > 1 ? x(ticks[1]) - x(ticks[0]) : 1e9);   // audit 20 Dec 2026: one form for the labels; on a narrow chart every 2nd or 3rd label, the gridlines all stay
+    ticks.forEach((t, k) => { svg.append(svgEl('line', {x1: x(t), x2: x(t), y1: T - 4, y2: H - B, style: 'stroke:var(--line);stroke-width:1'})); if (!(k % ev)) svg.append(tx({x: x(t), y: H - B + 14, 'text-anchor': 'middle', class: 'xtick'}, tl[k])); });
     if (o.axis) svg.append(tx({x: L + (W - L - R) / 2, y: H - 3, 'text-anchor': 'middle'}, o.axis));
     const chars = Math.floor((L - 8) / 6.3);
     for (const bd of G.bands) gbqBand(svg, bd, T + bd.slot * rowH, 6, W - R);
@@ -189,7 +194,8 @@ function signedBars0(rows, o = {}) {
     const x = (v) => L + (W - L - R) * (v - a) / ((b - a) || 1);
     const svg = svgRoot(W, H, o.aria);
     const seg = (y, v0, v1, fill, op) => svg.append(svgEl('rect', {x: Math.min(x(v0), x(v1)), y: y + 6, width: Math.max(1, Math.abs(x(v1) - x(v0))), height: 12, rx: 2, style: `fill:${fill}${op ? `;opacity:${op}` : ''}`}));
-    for (const t of ticks) { svg.append(svgEl('line', {x1: x(t), x2: x(t), y1: T - 4, y2: H - B, style: `stroke:var(--line);stroke-width:${Math.abs(t) < 1e-9 ? 1.6 : 1}`})); svg.append(tx({x: x(t), y: H - B + 14, 'text-anchor': 'middle'}, axisFmt(t))); }
+    const tl = axisLabels(ticks), z = ticks.findIndex((t) => Math.abs(t) < 1e-9), ev = tickEvery(tl, ticks.length > 1 ? x(ticks[1]) - x(ticks[0]) : 1e9);   // audit 20 Dec 2026: as hbars0; the labels kept count from 0, so 0 is always labelled
+    ticks.forEach((t, k) => { svg.append(svgEl('line', {x1: x(t), x2: x(t), y1: T - 4, y2: H - B, style: `stroke:var(--line);stroke-width:${Math.abs(t) < 1e-9 ? 1.6 : 1}`})); if (!(Math.abs(k - Math.max(z, 0)) % ev)) svg.append(tx({x: x(t), y: H - B + 14, 'text-anchor': 'middle', class: 'xtick'}, tl[k])); });
     if (o.axis) svg.append(tx({x: L + (W - L - R) / 2, y: H - 3, 'text-anchor': 'middle'}, o.axis));
     const chars = Math.floor((L - 8) / 6.3);
     rows.forEach((r, i) => {
@@ -258,7 +264,8 @@ function stackBars(o) {
     if (o.int) ticks = ticks.filter((t) => Number.isInteger(t));   // counts: whole-number ticks only
     const slot = (W - L - R) / n, bw = Math.min(40, slot * 0.7), Y = (v) => T + (H - T - B) * (1 - (v - a) / ((b - a) || 1));
     const svg = svgRoot(W, H, o.aria);
-    for (const t of ticks) { svg.append(svgEl('line', {x1: L, x2: W - R, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'})); svg.append(tx({x: L - 6, y: Y(t) + 4, 'text-anchor': 'end'}, axisFmt(t))); }
+    const tl = axisLabels(ticks);
+    ticks.forEach((t, k) => { svg.append(svgEl('line', {x1: L, x2: W - R, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'})); svg.append(tx({x: L - 6, y: Y(t) + 4, 'text-anchor': 'end', class: 'ytick'}, tl[k])); });
     const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor((W - L - R) / (o.xlabels ? 90 : 58)))));
     const pick = (i) => o.onPick ? () => o.onPick(o.pickDates ? o.pickDates[i] : o.dates[i]) : null;
     o.dates.forEach((d, i) => {
@@ -352,9 +359,10 @@ function scatterChart(pts, o = {}) {
     const xs = P.map((p) => p.x).concat(o.line ? o.line.map((q) => q[0]) : []), ys = P.map((p) => p.y).concat(o.line ? o.line.map((q) => q[1]) : []);
     const [xa, xb, xt] = niceRange(Math.min(...xs), Math.max(...xs)), [ya, yb, yt] = niceRange(Math.min(...ys), Math.max(...ys));
     const X = (v) => L + (W - L - R) * (v - xa) / ((xb - xa) || 1), Y = (v) => T + (H - T - B) * (1 - (v - ya) / ((yb - ya) || 1));
-    for (const t of yt) { svg.append(svgEl('line', {x1: L, x2: W - R, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'})); svg.append(tx({x: L - 6, y: Y(t) + 4, 'text-anchor': 'end'}, axisFmt(t))); }
+    const ytl = axisLabels(yt), xtl = axisLabels(xt);
+    yt.forEach((t, k) => { svg.append(svgEl('line', {x1: L, x2: W - R, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'})); svg.append(tx({x: L - 6, y: Y(t) + 4, 'text-anchor': 'end', class: 'ytick'}, ytl[k])); });
     const every = Math.max(1, Math.ceil(xt.length / Math.max(2, Math.floor((W - L - R) / 56))));
-    xt.forEach((t, i) => { svg.append(svgEl('line', {x1: X(t), x2: X(t), y1: T, y2: H - B, style: 'stroke:var(--line);stroke-width:1;opacity:.6'})); if (!(i % every)) svg.append(tx({x: X(t), y: H - B + 14, 'text-anchor': 'middle'}, axisFmt(t))); });
+    xt.forEach((t, i) => { svg.append(svgEl('line', {x1: X(t), x2: X(t), y1: T, y2: H - B, style: 'stroke:var(--line);stroke-width:1;opacity:.6'})); if (!(i % every)) svg.append(tx({x: X(t), y: H - B + 14, 'text-anchor': 'middle', class: 'xtick'}, xtl[i])); });
     if (o.xAxis) svg.append(tx({x: L + (W - L - R) / 2, y: H - 4, 'text-anchor': 'middle'}, o.xAxis));
     if (o.yAxis) { const t = tx({x: 12, y: T + (H - T - B) / 2, 'text-anchor': 'middle', transform: `rotate(-90 12 ${T + (H - T - B) / 2})`}, o.yAxis); svg.append(t); }
     if (o.line) { const ln = svgEl('line', {x1: X(o.line[0][0]), y1: Y(o.line[0][1]), x2: X(o.line[1][0]), y2: Y(o.line[1][1]), class: 'fitline', style: 'stroke:var(--ink);stroke-width:1.6;stroke-dasharray:6 4'}); tip(ln, o.lineName || 'The fit'); svg.append(ln); }

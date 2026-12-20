@@ -292,11 +292,11 @@ function bgradeSection(cur) {
   if (typeof wkPut === 'function') wkPut('J17', A && day ? {date: dfmt(day.date), af: day.afold, bl: A.bl, cl: A.cl, bm: A.bm, fm: A.fm} : null);   // Round J
   const na = (v, f) => ok(v) ? f(v) : NA;
   const pLabel = BGPER === 'mtd' ? 'Month to date' : BGPER === 'all' ? 'All days' : BGPER === 'range' ? 'Selected dates' : `${BGPER} days`;
-  const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'B grade period'}, [[7, '7 days'], [14, '14 days'], ['mtd', 'Month to date'], ['all', 'All days'], ['range', 'Dates']].map(([v, t]) =>
-    el('button', {type: 'button', 'aria-pressed': BGPER === v ? 'true' : 'false', text: t, onclick: () => { BGPER = v; render(); }})));
+  const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'B grade period'}, [[7, '7 days', '7d'], [14, '14 days', '14d'], [30, '30 days', '30d'], ['mtd', 'Month to date', 'MTD'], ['all', 'All days', 'All days'], ['range', 'Dates', 'Dates']].map(([v, t, sh]) =>   // audit 20 Dec 2026: 30 days, as every other period bar; short labels on a phone
+    el('button', {type: 'button', 'aria-pressed': BGPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { BGPER = v; render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
   const span = PB.length ? `${dfmt(PB[0].date)} – ${dfmt(PB[PB.length - 1].date)} · ${PB.length} day${PB.length === 1 ? '' : 's'}` : NA;
   const out = el('div', {class: 'stack'});
-  out.append(el('h3', {class: 'sechead', text: 'B grade and cut pieces'}), el('div', {class: 'toolbar stickper'}, seg, BGPER === 'range' ? rngCtl(bq.days.map((d) => d.date), render) : null, viewSeg('bq', PB.length), el('span', {class: 'note', text: span}),
+  out.append(el('h3', {class: 'sechead', text: 'B grade and cut pieces'}), el('div', {class: 'toolbar perbar stickper'}, seg, BGPER === 'range' ? rngCtl(bq.days.map((d) => d.date), render) : null, viewSeg('bq', PB.length), el('span', {class: 'note', text: span}),
     wkPill(wkMean(bq.days, cur.date, (d) => ok(d.bgrade_m) && d.folded_m > 0 ? 100 * d.bgrade_m / d.folded_m : null, (d) => d.folded_m, 'down'),
       {what: 'B grade, share of folded metres', fmt: (v) => v.toFixed(2), unit: '%', dunit: 'points'})));   // Round D: Σ B grade m ÷ Σ folded m, each week
 
@@ -1020,7 +1020,7 @@ function airCard() {
   const rows = CPWPER === 'all' ? allF : inR ? allF.filter((r) => inR.has(r.d)) : allF.slice(-(+CPWPER));
   const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': CPWPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { CPWPER = v; try { localStorage.setItem('w2-comp-period', v); } catch (e) {} render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
   const name = pick.label + (pick.unit ? `, ${pick.unit.startsWith('a day') ? '₹ ' + pick.unit : pick.unit}` : '');   // Round X: "Cost per CFM, ₹ a day per CFM"
-  const bar = allF.length > 1 ? el('div', {class: 'toolbar perbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('all', 'All days', 'All days'), b('range', 'Dates')),
+  const bar = allF.length > 1 ? el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('all', 'All days', 'All days'), b('range', 'Dates')),
     CPWPER === 'range' ? rngCtl(allF.map((r) => r.d), render) : null, rows.length ? el('span', {class: 'note', text: `${dfmt(rows[0].d)} – ${dfmt(rows.at(-1).d)} · ${rows.length} days`}) : null,
     // Round D: the charted figure, this week vs last week (each day weighted as the figure is: by picks, air or minutes run)
     wkPill(wkMean(all.map((r) => ({date: r.d, a: r.a})), D.latest, (r) => pick.get(r.a), (r) => pick.w(r.a), 'down'), {what: pick.label, fmt: pick.fmt, unit: pick.wu})) : null;
@@ -1098,7 +1098,7 @@ function erDevCard() {
   const ds = all.map((r) => r.d), inR = ERPER === 'range' ? new Set(rngDays(ds)) : null, ym = D.latest.slice(0, 7);
   const rows = ERPER === 'mtd' ? all.filter((r) => r.d.slice(0, 7) === ym) : inR ? all.filter((r) => inR.has(r.d)) : all.slice(-(+ERPER));
   const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': ERPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { ERPER = v; try { localStorage.setItem('w2-erdev-period', v); } catch (e) {} render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
-  const bar = el('div', {class: 'toolbar perbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
+  const bar = el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     ERPER === 'range' ? rngCtl(ds, render) : null, rows.length ? el('span', {class: 'note', text: `${ERPER === 'mtd' ? 'Month to date: ' : ''}${dfmt(rows[0].d)} – ${dfmt(rows.at(-1).d)} · ${rows.length} day${rows.length === 1 ? '' : 's'}`}) : null,
     wkPill(wkMean(all.map((r) => ({date: r.d, x: r.x})), D.latest, (r) => erAbsPct(r.x), null, 'down'), {what: 'Average deviation from the fit, either side', fmt: (v) => v.toFixed(2), unit: '%', dunit: ' points'}));
   const outs = rows.filter((r) => r.x.out);
@@ -1333,7 +1333,7 @@ function tcFoldCard() {
   const per = TCFPER === 'mtd' ? all.filter((r) => r.date.slice(0, 7) === ym) : inR ? all.filter((r) => inR.has(r.date)) : all.slice(-(+TCFPER));
   const good = all.filter((r) => !r.why), sh = (L) => { const P = L.reduce((a, r) => a + r.P, 0); return P > 0 ? 1 - L.reduce((a, r) => a + r.A + r.B + r.C, 0) / P : null; };
   const b = (v, t, sh2) => el('button', {type: 'button', 'aria-pressed': TCFPER === v ? 'true' : 'false', 'aria-label': t, onclick: (ev) => { TCFPER = v; try { localStorage.setItem('w2-act-fold-period', v); } catch (e) {} redrawCard(ev.currentTarget); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh2 || t}));
-  const bar = el('div', {class: 'toolbar perbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
+  const bar = el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     TCFPER === 'range' ? rngCtl(ds, render) : null, per.length ? el('span', {class: 'note', text: `${TCFPER === 'mtd' ? 'Month to date: ' : ''}${dfmt(per[0].date)} – ${dfmt(per.at(-1).date)} · ${per.filter((r) => !r.why).length} of ${per.length} costing day${per.length === 1 ? '' : 's'} with every figure`}) : null,
     wkPill(wkBy(good, D.latest, (r) => r.date, sh, 'down'), {what: 'Folding shortage', fmt: (v) => (100 * v).toFixed(1), unit: '%', dunit: ' points'}));
   const pc = (v) => pcz(v, 1), lk = (p) => pn(p / 1e5, 2);   // Round C2b (audit #9): "0.0%", never "−0.0%"

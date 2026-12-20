@@ -243,10 +243,12 @@ function trChart(T, o = {}) {
   const cGood = css('--good'), cWarn = css('--warn-dot') || css('--warn'), cGrey = css('--muted-2'), panel = css('--panel');
   const fsz = 11;
   // grid and y ticks
-  for (let k = 0; k <= 3; k++) {
-    const v = lo + (hi - lo) * k / 3;
+  // audit 20 Dec 2026: gridlines on round figures (steps of 1, 2 or 5; calc.js ticksIn), never finer than the figure's own
+  // rounding; it drew four lines at even spacing wherever they fell ("670, 769, 868, 967")
+  const fdec = ((M.fmt(1.23456).match(/[.](\d+)/) || [])[1] || '').length;
+  for (const v of ticksIn(lo, hi, compact || H < 220 ? 4 : 7, Math.pow(10, -fdec))) {
     svg.append(svgEl('line', {x1: m.l, x2: Wd - m.r, y1: y(v), y2: y(v), stroke: grid, 'stroke-width': 0.6}));
-    svg.append(svgText({x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 10.5, fill: muted}, M.fmt(v)));
+    svg.append(svgText({x: m.l - 6, y: y(v) + 4, 'text-anchor': 'end', 'font-size': 10.5, fill: muted, class: 'ytick'}, M.fmt(v)));
   }
   svg.append(svgText({x: 2, y: 12, 'font-size': 10.5, fill: muted}, M.unit));
   // date labels
