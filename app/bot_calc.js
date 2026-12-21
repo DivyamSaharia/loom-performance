@@ -16,7 +16,9 @@ function botBase(inp) { return bcBase(inp); }
 // ---------------------------------------------------------------- figures: the brief's, plus the bot's own cpicks
 // cpicks: the picks in the costing file (lakh a day, floor), as the Production check's costing side
 const BOT_CPICKS = {name: 'Picks in the costing file', unit: 'lakh a day', dp: 2, side: 'cost', agg: 'mean', good: 1, add: true, lv: ['floor']};
-const botFigDef = (P, fig) => fig === 'cpicks' ? BOT_CPICKS : bcFigDef(P, fig);
+// B chain COV: the bot's figures beyond the brief's BC_FIGS, one list (each has its reason in BOT_FIG_OUT, beside the tools)
+const BOT_XFIGS = {cpicks: BOT_CPICKS};
+const botFigDef = (P, fig) => Object.prototype.hasOwnProperty.call(BOT_XFIGS, fig) ? BOT_XFIGS[fig] : bcFigDef(P, fig);
 function botVal(P, fig, lv, from, to) {
   if (fig !== 'cpicks') return bcFig(P, fig, lv, from, to);
   const ds = bcWinDays(P, 'cost', from, to), v = ds.map((d) => P.cost[d].pk / 1e5).filter(bcOk);
@@ -162,7 +164,7 @@ function botFind(P, a) {
   }
   for (const lv of bcLvOf(P, 'width')) { const w = lv.slice(2); if (nums.includes(w) || botScore(text, w + ' cm') >= 50) add({id: lv, kind: 'width', name: `${w} cm looms`}, 85); }
   for (const n of P.lines || []) add({id: 'line:' + n, kind: 'line', name: n + ' (cost line, paise per pick)'}, botScore(text, n));
-  const figs = Object.keys(BC_FIGS).map((k) => [k, BC_FIGS[k]]).concat([['cpicks', BOT_CPICKS]]);
+  const figs = Object.keys(BC_FIGS).map((k) => [k, BC_FIGS[k]]).concat(Object.entries(BOT_XFIGS));
   for (const [k, f] of figs) add({id: k, kind: 'figure', name: `${f.name} (${f.unit})`, levels: f.lv}, Math.max(botScore(text, f.name), botScore(text, k.replace(/_/g, ' '))));
   out.sort((x, y) => y.score - x.score || x.name.localeCompare(y.name));
   const m = out.slice(0, BOT_LIM.find);
@@ -270,7 +272,7 @@ function botEvents(P, a) {
 // Latest days, spans, qualities with widths, looms, cost lines, figures, places, basis: no figure, no money, no rate
 function botContext(P) {
   const ld = botSpanOf(P, 'loom'), cd = botSpanOf(P, 'cost'), q = bcLvOf(P, 'quality'), lo = bcLvOf(P, 'loom');
-  const figs = Object.keys(BC_FIGS).map((k) => `${k}: ${BC_FIGS[k].name} (${BC_FIGS[k].unit}; ${BC_FIGS[k].lv.join(', ')})`).concat([`cpicks: ${BOT_CPICKS.name} (${BOT_CPICKS.unit}; floor)`]);
+  const figs = Object.keys(BC_FIGS).map((k) => `${k}: ${BC_FIGS[k].name} (${BC_FIGS[k].unit}; ${BC_FIGS[k].lv.join(', ')})`).concat(Object.entries(BOT_XFIGS).map(([k, f]) => `${k}: ${f.name} (${f.unit}; ${f.lv.join(', ')})`));
   const places = BRIEF_PLACES.map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
   const lines = [
     `Latest loom day: ${P.day || 'none'}. Loom data: ${ld.a || '—'} to ${ld.b || '—'} (${(P.days || []).length} days). Costing days: ${cd.a || '—'} to ${cd.b || '—'} (${Object.keys(P.cost || {}).length} days).`,
@@ -400,6 +402,12 @@ function botCheck(ans, log, ctx) {
   if (ans.doubt != null && typeof ans.doubt !== 'boolean') why.push('doubt: true or false');
   return {ok: !why.length, why};
 }
+
+// ---------------------------------------------------------------- B chain COV: what the figure tool answers (conventions: Wider tools follow every change)
+// Every BC_FIGS key can be asked of the figure tool, except those in BOT_FIG_NO (key: reason; none today). Every bot figure
+// outside BC_FIGS (BOT_XFIGS) has its reason here (BOT_FIG_OUT). tests/test_cov.py holds both lists to the tools.
+const BOT_FIG_NO = {};
+const BOT_FIG_OUT = {cpicks: 'the costing file\'s own picks, for a question about pick production by the costing file; the brief compares them with the looms\' picks on the Production check card (place prodchk), not as a figure of its own'};
 
 // ---------------------------------------------------------------- one runner per tool of supabase/functions/ask/tools.json
 // BOT_TOOLS[name](P, input, log) → the tool's result; answer is the checker

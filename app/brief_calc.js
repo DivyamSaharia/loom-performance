@@ -711,6 +711,118 @@ function bcLinkWhy(P, k) {
   return '';
 }
 
+// ================================================================ 9b. The coverage map (B chain COV, 21 Dec 2026)
+// Conventions "Wider tools follow every change": every card the app draws for the Admin with the analysis on, keyed as the
+// search index keys a card (navIndex in app/nav.js: 'c:' + tab + '|' + navNorm(heading)), is either the BRIEF_PLACES id
+// that opens it or 'no: <reason>'. 'no: not reachable yet' = a card the brief and the bot ought to reach but cannot today.
+// Pure data: never in the pack. tests/test_headless.py (test_brief_cover) walks every tab on the synthetic run and fails on a
+// card with no entry, an entry that matches no card, or a place id that is not in BRIEF_PLACES or does not open that card.
+const BCV_YET = 'no: not reachable yet';
+const BCV_ISSUES = 'no: a section of the Data issues view; the issues reach the brief and the bot as data doubts on the figures they touch (bcChecks)';
+const BCV_FILE = 'no: a check of the plant\'s costing file; a failed check reaches the brief and the bot as a data doubt on the costing figures ("see Sheet checks on Costing")';
+const BCV_SET = 'no: a setting';
+const BCV_MASTERS = 'no: the fabric masters (records, switches and their history), not a plant figure';
+const BCV_DATA = 'no: data health (files, days and backups); missed readings and the data issues reach the brief and the bot as data doubts on the figures they touch';
+const BCV_FABRIC = 'no: the fabric app\'s read (its records and read health), not a plant figure';
+const BCV_ACCESS = 'no: Access (who may sign in)';
+const BRIEF_COVER = {
+  // Daily Brief tab: the Data issues view's sections (the brief's own cards are the brief itself)
+  'c:brief|new on this day': BCV_ISSUES, 'c:brief|standing, and it affects this day': BCV_ISSUES, 'c:brief|standing, elsewhere': BCV_ISSUES,
+  'c:brief|solution given, waiting for the fix': BCV_ISSUES, 'c:brief|already corrected by the app': BCV_ISSUES, 'c:brief|known': BCV_ISSUES,
+  'c:brief|resolved': BCV_ISSUES, 'c:brief|fabric app against the masters': BCV_ISSUES, 'c:brief|fabric app and masters against the plant data': BCV_ISSUES,
+  // Actions (the tile cards, act-picks to act-be, open from a tile: the search index does not list them)
+  'c:actions|needs a head group': 'no: a form (a new style name named and linked to its fabric)',
+  'c:actions|work on these first': 'prio',
+  'c:actions|where the saving is': 'saving',
+  'c:actions|trend': BCV_YET,
+  'c:actions|production check: loom readings vs the costing file': 'prodchk',
+  // Quality
+  'c:quality|gap to the reference, by head group': 'q-grid',
+  'c:quality|current vs reference': 'q-cur',
+  'c:quality|drift alerts': BCV_YET,
+  // Benchmarks (its heading names the figure and reference picked)
+  'c:benchmarks|rpm: benchmark': BCV_YET,
+  // CFM
+  'c:cfm|if every loom ran at its reference cfm': BCV_YET,
+  'c:cfm|air and compressor': BCV_YET,
+  'c:cfm|current vs benchmark, best and target, by loom': 'cfm-cmp',
+  'c:cfm|reference vs running cfm': BCV_YET,
+  'c:cfm|trend': BCV_YET,
+  'c:cfm|excess cfm by day': BCV_YET,
+  // Effective RPM
+  'c:erpm|if every loom ran at its reference effective rpm': BCV_YET,
+  'c:erpm|current vs benchmark, best and target, by loom': 'erpm-cmp',
+  'c:erpm|realisation now vs benchmark, best and target, by loom': BCV_YET,
+  'c:erpm|reference vs running effective rpm': BCV_YET,
+  'c:erpm|trend': BCV_YET,
+  'c:erpm|picks by day': 'erpm-picks',
+  // Pressure
+  'c:pressure|if every loom ran at its reference pressure': BCV_YET,
+  'c:pressure|floor ladder': BCV_YET,
+  'c:pressure|compressor kwh against the fit': BCV_YET,
+  'c:pressure|current vs benchmark and best, by loom': BCV_YET,
+  'c:pressure|reference vs running pressure': BCV_YET,
+  'c:pressure|trend': BCV_YET,
+  'c:pressure|floor by day': 'press-floor',
+  'c:pressure|head groups holding the floor up': BCV_YET,
+  // Utilisation (the powered-down card is named after the latest day: # is its day's digits)
+  'c:utilisation|run, stopped and powered down · hours lost': 'util',
+  'c:utilisation|powered down on # nov': BCV_YET,
+  'c:utilisation|consistently low efficiency': BCV_YET,
+  'c:utilisation|trend': BCV_YET,
+  // Warp breaks (the loom-wise card is named after the quality picked)
+  'c:warp|by quality': 'warp-q',
+  'c:warp|loom-wise: rangila twill, # cm': BCV_YET,
+  'c:warp|break rate by beam': BCV_YET,
+  'c:warp|trend': BCV_YET,
+  'c:warp|flagged looms': BCV_YET,
+  'c:warp|qualities breaking at over twice the width median': BCV_YET,
+  // Costing
+  'c:costing|sheet checks': BCV_FILE,
+  'c:costing|plant file vs recomputed': BCV_FILE,
+  'c:costing|month to date: file vs correct': BCV_FILE,
+  'c:costing|why cost per pick moved': 'cpp-why',
+  'c:costing|folded cost per pick': BCV_YET,
+  'c:costing|fixed against variable cost': BCV_YET,
+  'c:costing|cost per pick': 'cpp',
+  'c:costing|realisation against cost per pick': BCV_YET,
+  'c:costing|cost per pick by cost type': BCV_YET,
+  'c:costing|picks per day': BCV_YET,
+  'c:costing|fixed-cost absorption': BCV_YET,
+  'c:costing|any single expense line': BCV_YET,
+  'c:costing|power': BCV_YET,
+  'c:costing|labour': BCV_YET,
+  'c:costing|production by quality head group': BCV_YET,
+  'c:costing|metres per day, one head group': BCV_YET,
+  'c:costing|stock and dispatch': BCV_YET,
+  'c:costing|b grade and cut pieces': 'no: a section heading; its cards have their own entries',
+  'c:costing|quality loss': BCV_YET,
+  'c:costing|quality loss per good pick': BCV_YET,
+  'c:costing|quality loss and volume': BCV_YET,
+  'c:costing|b grade by head group': BCV_YET,
+  'c:costing|b grade share by head group: latest day and the rest of the period': BCV_YET,
+  'c:costing|loom-wise b grade': BCV_YET,
+  'c:costing|b-grade reasons': BCV_YET,
+  'c:costing|month to date': 'cpp-mtd',
+  'c:costing|file health': BCV_FILE,
+  // Realisation
+  'c:realisation|corrections': 'no: the log of realisation corrections; each reaches the brief and the bot as a data doubt on the money figures ("see Corrections on Realisation")',
+  'c:realisation|coverage': BCV_YET,
+  'c:realisation|trend': 'real-trend',
+  'c:realisation|by loom / by head group': 'real-by',
+  'c:realisation|by loom over time': BCV_YET,
+  'c:realisation|per folded pick: sale value to profit': BCV_YET,
+  'c:realisation|by width': 'real-width',
+  // Targets, Head-group links, Fabric masters, Data health, Fabric health, Access
+  'c:targets|targets by head group': BCV_SET, 'c:targets|compressor power rule': BCV_SET, 'c:targets|realisation targets': BCV_SET,
+  'c:links|head-group links': 'no: a setting (which fabric a head group or a name is valued as)',
+  'c:masters|fabrics': BCV_MASTERS, 'c:masters|yarns': BCV_MASTERS, 'c:masters|switches': BCV_MASTERS, 'c:masters|history': BCV_MASTERS,
+  'c:data|last # days': BCV_DATA, 'c:data|files per day': BCV_DATA, 'c:data|backup age': BCV_DATA, 'c:data|reload data': 'no: an action (Reload data)',
+  'c:data|days': BCV_DATA, 'c:data|files': BCV_DATA, 'c:data|other alerts': BCV_DATA, 'c:data|settings in use': BCV_SET,
+  'c:fabric|fabrics': BCV_FABRIC, 'c:fabric|about this read': BCV_FABRIC, 'c:fabric|recent reads': BCV_FABRIC,
+  'c:access|requests': BCV_ACCESS, 'c:access|people': BCV_ACCESS, 'c:access|add someone directly': BCV_ACCESS
+};
+
 // ================================================================ 10. The figure check of a brief
 // brief = {day, version, bottom: [text, …] (3 sentences at most), sections: [{heading, findings: [{id, title, text, claims:
 // [ids], chart: {claim, kind: 'line' | 'bars'}, links: [link], doubt}]}], also: [{text, claims, link}], claims: {id: claim}}
