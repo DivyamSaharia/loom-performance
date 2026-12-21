@@ -368,7 +368,9 @@ function wtLine(recs) {
   for (const x of recs.slice().sort((a, b) => a.date.localeCompare(b.date))) { const t = wtOf(x, x.date), k = t.type + '|' + (t.yarn_key || t.why); if (!seen.has(k)) seen.set(k, {t, d: x.date}); }
   const one = (t) => t.type === 'unknown' ? `not known (${wtWhy(t.why)})${wtNext(t.why) ? `. Next: ${wtNext(t.why)}` : ''}` : `${t.yarn_name} · ${wtName(t.type)}`;
   const parts = [...seen.values()].map((o, i) => (i ? `from ${dfmt(o.d)}: ` : '') + one(o.t));
-  return el('p', {class: 'note wtline', text: `Warp: ${parts.join('; ')}`});
+  // Round GL2 (guessed links design 3.5): a warp from an open guessed link carries the tag (every role: no money)
+  const G = typeof fxGuessTag === 'function' && [...seen.values()].some((o) => o.t.guess) ? fxGuessTag(wtOfRecs(recs, D.warp_links), {warp: true}) : null;
+  return el('p', {class: 'note wtline'}, `Warp: ${parts.join('; ')}`, G ? ' ' : null, G);
 }
 // Head group: benchmark, best and target, plus every loom that ran it on the day.
 function openHg(hg, w, date) {
@@ -385,7 +387,10 @@ function hgView(hg, w, date) {
   const other = (D.benchmarks || []).filter((b) => b.hg === hg && String(b.width) !== w).map((b) => String(b.width));
   // B chain WT: the warp over the panel's 7 days (its trend's), so a link change inside them shows with its date
   const d7 = (D.complete_days || []).filter((d) => d <= date).slice(-7), wl = wtLine((D.loomdays || []).filter((x) => d7.includes(x.date) && String(x.width) === w && x.hg === hg && x.run > 0));
-  return {title: hg, sub: `${w} cm · ${dfmt(date)}`, body: [wl,
+  // Round GL2 (guessed links design 3.4): the head group's fabric while it rests on an open sure guess, "<fabric> (guessed)"
+  const gl = typeof fxGuessOfSlot === 'function' && hg !== 'Unassigned' ? fxGuessOfSlot('hg:' + ((L[0] || {}).hg0 || hg), w) : null;
+  const gp = gl ? el('p', {class: 'note'}, `Fabric: ${fxGuessFab(gl)} from ${dfmt(gl.first_day)} `, el('span', {class: 'gtag', text: 'guessed'}), `. ${fxGuessNext()}`) : null;
+  return {title: hg, sub: `${w} cm · ${dfmt(date)}`, body: [wl, gp,
     el('div', {class: 'toolbar', style: 'margin:0'}, benchTag(bench(w, hg)),
       other.map((ow) => el('button', {class: 'ghost', type: 'button', text: `Same quality on ${ow} cm`, onclick: () => openHg(hg, ow, date)})),
       el('button', {class: 'link', type: 'button', text: 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); setTab('benchmarks'); }}),

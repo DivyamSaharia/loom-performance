@@ -314,6 +314,32 @@ function fcDayDirect(M, x, d) {
 }
 // linked = the engine would not call the loom-day an "unlinked style" gap
 function fcDayLinked(M, x, d) { const L = fcDayLinks(M, x, d); return L.length > 0 && L.every(Boolean); }
+// ---- Round GL2 (B chain, 22 Dec 2026; guessed links design sections 3.1 to 3.4): what the screens draw from the guess store.
+// fcGuessOpen(store): the open guesses for Actions and the brief: sure (priced on the guess: Approve, Fix, Not a fabric) and
+// ask (Not sure: pick the fabric), each by picks (most first); n = all open ones; oldest = the earliest first day; decided =
+// the store's decisions (the last 90 days), newest first; none = the slots with no candidate, with their reason.
+function fcGuessOpen(store) {
+  const S = store && typeof store === 'object' ? store : {};
+  const open = (Array.isArray(S.open) ? S.open : []).filter((g) => g && g.state === 'open' && g.key && g.width && g.first_day);
+  const isSure = (g) => g.outcome === 'sure' && (g.greige != null || g.rfd != null);
+  const by = (a, b) => (+b.picks || 0) - (+a.picks || 0) || String(a.id).localeCompare(String(b.id));
+  const sure = open.filter(isSure).sort(by), ask = open.filter((g) => !isSure(g)).sort(by);
+  const firsts = open.map((g) => String(g.first_day)).sort();
+  const decided = (Array.isArray(S.decided) ? S.decided : []).filter((g) => g && g.decided_at && g.state).slice().sort((a, b) => String(b.decided_at).localeCompare(String(a.decided_at)) || String(a.id).localeCompare(String(b.id)));
+  return {sure, ask, n: open.length, oldest: firsts[0] || null, decided, none: Array.isArray(S.none) ? S.none.filter((x) => x && x.key) : []};
+}
+// The words under the "guessed" tag (design 3.4) for a sum with a guessed share (fcSum's guessed and guess_ld), else null.
+// The share is of the priced picks; under 1% and over 99% are said so, never "0%" or "100%" while both kinds are in it.
+function fcGuessPct(share) { const p = share * 100; return p < 1 && share > 0 ? 'under 1%' : p > 99 && share < 1 ? 'over 99%' : Math.round(p) + '%'; }
+function fcGuessTip(t, next) {
+  if (!t || !(t.guessed > 0)) return null;
+  const n = t.guess_ld || 0;
+  return `Rests on ${n} loom-day${n === 1 ? '' : 's'} priced on a guessed link (${fcGuessPct(t.guessed)} of the picks priced). ${next || 'Next: Guessed links on Actions.'}`;
+}
+// The days of rows that rest partly on a guessed link: [{date, guessed, guess_ld}] oldest first (fcSum of each day's rows)
+function fcGuessDays(rows) {
+  return fcGroup(rows || [], (r) => r.date).filter((g) => g.guessed > 0).map((g) => ({date: g.key, guessed: g.guessed, guess_ld: g.guess_ld})).sort((a, b) => a.date.localeCompare(b.date));
+}
 function fcAnalyse(inp) {
   const {M, basis} = inp;
   // Round A7 (Divyam, 25 Nov 2026; design 2026-11-25_folded-basis-design.md): realisation on folded metres = woven metres ×

@@ -113,7 +113,7 @@ function pageData() {
       ['Bad efficiency', `below ${f0(EFF_BAD())}%, any quality`], ['Benchmark percentile, RPM', st.benchmark_pct_high + 'th'], ['Benchmark percentile, air and pressure', st.benchmark_pct_low + 'th'],
       ['Loom-day counts toward benchmark from', st.benchmark_min_run_min + ' min run'], ['RPM tolerance', st.tol_rpm_pct + '%'],       ['Air and CFM tolerance', st.tol_air_pct + '%'], ['Pressure tolerance', LIM('pressure_tol_kgf') + ' kgf/cm²'], ['Set point margin over the floor', ok(st.setpoint_margin_kgf) ? st.setpoint_margin_kgf + ' kgf/cm²' : 'not set (setpoint_margin_kgf)'],
       ['Long power-down', LIM('off_long_min') / 60 + ' h'], ['Consistently low efficiency', `below ${f0(EFF_BAD())}% on ${LIM('low_eff_days')} of last ${LIM('low_eff_window')} running days`]]),
-    limTable()));
+    limTable(), appSetTable()));
   s.append(el('p', {class: 'note', text: `Data generated ${D.generated_at} IST. Head groups, machine master and thresholds are edited in the W2 Loom Performance Config sheet; targets on the Targets tab.`}));
   return s;
 }
@@ -143,6 +143,27 @@ function limTable() {
     miss.size ? el('p', {class: 'err', text: `${miss.size} limit${miss.size === 1 ? ' is' : 's are'} not in the Settings tab (or not readable), so the built-in value is used: ${[...miss].map((k) => `${(LIM_WHAT[k] || [k])[0]} (${k})`).join(', ')}. Next: ${canEdit() ? 'add a row for each, key in column A and the value in column B' : 'tell the owner'}.`}) : null,
     table([['Limit', 'its key in the Settings tab'], 'Value', 'Status'], keys.map((k) => [el('span', {}, (LIM_WHAT[k] || [k])[0], el('div', {class: 'note'}, el('code', {text: k}))), `${val(k)}${(LIM_WHAT[k] || [])[1] ? ' ' + LIM_WHAT[k][1] : ''}`,
       miss.has(k) ? el('span', {class: 'pill bad', text: 'missing: built-in used'}) : el('span', {class: 'pill good', text: 'from the sheet'})])));
+}
+
+// ---------------------------------------------------------------- Round GL2 (B chain, 22 Dec 2026): settings typed in the app
+// app_settings (0019: the Admin writes, every role reads), not the Config sheet. Guessed links (link_guesses_on): On by
+// default since Round GL2 (Divyam, 21 Dec 2026: "Ship it on"); a row the Admin saves here wins (appLim, core.js). Off: every
+// figure is as with no guess, and nothing about guesses is shown. The Admin switches it here; every other role reads it.
+function appSetTable() {
+  const on = appLim('link_guesses_on') === 1, saved = Object.prototype.hasOwnProperty.call(APPSET, 'link_guesses_on');
+  const m = el('span', {class: 'meta'}), adm = typeof fxIsAdmin === 'function' && fxIsAdmin() && !!db;
+  const set = async (n) => {
+    m.className = 'meta'; m.textContent = 'Saving…';
+    try { await saveAppSet('link_guesses_on', n); await loadChkSet(); if (typeof fxLoad === 'function' && FX) await fxLoad(true); render(); }
+    catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'save', 'Save'); }
+  };
+  const seg = adm ? el('div', {class: 'seg', role: 'group', 'aria-label': 'Guessed links'}, [[1, 'On'], [0, 'Off']].map(([v, t]) => el('button', {type: 'button', 'aria-pressed': (on ? 1 : 0) === v ? 'true' : 'false', text: t, onclick: () => { if ((on ? 1 : 0) !== v) set(v); }}))) : null;
+  return el('div', {},
+    el('h4', {class: 'trh', text: 'Typed in the app'}),
+    table([['Setting', 'its key'], 'Value', 'Status'], [[el('span', {}, 'Guessed links: a sure guess prices its loom-days, marked guessed until approved or fixed', el('div', {class: 'note'}, el('code', {text: 'link_guesses_on'}))),
+      el('span', {}, seg || (on ? 'On' : 'Off'), m), el('span', {class: 'pill ' + (saved ? 'good' : 'muted'), text: saved ? 'saved in the app' : 'built-in (On)'})]]),
+    el('p', {class: 'note', text: adm ? `${on ? 'On: guesses price their looms, marked guessed on every figure, and wait on Actions for you.' : 'Off: no guess prices anything or shows anywhere; the fabric read still works them out, so On is instant.'} Next: switch it here; it takes effect at once in the app and at the next hourly run in the notification and the brief.`
+      : `${on ? 'On' : 'Off'}. Next: nothing to do; Divyam switches it here.`}));
 }
 
 // ---------------------------------------------------------------- Round A9 (Divyam, 26 Nov 2026): loom readings vs the costing file

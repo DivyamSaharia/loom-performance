@@ -751,9 +751,13 @@ const BRIEF_PLACES = [
   {id: 'warp-type', tab: 'warp', card: 'By warp type', period: true, width: true, view: ['Warp type', 'Warp yarn'], hl: ['warptype', 'warpyarn']},
   {id: 'missed', tab: 'data', card: 'Missed loom readings', hl: ['loom']},
   // B chain BOT-1 (ask bot design section 8): Effective RPM's Picks by day, with its own period and a day outlined
-  {id: 'erpm-picks', tab: 'erpm', card: 'Picks by day', period: true, hl: ['day']}
+  {id: 'erpm-picks', tab: 'erpm', card: 'Picks by day', period: true, hl: ['day']},
+  // B chain GL2 (guessed links design 6): Actions → Guessed links (the Admin approves or fixes there) and Head-group links →
+  // Guessed links report, each with a guessed name (or head group) outlined
+  {id: 'act-guess', tab: 'actions', card: 'Guessed links', hl: ['name'], money: true},
+  {id: 'hgl-report', tab: 'links', card: 'Guessed links report', hl: ['name'], money: true}
 ];
-const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width', 'warptype', 'warpyarn'];
+const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width', 'warptype', 'warpyarn', 'name'];
 const BP_WT = ['tpm', 'nontpm', 'sized', 'mono', 'unknown'];   // warp-q's wt: the Warp type box (WT_ORDER, calc.js)
 // A link: {place, width, day, from, to, ref, view, sort: {basis, desc}, hl: {kind, key}} → '' when it is fine, else the reason.
 // B chain BOT-1 (ask bot design section 8): day = the date chip's day for the visit, on an Actions or Costing place only, one
@@ -883,6 +887,7 @@ const BRIEF_COVER = {
   // Targets, Head-group links, Fabric masters, Data health, Fabric health, Access
   'c:targets|targets by head group': BCV_SET, 'c:targets|compressor power rule': BCV_SET, 'c:targets|realisation targets': BCV_SET,
   'c:links|head-group links': 'no: a setting (which fabric a head group or a name is valued as)',
+  'c:links|guessed links report': 'hgl-report', 'c:actions|guessed links: # waiting for you': 'act-guess',   // B chain GL2
   'c:masters|fabrics': BCV_MASTERS, 'c:masters|yarns': BCV_MASTERS, 'c:masters|switches': BCV_MASTERS, 'c:masters|history': BCV_MASTERS,
   'c:data|last # days': BCV_DATA, 'c:data|files per day': BCV_DATA, 'c:data|backup age': BCV_DATA, 'c:data|reload data': 'no: an action (Reload data)',
   'c:data|days': BCV_DATA, 'c:data|files': BCV_DATA, 'c:data|other alerts': BCV_DATA, 'c:data|settings in use': BCV_SET,

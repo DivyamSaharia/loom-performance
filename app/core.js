@@ -115,7 +115,8 @@ function limMissing(owner) {
 // every role reads), not in the Config sheet: the built-in value until a row is saved (pipeline/limits.py APP_LIMITS holds the
 // same values; tests/test_round_gl.py keeps them equal). APPSET: the app_settings rows as last read ({key: num}; loadChkSet).
 // link_guesses_on: 1 = a sure guessed link prices its loom-days, marked guessed; 0 = Off (every figure as with no guess).
-const APP_LIM_DEF = {link_guesses_on: 0};
+// Round GL2 (22 Dec 2026): built in On ("Ship it on"), in the push that draws the guessed marks; a saved 0 turns it off.
+const APP_LIM_DEF = {link_guesses_on: 1};
 let APPSET = {};
 function appLim(k) { const v = APPSET[k]; return typeof v === 'number' && isFinite(v) && (k !== 'link_guesses_on' || v === 0 || v === 1) ? v : APP_LIM_DEF[k]; }
 const MIN_RUN = () => LIM('min_run_min');

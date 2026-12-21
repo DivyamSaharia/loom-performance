@@ -246,6 +246,13 @@ async function saveChkSet(pct, m) {   // admin only (0019); the database stamps 
     if (error) throw sbFail(error);
   }
 }
+// Round GL2 (B chain, 22 Dec 2026): one app setting (app_settings, 0019: admin only; the database stamps who and when). The
+// Guessed links switch (link_guesses_on, 0 or 1) is the only one typed on Data health → Settings in use.
+async function saveAppSet(key, num) {
+  const c = await sbClient();
+  const {error} = await c.from('app_settings').upsert({key, num, set_by: ME && ME.email}, {onConflict: 'key'});
+  if (error) throw sbFail(error);
+}
 // Round A9 (0019): loom overrides as the database holds them (a row added today shows before the next daily run applies it)
 async function loadOvrRows() { return sbRows('loom_overrides', (q) => q.select('id, loom, eff_from, root, styles, note, set_by, set_at').order('loom').order('eff_from').order('id')); }
 async function addOvrRow(o) {   // admin only; append-only: a wrong row is put right by a new one for the same day

@@ -1796,15 +1796,18 @@ function wtGroups(L, level, WL) {
   for (const x of L || []) {
     const t = wtOfL(WL, x, x.date), unk = t.type === 'unknown', k = level === 'yarn' && !unk ? t.yarn_key : t.type;
     let o = by.get(k);
-    if (!o) by.set(k, o = {k, type: t.type, name: level === 'yarn' && !unk ? t.yarn_name : wtName(t.type), at: '', warp: 0, picks: 0, ld: 0, looms: new Set(), qs: new Set(), yarns: new Set(), why: {}, recs: []});
+    if (!o) by.set(k, o = {k, type: t.type, name: level === 'yarn' && !unk ? t.yarn_name : wtName(t.type), at: '', warp: 0, picks: 0, ld: 0, looms: new Set(), qs: new Set(), yarns: new Set(), why: {}, recs: [], gp: 0, gld: 0});
     if (level === 'yarn' && !unk && x.date >= o.at) { o.at = x.date; o.name = t.yarn_name; }   // a renamed yarn shows its newest name
     o.warp += x.warp || 0; o.picks += x.picks || 0; o.ld++; o.looms.add(x.loom); o.recs.push(x);
+    // Round GL2 (guessed links design 3.5): a loom-day whose type comes from an open guessed link, and its picks
+    if (t.guess) { o.gp += x.picks || 0; o.gld++; }
     if (x.hg && x.hg !== 'Unassigned') o.qs.add(String(x.width) + '|' + x.hg);
     if (!unk && t.yarn_key) o.yarns.add(t.yarn_key);
     if (unk) o.why[t.why] = (o.why[t.why] || 0) + (x.picks || 0);
     tot.warp += x.warp || 0; tot.picks += x.picks || 0; tot.ld++;
   }
-  const rows = [...by.values()].map((o) => Object.assign(o, {rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, share: tot.warp > 0 ? o.warp / tot.warp : null, pshare: tot.picks > 0 ? o.picks / tot.picks : null}));
+  const rows = [...by.values()].map((o) => Object.assign(o, {rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, share: tot.warp > 0 ? o.warp / tot.warp : null, pshare: tot.picks > 0 ? o.picks / tot.picks : null,
+    guessed: o.picks > 0 ? o.gp / o.picks : o.gld ? 1 : 0, guess_ld: o.gld}));
   const ix = (t) => WT_ORDER.indexOf(t);
   rows.sort(level === 'yarn' ? (a, b) => (a.type === 'unknown') - (b.type === 'unknown') || b.warp - a.warp || String(a.name).localeCompare(String(b.name)) : (a, b) => ix(a.type) - ix(b.type));
   tot.rate = tot.picks > 0 ? tot.warp / tot.picks * 1e5 : null;
@@ -1814,7 +1817,8 @@ function wtGroups(L, level, WL) {
 // (a merged head group whose members differ, or a link change inside the period: design 3.7), with each type's loom-days
 function wtOfRecs(recs, WL) {
   const n = {};
-  for (const x of recs || []) { const t = wtOfL(WL, x, x.date).type; n[t] = (n[t] || 0) + 1; }
+  let gp = 0, p = 0, gld = 0;   // Round GL2: the loom-days whose type rests on an open guessed link, and their share of the picks
+  for (const x of recs || []) { const T = wtOfL(WL, x, x.date), t = T.type; n[t] = (n[t] || 0) + 1; p += x.picks || 0; if (T.guess) { gp += x.picks || 0; gld++; } }
   const ks = Object.keys(n).sort((a, b) => WT_ORDER.indexOf(a) - WT_ORDER.indexOf(b));
-  return {type: ks.length === 1 ? ks[0] : ks.length ? 'mixed' : 'unknown', by: n};
+  return {type: ks.length === 1 ? ks[0] : ks.length ? 'mixed' : 'unknown', by: n, guessed: p > 0 ? gp / p : gld ? 1 : 0, guess_ld: gld};
 }

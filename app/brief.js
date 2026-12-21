@@ -199,6 +199,7 @@ function brFindKey(c, hl) {
   if (hl.kind === 'loom') { const m = c.querySelector(`[data-loom="${CSS.escape(key)}"]`); if (m) return m.closest('tr') || m; }
   if (hl.kind === 'hg') { const m = [...c.querySelectorAll('[data-hg]')].find((x) => brNorm(x.dataset.hg) === want); if (m) return m.closest('tr') || m; }
   if (hl.kind === 'warptype' || hl.kind === 'warpyarn') { const m = [...c.querySelectorAll('[data-wt]')].find((x) => brNorm(x.dataset.wt) === want || brNorm(x.dataset.wtk) === want); if (m) return m; }   // B chain WT
+  if (hl.kind === 'name') { const m = [...c.querySelectorAll('[data-name]')].find((x) => brNorm(x.dataset.name) === want || brNorm(x.dataset.name).startsWith(want)); if (m) return m; }   // B chain GL2: a guessed name
   const tr = [...c.querySelectorAll('tbody > tr')].find((r) => r.children[0] && okText(r.children[0].textContent));
   if (tr) return tr;
   return [...c.querySelectorAll('svg text')].find((t) => okText(t.textContent)) || null;
@@ -289,6 +290,9 @@ function pageBrief() {
   s.append(brSwitch(day));   // Round D3 push 2: Brief · Data issues; N chain N3: · Fabric comparison
   if (BRVIEW === 'issues') { s.append(pageIssues(day)); return s; }
   if (BRVIEW === 'cmp') { s.append(pageFabricCompare()); return s; }
+  // Round GL2 (B chain, 22 Dec 2026; guessed links design 3.2): open guessed links above the brief, whatever day is shown
+  const gw = typeof fxGuessBrief === 'function' ? fxGuessBrief() : null;
+  if (gw) s.append(gw);
   if (BRIEFS.err) { s.append(el('p', {class: 'err', text: `Could not read the briefs: ${BRIEFS.err}. Next: press Refresh (the round-arrow icon).`})); return s; }
   if (!BRIEFS.rows) { s.append(el('div', {class: 'loading', text: 'Loading the brief…'})); return s; }
   const vs = briefRows(day), r = BR_EARLIER === day && vs[1] ? vs[1] : vs[0];
@@ -729,7 +733,8 @@ const FC_PARTS = [['a', 'Fabric app against the masters', ['A1', 'A2', 'A3']], [
 const FC_SECS = {A1: 'In the fabric app, not in the masters (or cannot be read)', A2: 'In the masters, gone from the fabric app', A3: 'Fields that differ',
   B1: 'Ran in the last 7 days with no fabric link', B2: 'Picks per inch against the costing file\'s PICK', B3: 'Warp or weft shortage blank or outside 0–15%',
   B4: 'Linked to a retired or gone fabric', B5: 'Linked fabric carries none of the group\'s style-name codes'};
-const FC_GO = {links: ['Head-group links', '#links'], approvals: ['Approvals', '#approvals'], masters: ['Fabric masters', '#masters'], fabric: ['Fabric health', '#fabric']};
+const FC_GO = {links: ['Head-group links', '#links'], approvals: ['Approvals', '#approvals'], masters: ['Fabric masters', '#masters'], fabric: ['Fabric health', '#fabric'],
+  actions: ['Guessed links on Actions', '#actions']};   // B chain GL2: a head group priced on a guessed link (B1)
 async function fcmpLoad() {
   if (!fxIsOwner()) { FCMP = FC_NONE(); return; }
   try {

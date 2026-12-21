@@ -178,6 +178,9 @@ function pageActions() {
   const day = kpiSet([D.latest]), pr = priorDates().length ? kpiSet(priorDates()) : null;
   s.append(el('div', {}, el('h2', {text: `${wLabel()} on ${dfmt(D.latest)}`}),
     el('p', {class: 'lead', text: 'Day totals across shifts A and B for the day shown, compared with the average of the days before it. Everything on this page uses the latest day only.'})));
+  // Round GL2 (B chain, 22 Dec 2026; guessed links design 3.1): Guessed links first, while any guess is open (switch On)
+  const gcard = typeof fxGuessCard === 'function' ? fxGuessCard() : null;
+  if (gcard) s.append(gcard);
   // Round A1 (Divyam, 24 Nov 2026): Needs a head group at the top of the tab, folded unless a style is waiting for one
   s.append(assignCard(D.unassigned || [], {pending: true}));
   const kp = el('div', {class: 'kpis act'});
@@ -417,6 +420,9 @@ function assignRow(u, o) {
   const head = el('div', {}, el('div', {class: 'name', text: u.style || '(blank)'}),
     el('div', {class: 'meta'}, u.costing ? `Costing sheet only, ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''}, not on a loom yet` : ['Loom ', ...(u.looms || []).flatMap((l, i) => i ? [', ', loomLink(l, u.last)] : [loomLink(l, u.last)]), ` · ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''} · ${f1(u.run_h)} h run`]));
   const one = db && typeof fxOneStepOn === 'function' && fxOneStepOn();
+  // Round GL2 (design 3.4): a name priced on an open sure guess says so ("<fabric> (guessed)"), with where to approve it
+  const gs = one && typeof fxGuessOfSlot === 'function' && !u.costing ? [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))].map((w) => fxGuessOfSlot(FC_NM + fcStyleKey(u.style), w)).filter(Boolean) : [];
+  if (gs.length) head.append(el('div', {class: 'note'}, `Valued for now as ${gs.map((g) => `${fxGuessFab(g)} on ${g.width} cm`).join(', ')} `, el('span', {class: 'gtag', text: 'guessed'}), '. Next: approve or fix it in Guessed links above, or pick its fabric here.'));
   if (one && !FXOS_OLD.has(u.style)) {
     const R = fxOneStepRow(u, {redraw: o && o.redraw, toOld: () => { FXOS_OLD.add(u.style); if (o && o.redraw) o.redraw(); }});
     return {node: el('div', {class: 'row os'}, head, R.ctl, R.act, R.msg), save: R.save};
@@ -1691,7 +1697,9 @@ function warpTypeCard(L, dates, pick) {
   const cells = (r, name) => ph ? [name, f0(r.warp), f2(r.rate)] : [name, ...(WTL === 'yarn' ? [r.type === 'unknown' ? '—' : wtShort(r.type)] : []), r.qs.size, r.looms.size, f2(r.picks / 1e5), f0(r.warp), ok(r.share) ? f1(100 * r.share) + '%' : '—', f2(r.rate), ...(own ? [lossC(r)] : [])];
   const tr = (r, name, o) => { const t = el('tr', {class: o.cls || null, tabindex: o.click ? '0' : null, title: ph ? tip0(r) : null, 'data-wt': r.name, 'data-wtk': r.k, onclick: o.click || null, onkeydown: o.click ? (e) => { if (e.key === 'Enter') o.click(e); } : null});
     cells(r, name).forEach((c, i) => t.append(el('td', {class: numC.includes(i) ? 'num' : null, 'data-sort': c && c.dataset && c.dataset.sort != null ? c.dataset.sort : null}, c))); return t; };
-  const nameEl = (r, open, sub) => el('span', {}, wtSq(r.type), ' ', open != null ? el('button', {type: 'button', class: 'link', 'aria-expanded': open ? 'true' : 'false', text: `${open ? '▾' : '▸'} ${r.name}`}) : r.name, sub ? el('div', {class: 'note', text: sub}) : null);
+  // Round GL2 (guessed links design 3.5): a row whose type rests partly on an open guessed link carries the tag (every role)
+  const gTag = (r) => typeof fxGuessTag === 'function' ? fxGuessTag(r, {warp: true}) : null;
+  const nameEl = (r, open, sub) => el('span', {}, wtSq(r.type), ' ', open != null ? el('button', {type: 'button', class: 'link', 'aria-expanded': open ? 'true' : 'false', text: `${open ? '▾' : '▸'} ${r.name}`}) : r.name, gTag(r), sub ? el('div', {class: 'note', text: sub}) : null);
   const qRows = (r) => { const by = new Map(); for (const x of r.recs) { const k = key(x.width, x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
     return [...by.entries()].map(([k, recs]) => ({k, hg: recs[0].hg, w: recs[0].width, A: agg(recs)})).filter((q) => q.A).sort((a, b) => b.A.warp - a.A.warp); };
   const qTr = (q) => el('tr', {class: 'sub2'}, el('td', {colspan: String(cols.length)}, el('span', {class: 'note', text: `${q.hg === 'Unassigned' ? 'no head group' : q.hg} · ${q.w} cm: ${f0(q.A.warp)} breaks, ${f2(q.A.warpRate)} per 100k picks `}),
@@ -1765,7 +1773,7 @@ function pageWarp() {
   const t = el('table');
   t.append(el('thead', {}, el('tr', {}, ['Head group', ...(WLok0 ? ['Warp type'] : []), ['Looms', 'ran'], ['Warp breaks', 'total'], ['Rate', 'per 100k picks'], ['Efficiency', '%'], ['Benchmark rate', 'median /100k']].map((h, i) => Array.isArray(h) ? th(h[0], h[1], true) : th(h, null, false)))));
   const wtCell = (q) => !q.wt ? null : el('td', {title: q.wt.type === 'mixed' ? 'Two warp types: ' + Object.entries(q.wt.by).map(([t, n]) => `${wtName(t)} ${n} loom-day${n === 1 ? '' : 's'}`).join(', ') : wtName(q.wt.type)},
-    q.wt.type === 'mixed' ? 'Two types' : el('span', {}, wtSq(q.wt.type), ' ', wtShort(q.wt.type)));
+    q.wt.type === 'mixed' ? 'Two types' : el('span', {}, wtSq(q.wt.type), ' ', wtShort(q.wt.type)), typeof fxGuessTag === 'function' ? fxGuessTag(q.wt, {warp: true}) : null);   // Round GL2: a type from a guessed link
   const tb = el('tbody');
   for (const q of qs) {
     const b = bench(q.w, q.hg);

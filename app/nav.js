@@ -413,7 +413,7 @@ const NAV_STATIC = {
   bot: [],   // B chain BOT-2: Ask (the Admin's only) has no card to find: the tab itself, and "Ask the data" under a question
   realisation: ['Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'By loom over time', 'Per folded pick: sale value to profit', 'By width'],   // Round V2: By loom over time
   data: ['Last 30 days', 'Files per day', 'Backup age', () => canEdit() ? 'Reload data' : null, 'Days', 'Files', 'Other alerts', 'Settings in use'],
-  links: ['Head-group links'], masters: ['Fabrics', 'Yarns', 'Switches', 'History'], approvals: [],
+  links: [() => typeof fxGuessOn === 'function' && fxGuessOn() && typeof fxIsAdmin === 'function' && fxIsAdmin() ? 'Guessed links report' : null, 'Head-group links'], masters: ['Fabrics', 'Yarns', 'Switches', 'History'], approvals: [],
   fabric: ['Fabrics', 'About this read', 'Recent reads'], access: ['Requests', 'People', 'Add someone directly']};
 const NAV_ALT = {'By loom / By head group': ['By loom', 'By head group'],
   'Current vs benchmark, best and target, by loom': ['Current vs benchmark, best and target, by loom', 'Current vs benchmark, best and target, by head group'],

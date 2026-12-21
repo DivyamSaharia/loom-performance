@@ -877,3 +877,20 @@ body:not(.botok) [data-tab="bot"]{display:none!important}
 @media (max-width:1023px){.botbox{bottom:calc(env(safe-area-inset-bottom,0px) + 66px)}.botbox textarea{font-size:16px}
   .botlinks{flex-direction:column;gap:0}.botlinks .botgo{display:flex;align-items:center;min-height:44px;width:100%;text-align:left;border-top:1px solid var(--line)}
   .botbtns button,.botdeep,.botchoices .chip{min-height:44px}}
+/* Round GL2 (B chain, 22 Dec 2026; guessed links design 3.4): the amber "guessed" tag beside a figure resting on a guessed
+   link (its line on pointing; a tap opens it under the tag), the Guessed links card on Actions and the Guess report. On a
+   phone the tag sits under the figure. */
+.gtag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:9px;background:var(--warn-soft);color:var(--warn);border:1px solid color-mix(in srgb,var(--warn) 45%,transparent);font-size:11px;font-weight:600;line-height:16px;vertical-align:middle;white-space:nowrap;cursor:help;letter-spacing:0}
+.val .gtag,.v .gtag{font-size:11px;font-weight:600}
+.gtip{display:block;margin:4px 0 0;white-space:normal;font-weight:400}
+.gline .gtag{margin-left:0}
+.hc .gtag{margin-left:4px}
+@media (max-width:559px){.val .gtag,.v .gtag,.hc .gtag{display:block;width:max-content;margin:2px 0 0}}
+.assign .row.grow .gbody{display:grid;gap:4px;min-width:0}
+.assign .row.gdone{opacity:.65}
+.gwhy summary{cursor:pointer;color:var(--accent,var(--info));font-size:13px}
+.gev{margin:4px 0 0;padding-left:18px}
+.gev li{margin:2px 0}
+.gcand{display:grid;gap:2px;margin:0 0 6px}
+.gcand button{justify-self:start;text-align:left;white-space:normal}
+.brguess ul{margin:6px 0}

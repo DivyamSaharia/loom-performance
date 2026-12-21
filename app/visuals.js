@@ -61,12 +61,12 @@ function heatTable(cols, rows, o = {}) {
   for (const r of rows) {
     tb.append(el('tr', {'data-hg': r.hg || null}, el('td', {}, r.label), r.cells.map((c) => {
       // Round A2 (Divyam, 24 Nov 2026): pointing at a cell shows its note at once (htip below), not the browser's slow title
-      if (!c || c.none) return el('td', {class: 'hc none', 'data-htip': c && (c.tip || c.title) || (c && c.none) || 'No figure'}, el('span', {text: c && c.none ? c.none : '—'}));
+      if (!c || c.none) return el('td', {class: 'hc none', 'data-htip': c && (c.tip || c.title) || (c && c.none) || 'No figure'}, el('span', {text: c && c.none ? c.none : '—'}), c && c.tag ? c.tag : null);
       const a = Math.round(10 + 50 * Math.max(0, Math.min(1, c.level || 0)));
       const col = c.tone === 'good' ? 'var(--good)' : c.tone === 'bad' ? 'var(--bad)' : 'var(--muted)';
       const tip = c.tip || c.title || null;
       const inner = c.onClick ? el('button', {type: 'button', class: 'hcb', 'data-htip': tip, 'aria-label': tip ? `${c.text}. ${tip.replace(/\n/g, '. ')}` : null, onclick: c.onClick, text: c.text}) : el('span', {'data-htip': tip, text: c.text});
-      return el('td', {class: 'hc', style: `background:color-mix(in srgb, ${col} ${a}%, transparent)`}, inner);
+      return el('td', {class: 'hc', style: `background:color-mix(in srgb, ${col} ${a}%, transparent)`}, inner, c.tag || null);   // Round GL2: c.tag, the "guessed" tag
     })));
   }
   t.append(tb);
