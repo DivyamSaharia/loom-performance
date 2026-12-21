@@ -861,9 +861,14 @@ const ISSUE_CHECKS = [
    run(X) {
      // Round N1 (N chain, 5 Dec 2026): each loom-day asks the engine's own question (fcDayLinked: the 'hg:' head-group link in
      // force on its day, else every style name linked on that width); before, the key had no 'hg:' and every group was flagged
+     // Round GL1 (guessed links design 3.6): the approved links alone (a guess is never a link, so F1 stays raised while a
+     // guess is open), with the next step of the guess on the group's slot: "Approve or fix the guess on Actions" (sure) or
+     // "Pick its fabric on Actions" (not sure). X.guesses: the store, given only while the switch is On.
      const M = X.M, last = X.L.latest, seen = new Map();
-     for (const x of X.L.loomdays || []) if (x.run > 0 && x.hg0 && x.hg0 !== 'Unassigned' && x.date >= isAdd(last, -6) && !fcDayLinked(M, x, x.date)) { const k = x.hg0 + '|' + x.width; (seen.get(k) || seen.set(k, new Set()).get(k)).add(x.date); }
-     return [...seen].map(([k, ds]) => ({entry: `link ${k}`, days: [...ds].sort(), what: `${k.replace('|', ' · ')} ran in the last 7 days with no fabric link`}));
+     for (const x of X.L.loomdays || []) if (x.run > 0 && x.hg0 && x.hg0 !== 'Unassigned' && x.date >= isAdd(last, -6) && !fcDayLinkedA(M, x, x.date)) { const k = x.hg0 + '|' + x.width; (seen.get(k) || seen.set(k, new Set()).get(k)).add(x.date); }
+     const G = new Map(((X.guesses && X.guesses.open) || []).filter((g) => g && g.state === 'open').map((g) => [g.key + '|' + g.width, g]));
+     return [...seen].map(([k, ds]) => { const g = G.get(FC_HG + k);
+       return Object.assign({entry: `link ${k}`, days: [...ds].sort(), what: `${k.replace('|', ' · ')} ran in the last 7 days with no fabric link`}, g ? {next: g.outcome === 'sure' ? 'Approve or fix the guess on Actions' : 'Pick its fabric on Actions'} : {}); });
    }},
   {id: 'F2', src: 'fabric', title: 'A master\'s picks per inch against the costing file\'s PICK', sure: 'likely', who: 'divyam', route: 'fabric', figs: ['real', 'profit', 'fold_s'], lvl: 'quality', needs: ['masters', 'costing'],
    next: 'Correct the picks per inch in the fabric app (or ask the plant for the right PICK), then approve it here',
@@ -884,6 +889,23 @@ const ISSUE_CHECKS = [
      const M = X.M, last = X.L.latest, out = [], uids = new Set();
      for (const es of Object.values(M.links || {})) { const e = fcInForce(es, last); if (e && e.value && e.value.greige != null) uids.add(e.value.greige); }
      for (const uid of uids) { const f = fcFabricAt(M, uid, last); if (!f) continue; for (const k of ['warp_shortage_pct', 'weft_shortage_pct']) { const v = isNum(f[k]); if (v == null || v < 0 || v > 15) out.push({entry: `fabric ${uid} ${k}`, days: [], what: `${isTxt(f.name || 'Fabric ' + uid)}: ${k.startsWith('warp') ? 'warp' : 'weft'} shortage ${v == null ? 'blank' : v + '%'}`}); } }
+     return out;
+   }},
+  // Round GL1 (B chain, 21 Dec 2026; guessed links design 3.6, there called F5: F4-F6 are the data issues design's, F7 is
+  // LNK's): a guessed link open for more than 7 days (sure or not), one entry per guess. Only while the switch is On
+  // (X.guesses). Next: Actions.
+  {id: 'F8', src: 'fabric', title: 'A guessed fabric link open for more than 7 days', sure: 'likely', who: 'divyam', route: 'fabric', figs: ['real', 'profit', 'coverage'], lvl: 'quality', needs: ['masters'],
+   next: 'Approve or fix the guess on Actions (or pick its fabric there)',
+   run(X) {
+     const last = X.L.latest, out = [];
+     if (!last || !X.guesses || !Array.isArray(X.guesses.open)) return out;
+     for (const g of X.guesses.open) {
+       if (!g || g.state !== 'open' || !g.made_at) continue;
+       const made = String(g.made_at).slice(0, 10);
+       if (made >= isAdd(last, -7)) continue;
+       out.push({entry: `guess ${g.key}|${g.width}`, days: [g.first_day, g.last_day].filter(Boolean).filter((d, i, a) => a.indexOf(d) === i).sort(),
+         what: `${(g.names || []).join(', ') || g.key} on ${g.width} cm: a guess${g.outcome === 'sure' ? '' : ' (not sure: pick its fabric)'} open since ${made}`});
+     }
      return out;
    }},
   // Round LNK (B chain, 21 Dec 2026; one-step linking design section 7): a direct link ('nm:') that values a name as another
@@ -1067,7 +1089,7 @@ function isSweep(inp) {
     const imp = isImpact(det, X, ctx);
     return {check: o.check, src: o.src || (k && k.src), entry: isTxt(o.entry || 'all'), what: what.slice(0, 300), days, first: days[0] || null, last: days[days.length - 1] || null,
       sure: o.sure || (k && k.sure) || 'look', where: isTxt(o.where || (k && k.title) || ''), why: o.why || (k && k.title) || '', who: k ? k.who : 'plant', route: IS_ROUTE[k ? k.route : 'plant'],
-      next: k ? k.next : (f && f.src === 'loom' ? 'Ask the plant to check the loom\'s reading in the shift file' : 'Ask the plant to check the entry in costing.xlsx'),
+      next: o.next || (k ? k.next : (f && f.src === 'loom' ? 'Ask the plant to check the loom\'s reading in the shift file' : 'Ask the plant to check the entry in costing.xlsx')),
       figs: (k ? k.figs : f ? f.figs : []).slice(), lvl: k ? k.lvl : (f && f.per === 'loom' ? 'loom' : 'floor'), looms: o.looms || (f && f.per === 'loom' ? [+String(o.entry).replace(/\D+/g, '')] : []),
       values: f && f.rate ? {} : isVals(o.values), impact: imp, covered: isCovered(o, X)};
   });

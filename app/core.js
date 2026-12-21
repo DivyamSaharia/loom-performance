@@ -111,6 +111,13 @@ function limMissing(owner) {
   const own = !owner ? [] : LIM_OWN_MISS ? LIM_OWNER.filter((k) => LIM_OWN_MISS.includes(k)) : LIM_OWNER.filter((k) => !limGood(k, LIM_OWN[k]));
   return loom.concat(own);
 }
+// Round GL1 (B chain, 21 Dec 2026; guessed links design 2.4): settings typed in the app (app_settings, 0019: the Admin writes,
+// every role reads), not in the Config sheet: the built-in value until a row is saved (pipeline/limits.py APP_LIMITS holds the
+// same values; tests/test_round_gl.py keeps them equal). APPSET: the app_settings rows as last read ({key: num}; loadChkSet).
+// link_guesses_on: 1 = a sure guessed link prices its loom-days, marked guessed; 0 = Off (every figure as with no guess).
+const APP_LIM_DEF = {link_guesses_on: 0};
+let APPSET = {};
+function appLim(k) { const v = APPSET[k]; return typeof v === 'number' && isFinite(v) && (k !== 'link_guesses_on' || v === 0 || v === 1) ? v : APP_LIM_DEF[k]; }
 const MIN_RUN = () => LIM('min_run_min');
 const fxCorMin = () => '₹' + LIM('correction_min_rs').toLocaleString('en-IN');   // Corrections: a move of this much or more (owner only)   // a loom-day counts on the loom screens from this many minutes run (audit Q11: kept as is)
 const KGF = 0.980665, PATM = 1.01325;

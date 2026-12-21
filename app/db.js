@@ -235,8 +235,9 @@ async function saveSpHist(from, kgf) {
 async function loadChkSet() {
   try { const r = await sbRows('app_settings', (q) => q.select('key, num, set_by, set_at'));
     const g = (k) => r.find((x) => x.key === k);
+    APPSET = Object.fromEntries(r.filter((x) => x && x.key).map((x) => [x.key, +x.num]));   // Round GL1: every app setting (appLim)
     PCHK = {pct: g('prodchk_pct') ? +g('prodchk_pct').num : 2, m: g('prodchk_m') ? +g('prodchk_m').num : 100, by: (g('prodchk_pct') || {}).set_by || '', at: (g('prodchk_pct') || {}).set_at || '', err: ''}; }
-  catch (e) { PCHK = {pct: 2, m: 100, by: '', at: '', err: 'the levels could not be read, so the first ones (2% and 100 m) are used'}; }
+  catch (e) { PCHK = {pct: 2, m: 100, by: '', at: '', err: 'the levels could not be read, so the first ones (2% and 100 m) are used'}; APPSET = {}; }
 }
 async function saveChkSet(pct, m) {   // admin only (0019); the database stamps who and when
   const c = await sbClient();

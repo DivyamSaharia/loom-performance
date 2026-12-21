@@ -113,8 +113,12 @@ function fcMasters(rows) {
   for (const r of rows.yarn_versions || []) put(M.yarn, +r.yarn_uid, r.field, ent(r, r.value));
   for (const r of rows.yarn_rates || []) (M.rate[+r.yarn_uid] = M.rate[+r.yarn_uid] || []).push(Object.assign(ent(r, fcNum(+r.rate)), {src_date: r.src_date}));
   for (const r of rows.style_links || []) (M.links[r.style + '|' + r.width] = M.links[r.style + '|' + r.width] || []).push(Object.assign(ent(r, {greige: r.greige_uid == null ? null : +r.greige_uid, rfd: r.rfd_uid == null ? null : +r.rfd_uid, basis: fcNoteBasis(r.note)}), {style: r.style, width: r.width}));
+  // Round GL1: rows.guesses = the guess store, passed only while link_guesses_on is On (fcGuessRows); none = no M.gs
+  if (rows.guesses) M.gs = fcGuessMap(rows.guesses);
   return M;
 }
+// Round GL1: the guess store to give fcMasters, or null: only while the switch link_guesses_on is 1 (on = appLim's value)
+const fcGuessRows = (on, store) => on === 1 && store && typeof store === 'object' && Array.isArray(store.open) ? store : null;
 // A copy of the masters with one more (hypothetical) entry, for the impact preview. edit: {table: 'fab'|'sale'|'yarn'|'rate'|
 // 'links', uid (or key for links), field, value, eff_from, mode: 'new'|'correction'}. A correction lands on the eff_from of
 // the entry in force on edit.eff_from, as the database does.
@@ -125,6 +129,7 @@ function fcWith(M, edit) {
     return cur;
   }
   const C = {fab: {...M.fab}, sale: {...M.sale}, yarn: {...M.yarn}, rate: {...M.rate}, links: {...M.links}, version: M.version};
+  if (M.gs) C.gs = M.gs;   // Round GL1: the guesses go with the copy
   const src = edit.table === 'rate' ? (M.rate[edit.uid] || []) : edit.table === 'links' ? (M.links[edit.uid] || []) : ((M[edit.table][edit.uid] || {})[edit.field] || []);
   let eff = edit.eff_from;
   if (edit.mode === 'correction') { const cur = fcInForce(src, edit.eff_from); if (cur) eff = cur.eff_from; }
@@ -254,7 +259,11 @@ function fcCostDay(day) {
 // another fabric from a date. When any style name on x has one in force on d ('nm:' + its Style-map key + '|' + width), the
 // links are, per style name: its direct link, else the head-group link, else its plain-key link. Otherwise exactly the rule
 // above. With no 'nm:' row in the masters the result is today's, loom-day for loom-day (test_no_direct_link_changes_nothing).
-function fcDayLinks(M, x, d) {
+// Round GL1 (B chain, 21 Dec 2026; design 2026-12-21_guessed-links-design.md section 2.4): fcDayLinksA is the rule above, the
+// approved links alone; fcDayLinks then fills each style name's empty slot (and only an empty one) with that slot's open, sure
+// guess in force on d (fcGuessFill), when the masters carry guesses (M.gs: given only while the switch link_guesses_on is On).
+// No M.gs: fcDayLinks is fcDayLinksA exactly (test_no_guess_changes_nothing).
+function fcDayLinksA(M, x, d) {
   const w = String(x.width), hl = x.hg && x.hg !== 'Unassigned' ? fcInForce(M.links[FC_HG + (x.hg0 || x.hg) + '|' + w], d) : null;
   if (fcHasNm(M)) {
     const st = x.styles || [], dl = st.map((s) => fcInForce(M.links[FC_NM + fcStyleKey(s) + '|' + w], d));
@@ -262,6 +271,41 @@ function fcDayLinks(M, x, d) {
   }
   return hl ? [hl] : (x.styles || []).map((s) => fcInForce(M.links[s + '|' + w], d));
 }
+function fcDayLinks(M, x, d) {
+  const L = fcDayLinksA(M, x, d);
+  return M.gs ? fcGuessFill(M.gs, x, d, L) : L;
+}
+// ---- Round GL1: guessed links (design sections 2.3 and 2.4). The fabric read keeps its guesses in fm_settings 'link_guesses'
+// ({v, made_at, open: [G], decided: [G], none: [...]}); a guess is never a link. fcGuessMap keeps the open, sure ones by slot:
+// '<key>|<width>' -> {id, first_day, greige, rfd}, key 'nm:<Style-map key>' (a name with no head group) or 'hg:<root>' (a
+// head group with no link on that width). An open guess the Admin approved stays open (and keeps filling) until the read sees
+// his link reach its loom-days.
+function fcGuessMap(store) {
+  const out = {};
+  for (const g of (store && Array.isArray(store.open) ? store.open : [])) {
+    if (!g || g.state !== 'open' || g.outcome !== 'sure' || !g.key || !g.width || !g.first_day || (g.greige == null && g.rfd == null)) continue;
+    out[g.key + '|' + g.width] = {id: String(g.id), first_day: String(g.first_day), greige: g.greige == null ? null : +g.greige, rfd: g.rfd == null ? null : +g.rfd};
+  }
+  return out;
+}
+// The guess slot of one style name on loom-day x: its head group's ('hg:<root>') when x has a head group, else the name's own
+// ('nm:<Style-map key>'), on x's width
+const fcGuessKey = (x, s) => (x.hg && x.hg !== 'Unassigned' ? FC_HG + (x.hg0 || x.hg) : FC_NM + fcStyleKey(s)) + '|' + String(x.width);
+// L: the approved links (fcDayLinksA). Each empty slot (a style name no approved link reaches) takes its slot's guess from its
+// first day; a link-shaped entry {id: null, value: {greige, rfd, basis: null}, guess: id}. A loom-day with every slot filled,
+// or with no style name, is returned as it is.
+function fcGuessFill(gs, x, d, L) {
+  if (!L.length || L.every(Boolean)) return L;
+  const st = x.styles || [];
+  if (L.length !== st.length) return L;
+  return L.map((l, i) => {
+    if (l) return l;
+    const g = gs[fcGuessKey(x, st[i])];
+    return g && d >= g.first_day ? {id: null, eff_from: g.first_day, value: {greige: g.greige, rfd: g.rfd, basis: null}, guess: g.id} : null;
+  });
+}
+// The approved links alone reach every style name (the data issue F1 and the guess report ask this, never the guesses)
+function fcDayLinkedA(M, x, d) { const L = fcDayLinksA(M, x, d); return L.length > 0 && L.every(Boolean); }
 // a loom-day valued through a direct link (any style name on it has one in force on d)
 function fcDayDirect(M, x, d) {
   if (!fcHasNm(M)) return false;
@@ -327,6 +371,9 @@ function fcAnalyse(inp) {
     let gap = null;
     // the link is saved under the head group's Style-map name (hg0); its shown name is the linked fabric's (12 Nov 2026)
     const links = fcDayLinks(M, r, x.date);
+    // Round GL1: a slot filled by a guess marks the row (r.guess = the first guess's id; every figure that adds it up is marked)
+    const gl = links.find((l) => l && l.guess);
+    if (gl) r.guess = gl.guess;
     for (const l of links) {
       if (!l) { gap = 'unlinked style'; break; }
       const want = basis === FC_ASSOLD ? fcLinkDefault(l.value) : basis;   // the record this loom-day is valued on
@@ -397,13 +444,16 @@ function fcAnalyse(inp) {
 // ---- Round E2 (Divyam, 29 Nov 2026, call 3, "for now; he will revisit it"): the B grade metres the register cannot pin to a
 // loom of the day (bday's um) are spread over the day's priced loom-days (rows with no gap) by picks. One function, so the
 // rule is easy to change. Each costed row gets r.bmv = its own metres (r.bm) + its share of the spread (r.bsp).
+// Round GL1 (guessed links design 2.4): a row priced on a guessed link takes no share of the spread (r.bsp 0; its own register
+// metres are valued as on any link), and its picks are not in the day's total, so every approved row's share is exactly as
+// with no guess.
 function fcBSpread(rows, bday) {
   const P = new Map();
-  for (const r of rows) if (r.costed && !r.gap && r.picks > 0) P.set(r.date, (P.get(r.date) || 0) + r.picks);
+  for (const r of rows) if (r.costed && !r.gap && r.picks > 0 && !r.guess) P.set(r.date, (P.get(r.date) || 0) + r.picks);
   for (const r of rows) {
     if (!r.costed || r.gap) continue;
     const b = bday.get(r.date), p = P.get(r.date);
-    r.bsp = b && b.um > 0 && p > 0 ? b.um * r.picks / p : 0;
+    r.bsp = !r.guess && b && b.um > 0 && p > 0 ? b.um * r.picks / p : 0;
     r.bmv = (r.bm || 0) + r.bsp;
   }
 }
@@ -1019,8 +1069,8 @@ function fcSum(rows, withU = true) {
   // Round E2: bgive = the sale value the priced rows' B grade gives up against A grade (sale and real are after it); bm = their
   // B grade metres valued; bnov_ld = priced loom-days whose B grade is not valued (no costing day yet: no B grade figures)
   const t = {picks: 0, priced: 0, costed: 0, metres: 0, sale: 0, real: 0, bgive: 0, bm: 0, loomdays: 0, priced_ld: 0, costed_ld: 0, gaps: {},
-             lc_priced: 0, lcost: 0, lc_costed: 0, lc_bgive: 0, unrec: 0, unrec_ld: 0, lc_ld: 0, lc_gaps: {}, norun_ld: 0, nopick_ld: 0, lc_metres: 0, fmetres: 0};
-  const bnov = new Set();
+             lc_priced: 0, lcost: 0, lc_costed: 0, lc_bgive: 0, unrec: 0, unrec_ld: 0, lc_ld: 0, lc_gaps: {}, norun_ld: 0, nopick_ld: 0, lc_metres: 0, fmetres: 0, gp: 0};
+  const bnov = new Set(), gld = new Set();
   const ld = new Set(), pld = new Set(), cld = new Set(), lld = new Set(), uld = new Set(), rld = new Set(), nld = new Set(), npld = new Set();
   // Round A7: the folded basis. fp: priced rows with A-grade folded picks; fl: of those, the rows with a loom cost profit (the
   // identity realisation − folded cost = profit holds on them exactly); U on the days that have A-grade folded picks only
@@ -1034,12 +1084,16 @@ function fcSum(rows, withU = true) {
     if (r.lcost_gap != null) { t.unrec += r.lcost_gap; if (r.lcost_gap > 0) { uld.add(k); if (r.gap === 'no picks' || r.gap === 'no picks woven') npld.add(k); } if (r.lrun) rld.add(k); }   // Round A3: picks with no run minutes are not a loom-day running
     if (r.gap) { t.gaps[r.gap] = (t.gaps[r.gap] || 0) + r.picks; continue; }
     t.priced += r.picks; t.metres += r.metres; t.fmetres += r.fmetres ?? r.metres; t.sale += r.sale; t.real += r.real; pld.add(k);   // Round A7: fmetres = folded metres (sale value is on them)
+    if (r.guess) { t.gp += r.picks; gld.add(k); }   // Round GL1: priced on a guessed link
     t.bgive += r.bgive || 0; t.bm += r.bv ? r.bmv || 0 : 0; if (!r.costed && !r.bleg) bnov.add(k);
     if (r.costed) { t.costed += r.picks; cld.add(k); }
     if (r.profit_lc != null) { t.lc_costed += r.picks; t.lc_priced += r.profit_lc; t.lcost += r.lcost; t.lc_bgive += r.bgive || 0; lld.add(k); if (r.lrun) rld.add(k); if (r.lc_norun) nld.add(k); }
     else if (r.lc_gap) t.lc_gaps[r.lc_gap] = (t.lc_gaps[r.lc_gap] || 0) + r.picks;
   }
   t.loomdays = ld.size; t.priced_ld = pld.size; t.costed_ld = cld.size; t.bnov_ld = bnov.size;
+  // Round GL1 (design 3.4): gp = the priced picks resting on a guessed link, guess_ld their loom-days, guessed = their share of
+  // the priced picks (0 with none); every figure worked from these rows carries it
+  t.guess_ld = gld.size; t.guessed = t.priced > 0 ? t.gp / t.priced : 0;
   t.coverage = t.picks ? t.priced / t.picks : null;
   t.cost_coverage = t.picks ? t.costed / t.picks : null;
   const pp = (rs, p) => p ? rs / p * 100 : null;
@@ -1107,7 +1161,7 @@ function fcCoverage(rows) {
   for (const r of rows) if (r.lcost_gap > 0) { const why = r.gap || 'not priced'; ur.set(why, (ur.get(why) || 0) + r.lcost_gap); if (!uld.has(why)) uld.set(why, new Set()); uld.get(why).add(r.date + '|' + r.loom); }
   const unrec = [...ur.entries()].map(([reason, rs]) => ({reason, rs, ld: uld.get(reason).size, go: reason === 'no fabric record' ? null : FC_GAP_GO(reason)})).sort((a, b) => b.rs - a.rs);
   return {picks: t.picks, priced: t.priced, costed: t.costed, gap: t.picks - t.priced, coverage: t.coverage, cost_coverage: t.cost_coverage, loomdays: t.loomdays, priced_ld: t.priced_ld, reasons,
-          unrec, unrec_rs: t.unrec, unrec_ld: t.unrec_ld, norun_ld: t.norun_ld, lc_gaps: t.lc_gaps};
+          unrec, unrec_rs: t.unrec, unrec_ld: t.unrec_ld, norun_ld: t.norun_ld, lc_gaps: t.lc_gaps, guess_picks: t.gp, guess_ld: t.guess_ld};
 }
 // Sale → yarn → conversion → B grade → profit, in paise per pick, over the costed rows only (so the steps add up exactly to
 // the profit shown). yarn = sale − realisation (the standard yarn cost), conversion = the folded cost per pick without B

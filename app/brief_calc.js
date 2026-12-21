@@ -164,6 +164,7 @@ function bcBase(inp) {
   P.figs = bcFigList(P);
   P.events = bcEvents(P, inp, L, C);
   P.checks = bcChecks(P, inp, L, C);
+  bcGuessPack(P, inp);   // Round GL1: guessed links (only while the switch is On: inp.masters.guesses)
   P.places = BRIEF_PLACES;
   P.covers = {loom: !!T, costing: !!(T && P.cost[T]), money: !!(T && P.money && P.money.priced[T])};
   return P;
@@ -240,7 +241,8 @@ function bcCostDays(P, C, L) {
 // again at each window's own folding figures by bcMoneyAt. The loom data's loom-days (as the realisation notice reads
 // them) from the 1st of the month before the first costing month (each quality's own last month's figure needs it).
 // Round E2: and each row's B grade valuation (its metres, the rupees they give up, its source; no rate a metre is kept)
-const BC_ROW_KEEP = ['date', 'loom', 'hg', 'hg0', 'width', 'picks', 'gap', 'real0', 'sale0', 'metres', 'afB', 'afC', 'costed', 'lcost', 'bcharge', 'profit_lc', 'lcost_gap', 'lc_gap', 'lrun', 'lc_norun', 'synth', 'lpicks', 'bm', 'bsp', 'bmv', 'bv', 'bg0', 'bsrc', 'bwhy'];
+// Round GL1: and 'guess' (the guessed link a row is priced on; kept only on such a row, so a pack with no guess is as before)
+const BC_ROW_KEEP = ['date', 'loom', 'hg', 'hg0', 'width', 'picks', 'gap', 'real0', 'sale0', 'metres', 'afB', 'afC', 'costed', 'lcost', 'bcharge', 'profit_lc', 'lcost_gap', 'lc_gap', 'lrun', 'lc_norun', 'synth', 'lpicks', 'bm', 'bsp', 'bmv', 'bv', 'bg0', 'bsrc', 'bwhy', 'guess'];
 function bcMoneyBase(P, inp, L, C) {
   P.money = null;
   if (!inp.masters) return;
@@ -371,7 +373,9 @@ function bcMoneyFig(P, fig, lv, from, to) {
     c.s.set(mk, {t: fcSum(R, withU), pd: ds2((r) => !r.gap), ld: ds2((r) => !r.gap && r.profit_lc != null), fd: ds2((r) => !r.gap && r.afold != null), ud: ds2((r) => r.lcost_gap != null), ad: ds2(() => true)});
   }
   const {t, pd, ld, fd, ud, ad} = c.s.get(mk);
-  const o = (v, n, w) => ({v: bcOk(v) ? v : null, n: bcOk(v) ? n : 0, of: ds.length, w});
+  // Round GL1 (guessed links design 6): a money figure whose priced picks include a guessed loom-day carries guessed = that
+  // share of its priced picks (0 to 1); none: no key, so every figure with no guess is exactly as before
+  const o = (v, n, w) => Object.assign({v: bcOk(v) ? v : null, n: bcOk(v) ? n : 0, of: ds.length, w}, bcOk(v) && t.gp > 0 ? {guessed: t.guessed} : {});
   switch (fig) {
     case 'sale': return o(pd ? t.sale / pd : null, pd, t.priced);
     case 'real': return o(pd ? t.real / pd : null, pd, t.priced);
@@ -674,6 +678,39 @@ function bcNotPriced(P, T, out) {
   const R = bcMoneyAt(P, T, T), cov = fcCoverage(R);
   for (const r of (cov.reasons || []).slice(0, 8)) out.push({kind: 'not priced', what: `${r.reason}${bcOk(r.share) ? `: ${Math.round(r.share * 100)}% of picks` : ''}`, days: [T], figs: BC_MONEYF, lvs: r.share >= 0.1 ? null : [], next: r.go === 'links' ? 'see Head-group links' : 'see Coverage on Realisation'});
 }
+// ---- Round GL1 (guessed links design section 6): with the guess store (inp.masters.guesses, given only while link_guesses_on
+// is On), each open sure guess is a data check on the money figures of the levels it reaches (the floor, its width, its
+// quality, its looms), its next step "Approve or fix on Actions"; a Not sure name is a check on none (it is an unpriced gap,
+// in Coverage) whose next step is "Pick its fabric on Actions"; guesses made and decided are events. No store: nothing added.
+const bcGuessDay = (iso) => { const t = Date.parse(iso || ''); return isFinite(t) ? new Date(t + 5.5 * 3600e3).toISOString().slice(0, 10) : null; };
+function bcGuessPack(P, inp) {
+  const G = inp.masters && inp.masters.guesses;
+  if (!G || !Array.isArray(G.open)) return;
+  const T = P.day, nm = (g) => `${(g.names || []).join(', ') || g.key} on ${g.width} cm`, rows = (P.money && P.money.rows) || [];
+  const add = [];
+  for (const g of G.open) {
+    if (!g || g.state !== 'open') continue;
+    const mine = rows.filter((r) => r.guess === g.id && (!T || r.date <= T));
+    const days = [...new Set(mine.map((r) => r.date))].sort();
+    if (g.outcome === 'sure') {
+      const lvs = new Set(['floor', 'w|' + g.width]);
+      for (const r of mine) { lvs.add('l|' + r.loom); if (r.hg && r.hg !== 'Unassigned') lvs.add('q|' + r.width + '|' + r.hg); }
+      add.push({kind: 'guessed link', what: `${nm(g)} priced on a guessed fabric since ${g.first_day}`, days: days.length ? days : [g.first_day], figs: BC_MONEYF.slice(), lvs: [...lvs], next: 'Approve or fix on Actions', guess: g.id});
+    } else add.push({kind: 'fabric to pick', what: `${nm(g)}: its fabric is not sure, so its looms are an unlinked gap`, days: [g.last_day || g.first_day].filter(Boolean), figs: BC_MONEYF.slice(), lvs: [], next: 'Pick its fabric on Actions', guess: g.id});
+  }
+  const n0 = (P.checks || []).length;
+  P.checks = (P.checks || []).concat(add.map((x, i) => Object.assign({id: 'd' + (n0 + i + 1)}, x)));
+  const ev = [];
+  for (const g of G.open || []) if (g && g.outcome === 'sure' && g.made_at) ev.push({kind: 'guessed link made', date: bcGuessDay(g.made_at), what: nm(g)});
+  for (const g of G.decided || []) if (g && g.decided_at && ['approved', 'fixed', 'pinned', 'withdrawn', 'picked'].includes(g.state)) ev.push({kind: 'guessed link ' + g.state, date: bcGuessDay(g.decided_at), what: nm(g)});
+  const keep = ev.filter((e) => e.date && (!T || e.date <= T) && (!P.days[0] || e.date >= bcAdd(P.days[0], 0)));
+  if (keep.length) {
+    const all = (P.events || []).map((e) => { const o = Object.assign({}, e); delete o.id; return o; }).concat(keep).sort((a, b) => a.date.localeCompare(b.date));
+    P.events = all.map((e, i) => Object.assign({id: 'e' + (i + 1)}, e));
+  }
+}
+// Round GL1: the share of a money figure's priced picks that rest on a guessed link (0 with none)
+function bcGuessedOf(P, fig, lv, from, to) { const F = bcFigDef(P, fig); if (!F || F.side !== 'money') return 0; const r = bcFig(P, fig, lv, from, to); return r && r.guessed > 0 ? r.guessed : 0; }
 // The checks that touch a figure on a level over a window
 function bcDoubtOf(P, fig, lv, from, to) {
   return (P.checks || []).filter((c) => c.figs.includes(fig) && (!c.lvs || c.lvs.includes(lv)) && c.days.some((d) => d >= from && d <= to));
@@ -957,6 +994,9 @@ function bcCheck(P, B) {
       // data doubt: a claim on a figure a data check questions (that figure, level and days)
       const dq = cs.filter((c) => claims[c]).flatMap((c) => bcDoubtOf(P, claims[c].fig, claims[c].lv, claims[c].from, claims[c].to));
       if (dq.length && !f.doubt) why.push(`${fw}: rests on a figure a data check questions (${dq[0].kind}: ${dq[0].what}); mark it doubt: true`);
+      // Round GL1 (guessed links design 6): a finding on a figure priced partly on a guessed link says "guessed"
+      const gs = cs.filter((c) => claims[c]).map((c) => bcGuessedOf(P, claims[c].fig, claims[c].lv, claims[c].from, claims[c].to)).filter((v) => v > 0);
+      if (gs.length && !/\bguessed\b/i.test(String(f.title || '') + ' ' + String(f.text || ''))) why.push(`${fw}: rests on a figure priced partly on a guessed link (${Math.round(Math.max(...gs) * 100)}% of its priced picks); say "guessed" and its share`);
     });
   });
   const also = Array.isArray(B.also) ? B.also : [];

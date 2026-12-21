@@ -141,7 +141,9 @@ async function fxLoad(force) {
       sbAll('fab_loomdays', 'day, loom, hg, hg0, width, panna, picks, fpicks, styles', 'day'),
       sbRows('fm_history', (q) => q.select('id, at').order('id', {ascending: false}).limit(1)),
       sbRows('fm_imports', (q) => q.select('id, start_date, accepted_at, accepted_by').order('id').limit(1))]);
-    const M = fcMasters({fabric_versions: fv, sale_rates: sr, yarn_versions: yv, yarn_rates: yr, style_links: sl, version: hist[0] || null});
+    // Round GL1: the guess store (fm_settings 'link_guesses', owner-only) only while link_guesses_on is 1; else none (Off = today)
+    const gs = fcGuessRows(appLim('link_guesses_on'), fxSet.link_guesses);
+    const M = fcMasters({fabric_versions: fv, sale_rates: sr, yarn_versions: yv, yarn_rates: yr, style_links: sl, version: hist[0] || null, guesses: gs});
     // fabric picks from machine picks and the app's own panna switch now, the same rule as every loom tab (case 39)
     // the name each loom-day carries now, from its Style-map name (rows outside the page's 60 days keep the name they were written with)
     const now = (x) => { const r = x.hg0 || x.hg; return !r || r === 'Unassigned' ? x.hg : hgNameOf(x.width, r); };
@@ -153,7 +155,7 @@ async function fxLoad(force) {
     for (const uid of Object.keys(M.yarn)) { const s = fcVal(M.yarn[uid], '_src', '9999-12-31'); if (s) yarnOf[s] = +uid; }
     // raw: the master rows as read (fcMasters copies them, never changes them), for the ask bot's base (bot.js botInp: the
     // Daily Brief's bcBase builds its masters from these rows, as the brief's pack does)
-    FX = {M, loomdays, fabOf, srcOf, yarnOf, imp: imp[0] || null, at: Date.now(), raw: {fabric_versions: fv, sale_rates: sr, yarn_versions: yv, yarn_rates: yr, style_links: sl}};
+    FX = {M, loomdays, fabOf, srcOf, yarnOf, imp: imp[0] || null, at: Date.now(), raw: {fabric_versions: fv, sale_rates: sr, yarn_versions: yv, yarn_rates: yr, style_links: sl, guesses: gs}};
     FXP = null;
     return FX;
   })();

@@ -74,10 +74,18 @@ function botRec(P, fig, lv, from, to) {
   const no = botNoWhy(P, F, fig, lv, from, to);
   if (no) return Object.assign(base, {v: null, shown: 'no figure', unit: F ? F.unit : null, n: 0, of: 0, doubt: []}, no);
   const r = botVal(P, fig, lv, from, to);
-  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)});
+  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {});
   if (!bcOk(r.v)) Object.assign(o, r.of ? {why: `No figure on these days: ${botLvName(P, lv)} has no ${F.side === 'loom' ? 'loom reading' : F.side === 'money' ? 'priced day' : 'costing figure'} for ${F.name} in the window.`, next: 'Ask about days it ran, or about another level.'}
     : {why: `There is no ${F.side === 'loom' ? 'loom' : 'costing'} day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
   return o;
+}
+// Round GL1 (guessed links design 6): a money figure priced partly on a guessed link carries guessed (its share of the priced
+// picks, %) and guessed_shown, which the model must say ("rests on a guessed link"); none: nothing added
+function botGuessed(P, fig, lv, from, to) {
+  const g = fig === 'cpicks' ? 0 : bcGuessedOf(P, fig, lv, from, to);
+  if (!(g > 0)) return {};
+  const pc = Math.max(1, Math.round(g * 100));
+  return {guessed: pc, guessed_shown: `${pc}% of its priced picks rest on a guessed link (not yet approved)`};
 }
 function botDoubt(P, fig, lv, from, to) {
   const f = fig === 'cpicks' ? 'prod_m' : fig;
@@ -153,9 +161,11 @@ function botScore(q, name) {
 function botFind(P, a) {
   const text = String((a && a.text) || '').slice(0, 120), kind = a && a.kind, out = [];
   const add = (o, s) => { if (s > 0 && (!kind || o.kind === kind)) out.push(Object.assign(o, {score: Math.round(s)})); };
+  // Round GL1: a quality with loom-days priced on a guessed link is found with guessed: true
+  const gq = new Set(((P.money && P.money.rows) || []).filter((r) => r.guess).map((r) => 'q|' + r.width + '|' + r.hg));
   for (const lv of bcLvOf(P, 'quality')) {
     const L = P.levels[lv], w = lv.split('|')[1];
-    add({id: lv, kind: 'quality', name: `${L.hg} · ${w}`, width: w}, Math.max(botScore(text, L.hg), L.hg0 && L.hg0 !== L.hg ? botScore(text, L.hg0) : 0));
+    add(Object.assign({id: lv, kind: 'quality', name: `${L.hg} · ${w}`, width: w}, gq.has(lv) ? {guessed: true} : {}), Math.max(botScore(text, L.hg), L.hg0 && L.hg0 !== L.hg ? botScore(text, L.hg0) : 0));
   }
   const nums = (text.match(/\d+/g) || []);
   for (const lv of bcLvOf(P, 'loom')) {
@@ -209,7 +219,8 @@ function botDaily(P, a) {
   if (no) return Object.assign({fig: a.fig, lv: a.lv, days: []}, no);
   if (botNDays(a.from, a.to) > BOT_LIM.daily) return {fig: a.fig, lv: a.lv, days: [], why: `A day-by-day list is ${BOT_LIM.daily} days at most.`, next: 'Ask for a shorter window, or for the window\'s figure.'};
   const days = botDayVals(P, a.fig, a.lv, a.from, a.to).map(([d, v]) => [d, botR(v), botShow(F, v)]);
-  return {fig: a.fig, name: F.name, lv: a.lv, level: botLvName(P, a.lv), unit: F.unit, from: a.from, to: a.to, days, n: days.filter((x) => x[1] != null).length, of: days.length, doubt: botDoubt(P, a.fig, a.lv, a.from, a.to)};
+  return Object.assign({fig: a.fig, name: F.name, lv: a.lv, level: botLvName(P, a.lv), unit: F.unit, from: a.from, to: a.to, days, n: days.filter((x) => x[1] != null).length, of: days.length, doubt: botDoubt(P, a.fig, a.lv, a.from, a.to)},
+    botGuessed(P, a.fig, a.lv, a.from, a.to));   // Round GL1: over the whole window
 }
 // compare: every level of a kind on one figure (or each cost line), notable and the largest moves first
 function botCompare(P, a) {

@@ -1748,8 +1748,8 @@ const WT_IDX = new WeakMap();
 function wtIdx(WL) {
   let m = WT_IDX.get(WL);
   if (!m) {
-    m = {rows: new Map(), nm: false, memo: new Map()};
-    for (const r of WL) { const k = r.key + '|' + r.width; if (!m.rows.has(k)) m.rows.set(k, []); m.rows.get(k).push(r); if (String(r.key).startsWith('nm:')) m.nm = true; }
+    m = {rows: new Map(), nm: false, gs: false, memo: new Map()};
+    for (const r of WL) { const k = r.key + '|' + r.width; if (!m.rows.has(k)) m.rows.set(k, []); m.rows.get(k).push(r); if (String(r.key).startsWith('nm:')) m.nm = true; if (String(r.key).startsWith('guess:')) m.gs = true; }
     WT_IDX.set(WL, m);
   }
   return m;
@@ -1769,6 +1769,10 @@ function wtOfL(WL, x, d) {
   let rows = null;
   if (I.nm) { const dl = st.map((s) => wtRow(I, 'nm:' + fcStyleKey(s), w, d)); if (dl.some(Boolean)) rows = st.map((s, i) => dl[i] || hl || wtRow(I, s, w, d)); }
   if (!rows) rows = hl ? [hl] : st.map((s) => wtRow(I, s, w, d));
+  // Round GL1 (guessed links design 3.5): an empty slot takes its open sure guess's row ('guess:' + the slot key, published only
+  // while the switch is On), as fcDayLinks fills it; the result then carries guess: true
+  if (I.gs && rows.length && rows.length === st.length && !rows.every(Boolean))
+    rows = rows.map((r, i) => r || wtRow(I, 'guess:' + (x.hg && x.hg !== 'Unassigned' ? 'hg:' + (x.hg0 || x.hg) : 'nm:' + fcStyleKey(st[i])), w, d));
   let out;
   if (!rows.length || !rows.every(Boolean)) out = none('no fabric link');
   else {
@@ -1777,6 +1781,7 @@ function wtOfL(WL, x, d) {
     else if (!r.type) out = Object.assign(none(r.why || 'no warp yarn'), {key: r.key, fabric: r.fabric || null});
     else out = {type: r.type, why: null, yarn_key: r.yarn_key, yarn_name: r.yarn_name, key: r.key, fabric: r.fabric || null};
     out.keys = [...new Set(rows.map((o) => o.key))]; out.rows = rows;
+    if (rows.some((o) => o.guess)) out.guess = true;
   }
   I.memo.set(mk, out);
   return out;
