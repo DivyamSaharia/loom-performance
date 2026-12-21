@@ -385,7 +385,7 @@ function pageLinks() {
     try {
       const imp = await sbRows('fm_imports', (q) => q.select('id').limit(1));
       if (!imp.length) { box.className = ''; box.replaceChildren(el('p', {class: 'note', text: 'Links can be confirmed once the first import is accepted on Fabric masters.'})); return; }
-      await fxLoad(true);
+      await fxOneStepLoad(true);   // Round LNK: the masters, the fabrics waiting on Approvals and the snapshot, for the waiting names
       // Round F-2 (6 Dec 2026): the snapshot gives code matches; the list itself comes from the loom data (fcLinkRows), and the
       // sync's last save is shown against the last good read so a stopped sync is seen here, not only on GitHub
       const [sug, rd] = await Promise.all([
@@ -403,8 +403,8 @@ function drawLinks(box, sug) {
   const all = Object.keys(M.fab).map(Number).filter((u) => FX.srcOf[u] && fcVal(M.fab[u], 'status', today) !== 'retired');
   const greigeAll = all.filter((u) => fcVal(M.fab[u], 'finish', today) !== 'RFD').sort((a, b) => fxName(a).localeCompare(fxName(b)));
   const rfdAll = all.filter((u) => fcVal(M.fab[u], 'finish', today) === 'RFD').sort((a, b) => fxName(a).localeCompare(fxName(b)));
-  const rows = fcLinkRows((D && D.loomdays) || [], sug.rows).map((r) => Object.assign(r, {cur: fcInForce(M.links[r.style + '|' + r.width], '9999-12-31')}));
-  const unlinked = rows.filter((r) => !r.cur);
+  const rows = fcLinkRows((D && D.loomdays) || [], sug.rows, M).map((r) => Object.assign(r, {cur: fcInForce(M.links[r.style + '|' + r.width], '9999-12-31')}));
+  const unlinked = rows.filter((r) => !r.cur && !r.direct_all);   // Round LNK: a row whose loom-days are all valued by direct links is not waiting
   const shown = FXLINKS === 'all' ? rows : unlinked;
   const sel = (label, cands, pick, pool, curv) => {
     const s = el('select', {'aria-label': label, style: 'max-width:260px'});
@@ -457,7 +457,8 @@ function drawLinks(box, sug) {
       isHg && name !== root ? el('div', {class: 'note', text: `Style-map name: ${root}`}) : null,
       mates.length ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `One head group with ${mates.join(', ')} on ${r.width} cm${grp[0] === root ? '; its targets and switches are used' : `; targets and switches from ${grp[0]}`}. Each keeps its own link.`})) : null,
       next ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `Takes the name ${next} on the next hourly run`})) : null,
-      isHg && (r.styles || []).length ? el('div', {class: 'note', text: `Style names it covers: ${r.styles.join(', ')}`}) : null,
+      isHg && (r.styles || []).length ? fxNamesCovered(r, name, root, sel, greigeAll, rfdAll, () => drawLinks(box, sug)) : null,
+      isHg && !cur && r.direct_all ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `Valued through its names' direct links (${r.direct} of ${r.pagedays} loom-day${r.pagedays === 1 ? '' : 's'} in the loom data)`})) : null,
       cur ? el('div', {class: 'note', text: `Linked from ${dfmt(r.cur.eff_from)}: greige ${fxName(cur.greige)}, RFD ${fxName(cur.rfd)}${cur.greige == null && cur.rfd == null ? ' (not valued)' : ''}`}) : null,
       basisSeg,
       (() => { const tw = cur && fcTwinCheck(M, cur, today); return tw ? el('div', {}, el('span', {class: 'pill bad', text: `The greige price ₹${tw.greige} is above the RFD price ₹${tw.rfd}: one is probably on the wrong basis (case 35)`, style: 'white-space:normal'})) : null; })(),
@@ -473,14 +474,216 @@ function drawLinks(box, sug) {
     el('button', {type: 'button', 'aria-pressed': FXLINKS === v ? 'true' : 'false', text: t, onclick: () => { FXLINKS = v; drawLinks(box, sug); }})));
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
   const sy = FXLSYNC || {k: 'none', text: ''};
-  box.replaceChildren(card('Head-group links', `Listed from the loom data the page holds · one greige and one RFD fabric per head group and loom width (case 18). ★ marks a fabric carrying a code from the group's style names.`,
+  box.replaceChildren(fxWaitingCard(() => drawLinks(box, sug)), card('Head-group links', `Listed from the loom data the page holds · one greige and one RFD fabric per head group and loom width (case 18). ★ marks a fabric carrying a code from the group's style names.`,
     sy.text ? el('p', {class: 'note', id: 'links-sync'}, sy.k === 'behind' ? el('span', {class: 'pill bad', text: 'sync behind'}) : sy.k === 'paused' ? el('span', {class: 'pill muted', text: 'sync paused'}) : null, sy.k === 'behind' || sy.k === 'paused' ? ' ' : null, sy.text) : null,
-    el('div', {class: 'toolbar'}, seg), items.length ? el('div', {}, items) : el('div', {class: 'empty', text: FXLINKS === 'unlinked' ? 'Every head group the looms ran is linked.' : 'No head groups yet: they come from the loom data. Next: they are listed once the looms have run a head group set on the Style map.'})));
+    el('div', {class: 'toolbar'}, seg), items.length ? el('div', {}, items) : el('div', {class: 'empty', text: FXLINKS === 'unlinked' ? 'Every head group the looms ran is linked.' : 'No head groups yet: they come from the loom data. Next: they are listed once the looms have run a head group set on the Style map.'})),
+    fxDirectCard(sel, greigeAll, rfdAll, () => drawLinks(box, sug)));
+}
+// Round LNK: "Names waiting for a fabric (n)", the first card on Head-group links: the names Needs a head group lists (from the
+// loom files), each linked to its fabric in one step (assignRow, pages-looms.js)
+function fxWaitingCard(redraw) {
+  const un = ((D && D.unassigned) || []).filter((u) => !u.costing);
+  const rows = typeof assignRow === 'function' ? un.map((u) => assignRow(u, {redraw})) : [];
+  return card(`Names waiting for a fabric (${un.length})`, 'New names from the loom files: pick each one\'s fabric as the fabric app shows it, for the loom width it ran on, then Save. The app puts it with the head group that carries that fabric, else makes one named after the fabric.',
+    rows.length ? el('div', {class: 'assign'}, rows.map((R) => R.node)) : el('div', {class: 'empty', text: 'No name is waiting. New names from the loom files show here and on Actions.'}));
+}
+// Round LNK (design section 5): the style names a head group covers, each with "Value as another fabric…": a direct link
+// ('nm:' + its Style-map key) that values that name as another fabric from a date; the name keeps its head group
+const FXNM_OPEN = new Set();
+function fxNamesCovered(r, name, root, sel, greigeAll, rfdAll, redraw) {
+  const M = FX.M;
+  return el('div', {class: 'note'}, 'Style names it covers: ', r.styles.flatMap((st, i) => {
+    const k = FC_NM + fcStyleKey(st), key = k + '|' + r.width, have = fcInForce(M.links[key], '9999-12-31'), open = FXNM_OPEN.has(key);
+    const tog = el('button', {type: 'button', class: 'link', text: have ? 'linked directly' : 'Value as another fabric…', title: have ? 'See Names linked directly below' : `Value ${st} as another fabric from a date; it stays in ${name}`,
+      onclick: () => { if (have) { const c = document.getElementById('links-direct'); if (c) c.scrollIntoView({block: 'start'}); return; } if (open) FXNM_OPEN.delete(key); else FXNM_OPEN.add(key); redraw(); }});
+    const parts = [i ? ', ' : '', st, ' (', tog, ')'];
+    if (!open || have) return parts;
+    const g = sel('Greige fabric for ' + st, [], null, greigeAll), f = sel('RFD fabric for ' + st, [], null, rfdAll);
+    const d = fxDateIn(fxToday(), 'Valued as another fabric from'), m = el('span', {class: 'meta'});
+    const go = async () => {
+      const gu = g.value === '' ? null : +g.value, ru = f.value === '' ? null : +f.value;
+      if (gu == null && ru == null) { m.className = 'err'; m.textContent = 'Pick its greige or RFD fabric first.'; return; }
+      m.className = 'meta'; m.textContent = 'Saving…';
+      try { await fxRpc('fm_link_style', {p_style: k, p_width: r.width, p_greige: gu, p_rfd: ru, p_eff: d.value || null, p_mode: 'new', p_note: null}); FXNM_OPEN.delete(key); await fxOneStepLoad(true); redraw(); }
+      catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'link', ''); }
+    };
+    return parts.concat([el('div', {class: 'req', style: 'margin:6px 0;padding:8px;border:1px solid var(--line);border-radius:9px'},
+      el('div', {class: 'note', text: `Values ${st} on ${r.width} cm as the fabric picked here from the date, before its head group's link. Its head group stays ${name}. If this is a different quality, ask the plant to set a new style text on the panels, or add a loom override on Data health.`}),
+      el('div', {class: 'toolbar', style: 'margin-top:6px;flex-wrap:wrap'}, el('label', {text: 'Greige'}), g, el('label', {text: 'RFD'}), f, el('label', {text: 'from'}), d,
+        el('button', {type: 'button', class: 'primary', text: 'Save the direct link', onclick: go}),
+        el('button', {type: 'button', class: 'ghost', text: 'Cancel', onclick: () => { FXNM_OPEN.delete(key); redraw(); }}), m))]);
+  }));
+}
+// Round LNK: "Names linked directly (n)": each direct link now, its head group and that group's fabric, the disagreement
+// (data issue F7 says the same), and Change from this date, Correct, Undo
+function fxDirectCard(sel, greigeAll, rfdAll, redraw) {
+  const M = FX.M, today = fxToday(), rows = fcDirectRows(M, (D && D.loomdays) || [], today);
+  const fab = (v) => !v ? '—' : v.greige == null && v.rfd == null ? 'not a fabric to value' : [v.greige != null ? fxName(v.greige) : null, v.rfd != null ? fxName(v.rfd) : null].filter(Boolean).join(' and ');
+  const items = rows.map((x) => {
+    const v = x.link.value, gname = x.hg0 ? fxHgNow(x.hg0, x.width, x.hg || x.hg0) : null, m = el('span', {class: 'meta'});
+    const g = sel('Greige fabric for ' + x.name, [], null, greigeAll, v.greige), f = sel('RFD fabric for ' + x.name, [], null, rfdAll, v.rfd);
+    const d = fxDateIn(x.link.eff_from, 'Direct link from');
+    const num = (s) => s.value === '' ? null : +s.value;
+    const put = (mode) => async () => {
+      m.className = 'meta'; m.textContent = 'Saving…';
+      try { await fxRpc('fm_link_style', {p_style: x.style, p_width: x.width, p_greige: num(g), p_rfd: num(f), p_eff: d.value || null, p_mode: mode, p_note: null}); await fxOneStepLoad(true); redraw(); }
+      catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'link', ''); }
+    };
+    const undo = async () => {
+      if (!confirm(`Undo the direct link of ${x.name} on ${x.width} cm? It is kept in history; the name is valued by its head group's link again.`)) return;
+      try { await fxRpc('fm_unlink', {p_link: x.link.id}); await fxOneStepLoad(true); redraw(); } catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'undo', ''); }
+    };
+    return el('div', {class: 'req', style: 'padding:10px 0;border-top:1px solid var(--line)'},
+      el('div', {}, el('b', {text: x.name}), wTag(x.width), ' ', el('span', {class: 'note', text: `valued as ${fab(v)} from ${dfmt(x.link.eff_from)}`})),
+      el('div', {class: 'note', text: gname ? `Head group ${gname}${x.group ? `, linked to ${fab(x.group.value)}` : ', not linked'}` : 'Not on the looms in the loom data the page holds: no head group to compare with'}),
+      x.differs ? el('div', {}, el('span', {class: 'pill warn', style: 'white-space:normal', text: `${x.name} is in ${gname} (linked to ${fab(x.group.value)} on ${x.width} cm); its looms are valued as ${fab(v)} from ${dfmt(x.link.eff_from)}`})) : null,
+      x.differs ? el('div', {class: 'note', text: `Next: undo the direct link if the name is the head group's fabric after all, or correct the head group's link above if ${fab(x.group.value)} is wrong for the whole group.`}) : null,
+      el('div', {class: 'toolbar', style: 'margin-top:8px;flex-wrap:wrap'}, el('label', {text: 'Greige'}), g, el('label', {text: 'RFD'}), f, el('label', {text: 'from'}), d,
+        el('button', {type: 'button', class: 'primary', text: 'Change from this date', onclick: put('new')}),
+        el('button', {type: 'button', class: 'ghost', text: 'Correct', title: 'Replace the direct link for its whole period', onclick: put('correction')}),
+        el('button', {type: 'button', class: 'ghost', text: 'Undo', onclick: undo}), m));
+  });
+  const c = card(`Names linked directly (${rows.length})`, 'A name valued as another fabric than its head group\'s, from a date. It keeps its head group for benchmarks, targets and the folding %.',
+    items.length ? el('div', {}, items) : el('div', {class: 'empty', text: 'No name is linked directly. "Value as another fabric…" beside a name under a head group makes one.'}));
+  c.id = 'links-direct';
+  return c;
 }
 
 // The name a head group carries now (the pipeline's, from the data) and the one its current link gives it on the next run.
 const fxHgNow = (root, w, fallback) => { const n = ((D && D.hg_names) || []).find((x) => x.root === root && String(x.width) === String(w)); return n ? n.name : (fallback || root); };
 const fxHgNext = (v) => v && v.greige != null ? fxName(v.greige) : v && v.rfd != null ? fxName(v.rfd).replace(/\s*\(RFD\)\s*/i, ' ').replace(/\s+/g, ' ').trim() : null;
+
+// ================================================================ Round LNK (B chain, 21 Dec 2026): one-step linking
+// Design claude/2026-12-21_one-step-linking-design.md (docs branch). On Needs a head group (Actions, Costing) and Names waiting
+// for a fabric (Head-group links), the Admin picks a new name's fabric as the fabric app shows it, for each loom width it ran
+// on, and presses Save once. fcOneStep (fabric_calc.js) picks the head group and the writes: the head-group answer
+// (assignments, as the picker writes it) and, only where that group has no link on the width, its link (fm_link_style 'hg:').
+let FXWAIT = null;   // {at: FX.at, rows: the fabrics waiting on Approvals (pending new_fabric requests), snap: the latest suggestions' rows}
+const FXOS_OLD = new Set();   // names switched to "No fabric yet" (today's head group picker), kept across redraws
+const FXOS_DRAFT = new Map();   // a name's picks not yet saved ({pick: {width: uid}, noTwin: {width: true}, from, newq}), kept across redraws
+const fxOneStepReady = () => !!FX && !!FXWAIT && FXWAIT.at === FX.at;
+const fxOneStepOn = () => typeof fxIsAdmin === 'function' && fxIsAdmin() && fxOneStepReady() && !!FX.imp;
+let FXOSP = null;
+async function fxOneStepLoad(force) {
+  if (FXOSP && !force) return FXOSP;
+  const p = fxOneStepLoad0(force);
+  FXOSP = p; try { return await p; } finally { if (FXOSP === p) FXOSP = null; }
+}
+async function fxOneStepLoad0(force) {
+  const F = await fxLoad(force);
+  if (!FXWAIT || FXWAIT.at !== F.at) {
+    const [rq, sg] = await Promise.all([
+      sbRows('fm_requests_now', (q) => q.select('id, src_id, title, payload').eq('kind', 'new_fabric').eq('status', 'pending').limit(200)).catch(() => []),
+      sbRows('fm_link_suggestions', (q) => q.select('id, rows').order('id', {ascending: false}).limit(1)).catch(() => [])]);
+    FXWAIT = {at: F.at, snap: (sg[0] && sg[0].rows) || [],
+      rows: rq.map((r) => { const f = ((r.payload || {}).fabric || {}).fields; return {id: r.id, name: f && f.name ? fxRawName(f) : String(r.title || '').replace(/^New fabric:\s*/i, '')}; })};
+  }
+  return F;
+}
+// The fabric slots a pick fills: the record picked in its own slot, its twin (same name and reed space, the other finish) in
+// the other unless cleared
+function fxOsSlots(uid, noTwin) {
+  if (uid == null) return {greige: null, rfd: null};
+  const f = fcFabricAt(FX.M, uid, fxToday()), rfd = !!f && f.finish === 'RFD', t = noTwin ? null : fcTwin(FX.M, uid, fxToday());
+  return rfd ? {greige: t, rfd: +uid} : {greige: +uid, rfd: t};
+}
+// One name's one-step row: {ctl (the Fabric lists, twin lines, from date and the outcome line), act (Save, No fabric yet),
+// msg, save}. o: {redraw, toOld}.
+function fxOneStepRow(u, o) {
+  const M = FX.M, today = fxToday(), id = 'os-' + u.style.replace(/[^A-Za-z0-9]/g, '_').slice(0, 60);
+  const ws = u.costing ? [''] : [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))].sort();
+  const dr = FXOS_DRAFT.get(u.style) || {pick: {}, noTwin: {}, from: null, newq: false};
+  FXOS_DRAFT.set(u.style, dr);
+  const msg = el('div', {class: 'meta'}), out = el('div', {class: 'note os-out'});
+  const prev = assigned[u.style];
+  if (prev) { msg.className = 'saved'; msg.textContent = `Saved as ${prev.head_group}. Applies on the next daily run, or press Reload data.`; }
+  flashShow(id, msg);
+  const waiting = (FXWAIT && FXWAIT.rows) || [];
+  const lists = ws.map((w) => {
+    const sel = el('select', {'aria-label': `Fabric for ${u.style}${w ? ` on ${w} cm` : ''}`, class: 'os-fab'}, el('option', {value: '', text: 'Choose its fabric…'}));
+    if (u.costing) {   // design 6.8: only fabrics a head group carries now, each with its group
+      const by = new Map();
+      for (const c of fcCarried(M, today)) (by.get(c.uid) || by.set(c.uid, new Set()).get(c.uid)).add(`${fxHgNow(c.root, c.width)} · ${c.width}`);
+      const all = fcFabricList(M, u.style, '', today, FX.srcOf), yes = all.filter((f) => by.has(f.uid)), no = all.filter((f) => !by.has(f.uid));
+      if (yes.length) sel.append(el('optgroup', {label: 'Carried by a head group'}, yes.map((f) => el('option', {value: f.uid, text: `${f.label} · ${[...by.get(f.uid)].join(', ')}`}))));
+      if (no.length) sel.append(el('optgroup', {label: 'No loom has run it yet'}, no.map((f) => el('option', {value: f.uid, disabled: true, text: `${f.label} · no loom has run it yet`}))));
+    } else {
+      const all = fcFabricList(M, u.style, w, today, FX.srcOf), st = all.filter((f) => f.star), rest = all.filter((f) => !f.star);
+      if (st.length) sel.append(el('optgroup', {label: 'Code matches'}, st.map((f) => el('option', {value: f.uid, text: '★ ' + f.label}))));
+      sel.append(el('optgroup', {label: 'All'}, rest.map((f) => el('option', {value: f.uid, text: f.label}))));
+    }
+    if (waiting.length) sel.append(el('optgroup', {label: 'Waiting on Approvals'}, waiting.map((x) => el('option', {value: 'w' + x.id, disabled: true, text: `${x.name} · waiting on Approvals`}))));
+    sel.value = dr.pick[w] != null ? String(dr.pick[w]) : '';
+    if (sel.value === '' && dr.pick[w] != null) delete dr.pick[w];   // a draft pick no longer listed (retired since)
+    const twin = el('div', {class: 'note os-twin'});
+    sel.addEventListener('change', () => { if (sel.value) dr.pick[w] = +sel.value; else delete dr.pick[w]; delete dr.noTwin[w]; FLASH.delete(id); paint(); });
+    return {w, sel, twin};
+  });
+  const from = fxDateIn(dr.from || (u.first && u.first < FX_START ? u.first : FX_START), 'Links from');
+  from.addEventListener('change', () => { dr.from = from.value || null; paint(); });
+  const qsel = el('select', {'aria-label': 'Quality for ' + u.style, class: 'os-fab', hidden: true});
+  qsel.addEventListener('change', () => { dr.newq = qsel.value === 'new'; paint(); });
+  const btn = el('button', {class: 'primary', type: 'button', text: 'Save', disabled: true});
+  const calc = () => fcOneStep({M, name: u.style, widths: u.costing ? [] : ws, pick: dr.pick, slots: Object.fromEntries(ws.map((w) => [w, fxOsSlots(dr.pick[w], dr.noTwin[w])])),
+    first: u.first, today, from: from.value || null, loomdays: (D && D.loomdays) || [], snap: (FXWAIT && FXWAIT.snap) || [], hg_names: D.hg_names, hg_merged: D.hg_merged,
+    head_groups: D.head_groups, pending: assigned, quality: !dr.newq});
+  const picked = () => ws.some((w) => dr.pick[w] != null);
+  function paint() {
+    for (const L of lists) {
+      L.twin.replaceChildren();
+      const p = dr.pick[L.w]; if (p == null || u.costing) continue;
+      const f = fcFabricAt(M, p, today), t = fcTwin(M, p, today), other = f && f.finish === 'RFD' ? 'greige' : 'RFD';
+      if (t == null) continue;
+      L.twin.append(dr.noTwin[L.w]
+        ? el('span', {}, `Its ${other} record is left empty. `, el('button', {type: 'button', class: 'link', text: `Use ${fxName(t)}`, onclick: () => { delete dr.noTwin[L.w]; paint(); }}))
+        : el('span', {}, `and its ${other} record: ${fxName(t)} `, el('button', {type: 'button', class: 'link', 'aria-label': `Leave the ${other} record empty`, title: `Leave the ${other} record empty`, text: '✕', onclick: () => { dr.noTwin[L.w] = true; paint(); }})));
+    }
+    if (!picked()) { out.className = 'note os-out'; out.textContent = ''; qsel.hidden = true; btn.disabled = true; return; }
+    const r = calc();
+    qsel.hidden = !(r.ok && r.alt);
+    if (r.ok && r.alt) qsel.replaceChildren(el('option', {value: 'same', selected: dr.newq ? null : true, text: `Same quality as ${r.alt.shown} on ${r.alt.width} cm (same name in the fabric app)`}), el('option', {value: 'new', selected: dr.newq ? true : null, text: 'A new quality'}));
+    out.className = r.ok ? 'note os-out' : 'err os-out';
+    out.textContent = r.ok ? r.line + '.' : `Cannot save: ${r.why}. ${r.next}.`;
+    btn.disabled = !db || !r.ok;
+  }
+  const save = async (onlyChanged) => {
+    if (!picked()) return 'none';
+    const r = calc();
+    if (!r.ok) { msg.className = 'err'; msg.textContent = `Not saved: ${r.why}. ${r.next}.`; return 'bad'; }
+    const W = r.writes;
+    if (!W.answer && !W.links.length && !W.unlink.length) { if (!onlyChanged) { msg.className = 'saved'; msg.textContent = 'Already saved: nothing is missing. ' + r.saved.replace(/^Saved: /, ''); } return 'same'; }
+    btn.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
+    let res = 'saved';
+    await holdState(async () => {
+      try {
+        if (W.answer) {
+          await db.collection('assignments').doc(u.style.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120) || 'blank').set(Object.assign({}, W.answer, {status: 'pending', at: new Date().toISOString()}));
+          assigned[u.style] = Object.assign({}, W.answer, {status: 'pending'});
+        }
+        for (const l of W.links) await fxRpc('fm_link_style', {p_style: l.style, p_width: l.width, p_greige: l.greige, p_rfd: l.rfd, p_eff: l.eff_from, p_mode: 'new', p_note: null});
+        for (const k of W.unlink) await fxRpc('fm_unlink', {p_link: k});
+        if (W.links.length || W.unlink.length) await fxOneStepLoad(true);
+        msg.className = 'saved'; msg.textContent = r.saved;
+      } catch (e) {
+        msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save') + ' Press Save again: it writes only what is missing.'; res = 'err';
+        await fxOneStepLoad(true).catch(() => {});
+      }
+      flashSet(id, msg.className, msg.textContent);
+    });
+    btn.disabled = !db;
+    return res;
+  };
+  btn.addEventListener('click', () => save(false));
+  const old = el('button', {type: 'button', class: 'ghost', text: 'No fabric yet', title: 'Not in the fabric app yet: give it a head group as before', onclick: () => o.toOld()});
+  const wnote = waiting.length ? el('div', {class: 'note'}, `${waiting.length} fabric${waiting.length === 1 ? ' is' : 's are'} waiting on Approvals: greyed in the list until approved. `,
+    el('a', {href: '#approvals', text: 'Approvals ›'})) : null;
+  const ctl = el('div', {class: 'os-ctl'},
+    lists.map((L) => el('div', {class: 'os-w'}, ws.length > 1 || L.w ? el('label', {class: 'note', text: L.w ? `Fabric on ${L.w} cm` : 'Fabric'}) : null, L.sel, L.twin)),
+    u.costing ? null : el('div', {class: 'os-w'}, el('label', {class: 'note', text: 'Links from'}), from),
+    qsel, out, wnote);
+  paint();
+  return {ctl, act: el('div', {class: 'os-act'}, btn, old), msg, save};
+}
 
 // ================================================================ #approvals: the inbox
 const FX_KIND = {new_fabric: 'New fabric', value: 'Changed value', sale: 'Rate change', yarn_value: 'Yarn change', rate: 'Rate change', rate_removed: 'Rate removed',
@@ -540,7 +743,7 @@ async function drawApprovals(box) {
         if (!confirm(`Undo "${r.title}"? The reversal is saved as a new version and the change goes back to Pending.`)) return;
         try { await fxRpc('fm_undo', {p_req: r.id}); redraw(); } catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'undo', ''); } }}) : null;
       return [fxWhen(h.at), el('span', {}, h.action, h.detail && h.detail.title ? el('div', {class: 'note', text: h.detail.title}) : null),
-        el('span', {class: 'note', text: [h.field, h.old != null ? fxShow(h.old) + ' →' : '', h.new != null ? fxShow(h.new) : ''].filter(Boolean).join(' ').slice(0, 160)}),
+        el('span', {class: 'note', text: [h.field ? fcLinkLabel(h.field) : '', h.old != null ? fxShow(h.old) + ' →' : '', h.new != null ? fxShow(h.new) : ''].filter(Boolean).join(' ').slice(0, 160)}),
         h.eff_from ? dfmt(h.eff_from) + (h.mode && h.mode !== 'new' ? ' · ' + h.mode : '') : '', h.by, el('span', {}, undo, m)];
     });
     out.push(card('History', 'Everything approved, rejected, undone or imported, newest first', table(['When', 'What', 'Detail', 'From', 'By', ''], rows)));
@@ -2397,7 +2600,7 @@ function fxSearchHits(q) {
   for (const uid of Object.keys(FX.M.fab).map(Number)) {
     const name = fxName(uid); if (!name.toLowerCase().includes(q)) continue;
     const f = fcFabricAt(FX.M, uid, fxToday()); if (!f || f.status === 'retired') continue;
-    const hgs = Object.values(FX.M.links).map((L) => fcInForce(L, '9999-12-31')).filter((l) => l && (l.value.greige === uid || l.value.rfd === uid)).map((l) => `${fcHgName(l.style)} ${l.width}`);
+    const hgs = Object.values(FX.M.links).map((L) => fcInForce(L, '9999-12-31')).filter((l) => l && (l.value.greige === uid || l.value.rfd === uid)).map((l) => `${fcLinkLabel(l.style)} ${l.width}`);
     out.push({k: 'Fabric', label: name, sub: `${f.finish || 'greige'} · ${ok(f.price) ? '₹' + f.price : 'no price'}${hgs.length ? ' · ' + [...new Set(hgs)].join(', ') : ' · not linked'}`,
       go: () => { if (!fxAll()) { setTab(fxIsAdmin() ? 'masters' : 'realisation'); return; } const P = fxPeriod(); const rows = fxRows(P, true).filter((r) => r.fabric === uid); /* a search covers both widths */ if (rows.length) fxDaysPanel(name, `${P.label} · ${FXBASIS}`, rows); else setTab(fxIsAdmin() ? 'masters' : 'realisation'); }});
     if (out.length >= 6) break;

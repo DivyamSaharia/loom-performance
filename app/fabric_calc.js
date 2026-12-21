@@ -15,6 +15,56 @@ const FC_ASSOLD = 'As sold';       // the third basis (R1, 11 Nov 2026): each li
 const FC_BASES = ['Greige', 'RFD', FC_ASSOLD];
 const fcIsHg = (style) => String(style || '').startsWith(FC_HG);
 const fcHgName = (style) => fcIsHg(style) ? String(style).slice(FC_HG.length) : String(style || '');
+// Round LNK (B chain, 21 Dec 2026): a direct link, one Toyota name valued as a fabric from a date, is stored as
+// 'nm:<the name's Style-map key>' in fm_style_links.style (no migration: fm_link_style takes any non-empty style text)
+const FC_NM = 'nm:';
+const fcIsNm = (style) => String(style || '').startsWith(FC_NM);
+const fcNmName = (style) => fcIsNm(style) ? String(style).slice(FC_NM.length) : String(style || '');
+// a link's key as shown: without its 'hg:' or 'nm:' prefix
+const fcLinkLabel = (style) => fcNmName(fcHgName(style));
+// does the masters' link list hold any direct link? (worked once per link list: fcWith makes a new one)
+const FC_NMC = new WeakMap();
+function fcHasNm(M) {
+  const L = M && M.links;
+  if (!L) return false;
+  if (!FC_NMC.has(L)) FC_NMC.set(L, Object.keys(L).some(fcIsNm));
+  return FC_NMC.get(L);
+}
+// Python's urllib.parse.unquote: each run of %XX bytes decoded as UTF-8, a byte sequence that is not UTF-8 becoming U+FFFD
+// (errors='replace', one per maximal bad subpart), a '%' not followed by two hex digits left as it is. Never throws.
+function fcUnquote(s) {
+  return String(s).replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => {
+    try { return decodeURIComponent(run); } catch (e) { /* not UTF-8: decoded by hand below */ }
+    const b = run.match(/%[0-9A-Fa-f]{2}/g).map((h) => parseInt(h.slice(1), 16));
+    let out = '', i = 0;
+    while (i < b.length) {
+      const c = b[i];
+      if (c < 0x80) { out += String.fromCharCode(c); i += 1; continue; }
+      let n = 0, lo = 0x80, hi = 0xBF;
+      if (c >= 0xC2 && c <= 0xDF) n = 1;
+      else if (c >= 0xE0 && c <= 0xEF) { n = 2; if (c === 0xE0) lo = 0xA0; if (c === 0xED) hi = 0x9F; }
+      else if (c >= 0xF0 && c <= 0xF4) { n = 3; if (c === 0xF0) lo = 0x90; if (c === 0xF4) hi = 0x8F; }
+      if (!n) { out += '\uFFFD'; i += 1; continue; }
+      let cp = c & (n === 1 ? 0x1F : n === 2 ? 0x0F : 0x07), j = 1;
+      for (; j <= n; j++) {
+        const x = b[i + j];
+        if (x === undefined || x < (j === 1 ? lo : 0x80) || x > (j === 1 ? hi : 0xBF)) break;
+        cp = (cp << 6) | (x & 0x3F);
+      }
+      if (j <= n) { out += '\uFFFD'; i += j; continue; }
+      out += String.fromCodePoint(cp); i += n + 1;
+    }
+    return out;
+  });
+}
+// A Toyota style name's Style-map key, as pipeline.py's decode_style: URL-decoded, spaces squeezed, spaces and '-' trimmed
+// from both ends, upper case (tested equal to decode_style and fabric_masters.style_key)
+const FC_SK = new Map();
+function fcStyleKey(s) {
+  const t = String(s || '');
+  if (!FC_SK.has(t)) FC_SK.set(t, fcUnquote(t).replace(/\s+/g, ' ').replace(/^[ -]+|[ -]+$/g, '').toUpperCase());
+  return FC_SK.get(t);
+}
 // The link's default basis lives in its note as JSON ({"basis": "Greige"|"RFD"}, R1): no migration, append-only rules and
 // undo untouched (a changed default is a correction row with the same fabrics and a new note). Blank = greige where a greige
 // record is linked, else RFD.
@@ -200,9 +250,23 @@ function fcCostDay(day) {
 // engine below and the data issue sweep's F1, so the two cannot drift. A head-group link is saved under 'hg:' + the head
 // group's Style-map name (hg0) and width; when one is in force it alone counts (one that marks the group "not a fabric to
 // value" too). Without one, each style name on the loom-day is looked up on its own: [] or a null entry = unlinked.
+// Round LNK (B chain, 21 Dec 2026; design 2026-12-21_one-step-linking-design.md section 5): a direct link values one name as
+// another fabric from a date. When any style name on x has one in force on d ('nm:' + its Style-map key + '|' + width), the
+// links are, per style name: its direct link, else the head-group link, else its plain-key link. Otherwise exactly the rule
+// above. With no 'nm:' row in the masters the result is today's, loom-day for loom-day (test_no_direct_link_changes_nothing).
 function fcDayLinks(M, x, d) {
   const w = String(x.width), hl = x.hg && x.hg !== 'Unassigned' ? fcInForce(M.links[FC_HG + (x.hg0 || x.hg) + '|' + w], d) : null;
+  if (fcHasNm(M)) {
+    const st = x.styles || [], dl = st.map((s) => fcInForce(M.links[FC_NM + fcStyleKey(s) + '|' + w], d));
+    if (dl.some(Boolean)) return st.map((s, i) => dl[i] || hl || fcInForce(M.links[s + '|' + w], d));
+  }
   return hl ? [hl] : (x.styles || []).map((s) => fcInForce(M.links[s + '|' + w], d));
+}
+// a loom-day valued through a direct link (any style name on it has one in force on d)
+function fcDayDirect(M, x, d) {
+  if (!fcHasNm(M)) return false;
+  const w = String(x.width);
+  return (x.styles || []).some((s) => !!fcInForce(M.links[FC_NM + fcStyleKey(s) + '|' + w], d));
 }
 // linked = the engine would not call the loom-day an "unlinked style" gap
 function fcDayLinked(M, x, d) { const L = fcDayLinks(M, x, d); return L.length > 0 && L.every(Boolean); }
@@ -1566,7 +1630,7 @@ function fcOverTime(rows, dates, keyOf, key, k, pick) {
 // sync has copied, beyond the 60 days the page holds) and its code matches; a head group in the loom data and not in the
 // snapshot is listed from the page's loom-days with no code matches yet (`fresh: true`). Never Unassigned; 190 and 280 cm
 // only, keyed by the Style-map name (hg0, else hg) as the sync's head_groups() does.
-function fcLinkRows(loomdays, snap) {
+function fcLinkRows(loomdays, snap, M) {
   const out = (snap || []).map((r) => Object.assign({}, r));
   const have = new Set(out.map((r) => r.style + '|' + String(r.width)));
   const acc = new Map();
@@ -1584,7 +1648,235 @@ function fcLinkRows(loomdays, snap) {
   }
   const fresh = [...acc.values()].map((a) => Object.assign(a, {styles: [...a.styles].sort()}))
     .sort((a, b) => b.fpicks - a.fpicks || a.style.localeCompare(b.style) || a.width.localeCompare(b.width));
-  return fresh.concat(out);   // new head groups first: they are the ones waiting for a link
+  const all = fresh.concat(out);   // new head groups first: they are the ones waiting for a link
+  // Round LNK: with the masters (M), each row also counts the page's loom-days of it that are valued through their names'
+  // direct links (r.direct of r.pagedays); r.direct_all: every one of them is, so the row is not counted as unlinked
+  if (M && fcHasNm(M)) {
+    const n = new Map();
+    for (const x of loomdays || []) {
+      const root = String(x.hg0 || x.hg || ''), w = String(x.width || '');
+      if (!root || root === 'Unassigned') continue;
+      const k = FC_HG + root + '|' + w, c = n.get(k) || n.set(k, {all: 0, direct: 0}).get(k);
+      c.all += 1; if (fcDayDirect(M, x, x.date)) c.direct += 1;
+    }
+    for (const r of all) { const c = n.get(r.style + '|' + String(r.width)) || {all: 0, direct: 0}; r.pagedays = c.all; r.direct = c.direct; r.direct_all = c.all > 0 && c.direct === c.all; }
+  }
+  return all;
+}
+
+// ---------------------------------------------------------------- Round LNK (B chain, 21 Dec 2026): one-step linking
+// Design claude/2026-12-21_one-step-linking-design.md (docs branch). The Admin picks a new Toyota name's fabric (as the fabric
+// app shows it) for each loom width it ran on; one Save writes what his two steps wrote, on the same paths: the head-group
+// answer (assignments, applied to the Style map by the daily run) and, only where the head group has no link on that width,
+// the head group's link (fm_link_style 'hg:<root>'). The app picks the head group (fcOneStep). No table, policy or role change.
+
+// A name's 3-5 digit codes, as fabric_masters.codes (sorted): "(3601)", or 4 digits standing alone
+function fcCodes(s) {
+  const out = new Set();
+  for (const m of String(s || '').matchAll(/\((\d{3,5})\)|(?<!\d)(\d{4})(?!\d)/g)) out.add(m[1] || m[2]);
+  return [...out].sort();
+}
+// Can a fabric of this reed space (inches) run on this loom width? As fabric_masters.fits_loom: 190 cm takes one panel up to
+// 192 cm; 280 cm two panels of up to 140 cm each, or one wide panel (up to 282 cm). Not a number: it may.
+function fcFitsLoom(rs, width) {
+  if (typeof rs !== 'number') return true;
+  const cm = rs * 2.54;
+  return String(width) === '190' ? cm <= 192 : cm <= 282;
+}
+// The twin of a master record: the one record (in the masters on d, not retired) with the same name and reed space and the
+// other finish (greige <-> RFD). None, or more than one: null.
+function fcTwin(M, uid, d) {
+  const f = fcFabricAt(M, uid, d);
+  if (!f || f.status == null) return null;
+  const nm = String(f.name || '').trim().toLowerCase(), rs = fcNum(f.reed_space_in), rfd = f.finish === 'RFD';
+  const hit = Object.keys(M.fab).map(Number).filter((u) => {
+    if (u === +uid) return false;
+    const g = fcFabricAt(M, u, d);
+    return !!g && g.status != null && g.status !== 'retired' && (g.finish === 'RFD') !== rfd && String(g.name || '').trim().toLowerCase() === nm && fcNum(g.reed_space_in) === rs;
+  });
+  return hit.length === 1 ? hit[0] : null;
+}
+// A link's value -> the name the head group takes from it (hg_names.py): the greige record's on-screen name, else the RFD
+// record's without "(RFD)"; null when it links no fabric
+function fcLinkShown(M, v, d) {
+  if (!v) return null;
+  if (v.greige != null) return fcFabricName(M, v.greige, d);
+  if (v.rfd != null) return fcFabricName(M, v.rfd, d).replace(/\s*\(RFD\)\s*/i, ' ').replace(/\s+/g, ' ').trim();
+  return null;
+}
+// The Fabric list for a name on a loom width: the masters on d that are not retired (only those of the fabric app when src is
+// given: {uid: src id}), by on-screen name, ★ code matches first (the name's codes against the fabric's name and design
+// note, and the reed space fits the loom width; none on a costing-file name, w = '')
+function fcFabricList(M, name, w, d, src) {
+  const cs = new Set(fcCodes(name)), out = [];
+  for (const u of Object.keys(M.fab).map(Number)) {
+    if (src && !src[u]) continue;
+    const f = fcFabricAt(M, u, d);
+    if (!f || f.status == null || f.status === 'retired') continue;
+    const fc = fcCodes(String(f.name || '') + ' ' + String(f.design_note || ''));
+    const star = !!w && cs.size > 0 && fc.some((c) => cs.has(c)) && fcFitsLoom(fcNum(f.reed_space_in), w);
+    out.push({uid: u, label: fcFabricName(M, u, d), finish: f.finish === 'RFD' ? 'RFD' : 'greige', star});
+  }
+  return out.sort((a, b) => (b.star - a.star) || a.label.localeCompare(b.label) || a.uid - b.uid);
+}
+// The head-group links in force on d that carry a fabric (either slot), as [{root, width, uid, link}]: a costing-file name
+// joins only a group that already carries the fabric picked (design section 6.8)
+function fcCarried(M, d) {
+  const out = [];
+  for (const [k, E] of Object.entries(M.links || {})) {
+    if (!fcIsHg(k)) continue;
+    const i = k.lastIndexOf('|'), e = fcInForce(E, d);
+    if (!e || !e.value) continue;
+    for (const u of [e.value.greige, e.value.rfd]) if (u != null) out.push({root: fcHgName(k.slice(0, i)), width: k.slice(i + 1), uid: u, link: e});
+  }
+  return out;
+}
+// Does a direct link disagree with the head group's link it sits in? (either slot differs; the group has a link) Shared by
+// the "Names linked directly" card (fcDirectRows) and data issue F7.
+const fcDirectDiffers = (dl, gl) => !!(dl && gl && dl.value && gl.value) && (dl.value.greige !== gl.value.greige || dl.value.rfd !== gl.value.rfd);
+// The direct links now (one row per name x width, its live link), with the head group the page's loom-days put the name in
+// (its latest day) and that group's link in force on d, for the "Names linked directly" card
+function fcDirectRows(M, loomdays, d) {
+  const at = new Map();
+  for (const x of loomdays || []) for (const s of x.styles || []) {
+    const k = fcStyleKey(s) + '|' + String(x.width), a = at.get(k);
+    if (!a || x.date >= a.date) at.set(k, {date: x.date, hg0: x.hg0 || x.hg, hg: x.hg});
+  }
+  const out = [];
+  for (const [k, E] of Object.entries(M.links || {})) {
+    if (!fcIsNm(k)) continue;
+    const i = k.lastIndexOf('|'), name = fcNmName(k.slice(0, i)), w = k.slice(i + 1), cur = fcInForce(E, '9999-12-31');
+    if (!cur) continue;
+    const g = at.get(name + '|' + w), root = g && g.hg0 && g.hg0 !== 'Unassigned' ? String(g.hg0) : null;
+    const gl = root ? fcInForce(M.links[FC_HG + root + '|' + w], d) : null;
+    out.push({style: FC_NM + name, name, width: w, link: cur, hg0: root, hg: g && root ? g.hg : null, group: gl, differs: fcDirectDiffers(cur, gl)});
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name) || a.width.localeCompare(b.width));
+}
+// fcOneStep(inp): who joins what (design section 4), the writes of the one Save (section 3), or the refusal with its Next.
+// inp: {M, name (the Toyota or costing name, as Needs a head group lists it), widths: the loom widths it ran on ([] = a
+// costing-file name), pick: {width: the record picked} ({'': uid} for a costing-file name), slots: {width: {greige, rfd}}
+// (the record picked and its twin), first (the name's first day), today, from (the links' date), loomdays (the page's),
+// snap (the latest suggestions snapshot's rows), hg_names, hg_merged, head_groups, pending: {name: its saved answer},
+// quality: false = "a new quality" chosen over a same-quality group on the other width}.
+// Returns {ok: true, kind: 'fabric' | 'quality' | 'new', root, is_new, shown, line, saved, alt, writes: {answer, links,
+// unlink}} or {ok: false, why, next}. Never guesses: a name it cannot place is refused with a Next.
+function fcOneStep(inp) {
+  const M = inp.M, today = inp.today, first = inp.first && inp.first <= today ? inp.first : today, name = String(inp.name || '');
+  const W = [...new Set((inp.widths || []).map(String).filter(Boolean))].sort();
+  const lc = (s) => String(s || '').trim().toLowerCase();
+  const lnk = (r, w) => M.links[FC_HG + r + '|' + w] || [];
+  const live = (r, w) => !!fcInForce(lnk(r, w), '9999-12-31');
+  const carries = (v, u) => !!v && u != null && (v.greige === +u || v.rfd === +u);
+  const ld = inp.loomdays || [], snap = inp.snap || [], HN = inp.hg_names || [], HM = inp.hg_merged || [];
+  const pend = inp.pending || {}, own = pend[name] || null;
+  // the head groups as the page knows them: roots that ran (and on which widths), their loom-days, the names in use
+  const ran = new Set(), days = new Map(), known = new Set();
+  for (const x of ld) {
+    const r = String(x.hg0 || x.hg || ''); if (!r || r === 'Unassigned') continue;
+    ran.add(r + '|' + String(x.width)); days.set(r, (days.get(r) || 0) + 1); known.add(r);
+  }
+  for (const s of snap) {
+    if (!fcIsHg(s.style)) continue;
+    const r = fcHgName(s.style); ran.add(r + '|' + String(s.width)); days.set(r, (days.get(r) || 0) + (+s.loomdays || 0)); known.add(r);
+  }
+  for (const n of HN) known.add(String(n.root));
+  for (const m of HM) known.add(String(m.root));
+  const hgRoots = new Set();
+  for (const k of Object.keys(M.links || {})) if (fcIsHg(k)) { const r = fcHgName(k.slice(0, k.lastIndexOf('|'))); hgRoots.add(r); if (live(r, '190') || live(r, '280')) known.add(r); }
+  // a root only this name's own earlier Save made (its pending answer) is not known yet: joining it again keeps is_new
+  if (own && own.is_new && !ld.some((x) => (x.hg0 || x.hg) === own.head_group) && !snap.some((s) => s.style === FC_HG + own.head_group)
+      && !HN.some((n) => n.root === own.head_group) && !HM.some((m) => m.root === own.head_group)) known.delete(String(own.head_group));
+  const shownOf = (r, w) => {
+    const n = HN.find((x) => x.root === r && (!w || String(x.width) === String(w))); if (n) return n.name;
+    const m = HM.find((x) => x.root === r && (!w || String(x.width) === String(w))); return m ? (m.name || m.root) : r;
+  };
+  const fname = (u) => fcFabricName(M, u, today);
+  const appName = (u) => lc(fcVal((M.fab[u] || {}), 'name', today));
+  const pickOf = (w) => (inp.pick || {})[w];
+  const slotsOf = (w) => { const s = (inp.slots || {})[w] || {}; const u = pickOf(w), f = u != null ? fcFabricAt(M, u, today) : null;
+    return {greige: s.greige != null ? +s.greige : f && f.finish !== 'RFD' ? +u : null, rfd: s.rfd != null ? +s.rfd : f && f.finish === 'RFD' ? +u : null}; };
+  const pickable = (u) => { const f = u != null ? fcFabricAt(M, u, today) : null; return !!f && f.status != null && f.status !== 'retired'; };
+  const prim = (cand) => {
+    if (cand.length === 1) return cand[0];
+    const p = HN.find((n) => n.primary && cand.includes(n.primary) && cand.includes(n.root));
+    if (p) return p.primary;
+    return cand.slice().sort((a, b) => (days.get(b) || 0) - (days.get(a) || 0) || a.localeCompare(b))[0];
+  };
+  const answerOf = (root, isNew) => own && own.head_group === root && !!own.is_new === isNew ? null : {style: name, head_group: root, is_new: isNew};
+  // edge 7: a group link an earlier Save made for a root that no other name uses is undone when this Save picks another root
+  const unlinkOf = (root) => {
+    if (!own || !own.is_new || own.head_group === root || known.has(String(own.head_group))) return [];
+    if (Object.entries(pend).some(([k, v]) => k !== name && v && v.head_group === own.head_group)) return [];
+    return ['190', '280'].map((w) => fcInForce(lnk(own.head_group, w), '9999-12-31')).filter(Boolean).map((e) => e.id);
+  };
+  const refuse = (why, next) => ({ok: false, why, next});
+  // ---- a costing-file name (no loom width): joins the group that carries the fabric now; answer only, no link
+  if (!W.length) {
+    const u = pickOf('');
+    if (u == null) return refuse('no fabric picked', 'Next: pick its fabric, or No fabric yet to give it a head group');
+    const cand = [...new Set(fcCarried(M, today).filter((c) => c.uid === +u).map((c) => c.root))];
+    if (!cand.length) return refuse(`no loom has run ${fname(u)} yet`, 'Next: link its loom name first; this name then joins it');
+    const root = prim(cand), sh = shownOf(root);
+    return {ok: true, kind: 'fabric', root, is_new: false, shown: sh, alt: null, line: `Joins ${sh} (it already carries this fabric)`,
+      saved: `Saved: joins ${sh} (${fname(u)}). Applies on the next daily run, or press Reload data.`, writes: {answer: answerOf(root, false), links: [], unlink: unlinkOf(root)}};
+  }
+  for (const w of W) {
+    if (pickOf(w) == null) return refuse(`no fabric picked for ${w} cm`, `Next: pick its fabric for the ${w} cm looms, or No fabric yet to give it a head group`);
+    if (!pickable(pickOf(w))) return refuse(`${fname(pickOf(w))} is not in the masters now (retired or not yet approved)`, 'Next: pick another fabric, or approve it on Approvals first');
+  }
+  // R fits w: its link on w carries the fabric on every day from the name's first day to today (a change of link inside that
+  // span does not fit), or it has no link on w and never ran on w
+  const fits = (r, w) => {
+    if (!live(r, w)) return ran.has(r + '|' + w) ? false : 'open';
+    const E = lnk(r, w), at = [first].concat(E.map((e) => String(e.eff_from)).filter((d) => d > first && d <= today));
+    return at.every((d) => { const e = fcInForce(E, d); return !!e && carries(e.value, pickOf(w)); }) ? 'carries' : false;
+  };
+  let kind = null, root = null, alt = null;
+  const byFab = [...hgRoots].filter((r) => W.every((w) => fits(r, w)) && W.some((w) => fits(r, w) === 'carries'));
+  if (byFab.length) { kind = 'fabric'; root = prim(byFab); }
+  if (!kind && W.length === 1) {   // the same quality on the other width: exactly one group, never ran here, no link here
+    const w = W[0], o = w === '190' ? '280' : '190', nm = appName(pickOf(w));
+    const q = [...hgRoots].filter((r) => !ran.has(r + '|' + w) && !live(r, w) && (() => { const e = fcInForce(lnk(r, o), today); return !!e && !!nm && [e.value.greige, e.value.rfd].some((u) => u != null && appName(u) === nm); })());
+    if (q.length === 1) { alt = {root: q[0], shown: shownOf(q[0], o), width: o}; if (inp.quality !== false) { kind = 'quality'; root = q[0]; } }
+  }
+  let base = null;
+  if (!kind) {   // a new head group, named the fabric's on-screen name, " (2)" ... when the text is taken
+    kind = 'new';
+    base = fcLinkShown(M, slotsOf(W[0]), today) || fname(pickOf(W[0]));
+    const taken = new Set();
+    for (const x of ld) { taken.add(lc(x.hg0)); taken.add(lc(x.hg)); }
+    for (const n of HN) { taken.add(lc(n.root)); taken.add(lc(n.name)); }
+    for (const m of HM) { taken.add(lc(m.root)); taken.add(lc(m.name)); }
+    for (const g of inp.head_groups || []) taken.add(lc(g));
+    for (const r of hgRoots) taken.add(lc(r));
+    for (const [k, v] of Object.entries(pend)) if (k !== name && v) taken.add(lc(v.head_group));
+    root = base; for (let i = 2; taken.has(lc(root)); i++) root = `${base} (${i})`;
+  }
+  const isNew = !known.has(root);
+  const links = W.filter((w) => !live(root, w)).map((w) => Object.assign({style: FC_HG + root, width: w, eff_from: inp.from || first}, slotsOf(w)));
+  // refused: an unlinked head group on that width already carries the new link's name (today's merge rule would pull its
+  // loom-days under the new link)
+  for (const l of links) {
+    const s = lc(fcLinkShown(M, l, today));
+    const clash = [...ran].map((k) => k.split('|')).filter(([r, w]) => w === l.width && r !== root && lc(r) === s && !live(r, w)).map(([r]) => r)[0];
+    if (clash) return refuse(`${clash} on ${l.width} cm has no fabric link and already has this fabric's name, so its looms would join the new link`,
+      `Next: link ${clash} on Head-group links first if it is this fabric (this name then joins it), or pick another fabric`);
+  }
+  // today's merge rule by itself: another linked group whose fabric has the same on-screen name on that width shows as one
+  const merges = [];
+  for (const l of links) {
+    const s = lc(fcLinkShown(M, l, today));
+    for (const r of hgRoots) { if (r === root) continue; const e = fcInForce(lnk(r, l.width), '9999-12-31'); if (e && s && lc(fcLinkShown(M, e.value, today)) === s) merges.push(`${shownOf(r, l.width)} on ${l.width} cm`); }
+  }
+  const sh = kind === 'new' ? base : shownOf(root, kind === 'quality' ? alt.width : W.find((w) => live(root, w)));
+  const linkWords = links.length ? `; links it on ${links.map((l) => l.width).join(' and ')} cm` : '';
+  const line = (kind === 'fabric' ? `Joins ${sh} on ${W.join(' and ')} cm (it already carries this fabric)${linkWords}`
+    : kind === 'quality' ? `Joins ${sh}, same quality on ${alt.width} cm${linkWords}`
+    : `Makes a new head group, shown as ${base}`) + (merges.length ? `. It shows as one head group with ${merges.join(', ')}, each keeping its own link` : '');
+  const fabs = W.map((w) => `${fname(pickOf(w))} on ${w} cm`).join(', ');
+  const saved = `Saved: ${kind === 'new' ? `a new head group, shown as ${base}` : `joins ${sh}`} (${fabs}). Applies on the next daily run, or press Reload data. Its looms are valued once a fabric read has copied their loom-days (hourly).`;
+  return {ok: true, kind, root, is_new: isNew, shown: sh, alt, line, saved, writes: {answer: answerOf(root, isNew), links, unlink: unlinkOf(root)}};
 }
 
 // When the sync last saved, against the last good read (Round F-2). saved: the latest fm_link_suggestions.created_at (null if

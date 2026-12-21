@@ -380,6 +380,13 @@ button.trb:hover{background:var(--accent-soft)}
 /* head-group assignment: dropdown and Save side by side on phones */
 .assign select{padding-right:28px}
 @media (max-width:640px){.assign .row{grid-template-columns:minmax(0,1fr) auto}.assign .row>:first-child,.assign .row>:last-child{grid-column:1/-1}.assign .row>:last-child:empty{display:none}}
+/* Round LNK (B chain, 21 Dec 2026): the one-step row (name | Fabric lists, twin, from, outcome | Save, No fabric yet); stacked on a phone */
+.assign .os-ctl{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0}
+.assign .os-w{display:grid;grid-template-columns:minmax(0,1fr);gap:3px;min-width:0}
+.assign select.os-fab,.assign .os-w input[type=date]{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+.assign .os-twin:empty,.assign .os-out:empty{display:none}
+.assign .os-act{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+@media (max-width:640px){.assign .row.os>*{grid-column:1/-1}}
 /* Section bar on every tab with 3+ sections (laptop and phone). One row, never scrolls: the section on screen, as many
    group / section chips as fit, and an "All sections" button that opens every section at once */
 .jump{position:sticky;top:var(--w-top,0px);z-index:20;min-width:0;max-width:100%;display:flex;align-items:center;gap:8px;padding:8px 0;margin:-8px 0 0;background:var(--bg);box-shadow:0 .5px 0 var(--line)}

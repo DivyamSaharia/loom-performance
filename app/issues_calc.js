@@ -380,7 +380,7 @@ const ISSUE_CHECKS = [
      return Object.entries(g).filter(([, ls]) => ls.length >= 3).map(([d, ls]) => ({entry: 'day ' + d, days: [d], looms: ls, what: `${isDm(d)}: ${ls.length} looms with warp stops and 0 warp stop minutes`}));
    }},
   {id: 'L13', src: 'loom', title: 'A style text with no Style map row', sure: 'likely', who: 'admin', route: 'config', figs: IS_LOOMF, lvl: 'quality', needs: ['loom'],
-   next: 'See Needs a head group on Actions and give the style its head group',
+   next: 'Link it to its fabric under Needs a head group on Actions (one step), or give it a head group there',
    run(X) { return (X.L.unassigned || []).map((u) => ({entry: 'style ' + isTxt(u.style || u.name || u), days: [X.L.latest].filter(Boolean), what: `"${isTxt(u.style || u.name || u)}" has no head group`})); }},
   {id: 'L14', src: 'loom', title: 'A loom\'s style flips to another quality and back within 2 days', sure: 'look', who: 'plant', route: 'override', figs: IS_LOOMF, lvl: 'loom', needs: ['loom'],
    next: 'Ask the plant which quality the loom wove; if the panel style was wrong, an admin adds a loom override on Data health',
@@ -864,6 +864,29 @@ const ISSUE_CHECKS = [
      for (const es of Object.values(M.links || {})) { const e = fcInForce(es, last); if (e && e.value && e.value.greige != null) uids.add(e.value.greige); }
      for (const uid of uids) { const f = fcFabricAt(M, uid, last); if (!f) continue; for (const k of ['warp_shortage_pct', 'weft_shortage_pct']) { const v = isNum(f[k]); if (v == null || v < 0 || v > 15) out.push({entry: `fabric ${uid} ${k}`, days: [], what: `${isTxt(f.name || 'Fabric ' + uid)}: ${k.startsWith('warp') ? 'warp' : 'weft'} shortage ${v == null ? 'blank' : v + '%'}`}); } }
      return out;
+   }},
+  // Round LNK (B chain, 21 Dec 2026; one-step linking design section 7): a direct link ('nm:') that values a name as another
+  // fabric than its head group's, on a running loom-day of the last 7 days, one entry per name x width. F4-F6 are the data
+  // issues design's (not run), so this one is F7.
+  {id: 'F7', src: 'fabric', title: 'A name linked directly to a fabric other than its head group\'s', sure: 'likely', who: 'divyam', route: 'fabric', figs: ['real', 'profit'], lvl: 'quality', needs: ['masters'],
+   next: 'Undo the direct link on Head-group links, or correct the head group\'s link there if its fabric is wrong for the whole group',
+   run(X) {
+     const M = X.M, last = X.L.latest, seen = new Map();
+     if (!last || !fcHasNm(M)) return [];
+     for (const x of X.L.loomdays || []) {
+       if (!(x.run > 0) || !x.hg0 || x.hg0 === 'Unassigned' || x.date < isAdd(last, -6) || x.date > last) continue;
+       const w = String(x.width), gl = fcInForce(M.links[FC_HG + x.hg0 + '|' + w], x.date);
+       for (const s of x.styles || []) {
+         const k = fcStyleKey(s), dl = fcInForce(M.links[FC_NM + k + '|' + w], x.date);
+         if (!fcDirectDiffers(dl, gl)) continue;
+         const e = seen.get(k + '|' + w) || seen.set(k + '|' + w, {k, w, hg: x.hg0, days: new Set(), at: ''}).get(k + '|' + w);
+         e.days.add(x.date);
+         if (x.date >= e.at) Object.assign(e, {at: x.date, dl, gl, hg: x.hg0});
+       }
+     }
+     const fab = (l) => { const v = l.value; return v.greige != null ? fcFabricName(M, v.greige, last) : v.rfd != null ? fcFabricName(M, v.rfd, last) : 'not a fabric to value'; };
+     return [...seen.values()].map((e) => ({entry: `name ${isTxt(e.k)} ${e.w}`, days: [...e.days].sort(),
+       what: `${isTxt(e.k)} · ${e.w}: valued as ${isTxt(fab(e.dl))} by a direct link from ${isDm(String(e.dl.eff_from))}; its head group ${isTxt(e.hg)} is linked to ${isTxt(fab(e.gl))}`}));
    }},
   // ---------------- across sources and the system
   {id: 'X1', src: 'costing', title: 'A quality\'s own folding % outside 0–12%', sure: 'look', who: 'plant', route: 'plant', figs: IS_FOLDF, lvl: 'quality', needs: ['costing', 'loom'],

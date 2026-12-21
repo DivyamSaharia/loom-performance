@@ -371,51 +371,17 @@ function assignCard(un, o) {
   if (!un.length) return el('details', {class: 'card collapsible'}, el('summary', {}, el('h3', {text: 'Needs a head group'}), el('span', {class: 'note', text: 'Nothing to assign: every style on the looms has a head group'})),
     el('p', {class: 'note', style: 'margin:0', text: `A style found on the looms or the costing sheet without a head group shows here, and the card opens by itself until ${canEdit() ? 'you assign it' : 'the owner assigns it'}.`}));
   const box = el('div', {class: 'assign'});
-  const groups = D.head_groups || [];
   const savers = [];
+  // Round LNK (B chain, 21 Dec 2026): the Admin links a name to its fabric in one step (fxOneStepRow, fabric.js) once the masters
+  // are loaded; until then, and for every other role, today's head group picker. The card redraws itself when they load.
+  let c = null;
+  const redraw = () => { if (c && c.isConnected) c.replaceWith(assignCard(un, o)); };
+  const admin = db && typeof fxIsAdmin === 'function' && fxIsAdmin() && typeof fxOneStepRow === 'function';
+  if (admin && !fxOneStepReady()) fxOneStepLoad().then(redraw, () => {});
   for (const u of un) {
-    const id = 'as-' + u.style.replace(/[^A-Za-z0-9]/g, '_').slice(0, 60);
-    const sel = el('select', {id, 'aria-label': 'Head group for ' + u.style},
-      el('option', {value: '', text: 'Choose head group…'}), groups.map((g) => el('option', {value: g, text: g})), el('option', {value: '__new', text: 'New head group…'}));
-    const nw = el('input', {type: 'text', id: id + '-new', placeholder: 'New head group name', hidden: true});
-    const btn = el('button', {class: 'primary', type: 'button', text: 'Save', disabled: true});
-    const msg = el('div', {class: 'meta'});
-    const prev = assigned[u.style];
-    const savedSel = prev ? (prev.is_new ? '__new' : prev.head_group) : '', savedNew = prev && prev.is_new ? prev.head_group : '';
-    if (prev) { msg.className = 'saved'; msg.textContent = `Saved as ${prev.head_group}. Applies on the next daily run, or press Reload data.`; }
-    // 17 Nov 2026: a pick not yet saved survives a redraw (another style's save), kept by box id until it is saved
-    sel.value = draftOf(id, savedSel); nw.value = draftOf(id + '-new', savedNew); nw.hidden = sel.value !== '__new';
-    flashShow(id, msg);
-    const changed = () => !!sel.value && (sel.value !== '__new' || !!nw.value.trim()) && !(sel.value === savedSel && (sel.value !== '__new' || nw.value.trim() === savedNew));
-    const ready = () => { btn.disabled = !db || !(sel.value && (sel.value !== '__new' || nw.value.trim())); };
-    sel.addEventListener('change', () => { nw.hidden = sel.value !== '__new'; draftKeep(id, sel.value, savedSel); FLASH.delete(id); ready(); });
-    nw.addEventListener('input', () => { draftKeep(id + '-new', nw.value, savedNew); FLASH.delete(id); ready(); });
-    ready();
-    const save = async (onlyChanged) => {
-      if (!sel.value) return 'none';
-      if (sel.value === '__new' && !nw.value.trim()) { msg.className = 'err'; msg.textContent = 'Type the new head group name, or pick one.'; return 'bad'; }
-      if (onlyChanged && !changed()) return 'same';
-      const isNew = sel.value === '__new';
-      // a head group picked by its fabric name is saved under its Style-map name, on the widths this style's looms have
-      const ws = [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))];
-      const hg = isNew ? nw.value.trim() : hgRootAny(sel.value, ws);
-      btn.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
-      let res = 'saved';
-      try {
-        await db.collection('assignments').doc(u.style.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120) || 'blank').set(
-          {style: u.style, head_group: hg, is_new: isNew, status: 'pending', at: new Date().toISOString()});
-        DRAFT.delete(id); DRAFT.delete(id + '-new');
-        msg.className = 'saved'; msg.textContent = `Saved as ${hg}. Applies on the next daily run, or press Reload data.`;
-      } catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save') + ' You can also assign it in the Config Sheet.'; res = 'err'; ready(); }
-      flashSet(id, msg.className, msg.textContent);
-      return res;
-    };
-    btn.addEventListener('click', () => save(false));
-    savers.push(save);
-    box.append(el('div', {class: 'row'},
-      el('div', {}, el('div', {class: 'name', text: u.style || '(blank)'}),
-        el('div', {class: 'meta'}, u.costing ? `Costing sheet only, ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''}, not on a loom yet` : ['Loom ', ...u.looms.flatMap((l, i) => i ? [', ', loomLink(l, u.last)] : [loomLink(l, u.last)]), ` · ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''} · ${f1(u.run_h)} h run`])),
-      el('div', {style: 'display:grid;gap:6px'}, sel, nw), el('div', {}, btn), msg));
+    const R = assignRow(u, {redraw});
+    savers.push(R.save);
+    box.append(R.node);
   }
   // Save all (17 Nov 2026): saves every style with a pick that differs from what is saved, then reloads and redraws once.
   const allMsg = flashShow('as-all', el('span', {class: 'meta'}));
@@ -432,14 +398,70 @@ function assignCard(un, o) {
   const saved = un.filter((u) => assigned[u.style]).length, left = un.length - saved;
   const ak = un.some((u) => !u.costing) ? 'loom' : 'cost';
   const open = ASSIGN_OPEN[ak] == null ? left > 0 && (ak === 'loom' || !!(o && o.pending)) : ASSIGN_OPEN[ak];   // Round A1: on Actions, open while anything is pending
-  const c = el('details', {class: 'card collapsible' + (left ? ' attn' : ''), open: open ? true : null},
+  c = el('details', {class: 'card collapsible' + (left ? ' attn' : ''), open: open ? true : null},
     el('summary', {}, el('h3', {text: 'Needs a head group'}),
       el('span', {class: 'note', text: left ? `${left} of ${un.length} to assign${saved ? ` · ${saved} saved` : ''}${open ? '' : canEdit() ? ' · open to assign' : ' · open to see them'}` : `All ${un.length} saved · applied on the next daily run`})),
     el('p', {class: 'note', style: 'margin:0 0 6px', text: 'Until assigned, these style names count in totals and pressure but not in benchmarks or actions.'}),
-    db ? el('div', {class: 'toolbar'}, allBtn, allMsg) : null, box, db ? reloadBox() : null);
+    db ? el('div', {class: 'toolbar'}, allBtn, allMsg) : null, box,
+    admin && fxOneStepReady() && !FX.imp ? el('p', {class: 'note', text: 'Link to a fabric opens once the first import is accepted on Fabric masters.'}) : null, db ? reloadBox() : null);
   c.addEventListener('toggle', () => { ASSIGN_OPEN[ak] = c.open; });
   if (!db) c.append(el('p', {class: 'note', text: 'Saving is not connected yet (the app has no backend address). You can assign these in the Style map tab of the Config Sheet.'}));
   return c;
+}
+
+// One row of Needs a head group (also the rows of Names waiting for a fabric on Head-group links): the name, its looms and
+// dates, and either the one-step fabric row (the Admin, masters loaded and the first import accepted, unless the name was
+// switched to "No fabric yet") or today's head group picker. Returns {node, save}; save(onlyChanged) answers Save all
+// with 'saved' | 'same' | 'none' | 'bad' | 'err'.
+function assignRow(u, o) {
+  const head = el('div', {}, el('div', {class: 'name', text: u.style || '(blank)'}),
+    el('div', {class: 'meta'}, u.costing ? `Costing sheet only, ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''}, not on a loom yet` : ['Loom ', ...(u.looms || []).flatMap((l, i) => i ? [', ', loomLink(l, u.last)] : [loomLink(l, u.last)]), ` · ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''} · ${f1(u.run_h)} h run`]));
+  const one = db && typeof fxOneStepOn === 'function' && fxOneStepOn();
+  if (one && !FXOS_OLD.has(u.style)) {
+    const R = fxOneStepRow(u, {redraw: o && o.redraw, toOld: () => { FXOS_OLD.add(u.style); if (o && o.redraw) o.redraw(); }});
+    return {node: el('div', {class: 'row os'}, head, R.ctl, R.act, R.msg), save: R.save};
+  }
+  const groups = D.head_groups || [];
+  const id = 'as-' + u.style.replace(/[^A-Za-z0-9]/g, '_').slice(0, 60);
+  const sel = el('select', {id, 'aria-label': 'Head group for ' + u.style},
+    el('option', {value: '', text: 'Choose head group…'}), groups.map((g) => el('option', {value: g, text: g})), el('option', {value: '__new', text: 'New head group…'}));
+  const nw = el('input', {type: 'text', id: id + '-new', placeholder: 'New head group name', hidden: true});
+  const btn = el('button', {class: 'primary', type: 'button', text: 'Save', disabled: true});
+  const msg = el('div', {class: 'meta'});
+  const prev = assigned[u.style];
+  const savedSel = prev ? (prev.is_new ? '__new' : prev.head_group) : '', savedNew = prev && prev.is_new ? prev.head_group : '';
+  if (prev) { msg.className = 'saved'; msg.textContent = `Saved as ${prev.head_group}. Applies on the next daily run, or press Reload data.`; }
+  // 17 Nov 2026: a pick not yet saved survives a redraw (another style's save), kept by box id until it is saved
+  sel.value = draftOf(id, savedSel); nw.value = draftOf(id + '-new', savedNew); nw.hidden = sel.value !== '__new';
+  flashShow(id, msg);
+  const changed = () => !!sel.value && (sel.value !== '__new' || !!nw.value.trim()) && !(sel.value === savedSel && (sel.value !== '__new' || nw.value.trim() === savedNew));
+  const ready = () => { btn.disabled = !db || !(sel.value && (sel.value !== '__new' || nw.value.trim())); };
+  sel.addEventListener('change', () => { nw.hidden = sel.value !== '__new'; draftKeep(id, sel.value, savedSel); FLASH.delete(id); ready(); });
+  nw.addEventListener('input', () => { draftKeep(id + '-new', nw.value, savedNew); FLASH.delete(id); ready(); });
+  ready();
+  const save = async (onlyChanged) => {
+    if (!sel.value) return 'none';
+    if (sel.value === '__new' && !nw.value.trim()) { msg.className = 'err'; msg.textContent = 'Type the new head group name, or pick one.'; return 'bad'; }
+    if (onlyChanged && !changed()) return 'same';
+    const isNew = sel.value === '__new';
+    // a head group picked by its fabric name is saved under its Style-map name, on the widths this style's looms have
+    const ws = [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))];
+    const hg = isNew ? nw.value.trim() : hgRootAny(sel.value, ws);
+    btn.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
+    let res = 'saved';
+    try {
+      await db.collection('assignments').doc(u.style.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120) || 'blank').set(
+        {style: u.style, head_group: hg, is_new: isNew, status: 'pending', at: new Date().toISOString()});
+      DRAFT.delete(id); DRAFT.delete(id + '-new');
+      msg.className = 'saved'; msg.textContent = `Saved as ${hg}. Applies on the next daily run, or press Reload data.`;
+    } catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save') + ' You can also assign it in the Config Sheet.'; res = 'err'; ready(); }
+    flashSet(id, msg.className, msg.textContent);
+    return res;
+  };
+  btn.addEventListener('click', () => save(false));
+  // Round LNK: "No fabric yet" swapped this row to today's picker; the Admin can swap it back
+  const back = one ? el('button', {type: 'button', class: 'ghost', text: 'Link to a fabric', title: 'Pick the name\'s fabric instead: the app then picks its head group', onclick: () => { FXOS_OLD.delete(u.style); if (o && o.redraw) o.redraw(); }}) : null;
+  return {node: el('div', {class: 'row'}, head, el('div', {style: 'display:grid;gap:6px'}, sel, nw), el('div', {class: 'os-act'}, btn, back), msg), save};
 }
 
 // ---------------------------------------------------------------- Quality
