@@ -28,7 +28,7 @@ function frame(o, lo, hi, n) {
   const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': o.aria || 'Chart', style: 'max-width:100%;height:auto;display:block'});
   // o.padX (Round C2a): room between the axis and the first day, so a bar there clears the axis labels (two panels keep one value)
   const PX = o.padX || 0, X = (i) => L + PX + (n <= 1 ? (W - L - R - PX) / 2 : (i * (W - L - R - PX)) / (n - 1)), Y = (v) => T + (H - T - B) * (1 - (v - a) / ((b - a) || 1));
-  const tl = axisLabels(ticks);
+  const tl = axisLabels(ticks, o.axisUnit);   // audit D6 (21 Dec 2026): o.axisUnit '%' writes "30%" on every label of an axis in %
   ticks.forEach((t, k) => {
     svg.append(svgEl('line', {x1: L, x2: W - R, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'}));
     const tx = svgEl('text', {x: L - 6, y: Y(t) + 4, 'text-anchor': 'end', class: 'ytick', style: 'fill:var(--muted);font-size:11px'}); tx.textContent = tl[k]; svg.append(tx);
@@ -296,7 +296,7 @@ function panChart(o) {
     const PW = Math.round(PADL + step * (n - 1) + R);
     const Y = (v) => T + (H - T - B) * (1 - (v - a) / ((b - a) || 1)), X = (i) => PADL + i * step;
     const ax = svgEl('svg', {width: AX, height: H, viewBox: `0 0 ${AX} ${H}`, role: 'presentation', style: 'display:block'});
-    const tl = axisLabels(ticks);
+    const tl = axisLabels(ticks, o.axisUnit);
     ticks.forEach((t, k) => { const tx = svgEl('text', {x: AX - 6, y: Y(t) + 4, 'text-anchor': 'end', class: 'ytick', style: 'fill:var(--muted);font-size:11px'}); tx.textContent = tl[k]; ax.append(tx); });
     const svg = svgEl('svg', {width: PW, height: H, viewBox: `0 0 ${PW} ${H}`, role: 'img', 'aria-label': o.aria || 'Chart', style: 'display:block;max-width:none'});
     for (const t of ticks) svg.append(svgEl('line', {x1: 0, x2: PW, y1: Y(t), y2: Y(t), style: 'stroke:var(--line);stroke-width:1'}));
@@ -364,7 +364,7 @@ function panChart(o) {
 // Line chart whose legend is a row of toggle boxes. series: {key, name, vals, color, dash, off (reason it cannot be shown)}.
 // One or several boxes can be on; the chart draws only those. defaults: keys switched on when the page opens.
 const PAVG = 'pavg';
-function toggleChart(id, o, defaults) {
+function toggleBoxes(id, o, defaults) {
   const hasAvg = o.series.some((s) => s.per && ok(s.per.v));
   if (!TOGS[id]) TOGS[id] = new Set([...defaults, PAVG]);   // Round C2a (audit #29): the period average starts on
   const on = TOGS[id], cols = {};
@@ -384,9 +384,33 @@ function toggleChart(id, o, defaults) {
     el('i', {style: 'background:repeating-linear-gradient(90deg,var(--muted) 0 2px,transparent 2px 5px)'}), 'Period average') : null);
   const shown = o.series.filter((s) => avail(s) && on.has(s.key)).map((s) => ({...s, color: cols[s.key]}));
   const notes = o.series.filter((s) => s.off).map((s) => el('p', {class: 'note', text: `${s.name}: ${s.off}`}));
+  return {on, boxes, shown, notes};
+}
+function toggleChart(id, o, defaults) {
+  const {on, boxes, shown, notes} = toggleBoxes(id, o, defaults);
   const chart = shown.length ? lineChart({...o, series: shown, plain: true, pavg: on.has(PAVG)}) : el('div', {class: 'empty', text: 'Switch on at least one box above to draw the chart.'});
   if (chart.querySelector && chart.querySelector('.legend')) chart.querySelector('.legend').remove();
   return el('div', {}, boxes, chart, ...notes);
+}
+// Audit D3 (Divyam, 21 Dec 2026): one row of toggle boxes over two or more panels on one date axis, each panel in its own unit
+// (Costing → Quality loss and volume: % of folded above, ₹ thousand below). o: the lineChart options with every series (what
+// dayChart builds); panels: [{keys, head}], the keys (and their 7-day averages) each panel draws. A panel with no line switched
+// on is not drawn. The first panel drawn carries the details bar, reading the others' figures for the same day; the rest are
+// bars-free, synced to it (the pan window moves them together), as twinDay's.
+function panelsChart(o, panels) {
+  const ser = o.series.map((x, i) => ({...x, key: x.key || String(i), color: x.color || ccAt(i)}));
+  const {on, boxes, shown, notes} = toggleBoxes(o.id || 'lc:' + (o.aria || ''), {...o, series: ser}, o.defaults || ser.filter((x) => !x.avgOf).map((x) => x.key));
+  const pn2 = panels.map((p) => ({...p, series: shown.filter((s) => p.keys.includes(s.key) || p.keys.includes(s.avgOf))})).filter((p) => p.series.some((s) => !s.avgOf));
+  const sync = 'pp:' + (o.id || o.aria), kids = [];
+  pn2.forEach((p, i) => {
+    const rest = pn2.filter((q, j) => j !== i).flatMap((q) => q.series.filter((s) => !s.avgOf).map((s) => ({name: s.name, vals: s.vals, color: s.color})));
+    const first = i === 0;
+    const ch = lineChart({...o, series: p.series, plain: true, pavg: on.has(PAVG), id: (o.id || 'pp') + '-p' + i, aria: `${o.aria}: ${p.head}`, axisUnit: p.axisUnit, sync: pn2.length > 1 ? sync : undefined,
+      noread: pn2.length > 1 && !first, nobar: pn2.length > 1 && !first, extra: first ? rest : [], padL: pn2.length > 1 ? 26 : o.padL, padX: pn2.length > 1 ? 16 : o.padX});
+    if (ch.querySelector && ch.querySelector('.legend')) ch.querySelector('.legend').remove();
+    kids.push(el('h4', {class: 'trh' + (i ? ' twinh' : ''), text: p.head}), ch);
+  });
+  return el('div', {class: 'twin'}, boxes, ...(kids.length ? kids : [el('div', {class: 'empty', text: 'Switch on at least one box above to draw the chart.'})]), ...notes);
 }
 function legend(series) {
   if (series.length < 2) return null;

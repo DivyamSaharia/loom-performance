@@ -1419,11 +1419,13 @@ function ticksIn(lo, hi, n = 6, min = 0) {
 // 1 lakh and over in lakh with the decimals the step needs (2 at most: "22.0L, 22.5L"); thousands as "3k" only when every
 // tick is a whole thousand, else the whole number with Indian commas ("1,050") (a lakh axis that would need a third decimal:
 // thousands with a decimal, "102.5k"); under 1,000 the same decimals on every label (4 at most); 0 is "0"; a proper minus.
-function axisLabels(ticks) {
+// unit (audit D6, 21 Dec 2026): written after every label of an axis in that unit ("30%", "−5%", and 0 as "0%"); none by default.
+function axisLabels(ticks, unit) {
   const T = (ticks || []).filter(ok); if (!T.length) return [];
   const mx = Math.max(...T.map(Math.abs)), mn = (s) => /[1-9]/.test(s) ? s.replace(/^-/, '−') : s.replace(/^-/, '');
   const dec = (V, cap) => { for (let d = 0; d <= cap; d++) if (V.every((v) => Math.abs(v - +v.toFixed(d)) < 1e-9)) return d; return null; };
   const fx = (V, d, u) => V.map((v) => Math.abs(v) < 1e-12 ? '0' : mn(v.toFixed(d)) + u);
+  if (unit) return axisLabels(ticks).map((t) => t + unit);
   if (mx >= 1e5) { const L = T.map((v) => v / 1e5), d = dec(L, 2); if (d != null) return fx(L, Math.max(d, 1), 'L'); const K = T.map((v) => v / 1000), dk = dec(K, 2); return fx(K, dk == null ? 2 : dk, 'k'); }
   if (mx >= 1000) { if (T.every((v) => Math.abs(v / 1000 - Math.round(v / 1000)) < 1e-9)) return fx(T.map((v) => v / 1000), 0, 'k'); const d = dec(T, 2);
     return T.map((v) => Math.abs(v) < 1e-12 ? '0' : mn(v.toLocaleString('en-IN', {minimumFractionDigits: d || 0, maximumFractionDigits: d == null ? 2 : d}))); }

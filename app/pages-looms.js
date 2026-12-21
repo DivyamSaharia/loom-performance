@@ -711,7 +711,7 @@ function lPerBar(g, all) {
   const cur = lPer(g), P = lDays(g, all);
   const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (e) => { LPG[g] = v; try { localStorage.setItem('w2-loom-periods', JSON.stringify(LPG)); } catch (x) {} redrawCard(e.currentTarget); }},   // K chain R3: the card alone
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
-  return el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, LPER_DAY[g] ? b('1', `The day (${dfmt(D.latest)})`, 'Day') : null, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
+  return el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, LPER_DAY[g] ? b('1', 'Last day', 'Day') : null, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     cur === 'range' ? rngCtl(all, render) : null, P.length ? el('span', {class: 'note', text: P.length === 1 ? `${dfmt(P[0])} · 1 day` : `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} days`}) : null);
 }
 // K4 (K chain R1, audit B2): the words for a day with no main pressure reading (pressRead in calc.js turns a 0 into a gap)
@@ -1618,9 +1618,21 @@ function warpHgCard(recs, dates, beams) {
     G.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad);opacity:.35'}), 'up to the beam line'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'past it'), el('span', {class: 'lg'}, legendShape('tick'), 'beam line')) : null,
     el('p', {class: 'note', text: `The beam line is ${S().warp_multiple || 2}× the head group's median rate, at least ${S().warp_min_rate || 3} per 100k picks. A head group past it on most of its looms points to the yarn or the warping of that quality rather than one beam. Switch to Loom-wise for the beam each loom carries now. Click a bar to open the head group.`}));
 }
+// Audit D1 (Divyam, 21 Dec 2026): Warp's period bar reads as every other: Last day, 7, 14, 30 days, Month to date, Dates (the
+// date the day button used to carry is in the span beside the bar). WPER: 'day', '7', '14', '30', 'mtd' or 'range'; the page opens on 'day'.
+const W_PERS = [['day', 'Last day', 'Day'], ['7', '7 days', '7d'], ['14', '14 days', '14d'], ['30', '30 days', '30d'], ['mtd', 'Month to date', 'MTD'], ['range', 'Dates', 'Dates']];
+function wDates() {
+  const cd = D.complete_days || [];
+  if (WPER === 'day') return [D.latest];
+  if (WPER === 'range') return rngDays(days0());
+  if (WPER === 'mtd') return cd.filter((d) => d <= D.latest && d.slice(0, 7) === D.latest.slice(0, 7));
+  return cd.slice(-(+WPER || 7));
+}
+// what the Loom-wise cards and the bar say of the period
+const wSpan = (dates) => !dates.length ? '' : `${dates.length === 1 ? dfmt(dates[0]) : `${dfmt(dates[0])} – ${dfmt(dates[dates.length - 1])}`} · ${dates.length} day${dates.length === 1 ? '' : 's'}`;
 function pageWarp() {
   const s = el('section', {class: 'page', id: 'warp'});
-  const dates = WPER === 'day' ? [D.latest] : WPER === 'range' ? rngDays(days0()) : (D.complete_days || []).slice(-7);
+  const dates = wDates();
   s.append(el('div', {}, el('h2', {text: `Warp breaks, ${wLabel()}`}),
     el('p', {class: 'lead', text: 'Warp stops point to warping and beam quality rather than loom settings. Counts are breaks (times); rates are breaks per 100,000 picks.'})));
   const L = (D.loomdays || []).filter((x) => dates.includes(x.date) && inW(x.width) && x.run >= MIN_RUN());
@@ -1631,10 +1643,8 @@ function pageWarp() {
     el('div', {class: 'card kpi'}, el('div', {class: 'label', text: `Warp breaks on ${dfmt(D.latest)}`}), el('div', {class: 'val'}, f0(day && day.warp), el('small', {text: 'breaks'})), el('div', {class: 'note', text: f2(day && day.warpRate) + ' per 100k picks'})),
     el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Last 7 days'}), el('div', {class: 'val'}, f0(wk && wk.warp), el('small', {text: 'breaks'})), el('div', {class: 'note', text: f2(wk && wk.warpRate) + ` per 100k picks · ${Math.min(7, (D.complete_days || []).length)} days`}))));
 
-  const per = el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'},
-    el('button', {type: 'button', 'aria-pressed': WPER === 'day' ? 'true' : 'false', text: `Latest day (${dfmt(D.latest)})`, onclick: () => { WPER = 'day'; render(); }}),
-    el('button', {type: 'button', 'aria-pressed': WPER === 'week' ? 'true' : 'false', text: 'Last 7 days', onclick: () => { WPER = 'week'; render(); }}),
-    el('button', {type: 'button', 'aria-pressed': WPER === 'range' ? 'true' : 'false', text: 'Dates', onclick: () => { WPER = 'range'; render(); }}));
+  const per = el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, W_PERS.map(([v, t, sh]) => el('button', {type: 'button', 'aria-pressed': WPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { WPER = v; render(); }},
+    el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
   const by = new Map();
   for (const x of L) { const k = key(x.width, x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
   const qs = [...by.entries()].map(([k, recs]) => ({k, w: recs[0].width, hg: recs[0].hg, recs, A: agg(recs)})).filter((q) => q.A).sort((a, b) => b.A.warp - a.A.warp);
@@ -1656,7 +1666,7 @@ function pageWarp() {
   t.append(tb);
   // The period switch governs By quality, Loom-wise and Break rate by beam: it sits above them and stays in view while
   // you scroll through them (sticky, 10 Nov 2026).
-  const grp = el('div', {class: 'stack pergrp'}, el('div', {class: 'toolbar stickper'}, el('span', {class: 'note', text: 'Period'}), per, WPER === 'range' ? rngCtl(days0(), render) : null, WPER === 'range' ? el('span', {class: 'note', text: rngNote(days0())}) : null,
+  const grp = el('div', {class: 'stack pergrp'}, el('div', {class: 'toolbar stickper'}, el('span', {class: 'note', text: 'Period'}), per, WPER === 'range' ? rngCtl(days0(), render) : null, el('span', {class: 'note', text: WPER === 'range' ? rngNote(days0()) : wSpan(dates)}),
     // Round D: the floor's break rate (Σ breaks ÷ Σ picks × 100k, loom-days of min_run_min (60) minutes or more, this width), this week vs last week
     wkPill(wkBy((D.loomdays || []).filter((x) => inW(x.width) && x.run >= MIN_RUN()), D.latest, (x) => x.date, (L) => { const a = agg(L); return a ? a.warpRate : null; }, 'down'),
       {what: 'Warp breaks', fmt: f2, unit: 'per 100k picks'})));
@@ -1678,7 +1688,7 @@ function pageWarp() {
     el('div', {class: 'tablebox'}, t)));
 
   const q = qs.find((x) => x.k === WQ);
-  if (wf && !by.has(key(wf.w, wf.hg))) grp.append(card(`Loom-wise: ${wf.hg}, ${wf.w} cm`, WPER === 'day' ? dfmt(D.latest) : WPER === 'range' ? rngNote(days0()) : 'Last 7 days',
+  if (wf && !by.has(key(wf.w, wf.hg))) grp.append(card(`Loom-wise: ${wf.hg}, ${wf.w} cm`, WPER === 'range' ? rngNote(days0()) : wSpan(dates),
     el('div', {class: 'toolbar'}, hgfBar(L, {noAll: true})), hgfEmpty((n) => `No loom ran ${n} for ${MIN_RUN()} min or more ${WPER === 'day' ? 'on ' + dfmt(D.latest) : 'in this period'}`, {period: WPER !== 'day'})));
   else if (q) {
     const byL = new Map();
@@ -1689,7 +1699,7 @@ function pageWarp() {
     // Round C3 (audit #47): above the table, each loom's rate with its head group's median as a tick, red past the flag line
     // (S().warp_multiple × the median); with no median, the bar alone
     const mult = S().warp_multiple || 2, okM = ok(med) && med > 0;
-    grp.append(card(`Loom-wise: ${q.hg}, ${q.w} cm`, WPER === 'day' ? dfmt(D.latest) : WPER === 'range' ? rngNote(days0()) : 'Last 7 days',
+    grp.append(card(`Loom-wise: ${q.hg}, ${q.w} cm`, WPER === 'range' ? rngNote(days0()) : wSpan(dates),
       el('div', {class: 'toolbar'}, hgfBar(L, {noAll: true, value: WQ, onPick: (v) => { WQ = v; }})),
       rows.length ? hbars(rows.filter((r) => ok(r.A.warpRate)).map((r) => ({label: `Loom ${r.loom}`, loom: r.loom, v: r.A.warpRate, tick: okM ? med : null, tol: okM ? mult * med : null, notol: true, past: 'var(--bad)', text: f2(r.A.warpRate) + (okM ? ` · ${f1(r.A.warpRate / med)}×` : ''),
         onClick: () => openLoom(r.loom, r.recs[r.recs.length - 1].date), title: `Loom ${r.loom}: ${f0(r.A.warp)} breaks, ${f2(r.A.warpRate)} per 100k picks${okM ? ` · ${f1(r.A.warpRate / med)}× the head group's median ${f2(med)}` : ' · no median yet'}`})),

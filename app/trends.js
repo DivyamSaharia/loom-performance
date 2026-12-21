@@ -37,7 +37,7 @@ const TRTABS = {
 const DASH_METRICS = ['erpm', 'rpm', 'eff', 'cfm', 'apk', 'main_max', 'warp'];
 const TR = {};                                   // per tab: {subj, metric}
 let TRP = {loom: '7', hg: '7'};                  // period per subject kind, kept on this device
-try { const p = JSON.parse(localStorage.getItem('w2-trend-period') || '{}'); if (['7', 'co', 'rng'].includes(p.loom)) TRP.loom = p.loom; if (['7', '14', '30', 'rng'].includes(p.hg)) TRP.hg = p.hg; } catch (e) {}
+try { const p = JSON.parse(localStorage.getItem('w2-trend-period') || '{}'); if (['7', '14', '30', 'mtd', 'co', 'rng'].includes(p.loom)) TRP.loom = p.loom; if (['7', '14', '30', 'mtd', 'rng'].includes(p.hg)) TRP.hg = p.hg; } catch (e) {}
 function setPer(kind, v) { TRP[kind] = v; try { localStorage.setItem('w2-trend-period', JSON.stringify(TRP)); } catch (e) {} }
 
 // ---- the latest benchmarks (data.enc.json), whatever day the date chip shows
@@ -110,9 +110,12 @@ function subjName(s) { return s.kind === 'loom' ? `Loom ${s.loom}` : `${s.hg} ·
 function trDates(s) {
   const days = days0();
   if (TRP[s.kind] === 'rng') { const ds = rngDays(days); return {dates: ds, want: ds.length || 1}; }
+  // audit D1 (Divyam, 21 Dec 2026): Month to date joins the set on both kinds; a loom also has 14 and 30 days
+  if (TRP[s.kind] === 'mtd') { const ds = days.filter((d) => d.slice(0, 7) === D.latest.slice(0, 7)); return {dates: ds, want: ds.length || 1}; }
   if (s.kind === 'hg') return {dates: days.slice(-(+TRP.hg || 7)), want: +TRP.hg || 7};
   if (TRP.loom === 'co') { const co = changeover(s.loom); return {dates: days.slice(co.start), co, want: co.n || 7}; }
-  return {dates: days.slice(-7), want: 7};
+  const n = +TRP.loom || 7;
+  return {dates: days.slice(-n), want: n};
 }
 // One slot per complete day: the record(s) behind it, the value source A, and the head group whose references apply.
 function trSlots(s, dates) {
@@ -565,11 +568,15 @@ function trWk(s, m, mode) {
   const o = TR_WK[m] || {};
   return wkPill(wkBy(days0(), D.latest, (d) => d, fig, M.hi ? 'up' : 'down'), {what: o.what || M.label, fmt: M.fmt, unit: o.unit || M.unit, dunit: o.dunit});
 }
+// The Trend card's period bar (audit D1, Divyam 21 Dec 2026): the standard set without Last day (a Trend draws day by day, and one
+// day is one dot): 7, 14, 30 days, Month to date, then a loom's own Since changeover, then Dates. The span it covers sits beside it.
 function perSeg(s, redraw) {
-  const b = (v, text) => el('button', {type: 'button', 'aria-pressed': TRP[s.kind] === v ? 'true' : 'false', text, onclick: (e) => { setPer(s.kind, v); redraw(e); }});
-  const seg = s.kind === 'hg' ? el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days'), b('14', '14 days'), b('30', '30 days'), b('rng', 'Dates'))
-    : el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days'), b('co', coLabel(changeover(s.loom))), b('rng', 'Dates'));
-  return TRP[s.kind] === 'rng' ? el('span', {class: 'rng'}, seg, rngCtl(days0(), () => redraw())) : seg;   // K chain R2: the shared dates: no event, so a card redraw falls back to render()
+  const b = (v, text, sh) => el('button', {type: 'button', 'aria-pressed': TRP[s.kind] === v ? 'true' : 'false', 'aria-label': text, onclick: (e) => { setPer(s.kind, v); redraw(e); }},
+    el('span', {class: 'lgl', text}), el('span', {class: 'sml', text: sh || text}));
+  const std = [b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD')];
+  const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, ...std, ...(s.kind === 'hg' ? [] : [b('co', coLabel(changeover(s.loom)), 'Changeover')]), b('rng', 'Dates'));
+  const ds = trDates(s).dates, span = ds.length ? `${ds.length === 1 ? dfmt(ds[0]) : `${dfmt(ds[0])} – ${dfmt(ds[ds.length - 1])}`} · ${ds.length} day${ds.length === 1 ? '' : 's'}` : '';
+  return el('span', {class: 'rng'}, seg, TRP[s.kind] === 'rng' ? rngCtl(days0(), () => redraw()) : null, span ? el('span', {class: 'note', text: span}) : null);   // K chain R2: the shared dates: no event, so a card redraw falls back to render()
 }
 // ↗ next to the first loom or head group in each table row: load it into this tab's Trend card.
 function trendBtn(subj) {

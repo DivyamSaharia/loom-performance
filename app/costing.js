@@ -147,11 +147,13 @@ function dayChart(g, P, pre, o, specs, defaults) {
   // arrow at the edge with its value, the line broken there (o.breaks); 7-day averages keep every day
   if (o.spikes) o = {...o, breaks: true};
   const spk = (ser) => o.spikes ? ser.map((s) => s.avgOf ? s : {...s, win: spikeWin(s.vals)}) : ser;
+  // o.panels (audit D3, 21 Dec 2026): [{keys, head, axisUnit}], one row of boxes over a panel per unit on one date axis (charts.js panelsChart)
+  const draw = (lo) => o.panels ? panelsChart(lo, o.panels) : lineChart(lo);
   if (wk) {
     const Bk = weekBuckets(P);
     o = {...o, extra: exOf((x) => Bk.map((L) => aggDays(L, x)))};
     const tips = Bk.map((L) => `${shortRange(L[0].date, L[L.length - 1].date)}${L.length < 7 ? ` (${L.length} day${L.length === 1 ? '' : 's'})` : ''}`);
-    return lineChart({...o, id: o.id ? o.id + ':w' : undefined, dates: Bk.map((L) => L[0].date), xlabels: Bk.map((L) => shortRange(L[0].date, L[L.length - 1].date)), tips,
+    return draw({...o, id: o.id ? o.id + ':w' : undefined, dates: Bk.map((L) => L[0].date), xlabels: Bk.map((L) => shortRange(L[0].date, L[L.length - 1].date)), tips,
       pickDates: Bk.map((L) => L[L.length - 1].date), defaults, pan: PAN, px: true, series: spk(specs.map((s) => ({...s, vals: Bk.map((L) => aggDays(L, s))})))});
   }
   o = {...o, extra: exOf((x) => P.map((d) => x.get(d)))};
@@ -163,7 +165,7 @@ function dayChart(g, P, pre, o, specs, defaults) {
         vals: P.map((d, i) => aggDays(all.slice(Math.max(0, off + i - 6), off + i + 1), s, true))});
     }
   }
-  return lineChart({...o, dates: P.map((d) => d.date), defaults, pan: PAN, series: spk(series)});
+  return draw({...o, dates: P.map((d) => d.date), defaults, pan: PAN, series: spk(series)});
 }
 // Round C2a (Divyam, 28 Nov 2026, audit #3): two panels on one date axis. Top: specs as lines, the axis fitted to the lines
 // shown (o.fit), a day with no figure a break in each line, the gap between the two lines o.shade names shaded green where the
@@ -322,9 +324,11 @@ function bgradeSection(cur) {
   };
   const bWk = cWeekly('bq', PB.length);
   out.append(el('div', {class: 'trgrid'},
-    card('Quality loss per good pick', bWk ? 'paise, week by week' : 'paise, day by day', dayChart('bq', PB, bqPre, {id: 'bq-p', aria: 'Quality loss per good pick', fmt: (v) => pn(v, 2), onPick: pickDay}, [
+    card('Quality loss per good pick', bWk ? 'paise, week by week' : 'paise, day by day', dayChart('bq', PB, bqPre, {id: 'bq-p', aria: 'Quality loss per good pick', fmt: (v) => pn(v, 2), onPick: pickDay, spikes: true}, [
       {key: 'b', name: 'B grade', ...bs('bp'), color: CSL.bgrade, avg: true}, {key: 'c', name: 'Cut pieces', ...bs('cpp'), color: CSL.cut, avg: true}, {key: 't', name: 'Together', ...bs('tp'), color: 'var(--muted)', dash: true, avg: true}], ['b', 'c'])),
-    card('Quality loss and volume', bWk ? 'week by week · ₹ figures are an average a day' : 'day by day', dayChart('bq', PB, bqPre, {id: 'bq-v', aria: 'Quality loss and volume', fmt: (v) => pn(v, 2), onPick: pickDay}, [
+    card('Quality loss and volume', bWk ? 'week by week · ₹ figures are an average a day' : 'day by day', dayChart('bq', PB, bqPre, {id: 'bq-v', aria: 'Quality loss and volume', fmt: (v) => pn(v, 2), onPick: pickDay,
+      // audit D3 (Divyam 21 Dec 2026): the % of folded lines on one panel, the rupee lines on the other, one date axis; one row of boxes
+      panels: [{keys: ['pf', 'cpf', 'tpf'], head: '% of folded metres', axisUnit: '%'}, {keys: ['bl', 'cl', 'tl'], head: bWk ? '₹ thousand, average a day' : '₹ thousand'}]}, [
       {key: 'pf', name: 'B grade, % of folded', ...bs('pctF'), color: CSL.bgrade, dash: true},
       {key: 'cpf', name: 'Cut pieces, % of folded', ...bs('cpf'), color: CSL.cut, dash: true},
       {key: 'tpf', name: 'B grade + cut pieces, % of folded', ...bs('tpf'), color: 'var(--muted)', dash: true},
@@ -536,7 +540,7 @@ function pageCosting() {
   { const {P, pre} = per('trends'), wkNote = cWeekly('trends', P.length) ? ', weekly: average a day' : '';
     s.append(el('div', {class: 'stack'}, perBar('trends'), el('div', {class: 'trgrid'},
       card('Picks per day', 'lakh picks, whole plant' + wkNote, dayChart('trends', P, pre, {aria: 'Picks per day', fmt: (v) => pn(v, 1), onPick}, [{name: 'Picks', get: wPk}])),
-      card('Fixed-cost absorption', 'fixed cost per pick against picks: each extra lakh picks spreads the fixed cost thinner', dayChart('trends', P, pre, {aria: 'Fixed cost per pick', fmt: (v) => pn(v, 1), onPick}, [{name: 'Fixed cost per pick (paise)', get: (d) => d.picks ? d.fixed_amt / (d.picks * 1e5) * 100 : null, agg: 'w', w: wPk}]))))); }
+      card('Fixed-cost absorption', 'fixed cost per pick against picks: each extra lakh picks spreads the fixed cost thinner', dayChart('trends', P, pre, {aria: 'Fixed cost per pick', fmt: (v) => pn(v, 1), onPick, spikes: true}, [{name: 'Fixed cost per pick (paise)', get: (d) => d.picks ? d.fixed_amt / (d.picks * 1e5) * 100 : null, agg: 'w', w: wPk}]))))); }
 
   // single expense line
   const names = [...new Set(cDays().slice(-30).flatMap((d) => d.lines.map((l) => l.n)))].sort();
@@ -561,7 +565,7 @@ function pageCosting() {
   if (typeof wkPut === 'function') wkPut('J11', {date: dfmt(cur.date), n: CLINE, a: lv(cur, 'a'), picks: cur.picks});   // Round J
   s.append(cardFn(() => { const {P: PLn, pre: lnPre} = per('line'); return card('Any single expense line', `Day amount and paise per pick${CLINE === 'POWER' ? bTxt() : ''}`, el('div', {class: 'toolbar'}, el('label', {for: 'clfind', text: 'Line'}), lfind, lsel, lmsg), perBar('line'),
     el('div', {class: 'trgrid'}, el('div', {}, el('h4', {class: 'trh', text: cWeekly('line', PLn.length) ? '₹ a day, average of the week' : '₹ a day'}), dayChart('line', PLn, lnPre, {aria: CLINE + ' amount', fmt: (v) => rs(v), onPick}, [{name: CLINE + (cWeekly('line', PLn.length) ? ' (₹, average a day)' : ' (₹)'), get: (d) => lv(d, 'a')}])),
-      el('div', {}, el('h4', {class: 'trh', text: 'Paise per pick'}), dayChart('line', PLn, lnPre, {aria: CLINE + ' per pick', fmt: (v) => pn(v, 2), onPick}, [{name: CLINE + ' (paise per pick)', get: (d) => lv(d, 'pp'), agg: 'w', w: wPk}]))),
+      el('div', {}, el('h4', {class: 'trh', text: 'Paise per pick'}), dayChart('line', PLn, lnPre, {aria: CLINE + ' per pick', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: CLINE + ' (paise per pick)', get: (d) => lv(d, 'pp'), agg: 'w', w: wPk}]))),
     CLINE === 'POWER' && cHasFix() && !isPlant() ? el('p', {class: 'note', text: bPlant() ? 'POWER is shown as the plant entered it (Plant file). Pick Actual at the top for it less the POWER correction.' : 'POWER is shown on Actual: the plant\'s units less the POWER correction. Pick Plant file at the top to see it as entered.'}) : null); }));
 
   // ---- 4. power (cost line) and labour, above production
@@ -573,7 +577,7 @@ function pageCosting() {
     cardFn(() => { const {P: PP, pre: pPre} = per('power'); return card('Power', `POWER line of the costing: units, rate and cost per lakh picks${bTxt()}`, table(['', 'Today'], [['Units', f0(cur.power.units)], ['Units per lakh picks', pn(cur.power.per_lakh, 0)], ['Rate per unit', '₹ ' + pn(cur.power.rate, 2)], ['Amount', rs(cur.power.amount)], ['Power cost per pick', ok(powPP(cur)) ? pn(powPP(cur), 2) + ' paise' : NA], ['₹ per lakh picks', rs(cur.power.rs_lakh)]], [1]),
       perBar('power'),
       el('h4', {class: 'trh', text: 'Power cost per pick, paise'}),
-      dayChart('power', PP, pPre, {aria: 'Power cost per pick', fmt: (v) => pn(v, 2), onPick}, [{name: 'Power cost per pick (paise)', get: powPP, agg: 'w', w: wPk}]),
+      dayChart('power', PP, pPre, {aria: 'Power cost per pick', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: 'Power cost per pick (paise)', get: powPP, agg: 'w', w: wPk}]),
       el('h4', {class: 'trh', text: 'Units per lakh picks'}),
       dayChart('power', PP, pPre, {aria: 'Power units per lakh picks', fmt: f0, onPick}, [{name: 'Units per lakh picks', get: (d) => d.power.per_lakh, agg: 'w', w: wPk}]),
       pfx ? el('p', {class: 'scopenote', text: !bPlant() ? `Actual: ${f0(pfx.units_entered)} units entered, less ${f0(pfx.units)} (${pn(COST.pfix && COST.pfix.paise, 0)} paise × ${pn(cur.picks, 2)} lakh picks ÷ ₹${pn(cur.power.rate, 2)}) = ${f0(cur.power.units)} units.` : `Plant file: as entered. On Actual the units would be ${f0(pfx.units_entered - pfx.units)}, ${f0(pfx.units)} fewer.`}) : null,
@@ -583,7 +587,7 @@ function pageCosting() {
     cardFn(() => { const {P: PL, pre: lPre} = per('labour'); return card('Labour', 'attendance and cost from the costing\'s labour lines', table(['', 'Today'], [['Headcount on salary lines', f0(cur.labour.head)], ['Labour cost', rs(cur.labour.cost)], ['Labour cost per pick', pn(cur.labour.per_pick, 2) + ' paise'], ['Labour cost per running loom', rs(cur.labour.per_loom)]], [1]),
       perBar('labour'),
       el('h4', {class: 'trh', text: 'Labour cost per pick, paise'}),
-      dayChart('labour', PL, lPre, {aria: 'Labour cost per pick', fmt: (v) => pn(v, 2), onPick}, [{name: 'Labour cost per pick (paise)', get: (d) => d.labour.per_pick, agg: 'w', w: wPk}]),
+      dayChart('labour', PL, lPre, {aria: 'Labour cost per pick', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: 'Labour cost per pick (paise)', get: (d) => d.labour.per_pick, agg: 'w', w: wPk}]),
       PL.some((d) => ok(d.labour && d.labour.head)) ? el('div', {}, el('h4', {class: 'trh', text: 'Headcount on salary lines'}), dayChart('labour', PL, lPre, {aria: 'Headcount', fmt: f0, onPick}, [{name: cWeekly('labour', PL.length) ? 'Headcount (average a day)' : 'Headcount', get: (d) => d.labour.head}])) : null); })));
 
   // ---- 5. production by head group
@@ -656,7 +660,7 @@ function pageCosting() {
       el('div', {}, el('h4', {class: 'trh', text: sWk ? 'Produced and dispatched, m, average a day' : 'Produced and dispatched, m'}), dayChart('stock', P, pre, {id: 'stock-pd', w: 520, h: 300, aria: 'Produced and dispatched', fmt: f0, onPick}, [{key: 'p', name: 'Produced (m)', get: (d) => d.stock.produced, color: 'var(--muted)'}, {key: 'd', name: 'Dispatched (m)', get: (d) => d.stock.dispatch, color: CC[2]}])),
       el('div', {}, el('h4', {class: 'trh', text: 'Stock days'}), dayChart('stock', P, pre, {w: 520, h: 300, aria: 'Stock days', fmt: (v) => pn(v, 1), onPick}, [{name: 'Stock days', get: sDays,
         wk: (L) => { const c = L.map((d) => d.stock.closing).filter(ok), pr = L.map((d) => d.stock.produced).filter((v) => ok(v) && v > 0); return c.length && pr.length ? c[c.length - 1] / (pr.reduce((a, x) => a + x, 0) / pr.length) : null; }}])),
-      el('div', {}, el('h4', {class: 'trh', text: 'Dispatch %, month to date'}), dayChart('stock', P, pre, {w: 520, h: 300, zero: true, aria: 'Dispatch percent month to date', fmt: (v) => pn(v, 1) + '%', onPick}, [{name: 'Dispatch % (month to date)', get: dPct, agg: 'last', avg: false, per: false}])))); }));
+      el('div', {}, el('h4', {class: 'trh', text: 'Dispatch %, month to date'}), dayChart('stock', P, pre, {w: 520, h: 300, fit: true, axisUnit: '%', aria: 'Dispatch percent month to date', fmt: (v) => pn(v, 1) + '%', onPick}, [{name: 'Dispatch % (month to date)', get: dPct, agg: 'last', avg: false, per: false}])))); }));
 
   // ---- 5b. B grade and cut pieces
   s.append(bgradeSection(cur));
@@ -945,7 +949,7 @@ function cfmWorth(day, date) {
 }
 // Period for the air and compressor card's line: 7, 14 or 30 days, all days (default) or the shared "Dates" range.
 let CPWPER = 'all';
-try { const v = localStorage.getItem('w2-comp-period'); if (['7', '14', '30', 'all', 'range'].includes(v)) CPWPER = v; } catch (e) {}
+try { const v = localStorage.getItem('w2-comp-period'); if (['7', '14', '30', 'mtd', 'all', 'range'].includes(v)) CPWPER = v; } catch (e) {}
 // Round T (Divyam, 20 Nov 2026): the CFM tab's top card. Three views (CFM, Air per 1,000 picks, Compressor power); it opens
 // on Air per 1,000 picks on every load (not kept). Each view has four tiles; tapping a tile charts its own figure day by day
 // (the first tile to begin with), and the period bar's week line follows the figure charted. Whole floor, both widths: one
@@ -1017,11 +1021,11 @@ function airCard() {
   const views = el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'View'}, ...AP_VIEWS.map(([v, t, sh]) => vb(v, t, sh))));
   const allF = all.filter((r) => ok(pick.get(r.a)));   // the days with the charted figure (compressor figures: from 7 Nov 2026)
   const inR = CPWPER === 'range' ? new Set(rngDays(allF.map((r) => r.d))) : null;
-  const rows = CPWPER === 'all' ? allF : inR ? allF.filter((r) => inR.has(r.d)) : allF.slice(-(+CPWPER));
+  const rows = CPWPER === 'all' ? allF : CPWPER === 'mtd' ? allF.filter((r) => r.d.slice(0, 7) === D.latest.slice(0, 7)) : inR ? allF.filter((r) => inR.has(r.d)) : allF.slice(-(+CPWPER));   // audit D1 (21 Dec 2026): Month to date joins the set; All days stays this card's own, and its default
   const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': CPWPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { CPWPER = v; try { localStorage.setItem('w2-comp-period', v); } catch (e) {} render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
   const name = pick.label + (pick.unit ? `, ${pick.unit.startsWith('a day') ? '₹ ' + pick.unit : pick.unit}` : '');   // Round X: "Cost per CFM, ₹ a day per CFM"
-  const bar = allF.length > 1 ? el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('all', 'All days', 'All days'), b('range', 'Dates')),
-    CPWPER === 'range' ? rngCtl(allF.map((r) => r.d), render) : null, rows.length ? el('span', {class: 'note', text: `${dfmt(rows[0].d)} – ${dfmt(rows.at(-1).d)} · ${rows.length} days`}) : null,
+  const bar = allF.length > 1 ? el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('all', 'All days', 'All days'), b('range', 'Dates')),
+    CPWPER === 'range' ? rngCtl(allF.map((r) => r.d), render) : null, rows.length ? el('span', {class: 'note', text: `${CPWPER === 'mtd' ? 'Month to date: ' : ''}${rows.length === 1 ? dfmt(rows[0].d) : `${dfmt(rows[0].d)} – ${dfmt(rows.at(-1).d)}`} · ${rows.length} day${rows.length === 1 ? '' : 's'}`}) : null,
     // Round D: the charted figure, this week vs last week (each day weighted as the figure is: by picks, air or minutes run)
     wkPill(wkMean(all.map((r) => ({date: r.d, a: r.a})), D.latest, (r) => pick.get(r.a), (r) => pick.w(r.a), 'down'), {what: pick.label, fmt: pick.fmt, unit: pick.wu})) : null;
   // Round U: the reference line (dashed) for a figure that has one; it follows the Benchmark / Best / Target switch
@@ -1107,7 +1111,7 @@ function erDevCard() {
       + (ok(x.z) ? ` · ${sg(x.z, 1)} robust standard deviations` : ''), x.out ? el('span', {class: 'pill bad', text: 'outlier'}) : null); };
   // Round C3 (Divyam, 28 Nov 2026, audit #12): the deviation as bars either side of 0 (red over the fit, green under it), and
   // above it the scatter itself, floor air against kWh with the fit's line, the outliers ringed; a day with no kWh is named
-  const chart = rows.length ? lineChart({dates: rows.map((r) => r.d), aria: 'Deviation from the fit, % of the fitted kWh, day by day', fmt: (v) => sg(v, 2) + '%', noOpen: true, detail, barPad: true,
+  const chart = rows.length ? lineChart({dates: rows.map((r) => r.d), aria: 'Deviation from the fit, % of the fitted kWh, day by day', fmt: (v) => sg(v, 2) + '%', axisUnit: '%', noOpen: true, detail, barPad: true,
     refs: [{v: 0, label: 'On the fit'}], marks: outs.map((r) => ({date: r.d, text: `outlier, ${sg(r.x.dev, 0)} kWh (${sg(r.x.pct, 2)}%)`, short: 'outlier'})),
     series: [{name: 'Deviation from the fit, %', vals: rows.map((r) => r.x.pct), bars: true, upBad: true}]}) : el('p', {class: 'note', text: 'No day in this period: pick a longer period.'});
   const lr = rows.at(-1), ln = lr ? erLine(lr.f, rows.map((r) => r.x.air / 1000), lr.x.sp, lr.x.fl) : null;
