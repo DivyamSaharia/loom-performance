@@ -69,11 +69,14 @@ function bcTgRaw(rows) {
 // 'ratio' Σ ÷ Σ, 'mean' the mean a day of the days with a figure, 'last' the figure as at the window's last day), good
 // (+1 higher is better, −1 lower, 0 neither), add (can be shared or totalled), levels it exists on.
 const BC_ALL = ['floor', 'width', 'quality', 'loom'], BC_FW = ['floor', 'width'];
+// B chain WT (21 Dec 2026; warp type design section 6): the warp levels, a warp type ('wt|sized', 'wt|unknown' = Not known)
+// and a warp yarn ('wy|<yarn key>'), carry the loom-side figures that make sense on a warp; no money figure (Call 3)
+const BC_WT = ['warptype', 'warpyarn'];
 const BC_FIGS = {
-  picks: {name: 'Picks', unit: 'lakh a day', dp: 2, side: 'loom', agg: 'mean', good: 1, add: true, lv: BC_ALL},
-  eff: {name: 'Efficiency', unit: '%', dp: 1, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL},
+  picks: {name: 'Picks', unit: 'lakh a day', dp: 2, side: 'loom', agg: 'mean', good: 1, add: true, lv: BC_ALL.concat(BC_WT)},
+  eff: {name: 'Efficiency', unit: '%', dp: 1, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL.concat(BC_WT)},
   rpm: {name: 'Speed while running', unit: 'RPM', dp: 0, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL},
-  erpm: {name: 'Effective RPM', unit: 'RPM', dp: 0, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL},
+  erpm: {name: 'Effective RPM', unit: 'RPM', dp: 0, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL.concat(BC_WT)},
   erpm_gap_t: {name: 'Effective RPM gap to target', unit: '% of target (− = under)', dp: 1, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL},
   erpm_gap_b: {name: 'Effective RPM gap to benchmark', unit: '% of benchmark (− = under)', dp: 1, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL},
   cfm: {name: 'Average CFM per loom', unit: 'CFM', dp: 1, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL},
@@ -81,11 +84,11 @@ const BC_FIGS = {
   apk: {name: 'Air per 1,000 picks', unit: 'ft³', dp: 1, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL},
   main: {name: 'Main pressure', unit: 'kgf/cm²', dp: 2, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL},
   floor_p: {name: 'Floor pressure', unit: 'kgf/cm²', dp: 2, side: 'loom', agg: 'mean', good: -1, lv: ['floor']},
-  warp: {name: 'Warp breaks', unit: 'a day', dp: 0, side: 'loom', agg: 'mean', good: -1, add: true, lv: BC_ALL},
-  warp_rate: {name: 'Warp break rate', unit: 'per 100k picks', dp: 2, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL},
+  warp: {name: 'Warp breaks', unit: 'a day', dp: 0, side: 'loom', agg: 'mean', good: -1, add: true, lv: BC_ALL.concat(BC_WT)},
+  warp_rate: {name: 'Warp break rate', unit: 'per 100k picks', dp: 2, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL.concat(BC_WT)},
   off_h: {name: 'Powered down', unit: 'loom-h a day', dp: 1, side: 'loom', agg: 'mean', good: -1, add: true, lv: ['floor', 'width', 'loom']},
   lost_h: {name: 'Hours lost (stopped + powered down)', unit: 'loom-h a day', dp: 1, side: 'loom', agg: 'mean', good: -1, add: true, lv: ['floor', 'width', 'loom']},
-  looms: {name: 'Looms running', unit: 'looms', dp: 0, side: 'loom', agg: 'mean', good: 0, add: true, lv: BC_FW.concat(['quality'])},
+  looms: {name: 'Looms running', unit: 'looms', dp: 0, side: 'loom', agg: 'mean', good: 0, add: true, lv: BC_FW.concat(['quality'], BC_WT)},
   cpp: {name: 'Cost per pick', unit: 'paise', dp: 2, side: 'cost', agg: 'ratio', good: -1, lv: ['floor']},
   fcpp: {name: 'Folded cost per pick', unit: 'paise', dp: 2, side: 'cost', agg: 'ratio', good: -1, lv: ['floor']},
   cost_rs: {name: 'Expenses + cut piece loss', unit: '₹ a day', dp: 0, side: 'cost', agg: 'mean', good: -1, lv: ['floor']},
@@ -112,10 +115,12 @@ const bcLineFig = (n) => ({name: n + ', paise per pick', unit: 'paise per pick',
 function bcFigDef(P, fig) { if (BC_FIGS[fig]) return BC_FIGS[fig]; if (String(fig).startsWith('line:')) { const n = fig.slice(5); return P && P.lines && P.lines.includes(n) ? bcLineFig(n) : null; } return null; }
 // A figure in rupees or paise (money, cost per pick, a cost line): never in the headline, never printed in an Action log
 const bcRsFig = (P, fig) => { const f = bcFigDef(P, fig); return !!(f && (f.side === 'money' || /₹|paise/.test(f.unit))); };
-// Level ids: 'floor', 'w|190', 'q|280|Salsa Butty', 'l|37'
-const bcLvKind = (lv) => lv === 'floor' ? 'floor' : lv.startsWith('w|') ? 'width' : lv.startsWith('q|') ? 'quality' : lv.startsWith('l|') ? 'loom' : null;
+// Level ids: 'floor', 'w|190', 'q|280|Salsa Butty', 'l|37'; B chain WT: 'wt|sized' (a warp type), 'wy|y12+40' (a warp yarn)
+const bcLvKind = (lv) => lv === 'floor' ? 'floor' : lv.startsWith('w|') ? 'width' : lv.startsWith('q|') ? 'quality' : lv.startsWith('l|') ? 'loom' : lv.startsWith('wt|') ? 'warptype' : lv.startsWith('wy|') ? 'warpyarn' : null;
 function bcLvName(lv, P) {   // K chain R3: with the pack, a loom carries its quality in brackets ("loom 37 (Rangila Twill 54)")
   const k = bcLvKind(lv), p = String(lv).split('|'), q = k === 'loom' && P && P.levels && P.levels[lv] ? P.levels[lv].q : '';
+  if (k === 'warptype') return P && P.levels && P.levels[lv] && P.levels[lv].name ? P.levels[lv].name : wtName(p[1]);
+  if (k === 'warpyarn') return P && P.levels && P.levels[lv] && P.levels[lv].name ? P.levels[lv].name : 'warp yarn ' + p.slice(1).join('|');
   return k === 'floor' ? 'the floor' : k === 'width' ? p[1] + ' cm looms' : k === 'quality' ? p.slice(2).join('|') + ' · ' + p[1] : k === 'loom' ? 'loom ' + p[1] + (q ? ` (${q})` : '') : String(lv);
 }
 // K chain R3 (plan section 7.1, Divyam 4 Dec 2026): each loom level of the pack carries the quality it ran on the pack's day,
@@ -169,11 +174,19 @@ function bcBase(inp) {
 function bcLoomParts(P, L, TG) {
   const parts = {}, levels = {floor: {kind: 'floor'}}, BM = new Map((L.benchmarks || []).map((b) => [String(b.width) + '|' + b.hg, b]));
   const rec = (lv, d) => { const a = parts[lv] || (parts[lv] = {}); return a[d] || (a[d] = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, ld: 0, looms: [], er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0}); };
-  const inDays = new Set(P.days);
+  const inDays = new Set(P.days), WL = Array.isArray(L.warp_links) ? L.warp_links : null;
   for (const x of L.loomdays || []) {
     if (!inDays.has(x.date) || !(x.run > 0)) continue;
     const w = String(x.width), lvs = ['floor', 'w|' + w, 'l|' + x.loom];
     if (x.hg && x.hg !== 'Unassigned') lvs.push('q|' + w + '|' + x.hg);
+    // B chain WT: the loom-day's warp type and warp yarn (wtOfL, calc.js: the engine's link precedence); Not known is a level
+    // of its own (its share can be told); no warp levels at all before the loom data carries warp_links
+    if (WL) {
+      const t = wtOfL(WL, x, x.date), tl = 'wt|' + t.type;
+      lvs.push(tl); levels[tl] = {kind: 'warptype', type: t.type, name: wtName(t.type)};
+      if (t.type !== 'unknown' && t.yarn_key) { const yl = 'wy|' + t.yarn_key, o = levels[yl];
+        lvs.push(yl); if (!o || x.date >= o.at) levels[yl] = {kind: 'warpyarn', type: t.type, yarn: t.yarn_name, name: `${t.yarn_name} (${wtName(t.type)})`, at: x.date}; }
+    }
     levels['w|' + w] = {kind: 'width', width: w}; levels['l|' + x.loom] = {kind: 'loom', width: w};
     if (x.hg && x.hg !== 'Unassigned') levels['q|' + w + '|' + x.hg] = {kind: 'quality', width: w, hg: x.hg, hg0: x.hg0 || x.hg};
     const mm = (x.run || 0) + (x.stop || 0), t = TG[w + '|' + x.hg], tE = t && bcOk(+t.rpm) && t.rpm !== '' && t.rpm != null ? +t.rpm * erpmTgt() : null;
@@ -198,6 +211,7 @@ function bcLoomParts(P, L, TG) {
     for (const lv of ['floor', 'w|' + String(u.width), 'l|' + u.loom]) { const a = ut[lv] || (ut[lv] = {}), o = a[u.date] || (a[u.date] = {off: 0, stop: 0}); o.off += u.off || 0; o.stop += u.stop || 0; }
   }
   for (const D of Object.values(parts)) for (const o of Object.values(D)) o.looms = o.looms.length;
+  for (const o of Object.values(levels)) delete o.at;
   P.parts = parts; P.levels = levels; P.util = ut;
   P.press = {};
   for (const f of (L.pressure && L.pressure.floor) || []) if (inDays.has(f.date) && bcOk(f.floor) && f.floor > 0) P.press[f.date] = f.floor;   // K4: a floor of 0 is no reading
@@ -608,6 +622,17 @@ function bcEvents(P, inp, L, C) {
   for (const r of inp.rates || []) if (r && r.mode !== 'import' && r.eff_from) ev.push({kind: 'rate approval', date: String(r.eff_from).slice(0, 10), at: String(r.created_at || '').slice(0, 10), fabric: r.fabric_uid, field: r.field});
   for (const r of inp.targets || []) { const id = String(r.id || ''); if (r && r.updated_at && !id.startsWith('power__') && !id.startsWith('panna__')) { const d = String(r.updated_at).slice(0, 10); if (!first || d >= first) ev.push({kind: 'target change', date: d, width: String(r.width || ''), hg: r.hg}); } }
   for (const w of L.loom_overrides || []) if (w && w.eff_from) ev.push({kind: 'loom override', date: w.eff_from, loom: w.loom, lv: 'l|' + w.loom, name: `Loom ${w.loom}${bcLoomQ(L, w.loom, w.eff_from)}`});   // K chain R3: name, its quality that day
+  // B chain WT (design 1.3, 3.1): a quality's warp type changes from a day (its main type that day, most picks, against the day
+  // before it ran): "warp type of <quality> changed on <date>"
+  if (Array.isArray(L.warp_links)) {
+    const qt = {};
+    for (const x of L.loomdays || []) { if (!(x.run > 0) || !P.days.includes(x.date) || !x.hg || x.hg === 'Unassigned') continue; const lv = 'q|' + String(x.width) + '|' + x.hg, t = wtOfL(L.warp_links, x, x.date).type;
+      const a = (qt[lv] || (qt[lv] = {}))[x.date] || (qt[lv][x.date] = {}); a[t] = (a[t] || 0) + (x.picks || 0); }
+    for (const [lv, by] of Object.entries(qt)) {
+      const ds = Object.keys(by).sort(), main = (d) => Object.entries(by[d]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0];
+      for (let i = 1; i < ds.length; i++) { const a = main(ds[i - 1]), b = main(ds[i]); if (a !== b) { const p = lv.split('|'); ev.push({kind: 'warp type change', date: ds[i], lv, width: p[1], hg: p.slice(2).join('|'), from: wtName(a), to: wtName(b)}); } }
+    }
+  }
   for (const d of (C.excluded || [])) if (d) ev.push({kind: 'dropped costing day', date: typeof d === 'string' ? d : d.date});
   for (const [d, why] of Object.entries(C.skipped_why || {})) ev.push({kind: 'costing day left out', date: d, why: String(why).slice(0, 140)});
   return ev.filter((e) => e.date && (!T || e.date <= T)).sort((a, b) => a.date.localeCompare(b.date)).map((e, i) => Object.assign({id: 'e' + (i + 1)}, e));
@@ -684,19 +709,22 @@ const BRIEF_PLACES = [
   {id: 'erpm-cmp', tab: 'erpm', card: 'Current vs benchmark, best and target', width: true, ref: BP_REF, hl: ['loom', 'hg']},
   {id: 'press-floor', tab: 'pressure', card: 'Floor by day', period: true, hl: ['day']},
   {id: 'util', tab: 'utilisation', card: 'Run, stopped and powered down', width: true, hl: ['loom']},
-  {id: 'warp-q', tab: 'warp', card: 'By quality', width: true, view: ['Breaks', 'Rate'], hl: ['hg']},
+  {id: 'warp-q', tab: 'warp', card: 'By quality', width: true, view: ['Breaks', 'Rate'], wt: true, hl: ['hg']},
+  // B chain WT (design section 6): Warp breaks → By warp type, its period, width and level; wt on warp-q = the Warp type box
+  {id: 'warp-type', tab: 'warp', card: 'By warp type', period: true, width: true, view: ['Warp type', 'Warp yarn'], hl: ['warptype', 'warpyarn']},
   {id: 'missed', tab: 'data', card: 'Missed loom readings', hl: ['loom']},
   // B chain BOT-1 (ask bot design section 8): Effective RPM's Picks by day, with its own period and a day outlined
   {id: 'erpm-picks', tab: 'erpm', card: 'Picks by day', period: true, hl: ['day']}
 ];
-const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width'];
+const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width', 'warptype', 'warpyarn'];
+const BP_WT = ['tpm', 'nontpm', 'sized', 'mono', 'unknown'];   // warp-q's wt: the Warp type box (WT_ORDER, calc.js)
 // A link: {place, width, day, from, to, ref, view, sort: {basis, desc}, hl: {kind, key}} → '' when it is fine, else the reason.
 // B chain BOT-1 (ask bot design section 8): day = the date chip's day for the visit, on an Actions or Costing place only, one
 // of the loom data's days up to the latest.
 function bcLinkWhy(P, k) {
   const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place));
   if (!pl) return `no place "${k && k.place}"; use an id from the pack's places list`;
-  const allowed = new Set(['place', 'width', 'day', 'from', 'to', 'ref', 'view', 'sort', 'hl', 'label']);
+  const allowed = new Set(['place', 'width', 'day', 'from', 'to', 'ref', 'view', 'sort', 'hl', 'label', 'wt']);
   for (const x of Object.keys(k)) if (!allowed.has(x)) return `${pl.id} takes no option "${x}"; allowed: ${[...allowed].join(', ')}`;
   if (k.width != null && (!pl.width || !['190', '280', 'all'].includes(String(k.width)))) return `${pl.id}: width must be 190, 280 or all, on a place with the loom-width row`;
   if (k.day != null && !(pl.tab === 'actions' || pl.tab === 'costing')) return `${pl.id}: a day is set on an Actions or Costing place only (the date chip)`;
@@ -708,6 +736,7 @@ function bcLinkWhy(P, k) {
   if (k.sort != null && !(pl.sort && typeof k.sort === 'object' && typeof k.sort.basis === 'string' && k.sort.basis.length <= 60)) return `${pl.id}: no Sorting basis to set, or it needs {basis, desc}`;
   if (k.hl != null && !(k.hl && pl.hl.includes(k.hl.kind) && BP_HL.includes(k.hl.kind) && k.hl.key != null && String(k.hl.key).length <= 80)) return `${pl.id}: outline one of ${pl.hl.join(', ')} with a key`;
   if (k.label != null && (typeof k.label !== 'string' || k.label.length > 60)) return `${pl.id}: a label is text of 60 characters at most`;
+  if (k.wt != null && !(pl.wt && BP_WT.includes(k.wt))) return `${pl.id}: wt (the Warp type box) is set on warp-q only, one of ${BP_WT.join(', ')}`;
   return '';
 }
 
@@ -772,6 +801,7 @@ const BRIEF_COVER = {
   'c:utilisation|trend': BCV_YET,
   // Warp breaks (the loom-wise card is named after the quality picked)
   'c:warp|by quality': 'warp-q',
+  'c:warp|by warp type': 'warp-type',   // B chain WT
   'c:warp|loom-wise: rangila twill, # cm': BCV_YET,
   'c:warp|break rate by beam': BCV_YET,
   'c:warp|trend': BCV_YET,

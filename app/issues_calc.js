@@ -82,6 +82,27 @@ function isLevels(settings) {
 // series is keyed (per: day | loom | line | quality | entry). Every field gets the generic scans of section 4.
 // tests/test_issues.py fails the build when the pipeline's outputs carry a key that is neither here nor in ISSUE_NOT_ENTRIES.
 const IS_LOOMF = ['picks', 'eff', 'rpm', 'erpm', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'looms', 'profit', 'real', 'profit_fp', 'real_fp', 'cost_fp'];
+// B chain WT: the figures a warp issue questions (on the Not known warp level, 'wt|unknown': isDoubt), and the rows behind
+// W1-W3: the warp_links rows the engine's links use on running loom-days of the last 7 days that pred keeps, one entry per
+// fabric (its on-screen name, else the link key), with its loom-days and the picks in Not known because of it
+const IS_WARPF = ['warp', 'warp_rate', 'picks', 'looms', 'eff', 'erpm'];
+function isWarpRows(X, pred, what) {
+  const WL = X.L.warp_links, last = X.L.latest;
+  if (!Array.isArray(WL) || !WL.length || !last || typeof wtOfL !== 'function') return [];
+  const lo = isAdd(last, -6), by = new Map();
+  for (const x of X.L.loomdays || []) {
+    if (!(x.run > 0) || x.date < lo || x.date > last) continue;
+    const t = wtOfL(WL, x, x.date);
+    for (const r of t.rows || []) {
+      if (!pred(r)) continue;
+      const k = r.fabric || r.key, e = by.get(k) || by.set(k, {r, days: new Set(), ld: 0, p: 0, looms: new Set()}).get(k);
+      e.days.add(x.date); e.ld++; e.looms.add(+x.loom); if (t.type === 'unknown') e.p += x.picks || 0;
+      if (r.from >= e.r.from) e.r = r;
+    }
+  }
+  return [...by.entries()].map(([k, e]) => ({entry: `fabric ${isTxt(k)}`, days: [...e.days].sort(), looms: [...e.looms].sort((a, b) => a - b),
+    what: what(e.r, {ld: e.ld, n: `${e.ld} loom-day${e.ld === 1 ? '' : 's'} (${(e.p / 1e5).toFixed(2)} lakh picks) in Not known in the last 7 days`})}));
+}
 const IS_COSTF = ['cpp', 'fcpp', 'cost_rs', 'profit', 'profit_fp', 'cost_fp', 'be', 'over_be'];
 const IS_FOLDF = ['fold_s', 'fold_mtd', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp', 'real', 'profit'];
 const IS_AIRF = ['cfm', 'air_cfm', 'apk'];
@@ -888,6 +909,18 @@ const ISSUE_CHECKS = [
      return [...seen.values()].map((e) => ({entry: `name ${isTxt(e.k)} ${e.w}`, days: [...e.days].sort(),
        what: `${isTxt(e.k)} · ${e.w}: valued as ${isTxt(fab(e.dl))} by a direct link from ${isDm(String(e.dl.eff_from))}; its head group ${isTxt(e.hg)} is linked to ${isTxt(fab(e.gl))}`}));
    }},
+  // B chain WT (21 Dec 2026; warp type design section 2.3): what the daily run published about each link's warp (the loom
+  // data's warp_links; names and types only, no money). One entry per fabric, only for a fabric a running loom-day of the last
+  // 7 days is valued on; W1 and W2 name the loom-days and picks now in Not known because of it (W3's keep the greige record's warp).
+  {id: 'W1', src: 'fabric', title: 'A fabric\'s warp falls in two warp types', sure: 'likely', who: 'divyam', route: 'fabric', figs: IS_WARPF, lvl: 'warptype', needs: ['loom'],
+   next: 'Check the warp yarns of the fabric in the fabric app; one is probably named or set wrong',
+   run(X) { return isWarpRows(X, (r) => r.why === 'two types', (r, o) => `${isTxt(r.fabric || r.key)}: its warp yarns fall in two warp types (${(r.yarns || []).map((y) => `${isTxt(y.name)}: ${wtName(y.type)}`).join(', ')}); ${o.n}`); }},
+  {id: 'W2', src: 'fabric', title: 'A linked fabric has no warp yarn in the master', sure: 'likely', who: 'divyam', route: 'fabric', figs: IS_WARPF, lvl: 'warptype', needs: ['loom'],
+   next: 'Add its warp yarn in the fabric app',
+   run(X) { return isWarpRows(X, (r) => r.why === 'no warp yarn', (r, o) => `${isTxt(r.fabric || r.key)}: no warp yarn in the master; ${o.n}`); }},
+  {id: 'W3', src: 'fabric', title: 'Greige and RFD records of one link list different warp yarns', sure: 'look', who: 'divyam', route: 'fabric', figs: [], lvl: null, needs: ['loom'],
+   next: 'Make the two records\' warp the same in the fabric app',
+   run(X) { return isWarpRows(X, (r) => !!r.rfd_differs, (r, o) => `${isTxt(r.fabric || r.key)}: its greige and RFD records list different warp yarns; the greige record's (${isTxt(r.yarn_name || '—')}) is used on ${o.ld} loom-day${o.ld === 1 ? '' : 's'}`); }},
   // ---------------- across sources and the system
   {id: 'X1', src: 'costing', title: 'A quality\'s own folding % outside 0–12%', sure: 'look', who: 'plant', route: 'plant', figs: IS_FOLDF, lvl: 'quality', needs: ['costing', 'loom'],
    next: 'See Folding shortage by day → By quality on Actions',
@@ -1160,7 +1193,8 @@ function isDoubt(rows, notes, day) {
     if (n.always || (n.known && n.known.kind === 'not_error')) continue;
     const ds = (r.days || []).filter((d) => (!d31 || d >= d31) && (!day || d <= day));
     if (!ds.length && (r.days || []).length) continue;
-    const lvs = r.lvl === 'loom' && (r.looms || []).length ? (r.looms || []).map((l) => 'l|' + l) : null;
+    // B chain WT: W1 and W2 (lvl 'warptype') question the Not known warp level
+    const lvs = r.lvl === 'loom' && (r.looms || []).length ? (r.looms || []).map((l) => 'l|' + l) : r.lvl === 'warptype' ? ['wt|unknown'] : null;
     out.push({kind: 'data issue', what: String(r.what || '').slice(0, 200), days: ds.length ? ds : [day].filter(Boolean), figs: r.figs || [], lvs, next: 'see Data issues on the Daily Brief tab', issue: r.key});
   }
   return out;

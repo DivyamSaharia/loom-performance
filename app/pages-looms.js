@@ -1615,11 +1615,16 @@ function warpBeamCards(dates) {
     wkPut('I2', b ? {beam: b.beam, loom: b.loom, q: loomQTxt(b.loom, b.first, b.last), warp: b.warp, picks: b.picks, days: b.days, line: beamLine(b.width, b.hg)} : null); }
   if (bv('warp') === 'hg') return [warpHgCard(recs, dates, beams)];   // 12 Nov 2026: head-group-wise
   const bx = beams0.map((b) => ({hg: b.hg, width: b.width}));
+  // B chain WT (design 2.1): each beam's warp type and yarn from its loom-days (a type change during its run is named in the
+  // tooltip; its rate stays the whole beam's)
+  const bWarp = (b) => { const R = recs.filter((x) => x.loom === b.loom && x.beam === b.beam).sort((a, c) => a.date.localeCompare(c.date)), T = R.map((x) => wtOf(x, x.date));
+    const last = T[T.length - 1] || wtOf({}, D.latest), ch = T.findIndex((t) => t.type !== (T[0] || {}).type);
+    return {t: last, short: Array.isArray(D.warp_links) ? ' · ' + wtShort(last.type) : '', tip: !Array.isArray(D.warp_links) ? '' : `; warp: ${last.type === 'unknown' ? 'not known (' + wtWhy(last.why) + ')' : `${last.yarn_name} · ${wtName(last.type)}`}${ch > 0 ? `; warp type changed on ${dfmt(R[ch].date)}` : ''}`}; };
   const c1 = cardFn(() => card('Break rate by beam',   /* K chain R3: Show all redraws this card alone */ `${beams.length} beam${beams.length === 1 ? '' : 's'} still on the loom · rate over each beam's whole run · in the Sorting basis order`,
     el('div', {class: 'toolbar'}, bvSeg('warp'), hgfBar(bx)),
-    beams.length ? hbars(beams.map((b) => { const ln = beamLine(b.width, b.hg); return {label: `${b.beam} · loom ${b.loom}`, loom: b.loom, v: b.rate, tol: ln, color: 'var(--bad)', text: f2(b.rate), onClick: () => openLoom(b.loom, b.last),
-      title: `Beam ${b.beam} on loom ${b.loom} (${b.hg}, ${b.width} cm): ${f0(b.warp)} breaks over ${f2(b.picks / 1e5)} lakh machine picks on ${b.days} day${b.days === 1 ? '' : 's'} (${dfmt(b.first)}–${dfmt(b.last)}) = ${f2(b.rate)} per 100k picks; beam line ${f2(ln)}`}; }),
-      {aria: 'Warp break rate by beam', axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 150, limit: WBALL ? 0 : 15, nameLabel: 'Beam', sortLabel: 'Warp breaks per 100k picks'}) : hgf() && beams0.length ? hgfEmpty((n) => `No beam still on a loom of ${n} ran in this period`, {period: WPER !== 'day'}) : el('div', {class: 'empty', text: 'No beam still on a loom ran in this period.'}),
+    beams.length ? hbars(beams.map((b) => { const ln = beamLine(b.width, b.hg), bw = bWarp(b); return {label: `${b.beam} · loom ${b.loom}${bw.short}`, loom: b.loom, v: b.rate, tol: ln, color: 'var(--bad)', text: f2(b.rate), onClick: () => openLoom(b.loom, b.last),
+      title: `Beam ${b.beam} on loom ${b.loom} (${b.hg}, ${b.width} cm): ${f0(b.warp)} breaks over ${f2(b.picks / 1e5)} lakh machine picks on ${b.days} day${b.days === 1 ? '' : 's'} (${dfmt(b.first)}–${dfmt(b.last)}) = ${f2(b.rate)} per 100k picks; beam line ${f2(ln)}${bw.tip}`}; }),
+      {aria: 'Warp break rate by beam', axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 170, limit: WBALL ? 0 : 15, nameLabel: 'Beam', sortLabel: 'Warp breaks per 100k picks'}) : hgf() && beams0.length ? hgfEmpty((n) => `No beam still on a loom of ${n} ran in this period`, {period: WPER !== 'day'}) : el('div', {class: 'empty', text: 'No beam still on a loom ran in this period.'}),
     beams.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad);opacity:.35'}), 'up to the beam line'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'past it'), el('span', {class: 'lg'}, legendShape('tick'), 'beam line of its head group')) : null,
     beams.length > 15 ? el('button', {class: 'link', type: 'button', text: WBALL ? 'Show the first 15' : `Show all ${beams.length} beams`, onclick: (e) => { WBALL = !WBALL; redrawCard(e.currentTarget); }}) : null,
     el('p', {class: 'note', text: `${over} of ${beams.length} beam${beams.length === 1 ? ' is' : 's are'} past the beam line (${S().warp_multiple || 2}× the head group's median rate, at least ${S().warp_min_rate || 3} per 100k picks). Only the beam each loom carries now is listed: a beam already changed out cannot be acted on. A beam that breaks well past its head group points to warping or sizing, not the loom. Click a bar to open the loom.`}),
@@ -1632,14 +1637,90 @@ function warpHgCard(recs, dates, beams) {
   const inP = new Set(dates), by = new Map();
   for (const x of recs) { if (!inP.has(x.date) || x.hg === 'Unassigned' || !ok(x.warp)) continue; const k = key(x.width, x.hg); const o = by.get(k) || {w: x.width, hg: x.hg, warp: 0, picks: 0, looms: new Set()}; o.warp += x.warp; o.picks += x.picks || 0; o.looms.add(x.loom); by.set(k, o); }
   const G = [...by.values()].filter((o) => o.picks > 0).map((o) => ({...o, rate: o.warp / o.picks * 1e5, line: beamLine(o.w, o.hg), over: beams.filter((b) => b.hg === o.hg && String(b.width) === String(o.w) && b.rate > beamLine(b.width, b.hg)).length})).sort((a, b) => b.rate - a.rate);
+  // B chain WT (design 2.1): each head group's warp type over the period (two types: "two warp types", each with its loom-days)
+  const WLok = Array.isArray(D.warp_links), wtg = (o) => wtOfRecs(recs.filter((x) => inP.has(x.date) && x.hg === o.hg && String(x.width) === String(o.w)), D.warp_links);
+  for (const o of G) o.wt = WLok ? wtg(o) : null;
+  const wtTip = (o) => !o.wt ? '' : o.wt.type === 'mixed' ? `; two warp types: ${Object.entries(o.wt.by).map(([t, n]) => `${wtName(t)} ${n} loom-day${n === 1 ? '' : 's'}`).join(', ')}` : `; warp type ${wtName(o.wt.type)}`;
+  const wtC = (o) => !o.wt || o.wt.type === 'mixed' ? 'var(--muted-2)' : wtColor(o.wt.type);
+  const used = WLok ? WT_ORDER.filter((t) => G.some((o) => o.wt && o.wt.type === t)) : [];
   return card('Break rate by head group', `${G.length} head group${G.length === 1 ? '' : 's'} · the period's breaks ÷ machine picks · in the Sorting basis order`,
     el('div', {class: 'toolbar'}, bvSeg('warp'), hgfBar(recs, {hgView: true})),
-    G.length ? hbars(G.map((o) => ({label: `${o.hg} · ${o.w}`, v: o.rate, tol: o.line, color: 'var(--bad)', text: f2(o.rate), onClick: () => openHg(o.hg, o.w, D.latest),
-      title: `${o.hg}, ${o.w} cm: ${f0(o.warp)} breaks over ${f2(o.picks / 1e5)} lakh machine picks on ${o.looms.size} loom${o.looms.size === 1 ? '' : 's'} = ${f2(o.rate)} per 100k picks; beam line ${f2(o.line)}; ${o.over} current beam${o.over === 1 ? '' : 's'} past it`})),
+    G.length ? hbars(G.map((o) => ({label: `${o.hg} · ${o.w}`, v: o.rate, tol: o.line, color: WLok ? wtC(o) : 'var(--bad)', hollow: WLok && o.wt && wtHollow(o.wt.type), text: f2(o.rate), onClick: () => openHg(o.hg, o.w, D.latest),
+      title: `${o.hg}, ${o.w} cm: ${f0(o.warp)} breaks over ${f2(o.picks / 1e5)} lakh machine picks on ${o.looms.size} loom${o.looms.size === 1 ? '' : 's'} = ${f2(o.rate)} per 100k picks; beam line ${f2(o.line)}; ${o.over} current beam${o.over === 1 ? '' : 's'} past it${wtTip(o)}`})),
       {aria: 'Warp break rate by head group', axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 150, nameLabel: 'Head group', sortLabel: 'Warp breaks per 100k picks'}) : el('div', {class: 'empty', text: 'No head group ran in this period.'}),
-    G.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad);opacity:.35'}), 'up to the beam line'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'past it'), el('span', {class: 'lg'}, legendShape('tick'), 'beam line')) : null,
+    G.length && WLok ? el('div', {class: 'legend'}, used.map((t) => el('span', {class: 'lg'}, wtSq(t), wtName(t))), G.some((o) => o.wt && o.wt.type === 'mixed') ? el('span', {class: 'lg'}, wtSq('unknown'), 'two warp types') : null,
+      el('span', {class: 'lg'}, 'faint up to the beam line, solid past it'), el('span', {class: 'lg'}, legendShape('tick'), 'beam line')) : null,
+    G.length && !WLok ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad);opacity:.35'}), 'up to the beam line'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'past it'), el('span', {class: 'lg'}, legendShape('tick'), 'beam line')) : null,
     el('p', {class: 'note', text: `The beam line is ${S().warp_multiple || 2}× the head group's median rate, at least ${S().warp_min_rate || 3} per 100k picks. A head group past it on most of its looms points to the yarn or the warping of that quality rather than one beam. Switch to Loom-wise for the beam each loom carries now. Click a bar to open the head group.`}));
 }
+// ---- B chain WT (21 Dec 2026; design 2026-12-21_warp-type-analysis-design.md section 2.1): By warp type. The tab's loom-days
+// (its period and width, min_run_min (60) minutes or more) grouped by warp type or by warp yarn (wtGroups, calc.js): the
+// tab's own breaks and machine picks one level up, nothing new worked. Each bar's tick is the floor's rate for the same
+// period and width (not a benchmark: Call 4). A whole-floor view: the head group filter is greyed (L1). Level (WTL) is a
+// view choice kept with the email (core.js); the opened type and yarn are kept while the app is open; Not known is its own
+// row with its share of the period's picks, never spread into the types (Call 5).
+let WTOPEN = '', WTYOPEN = '', WTF = null;
+const wtf = () => WTF && WTF.tab === TAB ? WTF.t : '';
+const wtSq = (t) => el('span', {class: 'sq', style: wtHollow(t) ? `background:transparent;border:2px solid ${wtColor(t)};box-sizing:border-box` : `background:${wtColor(t)}`});
+function warpTypeCard(L, dates, pick) {
+  const WL = D.warp_links, ph = window.matchMedia('(max-width: 560px)').matches;
+  const span = WPER === 'range' ? rngNote(days0()) : wSpan(dates);
+  const lv = el('div', {class: 'seg', role: 'group', 'aria-label': 'Level'}, [['type', 'Warp type'], ['yarn', 'Warp yarn']].map(([v, t]) => el('button', {type: 'button', 'aria-pressed': WTL === v ? 'true' : 'false', text: t,
+    onclick: (e) => { WTL = v; vcSet('w2-warp-level', v); redrawCard(e.currentTarget); }})));
+  const bar = el('div', {class: 'toolbar'}, lv, hgfBar(L, {hgView: 'By warp type'}));
+  if (!Array.isArray(WL)) return card('By warp type', span, bar, el('div', {class: 'empty', text: 'Warp types are not in this data yet. Next: they come with the next daily run (every hour, 10:40 to 16:40 IST).'}));
+  const G = wtGroups(L, WTL === 'yarn' ? 'yarn' : 'type', WL), T = wtGroups(L, 'type', WL), unk = T.rows.find((r) => r.type === 'unknown');
+  if (!G.rows.length) return card('By warp type', span, bar, el('div', {class: 'empty', text: `No loom ran ${MIN_RUN()} min or more ${WPER === 'day' ? 'on ' + dfmt(D.latest) : 'in this period'}. Next: pick another period.`}));
+  const own = typeof fxWarpLoss === 'function' && typeof fxOn === 'function' && fxOn() && !isPlant();
+  const loss = (r) => { if (!own) return null; if (!('ls' in r)) r.ls = fxWarpLoss(r.recs); return r.ls; };
+  const lossC = (r) => { const x = loss(r); return !x ? el('span', {class: 'note', text: 'loading…'}) : x.rs != null ? sortAs(el('b', {text: fxMoney(x.rs)}), x.rs) : el('span', {class: 'pill muted', text: x.timed ? 'not priced' : 'no warp minutes yet'}); };
+  const fl = G.tot.rate, tip0 = (r) => `${r.name}${WTL === 'yarn' && r.type !== 'unknown' ? ` (${wtName(r.type)})` : ''}: ${f0(r.warp)} breaks over ${f2(r.picks / 1e5)} lakh machine picks = ${f2(r.rate)} per 100k picks; ${ok(r.share) ? f1(100 * r.share) + '%' : '—'} of the period's breaks; ${r.looms.size} loom${r.looms.size === 1 ? '' : 's'}, ${r.qs.size} qualit${r.qs.size === 1 ? 'y' : 'ies'}; the floor ${f2(fl)}`;
+  // on a phone a warp yarn's label starts with its type's short name, so the type stays in view when a long name is cut
+  const bars = G.rows.filter((r) => ok(r.rate)).map((r) => ({label: WTL === 'yarn' && r.type !== 'unknown' && ph ? `${wtShort(r.type)} · ${r.name}` : r.name, v: r.rate, tick: ok(fl) ? fl : null, color: wtColor(r.type), hollow: wtHollow(r.type),
+    text: `${f2(r.rate)} · ${f0(r.warp)} (${ok(r.share) ? f0(100 * r.share) + '%' : '—'})`, title: tip0(r), share: r.share, warp: r.warp, picks: r.picks}));
+  const chart = WTL === 'yarn'
+    ? hbars(bars, {aria: 'Warp break rate by warp yarn', axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 190, wideText: true, nameLabel: 'Warp yarn', sortLabel: 'Rate per 100k picks', sortId: 'warp-yarn-rate',
+        sortBases: [{v: 'warp', label: 'Breaks', get: (r) => r.warp}, {v: 'share', label: 'Share of breaks', get: (r) => r.share}, {v: 'picks', label: 'Picks', get: (r) => r.picks}]})
+    : hbars(bars, {aria: 'Warp break rate by warp type', axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 150, wideText: true, nosort: true});
+  const used = new Set(T.rows.map((r) => r.type)), gone = WT_ORDER.filter((t) => t !== 'unknown' && !used.has(t));
+  const legend = el('div', {class: 'legend'}, WT_ORDER.filter((t) => used.has(t)).map((t) => el('span', {class: 'lg'}, wtSq(t), wtName(t))), ok(fl) ? el('span', {class: 'lg'}, legendShape('tick'), 'the floor\'s rate') : null);
+  // the table: a type opens its warp yarns beneath it, a yarn its qualities, each with Open › to its Loom-wise card
+  const cols = ph ? [WTL === 'yarn' ? 'Warp yarn' : 'Warp type', ['Breaks', 'total'], ['Rate', 'per 100k picks']]
+    : [WTL === 'yarn' ? 'Warp yarn' : 'Warp type', ...(WTL === 'yarn' ? ['Type'] : []), 'Qualities', 'Looms', ['Picks', 'lakh'], ['Breaks', 'total'], ['Share', '% of breaks'], ['Rate', 'per 100k picks'], ...(own ? [['Realisation lost', '₹ on warp stops']] : [])];
+  const numC = ph ? [1, 2] : cols.map((c, i) => i).filter((i) => i >= (WTL === 'yarn' ? 2 : 1));
+  const cells = (r, name) => ph ? [name, f0(r.warp), f2(r.rate)] : [name, ...(WTL === 'yarn' ? [r.type === 'unknown' ? '—' : wtShort(r.type)] : []), r.qs.size, r.looms.size, f2(r.picks / 1e5), f0(r.warp), ok(r.share) ? f1(100 * r.share) + '%' : '—', f2(r.rate), ...(own ? [lossC(r)] : [])];
+  const tr = (r, name, o) => { const t = el('tr', {class: o.cls || null, tabindex: o.click ? '0' : null, title: ph ? tip0(r) : null, 'data-wt': r.name, 'data-wtk': r.k, onclick: o.click || null, onkeydown: o.click ? (e) => { if (e.key === 'Enter') o.click(e); } : null});
+    cells(r, name).forEach((c, i) => t.append(el('td', {class: numC.includes(i) ? 'num' : null, 'data-sort': c && c.dataset && c.dataset.sort != null ? c.dataset.sort : null}, c))); return t; };
+  const nameEl = (r, open, sub) => el('span', {}, wtSq(r.type), ' ', open != null ? el('button', {type: 'button', class: 'link', 'aria-expanded': open ? 'true' : 'false', text: `${open ? '▾' : '▸'} ${r.name}`}) : r.name, sub ? el('div', {class: 'note', text: sub}) : null);
+  const qRows = (r) => { const by = new Map(); for (const x of r.recs) { const k = key(x.width, x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+    return [...by.entries()].map(([k, recs]) => ({k, hg: recs[0].hg, w: recs[0].width, A: agg(recs)})).filter((q) => q.A).sort((a, b) => b.A.warp - a.A.warp); };
+  const qTr = (q) => el('tr', {class: 'sub2'}, el('td', {colspan: String(cols.length)}, el('span', {class: 'note', text: `${q.hg === 'Unassigned' ? 'no head group' : q.hg} · ${q.w} cm: ${f0(q.A.warp)} breaks, ${f2(q.A.warpRate)} per 100k picks `}),
+    q.hg !== 'Unassigned' ? el('button', {type: 'button', class: 'link', text: 'Open ›', 'aria-label': `Open ${q.hg}, ${q.w} cm on the Loom-wise card`, onclick: (e) => { e.stopPropagation(); pick(q.k); }}) : null));
+  const tb = el('tbody');
+  for (const r of G.rows) {
+    if (WTL === 'yarn' || r.type === 'unknown') {
+      const open = WTYOPEN === r.k;
+      tb.append(tr(r, nameEl(r, open, r.type === 'unknown' ? wtUnkNote(r) : null), {click: (e) => { WTYOPEN = open ? '' : r.k; redrawCard(e.currentTarget); }}));
+      if (open) for (const q of qRows(r)) tb.append(qTr(q));
+      continue;
+    }
+    const open = WTOPEN === r.type;
+    tb.append(tr(r, nameEl(r, open), {click: (e) => { WTOPEN = open ? '' : r.type; WTYOPEN = ''; redrawCard(e.currentTarget); }}));
+    if (!open) continue;
+    for (const y of wtGroups(r.recs, 'yarn', WL).rows) {
+      const yo = WTYOPEN === y.k;
+      tb.append(tr(y, el('span', {style: 'padding-left:18px;display:inline-block'}, nameEl(y, yo)), {cls: 'sub', click: (e) => { e.stopPropagation(); WTYOPEN = yo ? '' : y.k; redrawCard(e.currentTarget); }}));
+      if (yo) for (const q of qRows(y)) tb.append(qTr(q));
+    }
+  }
+  const t = el('table');
+  t.append(el('thead', {}, el('tr', {}, cols.map((h, i) => Array.isArray(h) ? th(h[0], h[1], numC.includes(i)) : th(h, null, numC.includes(i))))), tb);
+  const stale = D.warp_links_at && D.latest && D.warp_links_at < D.latest ? `Warp types as of ${dfmt(D.warp_links_at)} (the masters could not be read since; Next: the next daily run reads them again). ` : '';
+  return card('By warp type', `${span} · ${f0(G.tot.warp)} breaks · rate = breaks ÷ machine picks × 100k`, bar, chart, legend,
+    el('p', {class: 'note', text: `${stale}Warp type and warp yarn come from each quality's fabric in the fabric masters. Not known = loom-days with no fabric link (Next: Head-group links), a trial, or a fabric whose warp is unclear (Next: Data issues).${unk && ok(unk.pshare) ? ` Not known: ${f0(100 * unk.pshare)}% of the period's picks.` : ''}${gone.length ? ` No loom-day on ${gone.map(wtName).join(', ')} in this period.` : ''} The tick on each bar is the floor's rate for the same period and width. Click a ${WTL === 'yarn' ? 'warp yarn' : 'warp type'} in the table to open ${WTL === 'yarn' ? 'its qualities' : 'its warp yarns'}.`}),
+    el('div', {class: 'tablebox'}, t));
+}
+const wtUnkNote = (r) => Object.entries(r.why || {}).sort((a, b) => b[1] - a[1]).map(([w, p]) => `${wtWhy(w)}${ok(r.picks) && r.picks > 0 ? ` (${f0(100 * p / r.picks)}%)` : ''}`).join('; ');
 // Audit D1 (Divyam, 21 Dec 2026): Warp's period bar reads as every other: Last day, 7, 14, 30 days, Month to date, Dates (the
 // date the day button used to carry is in the span beside the bar). WPER: 'day', '7', '14', '30', 'mtd' or 'range'; the page opens on 'day'.
 const W_PERS = [['day', 'Last day', 'Day'], ['7', '7 days', '7d'], ['14', '14 days', '14d'], ['30', '30 days', '30d'], ['mtd', 'Month to date', 'MTD'], ['range', 'Dates', 'Dates']];
@@ -1669,20 +1750,27 @@ function pageWarp() {
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
   const by = new Map();
   for (const x of L) { const k = key(x.width, x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
-  const qs = [...by.entries()].map(([k, recs]) => ({k, w: recs[0].width, hg: recs[0].hg, recs, A: agg(recs)})).filter((q) => q.A).sort((a, b) => b.A.warp - a.A.warp);
+  const qs0 = [...by.entries()].map(([k, recs]) => ({k, w: recs[0].width, hg: recs[0].hg, recs, A: agg(recs)})).filter((q) => q.A).sort((a, b) => b.A.warp - a.A.warp);
+  // B chain WT (design 2.1): each quality's warp type (two types: 'mixed', on pointing each with its loom-days); the Warp type
+  // box keeps the qualities of one type (a quality with two types counts under each), for the tab's visit only
+  const WLok0 = Array.isArray(D.warp_links), WTF0 = WLok0 ? wtf() : '';
+  for (const q of qs0) q.wt = WLok0 ? wtOfRecs(q.recs, D.warp_links) : null;
+  const qs = WTF0 ? qs0.filter((q) => q.wt && (q.wt.type === WTF0 || (q.wt.type === 'mixed' && q.wt.by[WTF0]))) : qs0;
   // Round L1 (design 4.3): the head group filter IS the Loom-wise card's quality (one control): a filter on picks it; picking a
   // quality there sets the filter for the tab; a quality picked in By quality moves a filter that is on
   const wf = hgf();
   if (wf && by.has(key(wf.w, wf.hg))) WQ = key(wf.w, wf.hg);
-  if (!WQ || !by.has(WQ)) WQ = qs.length ? qs[0].k : '';
-  const wPick = (k) => { WQ = k; const q0 = qs.find((x) => x.k === k); if (hgf() && q0) hgfSet(q0.hg, q0.w); else render(); };
+  if (!WQ || !by.has(WQ)) WQ = qs.length ? qs[0].k : qs0.length ? qs0[0].k : '';
+  const wPick = (k) => { WQ = k; const q0 = qs0.find((x) => x.k === k); if (hgf() && q0) hgfSet(q0.hg, q0.w); else render(); };
   const t = el('table');
-  t.append(el('thead', {}, el('tr', {}, ['Head group', ['Looms', 'ran'], ['Warp breaks', 'total'], ['Rate', 'per 100k picks'], ['Efficiency', '%'], ['Benchmark rate', 'median /100k']].map((h, i) => Array.isArray(h) ? th(h[0], h[1], true) : th(h, null, false)))));
+  t.append(el('thead', {}, el('tr', {}, ['Head group', ...(WLok0 ? ['Warp type'] : []), ['Looms', 'ran'], ['Warp breaks', 'total'], ['Rate', 'per 100k picks'], ['Efficiency', '%'], ['Benchmark rate', 'median /100k']].map((h, i) => Array.isArray(h) ? th(h[0], h[1], true) : th(h, null, false)))));
+  const wtCell = (q) => !q.wt ? null : el('td', {title: q.wt.type === 'mixed' ? 'Two warp types: ' + Object.entries(q.wt.by).map(([t, n]) => `${wtName(t)} ${n} loom-day${n === 1 ? '' : 's'}`).join(', ') : wtName(q.wt.type)},
+    q.wt.type === 'mixed' ? 'Two types' : el('span', {}, wtSq(q.wt.type), ' ', wtShort(q.wt.type)));
   const tb = el('tbody');
   for (const q of qs) {
     const b = bench(q.w, q.hg);
     tb.append(el('tr', {class: 'pick' + (q.k === WQ ? ' sel' : ''), tabindex: '0', onclick: () => wPick(q.k), onkeydown: (e) => { if (e.key === 'Enter') wPick(q.k); }},
-      el('td', {}, hgLink(q.hg, q.w, D.latest), el('div', {class: 'note', text: q.w + ' cm'})), el('td', {class: 'num', text: q.A.looms}), el('td', {class: 'num', text: f0(q.A.warp)}),
+      el('td', {}, hgLink(q.hg, q.w, D.latest), el('div', {class: 'note', text: q.w + ' cm'})), wtCell(q), el('td', {class: 'num', text: q.A.looms}), el('td', {class: 'num', text: f0(q.A.warp)}),
       el('td', {class: 'num', text: f2(q.A.warpRate)}), el('td', {class: 'num', text: f1(q.A.eff)}), el('td', {class: 'num'}, b ? bmBtn(f2(b.warp_med), q.w, q.hg, 'warp_rate') : '—')));
   }
   t.append(tb);
@@ -1704,12 +1792,21 @@ function pageWarp() {
         title: `${q.hg}, ${q.w} cm: ${f0(q.A.warp)} breaks, ${ok(q.share) ? f1(100 * q.share) + '%' : '—'} of the period's ${f0(A && A.warp)}`})),
       {aria: 'Warp breaks by quality with each one\'s share', axis: 'Warp breaks in the period', fmt: f0, labelW: 160, wideText: true, nameLabel: 'Quality', sortLabel: 'Breaks', sortId: 'warp-q-n', sortBases: [{v: 'share', label: 'Share of breaks', get: (r) => r.share}]});
   const noMed = qs.filter((q) => { const m = (bench(q.w, q.hg) || {}).warp_med; return !(ok(m) && m > 0); }).length;
-  grp.append(card('By quality', `${f0(A && A.warp)} breaks in total for this period · select a quality to see its looms`,
-    QS.length ? el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Breaks or rate'}, wb('n', 'Breaks'), wb('rate', 'Rate'))) : null, qBars,
+  // B chain WT: By warp type first; its Open › picks the quality on the Loom-wise card and goes to it
+  const wOpen = (k) => { wPick(k); setTimeout(() => { const h = [...document.querySelectorAll('#main .card h3')].find((x) => x.textContent.startsWith('Loom-wise')); if (h) h.scrollIntoView({block: 'start'}); }, 0); };
+  grp.append(cardFn(() => warpTypeCard(L, dates, wOpen)));
+  const wtBox = WLok0 ? pickSelect({label: 'Warp type', aria: 'Warp type filter', placeholder: 'Search a warp type', value: WTF0, items: [{v: '', label: 'All warp types'}, ...WT_ORDER.map((t) => ({v: t, label: wtName(t)}))],
+    onPick: (v) => { WTF = v ? {tab: TAB, t: v} : null; render(); }}) : null;
+  const wtChip = WTF0 ? el('button', {type: 'button', class: 'hgfchip', 'aria-label': `Clear the warp type filter, ${wtName(WTF0)}: show every warp type`, title: 'Clear the warp type filter', onclick: () => { WTF = null; render(); }},
+    el('span', {class: 'offph', text: `Only ${wtName(WTF0)}`}), el('span', {class: 'onph', text: `Only ${wtShort(WTF0)}`}), el('span', {'aria-hidden': 'true', text: ' ✕'})) : null;
+  grp.append(card('By quality', WTF0 ? `${f0(qs.reduce((a, q) => a + q.A.warp, 0))} breaks in total, ${wtName(WTF0)} only · select a quality to see its looms` : `${f0(A && A.warp)} breaks in total for this period · select a quality to see its looms`,
+    QS.length || WTF0 ? el('div', {class: 'toolbar'}, QS.length ? el('div', {class: 'seg', role: 'group', 'aria-label': 'Breaks or rate'}, wb('n', 'Breaks'), wb('rate', 'Rate')) : null, wtBox, wtChip) : null, qBars,
+    !QS.length && WTF0 ? el('div', {class: 'empty', text: `No quality on ${wtName(WTF0)} ran in this period. Next: clear the warp type filter (✕) or pick another period.`}) : null,
     QS.length ? el('p', {class: 'note', text: WQV === 'rate' ? `Lime up to the tick (the quality's benchmark rate, its median), red past it.${noMed ? ` ${noMed} qualit${noMed === 1 ? 'y has' : 'ies have'} no benchmark rate yet, so ${noMed === 1 ? 'its bar is' : 'their bars are'} lime with no tick.` : ''} Tap or click a bar to pick the quality below. Next: Loom-wise shows its looms.` : 'Each bar is the quality\'s breaks in the period, with its share of all the breaks. Tap or click a bar to pick the quality below. Next: Rate compares each with its benchmark rate.'}) : null,
     el('div', {class: 'tablebox'}, t)));
 
-  const q = qs.find((x) => x.k === WQ);
+  // B chain WT: the Loom-wise card follows the quality picked, whatever the Warp type box keeps
+  const q = qs0.find((x) => x.k === WQ);
   if (wf && !by.has(key(wf.w, wf.hg))) grp.append(card(`Loom-wise: ${wf.hg}, ${wf.w} cm`, WPER === 'range' ? rngNote(days0()) : wSpan(dates),
     el('div', {class: 'toolbar'}, hgfBar(L, {noAll: true})), hgfEmpty((n) => `No loom ran ${n} for ${MIN_RUN()} min or more ${WPER === 'day' ? 'on ' + dfmt(D.latest) : 'in this period'}`, {period: WPER !== 'day'})));
   else if (q) {

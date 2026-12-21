@@ -163,6 +163,16 @@ function botFind(P, a) {
     if (nums.includes(n)) add({id: lv, kind: 'loom', name: `loom ${n}${L.q ? ` (${L.q})` : ''}`, width: L.width}, /loom/i.test(text) ? 90 : 60);
   }
   for (const lv of bcLvOf(P, 'width')) { const w = lv.slice(2); if (nums.includes(w) || botScore(text, w + ' cm') >= 50) add({id: lv, kind: 'width', name: `${w} cm looms`}, 85); }
+  // B chain WT (design section 6): warp types by their names and short names (TPM, non-TPM, sized, mono, not known), and
+  // warp yarns by their names; kind 'warp type' / 'warp yarn'
+  const WTW = {tpm: ['sectional tpm', 'tpm'], nontpm: ['sectional non tpm', 'non tpm', 'nontpm'], sized: ['sized beam', 'sized', 'sizing', 'size'], mono: ['mono'], unknown: ['not known', 'unknown']};
+  for (const lv of bcLvOf(P, 'warptype')) {
+    const t = lv.slice(3), nt = botNorm(text), words = WTW[t] || [];
+    let sc = botScore(text, P.levels[lv].name);
+    for (const w of words) { if (nt === w) sc = Math.max(sc, 100); else if (new RegExp('(^| )' + w + '( |$)').test(nt)) sc = Math.max(sc, t === 'tpm' && /non tpm|nontpm/.test(nt) ? 0 : 75); }
+    add({id: lv, kind: 'warp type', name: P.levels[lv].name}, sc);
+  }
+  for (const lv of bcLvOf(P, 'warpyarn')) add({id: lv, kind: 'warp yarn', name: P.levels[lv].name}, botScore(text, P.levels[lv].yarn || P.levels[lv].name));
   for (const n of P.lines || []) add({id: 'line:' + n, kind: 'line', name: n + ' (cost line, paise per pick)'}, botScore(text, n));
   const figs = Object.keys(BC_FIGS).map((k) => [k, BC_FIGS[k]]).concat(Object.entries(BOT_XFIGS));
   for (const [k, f] of figs) add({id: k, kind: 'figure', name: `${f.name} (${f.unit})`, levels: f.lv}, Math.max(botScore(text, f.name), botScore(text, k.replace(/_/g, ' '))));
@@ -204,8 +214,8 @@ function botDaily(P, a) {
 // compare: every level of a kind on one figure (or each cost line), notable and the largest moves first
 function botCompare(P, a) {
   a = a || {};
-  const kind = a.kind, vs = a.vs || (botIsDay(a.from) && botIsDay(a.to) ? botVsOf(a.from, a.to) : null);
-  if (!['quality', 'loom', 'width', 'line'].includes(kind)) return {rows: [], why: 'kind must be quality, loom, width or line.', next: 'Ask again with one of those.'};
+  const kind = {'warp type': 'warptype', 'warp yarn': 'warpyarn'}[a.kind] || a.kind, vs = a.vs || (botIsDay(a.from) && botIsDay(a.to) ? botVsOf(a.from, a.to) : null);
+  if (!['quality', 'loom', 'width', 'line', 'warptype', 'warpyarn'].includes(kind)) return {rows: [], why: 'kind must be quality, loom, width, line, warp type or warp yarn.', next: 'Ask again with one of those.'};
   if (!botVsCheck(vs)) return {rows: [], why: 'vs needs from ≤ to, as YYYY-MM-DD.', next: 'Ask with dates.'};
   let pairs;
   if (kind === 'line') pairs = (P.lines || []).map((n) => ['line:' + n, 'floor']);
@@ -243,7 +253,7 @@ function botReview(P, a) {
   const money = P.money ? BOT_REV_MONEY.filter((f) => BC_FIGS[f].lv.includes(k)).map(row) : [];
   const cd = bcWinDays(P, 'money', a.from, a.to), ev = botEventsOf(P, lv, a.from, a.to);
   const checks = botChecksOf(loom.concat(money));
-  return {lv, level: botLvName(P, lv), from: a.from, to: a.to, vs, rank_among: peers ? `${k === 'width' ? 'the widths' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
+  return {lv, level: botLvName(P, lv), from: a.from, to: a.to, vs, rank_among: peers ? `${k === 'width' ? 'the widths' : k === 'warptype' ? 'the warp types' : k === 'warpyarn' ? 'the warp yarns' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
     loom: loom.map((r) => botSlim(r, true)), money: money.map((r) => botSlim(r, true)), money_days: cd.length ? {from: cd[0], to: cd[cd.length - 1], n: cd.length} : null,
     money_note: !P.money ? 'No money figures: the fabric masters are not loaded on this page. Next: open Realisation once, then ask again.' : cd.length ? 'Money on the costing days inside the window, costs on Actual.' : 'No costing day in the window, so no money figure. Next: ask about days with costing.',
     events: ev, checks, rule: BOT_RULE};
@@ -273,13 +283,15 @@ function botEvents(P, a) {
 function botContext(P) {
   const ld = botSpanOf(P, 'loom'), cd = botSpanOf(P, 'cost'), q = bcLvOf(P, 'quality'), lo = bcLvOf(P, 'loom');
   const figs = Object.keys(BC_FIGS).map((k) => `${k}: ${BC_FIGS[k].name} (${BC_FIGS[k].unit}; ${BC_FIGS[k].lv.join(', ')})`).concat(Object.entries(BOT_XFIGS).map(([k, f]) => `${k}: ${f.name} (${f.unit}; ${f.lv.join(', ')})`));
-  const places = BRIEF_PLACES.map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
+  const places = BRIEF_PLACES.map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
   const lines = [
     `Latest loom day: ${P.day || 'none'}. Loom data: ${ld.a || '—'} to ${ld.b || '—'} (${(P.days || []).length} days). Costing days: ${cd.a || '—'} to ${cd.b || '—'} (${Object.keys(P.cost || {}).length} days).`,
     `Money figures: ${P.money ? 'on (As sold, the loom cost basis, costs on Actual)' : 'off (the fabric masters are not loaded on this page)'}.`,
     `Widths: ${bcLvOf(P, 'width').join(', ')}.`,
     `Qualities (id): ${q.join('; ')}.`,
     `Looms (id, width, quality on the latest day): ${lo.map((x) => `${x} ${(P.levels[x] || {}).width}${(P.levels[x] || {}).q ? ' ' + P.levels[x].q : ''}`).join('; ')}.`,
+    // B chain WT: the warp levels, when the loom data carries them
+    ...(bcLvOf(P, 'warptype').length ? [`Warp types (id): ${bcLvOf(P, 'warptype').map((x) => `${x} ${P.levels[x].name}`).join('; ')}.`, `Warp yarns (id): ${bcLvOf(P, 'warpyarn').map((x) => `${x} ${P.levels[x].name}`).join('; ')}.`] : []),
     `Cost lines (figure ids): ${(P.lines || []).map((n) => 'line:' + n).join(', ')}.`,
     'Figures (id: name (unit; levels)):', ...figs,
     'Places for links (id: tab · card; options; what hl may outline):', ...places

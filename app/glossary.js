@@ -54,6 +54,11 @@ const GLOSS = [
   {t: 'warp breaks', also: ['warp break', 'break rate'], src: 'working', to: ['g-warp'], d: 'Stops because a warp thread broke. Counted as breaks; the rate is breaks ÷ machine picks × 1,00,000, so looms at different speeds compare fairly.'},
   {t: 'flag line', also: ['beam line'], src: 'working', to: ['g-warp'], d: 'The break rate past which a loom or beam is flagged: a multiple of its head group\'s median rate, never under a floor rate; both are in the settings.'},
   {t: 'beam', also: ['beams'], src: 'guess', d: 'The large roll the warp threads are wound on, at the back of the loom. A beam change (B on a chart\'s date axis) can change breaks and efficiency.'},
+  // B chain WT (21 Dec 2026): the warp types and the warp yarn (conventions "Warp type and warp yarn")
+  {t: 'warp yarn', also: ['warp yarns'], src: 'conventions', to: ['g-warptype'], d: 'The yarn a quality\'s warp is made of, as the fabric masters list it for the fabric its looms are valued on. A warp of two yarns is one combined entry, the yarn with more ends first.'},
+  {t: 'Sized beam', also: ['Sized beams'], cs: true, src: 'conventions', to: ['g-warptype'], d: 'A warp type: a beam of sized yarn, read from the warp yarn\'s name holding "size", "sized" or "sizing". The first test of the four.'},
+  {t: 'Sectional TPM', also: ['Sectional non-TPM'], cs: true, src: 'conventions', to: ['g-warptype'], d: 'Warp types made on sectional warping: Sectional TPM from a TPM (twisted) warp yarn; Sectional non-TPM from any other yarn that is neither sized nor mono.'},
+  {t: 'Mono', cs: true, src: 'conventions', to: ['g-warptype'], d: 'A warp type: a single-filament warp yarn (one filament, "mono" in its name, or a count written like 20/1), when it is not sized.'},
   {t: 'changeover', also: ['changed over'], src: 'guess', d: 'A loom moving to another quality (head group). Figures before the change belong to the old quality, so a chart draws them but does not judge them.'},
   // pressure, compressor and energy
   {t: 'main pressure', src: 'guide', to: ['g-pressure'], d: 'The air pressure at a loom\'s main supply, in kgf/cm², from its report. A reading of 0 is no reading, not a pressure. Lower is better.'},

@@ -1722,3 +1722,94 @@ function loomQStr(r) {
   if (!n.length) return '';
   return `${n.length > 2 ? `${n[0]} / ${n[1]} +${n.length - 2}` : n.join(' / ')}${r.last ? `, last ran ${dfmt(r.last)}` : ''}`;
 }
+
+// ================================================================ B chain WT (21 Dec 2026): warp type and warp yarn
+// Design claude/2026-12-21_warp-type-analysis-design.md sections 1.3 and 1.4 (docs branch). The rule that gives a fabric its
+// warp type lives in pipeline/warp_types.py only (no JS copy); the daily run publishes each link's warp as D.warp_links, one row
+// per link key × width × from date ({key, width, from, to, type, yarn_key, yarn_name, yarns, why, fabric, rfd_differs}; names
+// and types only, no money). wtOf finds a loom-day's row by the realisation engine's own precedence (fcDayLinks, Round LNK): a
+// direct link 'nm:' in force, else the head-group link 'hg:<hg0>', else each style name's plain link. No link, a trial or a
+// fabric whose warp is unclear: Not known ('unknown'), its own row, never a guess and never spread into the types.
+const WT_ORDER = ['tpm', 'nontpm', 'sized', 'mono', 'unknown'];   // the way a beam is made, then Not known
+const WT_NAMES = {tpm: ['Sectional TPM', 'TPM'], nontpm: ['Sectional non-TPM', 'Non-TPM'], sized: ['Sized beam', 'Sized'], mono: ['Mono', 'Mono'], unknown: ['Not known', 'Not known']};
+const wtName = (t) => (WT_NAMES[t] || WT_NAMES.unknown)[0];
+const wtShort = (t) => (WT_NAMES[t] || WT_NAMES.unknown)[1];
+// One colour per type (conventions, one chart palette: slots 1, 2 and 3 pass every pair in both themes and no fourth slot
+// passes beside all three), so Sectional non-TPM is Sectional TPM's colour drawn outlined (wtHollow); Not known grey
+const WT_COL = {tpm: 'var(--c1)', nontpm: 'var(--c1)', sized: 'var(--c2)', mono: 'var(--c3)', unknown: 'var(--muted-2)'};
+const wtColor = (t) => WT_COL[t] || WT_COL.unknown;
+const wtHollow = (t) => t === 'nontpm';
+// Why a loom-day's warp is Not known, in words, and the next step
+const WT_WHY = {'no fabric link': ['no fabric link', 'Head-group links'], trial: ['a trial or sample (linked as not a fabric to value)', 'Head-group links, if it is not a trial'], 'two types': ['its fabric\'s warp falls in two warp types', 'Data issues'],
+  'no warp yarn': ['its fabric has no warp yarn in the master', 'Data issues'], 'no fabric': ['its fabric is not in the masters', 'Head-group links'], styles: ['its style names are on two different warps', 'Head-group links']};
+const wtWhy = (w) => (WT_WHY[w] || [String(w || 'not known'), null])[0];
+const wtNext = (w) => (WT_WHY[w] || [null, null])[1];
+const WT_IDX = new WeakMap();
+function wtIdx(WL) {
+  let m = WT_IDX.get(WL);
+  if (!m) {
+    m = {rows: new Map(), nm: false, memo: new Map()};
+    for (const r of WL) { const k = r.key + '|' + r.width; if (!m.rows.has(k)) m.rows.set(k, []); m.rows.get(k).push(r); if (String(r.key).startsWith('nm:')) m.nm = true; }
+    WT_IDX.set(WL, m);
+  }
+  return m;
+}
+function wtRow(I, k, w, d) { const rs = I.rows.get(k + '|' + w); if (!rs) return null; for (const r of rs) if (r.from <= d && (r.to == null || d <= r.to)) return r; return null; }
+// The warp of loom-day x on day d (its own date by default): {type, why, yarn_key, yarn_name, key (the link key its warp comes
+// from), keys (one per link the engine uses), rows (those links' warp_links rows), fabric}. Memoised by (link inputs, day)
+// per published list.
+function wtOfL(WL, x, d) {
+  d = d || x.date;
+  const none = (why) => ({type: 'unknown', why, yarn_key: null, yarn_name: null, key: null, keys: [], fabric: null});
+  if (!Array.isArray(WL) || !WL.length) return none('no fabric link');
+  const I = wtIdx(WL), w = String(x.width), st = x.styles || [];
+  const mk = [x.hg0 || '', x.hg || '', w, st.join('\u0002'), d].join('\u0001');
+  if (I.memo.has(mk)) return I.memo.get(mk);
+  const hl = x.hg && x.hg !== 'Unassigned' ? wtRow(I, 'hg:' + (x.hg0 || x.hg), w, d) : null;
+  let rows = null;
+  if (I.nm) { const dl = st.map((s) => wtRow(I, 'nm:' + fcStyleKey(s), w, d)); if (dl.some(Boolean)) rows = st.map((s, i) => dl[i] || hl || wtRow(I, s, w, d)); }
+  if (!rows) rows = hl ? [hl] : st.map((s) => wtRow(I, s, w, d));
+  let out;
+  if (!rows.length || !rows.every(Boolean)) out = none('no fabric link');
+  else {
+    const r = rows[0], same = rows.every((o) => (o.type || null) === (r.type || null) && (o.yarn_key || null) === (r.yarn_key || null) && (o.why || null) === (r.why || null));
+    if (!same) out = none('styles');
+    else if (!r.type) out = Object.assign(none(r.why || 'no warp yarn'), {key: r.key, fabric: r.fabric || null});
+    else out = {type: r.type, why: null, yarn_key: r.yarn_key, yarn_name: r.yarn_name, key: r.key, fabric: r.fabric || null};
+    out.keys = [...new Set(rows.map((o) => o.key))]; out.rows = rows;
+  }
+  I.memo.set(mk, out);
+  return out;
+}
+const wtOf = (x, d) => wtOfL(typeof D !== 'undefined' && D ? D.warp_links : null, x, d);
+// The By warp type card's rows (design 1.4): the tab's loom-days L (its period and width, min_run_min (60) minutes or more)
+// grouped by warp type (level 'type') or warp yarn ('yarn'). Each row: breaks, machine picks, rate = breaks ÷ machine picks ×
+// 100,000, share of the period's breaks, looms, qualities (width|head group), loom-days, and for Not known its picks by
+// reason. No new arithmetic: the tab's own sums, one level up. Types in WT_ORDER; yarns by breaks. tot: the floor's.
+function wtGroups(L, level, WL) {
+  const by = new Map(), tot = {warp: 0, picks: 0, ld: 0};
+  for (const x of L || []) {
+    const t = wtOfL(WL, x, x.date), unk = t.type === 'unknown', k = level === 'yarn' && !unk ? t.yarn_key : t.type;
+    let o = by.get(k);
+    if (!o) by.set(k, o = {k, type: t.type, name: level === 'yarn' && !unk ? t.yarn_name : wtName(t.type), at: '', warp: 0, picks: 0, ld: 0, looms: new Set(), qs: new Set(), yarns: new Set(), why: {}, recs: []});
+    if (level === 'yarn' && !unk && x.date >= o.at) { o.at = x.date; o.name = t.yarn_name; }   // a renamed yarn shows its newest name
+    o.warp += x.warp || 0; o.picks += x.picks || 0; o.ld++; o.looms.add(x.loom); o.recs.push(x);
+    if (x.hg && x.hg !== 'Unassigned') o.qs.add(String(x.width) + '|' + x.hg);
+    if (!unk && t.yarn_key) o.yarns.add(t.yarn_key);
+    if (unk) o.why[t.why] = (o.why[t.why] || 0) + (x.picks || 0);
+    tot.warp += x.warp || 0; tot.picks += x.picks || 0; tot.ld++;
+  }
+  const rows = [...by.values()].map((o) => Object.assign(o, {rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, share: tot.warp > 0 ? o.warp / tot.warp : null, pshare: tot.picks > 0 ? o.picks / tot.picks : null}));
+  const ix = (t) => WT_ORDER.indexOf(t);
+  rows.sort(level === 'yarn' ? (a, b) => (a.type === 'unknown') - (b.type === 'unknown') || b.warp - a.warp || String(a.name).localeCompare(String(b.name)) : (a, b) => ix(a.type) - ix(b.type));
+  tot.rate = tot.picks > 0 ? tot.warp / tot.picks * 1e5 : null;
+  return {rows, tot};
+}
+// A quality's warp type over loom-days (the By quality column and box): one type when its loom-days agree, else 'mixed'
+// (a merged head group whose members differ, or a link change inside the period: design 3.7), with each type's loom-days
+function wtOfRecs(recs, WL) {
+  const n = {};
+  for (const x of recs || []) { const t = wtOfL(WL, x, x.date).type; n[t] = (n[t] || 0) + 1; }
+  const ks = Object.keys(n).sort((a, b) => WT_ORDER.indexOf(a) - WT_ORDER.indexOf(b));
+  return {type: ks.length === 1 ? ks[0] : ks.length ? 'mixed' : 'unknown', by: n};
+}

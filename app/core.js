@@ -70,6 +70,9 @@ vcOne('w2-cfm-view', ['loom', 'quality'], (r) => { CVIEW = r; });
 vcOne('w2-erpm-ref', ['bm', 'best', 'tgt'], (r) => { EMODE = r; });
 vcOne('w2-erpm-view', ['loom', 'quality'], (r) => { EVIEW = r; });
 vcOne('w2-warp-period', ['day', '7', '14', '30', 'mtd', 'range'], (r) => { WPER = r; });
+// B chain WT (21 Dec 2026): Warp breaks → By warp type's Level (Warp type · Warp yarn), a view choice kept with the email
+let WTL = 'type';
+vcOne('w2-warp-level', ['type', 'yarn'], (r) => { WTL = r; });
 const bv = (id) => BVIEW[id] === 'hg' ? 'hg' : 'loom';
 // Round V1 (Divyam, 30 Nov 2026): Group by quality, one switch per tab, kept in memory for the visit (never saved).
 const GBQ = {};

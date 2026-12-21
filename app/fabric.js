@@ -2411,14 +2411,22 @@ function fxIdleCell(loom, date, offMin) {
 // Warp breaks tab (R2; Round W, 17 Nov 2026): a bad beam has a price. Since Round W it is the warp-stop minutes of each
 // beam's loom-days (the report's "Warp (min)"), not every stop: × the loom's RPM = picks lost to warp stops, valued at that
 // loom-day's realisation per pick (fcBeamWarpLoss). A loom-day with no warp minutes is a gap, shown in "Days counted".
+// B chain WT (design 1.4): Round W's realisation lost on warp stops, summed over any loom-days (By warp type's rows by type
+// and by yarn); the formula unchanged (fcBeamWarpLoss). Owner, analysis on; null otherwise or while the masters load.
+function fxWarpLoss(recs) {
+  if (!fxOn() || !fxAll()) return null;
+  return fcBeamWarpLoss((recs || []).map((x) => { const o = fxLd(x.date, x.loom, x.hg); return {warp_min: x.warp_min, rpm: x.rpm, pf: pf(x.width, x.hg), realPp: o && o.real_pp != null ? o.real_pp : null}; }));
+}
 function fxBeamTable(beams, recs) {
   if (!fxOn()) return null;
   if (!fxAll()) return el('p', {class: 'note', text: 'Realisation lost on each beam: loading the fabric masters…'});
   const rows = beams.map((b) => {
     const L = recs.filter((x) => x.loom === b.loom && x.beam === b.beam);
     const r = fcBeamWarpLoss(L.map((x) => { const o = fxLd(x.date, x.loom, x.hg); return {warp_min: x.warp_min, rpm: x.rpm, pf: pf(x.width, x.hg), realPp: o && o.real_pp != null ? o.real_pp : null}; }));
-    return {b, ...r};
+    const t = Array.isArray(D.warp_links) && L.length ? wtOf(L.slice().sort((a, c) => a.date.localeCompare(c.date)).pop()) : null;   // B chain WT: the beam's warp type now
+    return {b, ...r, wt: t};
   }).sort((a, c) => (c.rs ?? -1) - (a.rs ?? -1) || (c.min ?? -1) - (a.min ?? -1));
+  const wtOn = Array.isArray(D.warp_links), wtT = (r) => !r.wt ? '—' : wtName(r.wt.type);
   if (typeof wkPut === 'function') { const r = rows.find((y) => y.rs != null);   // Round J: the beam that lost the most
     wkPut('I3', r ? {beam: r.b.beam, days: recs.filter((x) => x.loom === r.b.loom && x.beam === r.b.beam).map((x) => { const o = fxLd(x.date, x.loom, x.hg); return {warp_min: x.warp_min, rpm: x.rpm, pf: pf(x.width, x.hg), realPp: o && o.real_pp != null ? o.real_pp : null}; })} : null); }
   const rsC = (r) => r.rs != null ? el('b', {text: fxMoney(r.rs)}) : el('span', {class: 'pill muted', text: r.timed ? 'not priced' : 'no warp minutes yet'});
@@ -2431,10 +2439,13 @@ function fxBeamTable(beams, recs) {
       {v: 'min', label: 'Warp stops', get: (r) => r.min}, {v: 'picks', label: 'Picks lost on warp stops', get: (r) => r.picks}, {v: 'rs', label: 'Realisation lost', get: (r) => r.rs},
       {v: 'days', label: 'Days counted', get: (r) => r.timed}], (RR) => el('div', {class: 'beamlist'}, RR.map((r) => el('div', {style: 'padding:10px 0;border-top:1px solid var(--line, #ddd)'},
         el('div', {}, el('strong', {text: 'Beam ' + r.b.beam}), ' · ', loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom)),
-        el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} breaks /100k picks`}),
+        el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} breaks /100k picks${wtOn ? ' · ' + wtT(r) : ''}`}),
         el('div', {}, 'Realisation lost: ', rsC(r)),
         el('div', {text: `Warp stops: ${hrs(r)} h · Picks lost on warp stops: ${lk(r)} lakh`}),
         el('div', {}, 'Days counted: ', dc(r))))), {b: 'rs', d: 'd'})
+    : wtOn ? table(['Beam', 'Loom', 'Warp type', ['Warp stops', 'h on this beam'], ['Picks lost on warp stops', 'lakh'], ['Realisation lost', '₹'], 'Days counted'],
+      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} /100k`})),
+        el('span', {title: r.wt && r.wt.type !== 'unknown' ? r.wt.yarn_name : r.wt ? wtWhy(r.wt.why) : ''}, wtT(r)), hrs(r), lk(r), rsC(r), dc(r)]), [3, 4, 5])
     : table(['Beam', 'Loom', ['Warp stops', 'h on this beam'], ['Picks lost on warp stops', 'lakh'], ['Realisation lost', '₹'], 'Days counted'],
       rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} /100k`})),
         hrs(r), lk(r), rsC(r), dc(r)]), [2, 3, 4]);

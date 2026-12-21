@@ -132,6 +132,7 @@ const tickEvery = (labels, gap) => Math.max(1, Math.ceil((Math.max(1, ...labels.
 
 // ---------------------------------------------------------------- ranked bars (horizontal, from zero)
 // rows: {label, v, tol (a tick at this row's tolerance; the part past it is drawn strong), color, text, title, onClick}
+// (B chain WT: hollow, the bar outlined in its colour rather than filled)
 // o: {aria, fmt, axis (unit under the axis), ref: {v, label} (one line across every row), labelW}
 function hbars0(rows0, o = {}) {
   const fmt = o.fmt || pn, G = gbqLay(rows0, {...o, gqId: o.sortId || o.aria || 'hbars', gqDef: {b: 'val', d: o.sortDir || 'd'}, fmt}), rows = G.rows;   // Round V1
@@ -158,10 +159,10 @@ function hbars0(rows0, o = {}) {
           svg.append(tip(svgEl('rect', {x: x(run), y: y + 6, width: Math.max(1, x(run + gv) - x(run)), height: 12, rx: 2, class: 'hseg', style: `fill:${g.color || col};${g.op ? `opacity:${g.op}` : ''}`}), tq(r, `${r.title || r.label} · ${g.name}: ${fmt(gv)}`))); run += gv; }
       } else if (ok(r.tol) && r.tol > 0) {
         // Round C3 (audit #13, #47): r.past = the colour past the line (the bar up to it full strength in its own colour)
-        svg.append(svgEl('rect', {x: x(0), y: y + 6, width: Math.max(0, x(Math.min(v, r.tol)) - x(0)), height: 12, rx: 2, class: r.past ? 'hpre' : null, style: `fill:${col};${r.past ? '' : 'opacity:.35'}`}));
-        if (v > r.tol) svg.append(svgEl('rect', {x: x(r.tol), y: y + 6, width: Math.max(1, x(v) - x(r.tol)), height: 12, rx: 2, class: r.past ? 'hpast' : null, style: `fill:${r.past || col}`}));
+        svg.append(svgEl('rect', {x: x(0), y: y + 6, width: Math.max(0, x(Math.min(v, r.tol)) - x(0)), height: 12, rx: 2, class: r.past ? 'hpre' : null, style: r.hollow ? `fill:transparent;stroke:${col};stroke-width:1.6;stroke-opacity:.5` : `fill:${col};${r.past ? '' : 'opacity:.35'}`}));
+        if (v > r.tol) svg.append(svgEl('rect', {x: x(r.tol), y: y + 6, width: Math.max(1, x(v) - x(r.tol)), height: 12, rx: 2, class: r.past ? 'hpast' : null, style: r.hollow ? `fill:transparent;stroke:${r.past || col};stroke-width:1.6` : `fill:${r.past || col}`}));
         if (!r.notol) svg.append(svgEl('rect', {x: x(r.tol) - 1, y: y + 2, width: 2, height: 20, style: 'fill:var(--barline)'}));
-      } else svg.append(svgEl('rect', {x: x(0), y: y + 6, width: Math.max(1, x(v) - x(0)), height: 12, rx: 2, style: `fill:${col}`}));
+      } else svg.append(svgEl('rect', {x: x(0), y: y + 6, width: Math.max(1, x(v) - x(0)), height: 12, rx: 2, style: r.hollow ? `fill:transparent;stroke:${col};stroke-width:1.6` : `fill:${col}`}));
       if (ok(r.tick)) svg.append(svgEl('rect', {x: x(r.tick) - 1, y: y + 2, width: 2, height: 20, class: 'htick', style: 'fill:var(--barline)'}));   // Round C3 (#47): a reference tick
       const hit = svgEl('rect', {x: L, y, width: W - L - R, height: rowH, style: `fill:transparent;${r.onClick ? 'cursor:pointer' : ''}`});
       tip(hit, tq(r, r.title || `${r.label}: ${fmt(r.v)}`)); if (r.onClick) hit.addEventListener('click', r.onClick); svg.append(hit);

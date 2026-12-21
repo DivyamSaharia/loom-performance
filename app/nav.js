@@ -320,6 +320,7 @@ function setTab(t) {
   if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions
   const was = TAB;
   TAB = tabAllowed(t) ? t : 'actions'; if (TAB !== was && typeof HGF !== 'undefined') HGF = null;   // Round L1: the head group filter lasts for the tab's visit only
+  if (TAB !== was && typeof WTF !== 'undefined') WTF = null;   // B chain WT: so does the Warp type box on Warp breaks → By quality
   if (location.hash.slice(1) !== TAB) history.replaceState(null, '', '#' + TAB); render(); window.scrollTo(0, 0);
   if (TAB !== was && !NAV_QUIET && typeof navPlace === 'function') navPlace({id: 't:' + TAB, label: TITLES[TAB], sub: navTabSub(TAB)}, true);   // Round E: a tab visit
 }

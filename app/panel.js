@@ -348,6 +348,8 @@ function loomView(loom, date, ctx) {
     const x0 = L[0]; const A = agg(L.filter((x) => x.date === x0.date));
     body.push(card(`Benchmark for ${x0.hg} · ${x0.width} cm`, x0.hg === 'Unassigned' ? 'assign a head group to get a benchmark' : null,
       el('div', {class: 'toolbar'}, hgLink(x0.hg, x0.width, date, `${x0.hg}: all looms on ${dfmt(date)} ›`)),
+      // B chain WT: the warp of the loom's record
+      wtLine(L),
       x0.hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No benchmark.'}) : benchSummary(x0.width, x0.hg, A, `Loom ${loom}, ${dfmt(x0.date)}`, {date: x0.date, loom})));
   }
   body.push(panelTrend({kind: 'loom', loom}));
@@ -357,6 +359,17 @@ function loomView(loom, date, ctx) {
   return {title: loomQ(loom, date), sub: `${mc.width || '?'} cm ${mc.type || ''} · ${dfmt(date)}`, body};   // K chain R3: the quality in brackets after the loom number
 }
 
+// B chain WT (21 Dec 2026; design 2026-12-21_warp-type-analysis-design.md section 2.2): the line "Warp: <warp yarn> · <warp
+// type>" for a head group's or a loom's loom-days (each on its own day's link); a warp that changes inside them: each, the
+// later ones "from <date>"; Not known: the reason and its Next. Every role (names and types, no money).
+function wtLine(recs) {
+  if (!D || !Array.isArray(D.warp_links) || !recs || !recs.length) return null;
+  const seen = new Map();
+  for (const x of recs.slice().sort((a, b) => a.date.localeCompare(b.date))) { const t = wtOf(x, x.date), k = t.type + '|' + (t.yarn_key || t.why); if (!seen.has(k)) seen.set(k, {t, d: x.date}); }
+  const one = (t) => t.type === 'unknown' ? `not known (${wtWhy(t.why)})${wtNext(t.why) ? `. Next: ${wtNext(t.why)}` : ''}` : `${t.yarn_name} · ${wtName(t.type)}`;
+  const parts = [...seen.values()].map((o, i) => (i ? `from ${dfmt(o.d)}: ` : '') + one(o.t));
+  return el('p', {class: 'note wtline', text: `Warp: ${parts.join('; ')}`});
+}
 // Head group: benchmark, best and target, plus every loom that ran it on the day.
 function openHg(hg, w, date) {
   if (!w) {
@@ -370,7 +383,9 @@ function hgView(hg, w, date) {
   const L60 = L.filter((x) => x.run >= MIN_RUN());
   const A = agg(L60);
   const other = (D.benchmarks || []).filter((b) => b.hg === hg && String(b.width) !== w).map((b) => String(b.width));
-  return {title: hg, sub: `${w} cm · ${dfmt(date)}`, body: [
+  // B chain WT: the warp over the panel's 7 days (its trend's), so a link change inside them shows with its date
+  const d7 = (D.complete_days || []).filter((d) => d <= date).slice(-7), wl = wtLine((D.loomdays || []).filter((x) => d7.includes(x.date) && String(x.width) === w && x.hg === hg && x.run > 0));
+  return {title: hg, sub: `${w} cm · ${dfmt(date)}`, body: [wl,
     el('div', {class: 'toolbar', style: 'margin:0'}, benchTag(bench(w, hg)),
       other.map((ow) => el('button', {class: 'ghost', type: 'button', text: `Same quality on ${ow} cm`, onclick: () => openHg(hg, ow, date)})),
       el('button', {class: 'link', type: 'button', text: 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); setTab('benchmarks'); }}),
