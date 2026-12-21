@@ -136,7 +136,7 @@ function brOpen(k) {
   if (k.from && k.to && (pl.period || pl.qperiod)) {
     const one = k.from === k.to, last = one && k.to === D.latest;
     if (!last || pl.id !== 'q-grid' && pl.id !== 'q-cur') { RNG.from = k.from; RNG.to = k.to; }
-    const per = {'act-fold': () => { TCFPER = 'range'; }, 'act-be': () => { FXBEPER = 'range'; }, cpp: () => { CPG.cpp = 'range'; }, 'press-floor': () => { LPG.pfloor = 'range'; },
+    const per = {'act-fold': () => { TCFPER = 'range'; }, 'act-be': () => { FXBEPER = 'range'; }, cpp: () => { CPG.cpp = 'range'; }, 'press-floor': () => { LPG.pfloor = 'range'; }, 'erpm-picks': () => { LPG.erpmday = 'range'; },
       'real-trend': () => { FXSP.trend = 'range'; }, 'real-by': () => { FXSP.by = last ? 'day' : 'range'; }, 'real-width': () => { FXSP.width = 'range'; },
       'q-grid': () => { o.qp = last ? 'day' : 'range'; }, 'q-cur': () => { o.qp = last ? 'day' : 'range'; }}[pl.id];
     if (per) { per(); bits.push(one ? dfmt(k.from) : `${dfmt(k.from)} – ${dfmt(k.to)}`); }

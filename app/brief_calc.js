@@ -137,6 +137,18 @@ const bcLoomQ = (L, loom, d) => { const q = d ? loomQStr(loomQuals(L.loomdays ||
 //        value}]), rates ([{fabric_uid, field, eff_from, created_at, mode}], no values), corrections ([{id, created_at, days}]),
 //        last ([{day, version, findings}]), made_at}
 function bcPack(inp) {
+  const P = bcBase(inp);
+  P.series = bcSeriesAll(P);
+  // the scan runs before P.last is set, as it always has (so a candidate's "said" stays false): the pack is what it was
+  P.cands = bcScan(P);
+  P.last = (inp.last || []).slice(0, 7);
+  return P;
+}
+// B chain BOT-1 (21 Dec 2026; design 2026-12-21_ask-bot-design.md section 4): the pack's base, split out of bcPack so the ask
+// bot's tools (bot_calc.js) work every figure with the brief's own engine: the loom parts, loom names, costing days, money
+// rows, figures, events, data checks, places and covers; everything but the series, the scan and its candidates. bcPack adds
+// those three, so the pack's content is what it was (its id moved once, by the place erpm-picks in its places list).
+function bcBase(inp) {
   const L = inp.loom || {}, C = inp.costing || {}, T = L.latest || null;
   const days = (L.complete_days || []).filter((d) => !T || d <= T);
   const P = {v: BC_V, day: T, made_at: inp.made_at || null, days, basis: 'Actual', settings: L.settings || {}};
@@ -145,11 +157,8 @@ function bcPack(inp) {
   bcCostDays(P, C, L);
   bcMoneyBase(P, inp, L, C);
   P.figs = bcFigList(P);
-  P.series = bcSeriesAll(P);
   P.events = bcEvents(P, inp, L, C);
   P.checks = bcChecks(P, inp, L, C);
-  P.cands = bcScan(P);
-  P.last = (inp.last || []).slice(0, 7);
   P.places = BRIEF_PLACES;
   P.covers = {loom: !!T, costing: !!(T && P.cost[T]), money: !!(T && P.money && P.money.priced[T])};
   return P;
@@ -676,16 +685,22 @@ const BRIEF_PLACES = [
   {id: 'press-floor', tab: 'pressure', card: 'Floor by day', period: true, hl: ['day']},
   {id: 'util', tab: 'utilisation', card: 'Run, stopped and powered down', width: true, hl: ['loom']},
   {id: 'warp-q', tab: 'warp', card: 'By quality', width: true, view: ['Breaks', 'Rate'], hl: ['hg']},
-  {id: 'missed', tab: 'data', card: 'Missed loom readings', hl: ['loom']}
+  {id: 'missed', tab: 'data', card: 'Missed loom readings', hl: ['loom']},
+  // B chain BOT-1 (ask bot design section 8): Effective RPM's Picks by day, with its own period and a day outlined
+  {id: 'erpm-picks', tab: 'erpm', card: 'Picks by day', period: true, hl: ['day']}
 ];
 const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width'];
-// A link: {place, width, from, to, ref, view, sort: {basis, desc}, hl: {kind, key}} → '' when it is fine, else the reason
+// A link: {place, width, day, from, to, ref, view, sort: {basis, desc}, hl: {kind, key}} → '' when it is fine, else the reason.
+// B chain BOT-1 (ask bot design section 8): day = the date chip's day for the visit, on an Actions or Costing place only, one
+// of the loom data's days up to the latest.
 function bcLinkWhy(P, k) {
   const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place));
   if (!pl) return `no place "${k && k.place}"; use an id from the pack's places list`;
-  const allowed = new Set(['place', 'width', 'from', 'to', 'ref', 'view', 'sort', 'hl', 'label']);
+  const allowed = new Set(['place', 'width', 'day', 'from', 'to', 'ref', 'view', 'sort', 'hl', 'label']);
   for (const x of Object.keys(k)) if (!allowed.has(x)) return `${pl.id} takes no option "${x}"; allowed: ${[...allowed].join(', ')}`;
   if (k.width != null && (!pl.width || !['190', '280', 'all'].includes(String(k.width)))) return `${pl.id}: width must be 190, 280 or all, on a place with the loom-width row`;
+  if (k.day != null && !(pl.tab === 'actions' || pl.tab === 'costing')) return `${pl.id}: a day is set on an Actions or Costing place only (the date chip)`;
+  if (k.day != null && !((P.days || []).includes(k.day) && (!P.day || k.day <= P.day))) return `${pl.id}: the day must be one of the loom data's days, as YYYY-MM-DD, up to the latest`;
   if ((k.from || k.to) && !(pl.period || pl.qperiod)) return `${pl.id} has no period`;
   if ((k.from || k.to) && !(/^\d{4}-\d\d-\d\d$/.test(k.from || '') && /^\d{4}-\d\d-\d\d$/.test(k.to || '') && k.from <= k.to && (!P.day || k.to <= P.day))) return `${pl.id}: the period needs from ≤ to, as YYYY-MM-DD, up to the brief's day`;
   if (k.ref != null && !(pl.ref || []).includes(k.ref)) return `${pl.id}: ref must be one of ${(pl.ref || ['none']).join(', ')}`;
