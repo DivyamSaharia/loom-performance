@@ -12,18 +12,71 @@ const BM = new Map();
 const OPEN = new Set(); const SHOWALL = {};
 const ASSIGN_OPEN = {}; // per list; unset = automatic: open while a loom's style name is unsaved (costing-only names start closed)
 let PMODE = 'bm', PVIEW = 'loom', PALL = false, PW = 'all', CMODE = 'bm', CVIEW = 'loom', CALL = false, EMODE = 'bm', EVIEW = 'loom', EALL = false, WPER = 'day', WQ = '';
+// B chain D2 (Divyam, 21 Dec 2026): every view choice follows the sign-in email, as folds and Sorting basis do. Each keeps its
+// device key (w2-…, the copy this device shows at once) and is saved with the email as the preference v_<name> (prefSet in
+// db.js) holding the device's own text. vcReg(k, apply) names the code that reads a value and applies the device copy now;
+// prefsLoad (db.js) hands the email's saved ones to vcApply once they arrive: the saved one wins, goes to the device and the
+// page redraws. Only a control's own handler saves (vcSet, or lsSet for a JSON value): a visit from a brief or an answer
+// sets the choices for the visit and saves none. Never with the email: the theme (stays with the device), the head group
+// filter and Group by quality (for the visit only), the Ask page's Deeper switch (stored nowhere). Never data: the fabric
+// screens keep no masters on the device (test_fabric_guards).
+const VC = new Map(), VC_MINE = new Set();
+let VC_PEND = null;
+const vcPref = (k) => 'v_' + k.replace(/^w2-/, '').replace(/-/g, '_');
+const vcGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+function vcReg(k, apply) { VC.set(k, apply); try { apply(vcGet(k)); } catch (e) {} }
+function vcSet(k, raw) {
+  raw = String(raw); VC_MINE.add(k);
+  try { localStorage.setItem(k, raw); } catch (e) {}
+  if (VC.has(k) && typeof prefSet === 'function') prefSet(vcPref(k), raw);
+}
+const lsSet = (k, v) => vcSet(k, JSON.stringify(v));
+// A JSON object choice read in place, so a visit's snapshot (brSnap) and every reader keep the same object
+function vcObj(o, raw) {
+  let v = {}; try { const x = JSON.parse(raw || '{}'); if (x && typeof x === 'object' && !Array.isArray(x)) v = x; } catch (e) {}
+  for (const k of Object.keys(o)) delete o[k];
+  Object.assign(o, v);
+}
+const vcJ = (raw) => { try { return JSON.parse(raw); } catch (e) { return null; } };
+// The email's saved choices (prefsLoad): each that differs from this device's copy goes to the device and is applied; true
+// when one did. A choice changed on this page since it opened is newer and stays. While a visit lasts they wait for its end
+// (vcPend, from brVisitEnd), so the visit's own choices are put back first and the saved ones then win.
+function vcApply(saved) {
+  if (!saved || typeof saved !== 'object') return false;
+  if (typeof VISIT !== 'undefined' && VISIT) { VC_PEND = saved; return false; }
+  let n = 0;
+  for (const [k, apply] of VC) {
+    const raw = saved[vcPref(k)];
+    if (typeof raw !== 'string' || VC_MINE.has(k) || raw === vcGet(k)) continue;
+    try { localStorage.setItem(k, raw); } catch (e) {}
+    try { apply(raw); n++; } catch (e) {}
+  }
+  return n > 0;
+}
+function vcPend() { const s = VC_PEND; VC_PEND = null; return s ? vcApply(s) : false; }
 // Loom-wise / Head-group-wise switch on every bar chart that can be read either way (Divyam, 12 Nov 2026): one state per
-// chart id, remembered per browser (w2-bar-view), default loom-wise. The tables keep their own Loom-wise / Quality-wise switch.
-const BVIEW = (() => { try { const v = JSON.parse(localStorage.getItem('w2-bar-view') || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } })();
-// A view choice kept on this device (never data: the fabric screens keep no masters on the device, see test_fabric_guards).
-const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+// chart id, default loom-wise, kept with the email (D2). The tables keep their own Loom-wise / Quality-wise switch.
+const BVIEW = {};
+vcReg('w2-bar-view', (raw) => vcObj(BVIEW, raw));
+// D2: switches kept nowhere before (audit 20 Dec 2026, section 3), now with the email: the reference (Benchmark · Best ·
+// Target) and Loom-wise · Quality-wise switches on Pressure, CFM and Effective RPM, Pressure's 190 · 280 · All, the Warp period
+// one of a list of values; json: the device keeps it as JSON (lsSet), else as plain text (vcSet)
+const vcOne = (k, list, set, json) => vcReg(k, (r) => { const v = json ? vcJ(r) : r; if (list.includes(v)) set(v); });
+vcOne('w2-press-ref', ['bm', 'best'], (r) => { PMODE = r; });
+vcOne('w2-press-view', ['loom', 'quality'], (r) => { PVIEW = r; });
+vcOne('w2-press-width', ['190', '280', 'all'], (r) => { PW = r; });
+vcOne('w2-cfm-ref', ['bm', 'best', 'tgt'], (r) => { CMODE = r; });
+vcOne('w2-cfm-view', ['loom', 'quality'], (r) => { CVIEW = r; });
+vcOne('w2-erpm-ref', ['bm', 'best', 'tgt'], (r) => { EMODE = r; });
+vcOne('w2-erpm-view', ['loom', 'quality'], (r) => { EVIEW = r; });
+vcOne('w2-warp-period', ['day', '7', '14', '30', 'mtd', 'range'], (r) => { WPER = r; });
 const bv = (id) => BVIEW[id] === 'hg' ? 'hg' : 'loom';
 // Round V1 (Divyam, 30 Nov 2026): Group by quality, one switch per tab, kept in memory for the visit (never saved).
 const GBQ = {};
 const gbq = () => !!GBQ[TAB];
 function bvSeg(id, redraw) {
   const b = (v, t) => el('button', {type: 'button', 'aria-pressed': bv(id) === v ? 'true' : 'false', text: t, onclick: () => {
-    BVIEW[id] = v; try { localStorage.setItem('w2-bar-view', JSON.stringify(BVIEW)); } catch (e) {} (redraw || render)(); }});
+    BVIEW[id] = v; lsSet('w2-bar-view', BVIEW); (redraw || render)(); }});
   return el('div', {class: 'seg', role: 'group', 'aria-label': 'Bars by', 'data-bv': id}, b('loom', 'Loom-wise'), b('hg', 'Head-group-wise'));
 }
 // Round E1 (audit H1, Divyam 29 Nov 2026: "move all"): every limit lives in the Config Sheet's Settings tab, one copy each.

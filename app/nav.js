@@ -779,8 +779,8 @@ $('#theme').addEventListener('click', () => setTheme(isDark() ? 'light' : 'dark'
 try { setTheme(localStorage.getItem('w2-theme') || '', false); } catch (e) { setTheme('', false); }
 
 buildNav();
-for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.addEventListener('click', () => { W = b.dataset.w; try { localStorage.setItem('w2-width', W); } catch (e) {} render(); });
+for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.addEventListener('click', () => { W = b.dataset.w; vcSet('w2-width', W); render(); });
 window.addEventListener('hashchange', () => setTab(location.hash.slice(1)));
-try { const w = localStorage.getItem('w2-width'); if (w === '190' || w === '280' || w === 'all') W = w; } catch (e) {}
+vcOne('w2-width', ['190', '280', 'all'], (w) => { W = w; });   // B chain D2: the width row, kept with the email
 TAB = location.hash.slice(1) === 'trends' ? 'actions' : PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'actions';
 if (location.hash.slice(1) === 'trends') history.replaceState(null, '', '#actions');

@@ -123,6 +123,8 @@ function brRestore(x) {
 function brVisitEnd(draw, keepView) {
   if (!VISIT) return;
   const v = VISIT; VISIT = null; brRestore(v.snap);
+  // B chain D2: the email's saved choices that arrived during the visit win now, over the page's own ones put back above
+  if (typeof vcPend === 'function' && vcPend() && !draw) setTimeout(() => { if (typeof render === 'function') render(); }, 0);
   if (typeof bSync === 'function') bSync();
   if (v.view0 != null && !keepView && VIEW !== v.view0) { setTimeout(() => { if (!VISIT && VIEW !== v.view0) setView(v.view0); }, 0); return; }
   if (draw) render();

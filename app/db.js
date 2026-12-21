@@ -114,11 +114,15 @@ async function prefsLoad(c) {
     if (error || !data || typeof data !== 'object' || Array.isArray(data)) return;
     const all = prefAll(), before = JSON.stringify(all), b0 = all.basis;
     Object.assign(all, data);   // the database wins over this device's copy
+    // B chain D2: a view choice changed on this page since it opened is newer than the copy that just came back
+    if (typeof VC_MINE !== 'undefined') for (const k of VC_MINE) { const r = vcGet(k); if (r != null) all[vcPref(k)] = r; }
     try { localStorage.setItem(prefKey(), JSON.stringify(all)); } catch (e) {}
-    if (JSON.stringify(all) === before || !D) return;
+    // B chain D2: the email's view choices win over this device's own (shown until now), then the page redraws
+    const vc = typeof vcApply === 'function' && vcApply(all);
+    if ((JSON.stringify(all) === before && !vc) || !D) return;
     if (typeof gapSoon === 'function') gapSoon();   // folded sections follow the email (12 Nov 2026)
     if (typeof navPaint === 'function') navPaint();   // Favourites follow the email (Round E, 17 Nov 2026)
-    if (typeof render === 'function' && (TAB === 'realisation' || all.basis !== b0)) render();   // Round B1: a saved Plant file choice draws once the prefs arrive
+    if (typeof render === 'function' && (vc || TAB === 'realisation' || all.basis !== b0)) render();   // Round B1: a saved Plant file choice draws once the prefs arrive
   } catch (e) {}
 }
 async function signOut() { otpSet(''); try { const c = await sbClient(); await c.auth.signOut(); } catch (e) {} ME = null; D = null; LATEST = null; COST = null; CCHK = null; limSetOwn(null); location.hash = '#actions'; load(); }

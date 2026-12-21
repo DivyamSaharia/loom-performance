@@ -616,7 +616,7 @@ function pageQuality() {
     const sortSeg = money ? notePh(`Realisation and profit are ${one ? 'the day\'s' : 'the period\'s, pooled over its loom-days, at each quality\'s own folding % for the period (the grid\'s Folded cost per pick re-works each day at that day\'s own, so it can differ slightly)'}, As sold, from the Realisation tab; profit is on the loom cost basis and the pill is the margin over loom cost. Point at a profit for the head group\'s profit at the reference above; on a phone, By head group on the Realisation tab gives the same figure at Benchmark, Best or Target.`, `Realisation and profit${one ? '' : ', pooled over the period at each quality\'s own folding %'}, As sold, from the Realisation tab, on the loom cost basis; the pill is the margin over loom cost. By head group on the Realisation tab gives it at the reference. More in the Guide, under Quality.`) : null;
     MREF = null;
     const nTq = groups.filter((g) => { const x = tgt(g.w, g.hg); return x && (ok(x.rpm) || ok(x.cfm)); }).length;   // Round A2: pressure targets are not counted
-    const qb = (v, text) => el('button', {type: 'button', 'aria-pressed': QREF === v ? 'true' : 'false', text, onclick: (e) => { QREF = v; try { localStorage.setItem('w2-q-ref', v); } catch (x) {} redrawCard(e.currentTarget); }});
+    const qb = (v, text) => el('button', {type: 'button', 'aria-pressed': QREF === v ? 'true' : 'false', text, onclick: (e) => { QREF = v; vcSet('w2-q-ref', v); redrawCard(e.currentTarget); }});
     return card('Current vs reference', `Against the ${HEAT_REF[QREF]} · ${P.label}${qMoneyB()} · CFM references are air per 1,000 picks at the RPM actually run`,
       el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Reference'}, qb('bm', 'Benchmark'), qb('best', 'Best'), qb('tgt', `Target (${nTq} set)`))),
       sortSeg, el('div', {class: 'tablebox'}, t));
@@ -628,12 +628,12 @@ function pageQuality() {
 }
 
 // Heat grid at the top of Quality: head groups × metrics, each cell the day's % gap from the chosen reference.
-// Benchmark / Best / Target switch kept on this device (w2-heat-ref). Efficiency is always against the line, warp breaks
+// Benchmark / Best / Target switch kept with the email (w2-heat-ref, D2). Efficiency is always against the line, warp breaks
 // has a benchmark (its median) only; a cell with no reference is grey and says why. Follows the width and the date chip.
 let QREF = 'tgt';   // Quality: Current vs reference (12 Nov 2026)
-try { const v = localStorage.getItem('w2-q-ref'); if (['bm', 'best', 'tgt'].includes(v)) QREF = v; } catch (e) {}
+vcOne('w2-q-ref', ['bm', 'best', 'tgt'], (v) => { QREF = v; });
 let QHM = 'bm';
-try { const v = localStorage.getItem('w2-heat-ref'); if (['bm', 'best', 'tgt'].includes(v)) QHM = v; } catch (e) {}
+vcOne('w2-heat-ref', ['bm', 'best', 'tgt'], (v) => { QHM = v; });
 const HEAT_M = [['rpm', 'RPM', 'picks/min', true, f0], ['eff', 'Efficiency', '%', true, f1], ['erpm', 'Eff. RPM', 'RPM × eff', true, f0], ['cfm', 'CFM', 'ft³/min', false, f1],
   ['apk', 'Air', 'ft³/1,000 picks', false, f1], ['main', 'Pressure', 'kgf/cm², max', false, f2], ['warp', 'Warp', 'per 100k picks', false, f2]];
 const HEAT_REF = {bm: 'benchmark', best: 'best', tgt: 'target'};
@@ -677,7 +677,7 @@ function qualityHeat(groups, P) {
   const nT = groups.filter((g) => { const t = tgt(g.w, g.hg); return t && (ok(t.rpm) || ok(t.cfm)); }).length;
   const hCols = [...(money ? [{label: 'Loom realisation gap', unit: '₹ per loom per day', k: 'rld', hi: true}, {label: 'Loom realisation gap', unit: one ? '₹ total in the day' : '₹ total in the period', k: 'rtot', hi: true}, {label: 'Folded cost per pick', unit: '% of the reference', sm: 'Folded cost', k: 'fold', hi: false}] : []),
     ...HEAT_M.map(([k, label, unit, hi]) => ({label, unit, k, hi}))];
-  const b = (v, text) => el('button', {type: 'button', 'aria-pressed': QHM === v ? 'true' : 'false', text, onclick: (e) => { QHM = v; try { localStorage.setItem('w2-heat-ref', v); } catch (x) {} redrawCard(e.currentTarget); }});
+  const b = (v, text) => el('button', {type: 'button', 'aria-pressed': QHM === v ? 'true' : 'false', text, onclick: (e) => { QHM = v; vcSet('w2-heat-ref', v); redrawCard(e.currentTarget); }});
   return card('Gap to the reference, by head group', `% of the ${HEAT_REF[QHM]} · ${P.label} · ${wLabel()}${qMoneyB()}`,
     el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Reference for the heat grid'}, b('bm', 'Benchmark'), b('best', 'Best'), b('tgt', `Target (${nT} set)`))),
     rows.length ? el('div', {class: 'offph'}, heatTable(hCols, rows, {first: 'Head group'})) : el('div', {class: 'empty', text: one ? 'No head group ran on this width on this day.' : 'No head group ran on this width in this period. Pick a longer period or another width.'}),
@@ -686,16 +686,16 @@ function qualityHeat(groups, P) {
     ...notePh(`Each cell is the head group's figure ${one ? `for the day (looms that ran at least ${MIN_RUN()} min)` : `over the period (its loom-days that ran at least ${MIN_RUN()} min, run-weighted: picks ÷ minutes, air ÷ minutes run)`} against its ${HEAT_REF[QHM]}, as a % of it: + above, − below. Efficiency is always against the ${f0(EFF_BAD())}% line, and warp breaks against the head group's median rate (it has no best or target). CFM is compared at the RPM the head group ran. Point at a cell for the head group's figure and the reference's; click it to open the head group.${money ? ` Loom realisation gap (As sold) is the rupees above (+, green) or below (−, red) the same loom-days re-worked at the ${HEAT_REF[QHM]} effective RPM; point at it for both figures. Folded cost per pick (loom cost method, the Actions view Folded cost per pick by quality) is the head group's paise against the same loom-days at the ${HEAT_REF[QHM]} effective RPM, their loom cost held and B grade scaled with the picks${one ? '' : '; over a period Σ the days\' cost ÷ Σ their A-grade folded picks, each day at that day\'s own quality figures, so it can differ a little from the Realisation tab, which uses one figure per quality for the period'}: − below (green, cheaper now), + above (red); point at it for both figures.${one ? '' : ' Loom realisation gap over a period: ₹ per loom per day is its priced loom-days\' average, ₹ total is that × the priced loom-days, at each quality\'s own folding % for the period.'} A grey word in a Folded cost per pick cell ("no shortage", "no figure" and so on) has its next step in the Guide, under Quality; a phone cannot point.` : ''}`, `Each cell: the head group's figure ${one ? 'for the day' : 'over the period, run-weighted'} against its ${HEAT_REF[QHM]}, as a % of it, + above, − below. Tap a cell to open the head group. A grey word has its next step in the Guide, under Quality, with the money columns' detail.`));
 }
 
-// Round C3 (Divyam, 28 Nov 2026, audit #21): below 560 px the grid is one column at a time: a metric picker (kept on this
-// device), then the head groups as ranked bars either side of 0 of that column's gap (the cell's own figure and colour: red
+// Round C3 (Divyam, 28 Nov 2026, audit #21): below 560 px the grid is one column at a time: a metric picker (kept with the
+// email), then the head groups as ranked bars either side of 0 of that column's gap (the cell's own figure and colour: red
 // worse, green better, grey level), worst first; a cell with no figure is named, not drawn. The money columns only where
 // the grid has them (the owner). The laptop grid is unchanged.
 let QPM = null;
-try { QPM = localStorage.getItem('w2-q-phone-m'); } catch (e) {}
+vcReg('w2-q-phone-m', (v) => { QPM = v; });
 function qPhoneBars(cols, rows, groups, P) {
   const i0 = cols.findIndex((c) => c.k === QPM), i = i0 >= 0 ? i0 : cols.findIndex((c) => c.k === 'erpm'), c = cols[i];
   const sel = el('select', {'aria-label': 'Column of the grid', id: 'q-phone-m'}, cols.map((x, j) => el('option', {value: x.k, text: `${x.label} (${x.unit})`, selected: j === i ? true : null})));
-  sel.addEventListener('change', () => { QPM = sel.value; try { localStorage.setItem('w2-q-phone-m', QPM); } catch (e) {} redrawCard(sel); });   // K chain R3: the heat card alone
+  sel.addEventListener('change', () => { QPM = sel.value; vcSet('w2-q-phone-m', QPM); redrawCard(sel); });   // K chain R3: the heat card alone
   const R = [], none = [];
   rows.forEach((r, j) => {
     const g = groups[j], x = r.cells[i], nm = `${g.hg} · ${g.w}`;
@@ -715,10 +715,10 @@ function qPhoneBars(cols, rows, groups, P) {
 // energy the looms' work saves when the floor drops from fNow to fNew, from wherever the set point fix leaves the
 // compressor (pressParts in calc.js); null without a set point or margin, 0 when nothing comes down, never negative.
 // Round C3 (Divyam, 28 Nov 2026; audit #35, #36): a day card's own period on the loom tabs (Pressure's Floor by day, Effective
-// RPM's Picks by day): 7, 14 (as before), 30 days, Month to date or Dates, kept on this device; the chart and the table under
+// RPM's Picks by day): 7, 14 (as before), 30 days, Month to date or Dates, kept with the email; the chart and the table under
 // it follow it. all: the card's days, oldest first.
-let LPG = {};
-try { const g = JSON.parse(localStorage.getItem('w2-loom-periods') || '{}'); if (g && typeof g === 'object') LPG = g; } catch (e) {}
+const LPG = {};
+vcReg('w2-loom-periods', (raw) => vcObj(LPG, raw));
 const LPER_OK = ['7', '14', '30', 'mtd', 'range'];
 // Round U-V: a card may start on the date chip's day alone ('1', its bar's first button "Day"): LPER_DAY names those cards
 const LPER_DAY = {offper: true};
@@ -731,7 +731,7 @@ function lDays(g, all) {
 }
 function lPerBar(g, all) {
   const cur = lPer(g), P = lDays(g, all);
-  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (e) => { LPG[g] = v; try { localStorage.setItem('w2-loom-periods', JSON.stringify(LPG)); } catch (x) {} redrawCard(e.currentTarget); }},   // K chain R3: the card alone
+  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (e) => { LPG[g] = v; lsSet('w2-loom-periods', LPG); redrawCard(e.currentTarget); }},   // K chain R3: the card alone
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
   return el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, LPER_DAY[g] ? b('1', 'Last day', 'Day') : null, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     cur === 'range' ? rngCtl(all, render) : null, P.length ? el('span', {class: 'note', text: P.length === 1 ? `${dfmt(P[0])} · 1 day` : `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} days`}) : null);
@@ -882,7 +882,7 @@ function legendShape(kind) {
 // Width switch for the two by-loom cards on the Pressure tab. It only picks which looms are listed; the floor, the savings
 // and every other card on the page always cover all 72 looms.
 function pressWidthSeg() {
-  const b = (v, t) => el('button', {type: 'button', 'aria-pressed': PW === v ? 'true' : 'false', text: t, onclick: () => { PW = v; render(); }});
+  const b = (v, t) => el('button', {type: 'button', 'aria-pressed': PW === v ? 'true' : 'false', text: t, onclick: () => { PW = v; vcSet('w2-press-width', v); render(); }});
   return el('div', {class: 'seg', role: 'group', 'aria-label': 'Looms shown by width'}, b('190', '190'), b('280', '280'), b('all', 'All'));
 }
 function pagePressure() {
@@ -899,7 +899,7 @@ function pagePressure() {
   const why = (l) => !ok(l.ref) ? 'has no benchmark yet' : l.main <= l.ref + 1e-9 ? 'is already at or below its reference' : 'is at its reference';
   const holdNote = holders.length ? 'Held by ' + holders.slice(0, 3).map((l) => `loom ${l.loom} (${l.hg}), which ${why(l)}`).join('; ') + (holders.length > 3 ? ` and ${holders.length - 3} more` : '') : '';
   if (PMODE === 'tgt') PMODE = 'best';
-  const mode = modeSeg(PMODE, (v) => { PMODE = v; }, 0, 'Reference pressure', false, true);
+  const mode = modeSeg(PMODE, (v) => { PMODE = v; vcSet('w2-press-ref', v); }, 0, 'Reference pressure', false, true);
   const owner = typeof fxIsOwner === 'function' && fxIsOwner();
   const noM = owner ? 'no margin row: add setpoint_margin_kgf to the Config sheet Settings tab' : 'no margin set: tell the owner';
   if (typeof wkPut === 'function') {   // Round J: the four tiles, for their Working
@@ -940,8 +940,8 @@ function pagePressure() {
 
   // loom-wise / quality-wise comparison
   const view = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'},
-    el('button', {type: 'button', 'aria-pressed': PVIEW === 'loom' ? 'true' : 'false', text: 'Loom-wise', onclick: () => { PVIEW = 'loom'; render(); }}),
-    el('button', {type: 'button', 'aria-pressed': PVIEW === 'quality' ? 'true' : 'false', text: 'Quality-wise', onclick: () => { PVIEW = 'quality'; render(); }}));
+    el('button', {type: 'button', 'aria-pressed': PVIEW === 'loom' ? 'true' : 'false', text: 'Loom-wise', onclick: () => { PVIEW = 'loom'; vcSet('w2-press-view', 'loom'); render(); }}),
+    el('button', {type: 'button', 'aria-pressed': PVIEW === 'quality' ? 'true' : 'false', text: 'Quality-wise', onclick: () => { PVIEW = 'quality'; vcSet('w2-press-view', 'quality'); render(); }}));
   let body;
   if (PVIEW === 'loom') {
     const pxMax = gapMax(sorted.map((l) => ok(l.ref) ? l.main - l.ref : null));   // Round C3 (audit #43): signed
@@ -967,7 +967,7 @@ function pagePressure() {
         r.only < floorNow - 1e-9 ? el('b', {text: f2(r.only)}) : f2(r.only), !ok(r.r1) ? '—' : r.r1 > 0 ? f1(r.r1 * 100) : '0', !ok(r.r1) ? '—' : r.r1 > 0 ? moneyOne(r.r1) : '0']), [1, 2, 3, 4, 5, 6, 7]);
   }
   s.append(card('Reference vs running pressure', (PVIEW === 'quality' ? 'The floor only drops when every quality at the top comes down, so most single-quality rows show no saving on their own.' : 'Highest pressure each loom ran at in the day') + pwNote,
-    el('div', {class: 'toolbar'}, view, pressWidthSeg(), modeSeg(PMODE, (v) => { PMODE = v; }, 0, 'Reference pressure', true, true), hgfBar(looms, {hgView: PVIEW === 'quality' && 'Quality-wise'})), PVIEW === 'loom' && !sorted.length && hgf() ? hgfEmpty() : body, PVIEW === 'quality' ? pLoomsNote() : null, PVIEW === 'quality' ? pGapNote() : null));
+    el('div', {class: 'toolbar'}, view, pressWidthSeg(), modeSeg(PMODE, (v) => { PMODE = v; vcSet('w2-press-ref', v); }, 0, 'Reference pressure', true, true), hgfBar(looms, {hgView: PVIEW === 'quality' && 'Quality-wise'})), PVIEW === 'loom' && !sorted.length && hgf() ? hgfEmpty() : body, PVIEW === 'quality' ? pLoomsNote() : null, PVIEW === 'quality' ? pGapNote() : null));
 
   const ps = looms.slice().sort((a, b) => b.main - a.main || a.loom - b.loom)[0];
   s.append(cardFn(() => trendCard('pressure', ps ? (PVIEW === 'loom' ? {kind: 'loom', loom: ps.loom} : {kind: 'hg', w: String(ps.width), hg: ps.hg}) : null)));   // K chain R3: its period and line boxes redraw this card alone
@@ -1075,19 +1075,19 @@ const REF_NAME = {bm: 'benchmark', best: 'best', tgt: 'target'};
 // worse (effective RPM, realisation; o.exSign '−') the gap is "Shortfall" (below reference) = reference − now, else "Excess
 // over reference" = now − reference; signed, so a loom on the good side ranks after every loom on the bad side (the gap
 // used to stop at 0, so every loom past its reference tied). Default: the gap, largest first. o.limit: rows drawn.
-// Round C3 (Divyam, 28 Nov 2026, audit #10): a Bars · Gap switch above it (Bars the default, kept on this device per chart,
+// Round C3 (Divyam, 28 Nov 2026, audit #10): a Bars · Gap switch above it (Bars the default, kept with the email per chart,
 // o.gapId). Gap draws each row's gap to the reference picked at the top of the tab, now − reference, as bars either side of 0:
 // red on the worse side, green on the better; worst first; a row with no reference is named under it, not drawn. o.legend:
 // the marks' legend (Bars only); o.refName, o.unit for the Gap view's words.
-let GAPV = {};
-try { const g = JSON.parse(localStorage.getItem('w2-gap-view') || '{}'); if (g && typeof g === 'object') GAPV = g; } catch (e) {}
+const GAPV = {};
+vcReg('w2-gap-view', (raw) => vcObj(GAPV, raw));
 // Round V1 (Divyam, 30 Nov 2026): every shortfall chart (o.exSign '−': Effective RPM and Realisation now vs benchmark, best and
 // target, by loom and by head group) is a bullet chart: a light grey track from 0 to the picked reference, a thinner bar in the
 // current-value colour from 0 to now inside it; the empty part of the track is the shortfall, "−n" at the track's end; past it
-// the bar runs on and says "+n". One reference at a time (BREF, per chart, kept on this device): this replaces the marks of
+// the bar runs on and says "+n". One reference at a time (BREF, per chart, kept with the email): this replaces the marks of
 // every reference on every row and the Bars · Gap switch. A row with no reference or no figure is named, never drawn as 0.
-let BREF = {};
-try { const g = JSON.parse(localStorage.getItem('w2-bref-view') || '{}'); if (g && typeof g === 'object') BREF = g; } catch (e) {}
+const BREF = {};
+vcReg('w2-bref-view', (raw) => vcObj(BREF, raw));
 const BREF_KEYS = [['bm', 'Benchmark'], ['best', 'Best'], ['tg', 'Target']];
 const BREF_WORD = {bm: 'benchmark', best: 'best', tg: 'target'};
 const brefKey = (o) => { const k = BREF[o.gapId || o.aria]; return BREF_WORD[k] ? k : (BREF_WORD[o.refDefault] ? o.refDefault : 'bm'); };
@@ -1136,7 +1136,7 @@ function bulletBars(rows, o) {
   const has = BREF_KEYS.filter(([k]) => k === key || rows.some((r) => ok(r[k])));
   const sw = el('div', {class: 'seg gapsw refsw', role: 'group', 'aria-label': 'Reference the chart is drawn against'},
     ...has.map(([v, t]) => el('button', {type: 'button', 'aria-pressed': v === key ? 'true' : 'false', text: t,
-      onclick: (e) => { BREF[gid] = v; try { localStorage.setItem('w2-bref-view', JSON.stringify(BREF)); } catch (x) {} redrawCard(e.currentTarget); }})));   // K chain R3: the chart's card alone
+      onclick: (e) => { BREF[gid] = v; lsSet('w2-bref-view', BREF); redrawCard(e.currentTarget); }})));   // K chain R3: the chart's card alone
   const name = (r) => r.label || (r.x ? r.x.loom : '');
   const short = (r) => ok(brefVal(r, key)) && ok(r.v) ? brefVal(r, key) - r.v : null;
   const none = rows.filter((r) => !ok(brefVal(r, key))).map((r) => r.label || (r.x ? `loom ${r.x.loom}${loomQTxt(r.x.loom, r.x.date)}` : ''));   // K chain R3: the quality in brackets
@@ -1154,7 +1154,7 @@ function refBars(rows, o) {
   const short = o.exSign === '−', gid = o.gapId || o.aria, gap = GAPV[gid] === 'gap';
   const sw = el('div', {class: 'seg gapsw', role: 'group', 'aria-label': 'Bars or the gap to the reference'},
     ...[['bars', 'Bars'], ['gap', 'Gap']].map(([v, t]) => el('button', {type: 'button', 'aria-pressed': (v === 'gap') === gap ? 'true' : 'false', text: t,
-      onclick: (e) => { GAPV[gid] = v; try { localStorage.setItem('w2-gap-view', JSON.stringify(GAPV)); } catch (x) {} redrawCard(e.currentTarget); }})));   // K chain R3: Bars · Gap redraws its card alone
+      onclick: (e) => { GAPV[gid] = v; lsSet('w2-gap-view', GAPV); redrawCard(e.currentTarget); }})));   // K chain R3: Bars · Gap redraws its card alone
   if (gap) {
     const nf = o.fmt || ((v) => v.toFixed(o.dec)), lab = (r) => r.label || `${r.x.loom} · ${r.x.hg} · ${r.x.width}`;
     const G = refGapRows(rows.map((r) => ({...r, ref: ref(r)})), short, lab);
@@ -1183,7 +1183,7 @@ function pageCfm() {
   const recs = latestRecs().map((x) => ({x, ...cfmRefs(x)}));
   const day = cfmDay(D.latest);
   const nT = Object.keys(TG).filter((k) => ok(TG[k].cfm)).length;
-  const mode = modeSeg(CMODE, (v) => { CMODE = v; }, nT, 'Reference CFM');
+  const mode = modeSeg(CMODE, (v) => { CMODE = v; vcSet('w2-cfm-ref', v); }, nT, 'Reference CFM');
   const above = recs.filter((r) => ok(r.ref) && r.x.cfm > r.ref + tolAir(r.ref));
   const noRef = recs.filter((r) => !ok(r.ref)).length;
   const saved = day ? day.now - day.after : null, pct = day && day.now ? 100 * saved / day.now : null;
@@ -1216,8 +1216,8 @@ function pageCfm() {
       : fs.length > 25 ? el('button', {class: 'link', type: 'button', text: CALL ? 'Show the first 25' : `Show all ${fs.length} looms`, onclick: (e) => { CALL = !CALL; redrawCard(e.currentTarget); }}) : null)));
 
   const view = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'},
-    el('button', {type: 'button', 'aria-pressed': CVIEW === 'loom' ? 'true' : 'false', text: 'Loom-wise', onclick: () => { CVIEW = 'loom'; render(); }}),
-    el('button', {type: 'button', 'aria-pressed': CVIEW === 'quality' ? 'true' : 'false', text: 'Quality-wise', onclick: () => { CVIEW = 'quality'; render(); }}));
+    el('button', {type: 'button', 'aria-pressed': CVIEW === 'loom' ? 'true' : 'false', text: 'Loom-wise', onclick: () => { CVIEW = 'loom'; vcSet('w2-cfm-view', 'loom'); render(); }}),
+    el('button', {type: 'button', 'aria-pressed': CVIEW === 'quality' ? 'true' : 'false', text: 'Quality-wise', onclick: () => { CVIEW = 'quality'; vcSet('w2-cfm-view', 'quality'); render(); }}));
   let body, cfmSaveBars = null;
   if (CVIEW === 'loom') {
     const fp = floorPicks(D.latest);   // 12 Nov 2026: paise per pick on the whole floor's picks, so the rows add up to the plant's saving
@@ -1262,7 +1262,7 @@ function pageCfm() {
       ...(cc ? [el('tr', {class: 'tot'}, el('td', {}, el('b', {text: 'Total'})), el('td', {colspan: 7, class: 'note', text: 'every head group brought to its reference'}), el('td', {class: 'num', text: f1(tot / 1440)}), el('td', {class: 'num'}, el('b', {}, withPP(rs(totRs), totRs, fp))), el('td', {class: 'num', text: tot > 0 ? '100' : '0'}))] : [])], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   }
   s.append(card('Reference vs running CFM', (CVIEW === 'quality' ? 'Unlike pressure, fixing one quality saves its own share straight away' : 'CFM while running on the latest day; references at each loom\'s own RPM') + ' · paise per pick are on the whole floor\'s picks, so they add up to the total',
-    el('div', {class: 'toolbar'}, view, modeSeg(CMODE, (v) => { CMODE = v; }, nT, 'Reference CFM', true), hgfBar(hx, {hgView: CVIEW === 'quality' && 'Quality-wise'})), CVIEW === 'quality' ? cfmSaveBars : null, CVIEW === 'loom' && !fs.length && hgf() ? hgfEmpty() : body));
+    el('div', {class: 'toolbar'}, view, modeSeg(CMODE, (v) => { CMODE = v; vcSet('w2-cfm-ref', v); }, nT, 'Reference CFM', true), hgfBar(hx, {hgView: CVIEW === 'quality' && 'Quality-wise'})), CVIEW === 'quality' ? cfmSaveBars : null, CVIEW === 'loom' && !fs.length && hgf() ? hgfEmpty() : body));
 
   s.append(cardFn(() => trendCard('cfm', trDefault(recs.map((r) => ({x: r.x, w: r.ex * r.x.run})), CVIEW, sorted[0] && sorted[0].x))));   // K chain R3: its period and line boxes redraw this card alone
   const hist = (D.complete_days || []).slice().reverse().slice(0, 14).map((d) => ({d, c: cfmDay(d)})).filter((h) => h.c);
@@ -1315,7 +1315,7 @@ function pageErpm() {
   const day = erpmDay(D.latest);
   const money = typeof fxOn === 'function' && fxOn();
   const nT = Object.keys(TG).filter((k) => ok(TG[k].rpm)).length;
-  const mode = modeSeg(EMODE, (v) => { EMODE = v; }, nT, 'Reference effective RPM');
+  const mode = modeSeg(EMODE, (v) => { EMODE = v; vcSet('w2-erpm-ref', v); }, nT, 'Reference effective RPM');
   const below = recs.filter((r) => ok(r.ref) && r.x.erpm < r.ref - tolRpm(r.ref));
   const noRef = recs.filter((r) => !ok(r.ref)).length;
   const lk = (p) => f2(p / PICK_LAKH);
@@ -1364,8 +1364,8 @@ function pageErpm() {
   if (money && typeof fxErpmRealCard === 'function') s.append(fxErpmRealCard(recs));   // 12 Nov 2026: realisation against benchmark, best and target (owner)
 
   const view = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'},
-    el('button', {type: 'button', 'aria-pressed': EVIEW === 'loom' ? 'true' : 'false', text: 'Loom-wise', onclick: () => { EVIEW = 'loom'; render(); }}),
-    el('button', {type: 'button', 'aria-pressed': EVIEW === 'quality' ? 'true' : 'false', text: 'Quality-wise', onclick: () => { EVIEW = 'quality'; render(); }}));
+    el('button', {type: 'button', 'aria-pressed': EVIEW === 'loom' ? 'true' : 'false', text: 'Loom-wise', onclick: () => { EVIEW = 'loom'; vcSet('w2-erpm-view', 'loom'); render(); }}),
+    el('button', {type: 'button', 'aria-pressed': EVIEW === 'quality' ? 'true' : 'false', text: 'Quality-wise', onclick: () => { EVIEW = 'quality'; vcSet('w2-erpm-view', 'quality'); render(); }}));
   let body;
   if (EVIEW === 'loom') {
     const shMax = gapMax(fs.map((r) => ok(r.ref) && r.ex > 0.5 ? r.ex : 0));   // Round C3 (audit #43)
@@ -1391,7 +1391,7 @@ function pageErpm() {
         r.under, lk(r.gain), ...(money ? [fxErpmHgCell(r.R)] : []), tot > 0 ? f0(100 * r.gain / tot) : '0']), money ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8]);
   }
   s.append(card('Reference vs running effective RPM', EVIEW === 'quality' ? 'Fixing one quality adds its own share of picks straight away' : 'Latest day; picks short = shortfall × (run + stop) minutes, double panna on 280 cm',
-    el('div', {class: 'toolbar'}, view, modeSeg(EMODE, (v) => { EMODE = v; }, nT, 'Reference effective RPM', true), hgfBar(hx, {hgView: EVIEW === 'quality' && 'Quality-wise'})), EVIEW === 'loom' && !fs.length && hgf() ? hgfEmpty() : body, money ? el('p', {class: 'note', text: 'Lost realisation = the picks short × that loom-day\'s realisation per pick (sale value at prevailing rate less standard yarn cost, As sold, from the Realisation tab); a loom-day it cannot price says so.'}) : null));
+    el('div', {class: 'toolbar'}, view, modeSeg(EMODE, (v) => { EMODE = v; vcSet('w2-erpm-ref', v); }, nT, 'Reference effective RPM', true), hgfBar(hx, {hgView: EVIEW === 'quality' && 'Quality-wise'})), EVIEW === 'loom' && !fs.length && hgf() ? hgfEmpty() : body, money ? el('p', {class: 'note', text: 'Lost realisation = the picks short × that loom-day\'s realisation per pick (sale value at prevailing rate less standard yarn cost, As sold, from the Realisation tab); a loom-day it cannot price says so.'}) : null));
 
   s.append(cardFn(() => trendCard('erpm', trDefault(recs.map((r) => ({x: r.x, w: r.gain})), EVIEW, sorted[0] && sorted[0].x))));   // K chain R3
   s.append(cardFn(() => {   // K chain R3: Picks by day's own period redraws it alone
@@ -1537,9 +1537,9 @@ function pageUtil() {
 // warp, weft and other), each with its own hue and colour steps (utilBand); a split view's day without warp or weft minutes in
 // the loom file is a gap cell, warp + weft past the stopped minutes a data-gap cell, never 0 or negative. Always most hours
 // first over the days shown (utilRank), loom number on a tie; no Sorting basis on this card (Group by quality follows the same
-// order: each quality's total hours, most first). The view is kept on the device; it redraws this card alone.
+// order: each quality's total hours, most first). The view is kept with the email; it redraws this card alone.
 let UVIEW = 'lost';
-try { const v = localStorage.getItem('w2-ucal-view'); if (UTIL_VIEWS.some((x) => x.v === v)) UVIEW = v; } catch (e) {}
+vcReg('w2-ucal-view', (v) => { if (UTIL_VIEWS.some((x) => x.v === v)) UVIEW = v; });
 const UV_SHORT = {lost: ['Hours lost', 'Lost', 'lost'], off: ['Powered down', 'Off', 'powered down'], stop: ['Stopped', 'Stop', 'stopped'],
   warp: ['Stopped (Warp)', 'Warp', 'on warp'], weft: ['Stopped (Weft)', 'Weft', 'on weft'], other: ['Stopped (Other)', 'Other', 'on other stops']};
 const uHue = (v, i) => i == null ? 'var(--soft)' : i < 0 ? 'transparent' : `color-mix(in srgb, var(${utilView(v).hue}) ${Math.round(100 * UTIL_LV[i])}%, var(--soft))`;
@@ -1588,7 +1588,7 @@ function utilCalendar() {
   }
   t.append(tb);
   const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'}, UTIL_VIEWS.map((x) => el('button', {type: 'button', 'aria-pressed': x.v === V.v ? 'true' : 'false', 'aria-label': x.label,
-    onclick: (e) => { UVIEW = x.v; try { localStorage.setItem('w2-ucal-view', x.v); } catch (er) {} redrawCard(e.currentTarget); }}, el('span', {class: 'lgl', text: x.label}), el('span', {class: 'sml', text: UV_SHORT[x.v][1]}))));
+    onclick: (e) => { UVIEW = x.v; vcSet('w2-ucal-view', x.v); redrawCard(e.currentTarget); }}, el('span', {class: 'lgl', text: x.label}), el('span', {class: 'sml', text: UV_SHORT[x.v][1]}))));
   const nGap = rows.reduce((a, r) => a + r.cells.filter((c) => c && c.gap).length, 0);
   const next = typeof fxIsOwner === 'function' && fxIsOwner() ? 'check Files per day on Data health.' : 'tell the owner if it should have run.';
   return card(`Run, stopped and powered down · ${V.label} · last ${dates.length} days`, `${wLabel()} · each cell is one loom's day: its ${V.what} · most hours first`,
@@ -1665,7 +1665,7 @@ function pageWarp() {
     el('div', {class: 'card kpi'}, el('div', {class: 'label', text: `Warp breaks on ${dfmt(D.latest)}`}), el('div', {class: 'val'}, f0(day && day.warp), el('small', {text: 'breaks'})), el('div', {class: 'note', text: f2(day && day.warpRate) + ' per 100k picks'})),
     el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Last 7 days'}), el('div', {class: 'val'}, f0(wk && wk.warp), el('small', {text: 'breaks'})), el('div', {class: 'note', text: f2(wk && wk.warpRate) + ` per 100k picks · ${Math.min(7, (D.complete_days || []).length)} days`}))));
 
-  const per = el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, W_PERS.map(([v, t, sh]) => el('button', {type: 'button', 'aria-pressed': WPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { WPER = v; render(); }},
+  const per = el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, W_PERS.map(([v, t, sh]) => el('button', {type: 'button', 'aria-pressed': WPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { WPER = v; vcSet('w2-warp-period', v); render(); }},
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
   const by = new Map();
   for (const x of L) { const k = key(x.width, x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }

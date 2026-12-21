@@ -459,9 +459,9 @@ function trimCost(c) {
   return c;
 }
 let CDATE = '', CPER = 7, CLINE = 'POWER', CHG = '', CHSEL = '', CLINE_SET = false, CLQ = '';
-// Production by quality head group: 'today' (default) or 'mtd'. Remembered per browser.
+// Production by quality head group: 'today' (default) or 'mtd'. Kept with the email (B chain D2).
 let CHGV = 'today';
-try { if (localStorage.getItem('w2-cost-hgview') === 'mtd') CHGV = 'mtd'; } catch (e) {}
+vcReg('w2-cost-hgview', (v) => { CHGV = v === 'mtd' ? 'mtd' : 'today'; });
 // Round B1 (Divyam, 27 Nov 2026): the Costing tab's own Power units switch is gone (the app-wide basis, BASIS in costing.js,
 // opens on Actual and is kept per email); its old per-device choice is dropped once, not carried over.
 try { localStorage.removeItem('w2-cost-power2'); } catch (e) {}
@@ -482,10 +482,10 @@ const rs = (x) => !ok(x) ? '—' : (x < 0 ? '−₹' : '₹') + Math.round(Math.
 const pn = (x, n = 1) => !ok(x) ? '—' : x.toFixed(n);
 const sg = (x, n = 2) => !ok(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(n);
 const pc = (x) => !ok(x) ? '—' : (x * 100).toFixed(1) + '%';
-// ---- custom date range: one start and end date shared by every period switch in the app ("Dates"), kept on this device.
+// ---- custom date range: one start and end date shared by every period switch in the app ("Dates"), kept with the email (D2).
 // A switch set to "Dates" shows only the days that fall inside it; an unset or out-of-range end falls back to the data.
-let RNG = {from: '', to: ''};
-try { const r = JSON.parse(localStorage.getItem('w2-range') || '{}'); for (const k of ['from', 'to']) if (/^\d{4}-\d{2}-\d{2}$/.test(r[k] || '')) RNG[k] = r[k]; } catch (e) {}
+const RNG = {from: '', to: ''};
+vcReg('w2-range', (raw) => { const r = vcJ(raw) || {}; for (const k of ['from', 'to']) RNG[k] = /^\d{4}-\d{2}-\d{2}$/.test(r[k] || '') ? r[k] : ''; });
 function rngOf(all) {
   const lo = all[0] || '', hi = all[all.length - 1] || '';
   const to = RNG.to && RNG.to >= lo && RNG.to <= hi ? RNG.to : hi;
@@ -502,7 +502,7 @@ function rngCtl(all, onChange) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(i.value)) return;
       const cur = rngOf(all); RNG.from = cur.from; RNG.to = cur.to; RNG[k] = i.value;
       if (RNG.from > RNG.to) { if (k === 'from') RNG.to = RNG.from; else RNG.from = RNG.to; }
-      try { localStorage.setItem('w2-range', JSON.stringify(RNG)); } catch (e) {}
+      lsSet('w2-range', RNG);
       onChange();
     });
     return i;

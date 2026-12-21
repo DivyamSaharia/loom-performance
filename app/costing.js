@@ -43,10 +43,10 @@ function basisSeg() {
   return el('div', {class: 'basis', title: tip}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Costing basis: Plant file or Actual'}, b('plant', 'Plant file'), b('actual', 'Actual')), info, note);
 }
 const cDay = () => { const D0 = cDays(); return D0.find((d) => d.date === CDATE) || D0[D0.length - 1]; };
-// Period per chart group on the Costing tab ('cpp', 'trends', 'line', 'hg', 'stock', 'power', 'labour'), kept on this device.
+// Period per chart group on the Costing tab ('cpp', 'trends', 'line', 'hg', 'stock', 'power', 'labour'), kept with the email (D2).
 // A group never switched uses its default: month to date for cost per pick, 7 days for the rest.
-let CPG = {};
-try { const g = JSON.parse(localStorage.getItem('w2-cost-periods') || '{}'); if (g && typeof g === 'object') CPG = g; } catch (e) {}
+const CPG = {};
+vcReg('w2-cost-periods', (raw) => vcObj(CPG, raw));
 const CPER_OK = [7, 14, 30, 'mtd', 'range'];
 const cPer = (g) => CPER_OK.includes(CPG[g]) ? CPG[g] : (g === 'cpp' || g === 'types' ? 'mtd' : CPER);
 function cPeriod(g) {
@@ -72,7 +72,7 @@ const C_CARD_PER = new Set(['types', 'line', 'power', 'labour', 'hg', 'stock', '
 const cRedraw = (g, e) => C_CARD_PER.has(g) ? redrawCard(e && e.currentTarget) : render();
 function perSegC(g) {
   const cur = cPer(g);
-  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (ev) => { CPG[g] = v; try { localStorage.setItem('w2-cost-periods', JSON.stringify(CPG)); } catch (e) {} cRedraw(g, ev); }},
+  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (ev) => { CPG[g] = v; lsSet('w2-cost-periods', CPG); cRedraw(g, ev); }},
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));   // short labels on a phone, so every option fits (12 Nov 2026)
   return el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b(7, '7 days', '7d'), b(14, '14 days', '14d'), b(30, '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates'));
 }
@@ -103,17 +103,17 @@ function cWk(g) {
 
 // ---- long periods on Costing charts. Up to LONGP days a chart draws every day as before. Past that:
 //  · Daily (default): PAN days at a time, scrolling sideways with a fixed Y axis, plus a "7-day average" toggle box.
-//  · Weekly (on request, per chart group, kept on this device): one point per Monday–Sunday week. Per-pick figures are
+//  · Weekly (on request, per chart group, kept with the email): one point per Monday–Sunday week. Per-pick figures are
 //    weighted by picks (the week's cost ÷ the week's picks); stock levels and month-to-date figures take the week's last day;
 //    the rest are the week's average a day. Partial weeks at the ends say how many days they hold.
 const LONGP = 12, PAN = 14;
-let CVW = {};
-try { const v = JSON.parse(localStorage.getItem('w2-cost-view') || '{}'); if (v && typeof v === 'object') CVW = v; } catch (e) {}
+const CVW = {};
+vcReg('w2-cost-view', (raw) => vcObj(CVW, raw));
 const cWeekly = (g, n) => CVW[g] === 'w' && n > LONGP;
 function viewSeg(g, n) {
   if (n <= LONGP) return null;
   const b = (v, t) => el('button', {type: 'button', 'aria-pressed': (CVW[g] === 'w') === (v === 'w') ? 'true' : 'false', text: t,
-    onclick: (ev) => { CVW[g] = v; try { localStorage.setItem('w2-cost-view', JSON.stringify(CVW)); } catch (e) {} cRedraw(g, ev); }});
+    onclick: (ev) => { CVW[g] = v; lsSet('w2-cost-view', CVW); cRedraw(g, ev); }});
   return el('div', {class: 'seg', role: 'group', 'aria-label': 'Daily or weekly'}, b('d', 'Daily'), b('w', 'Weekly'));
 }
 const monday = (d) => { const t = new Date(d + 'T00:00:00Z'), k = (t.getUTCDay() + 6) % 7; t.setUTCDate(t.getUTCDate() - k); return t.toISOString().slice(0, 10); };
@@ -268,6 +268,8 @@ function costTypeCard() {
 // Plant level from the costing (the same on both bases: B GRADE and CUT PIECE REV LOSS lines, folding metres, A-grade folded picks);
 // loom, quality and reason from the B-grade register in the plant's own costing.xlsx. Cut pieces are a daily figure in metres (CUT PIC., K35 in the plant's file).
 let BGPER = 'mtd', BGHG = '', BGLOOM = '';
+// B chain D2: the B grade period, kept with the email (kept nowhere before)
+vcReg('w2-bgrade-period', (raw) => { const v = vcJ(raw); if ([7, 14, 30, 'mtd', 'all', 'range'].includes(v)) BGPER = v; });
 // A head group in the B-grade cards opens the loom-wise table on it (10 Nov 2026).
 function goBgLoom(hg) {
   BGHG = hg; BGLOOM = ''; if (typeof hgf === 'function' && hgf() && hgf().hg !== hg) HGF = null;   // Round L1: another head group picked here moves off the filter
@@ -295,7 +297,7 @@ function bgradeSection(cur) {
   const na = (v, f) => ok(v) ? f(v) : NA;
   const pLabel = BGPER === 'mtd' ? 'Month to date' : BGPER === 'all' ? 'All days' : BGPER === 'range' ? 'Selected dates' : `${BGPER} days`;
   const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'B grade period'}, [[7, '7 days', '7d'], [14, '14 days', '14d'], [30, '30 days', '30d'], ['mtd', 'Month to date', 'MTD'], ['all', 'All days', 'All days'], ['range', 'Dates', 'Dates']].map(([v, t, sh]) =>   // audit 20 Dec 2026: 30 days, as every other period bar; short labels on a phone
-    el('button', {type: 'button', 'aria-pressed': BGPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { BGPER = v; render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
+    el('button', {type: 'button', 'aria-pressed': BGPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { BGPER = v; lsSet('w2-bgrade-period', v); render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
   const span = PB.length ? `${dfmt(PB[0].date)} – ${dfmt(PB[PB.length - 1].date)} · ${PB.length} day${PB.length === 1 ? '' : 's'}` : NA;
   const out = el('div', {class: 'stack'});
   out.append(el('h3', {class: 'sechead', text: 'B grade and cut pieces'}), el('div', {class: 'toolbar perbar stickper'}, seg, BGPER === 'range' ? rngCtl(bq.days.map((d) => d.date), render) : null, viewSeg('bq', PB.length), el('span', {class: 'note', text: span}),
@@ -519,7 +521,7 @@ function pageCosting() {
     spikes.length ? el('p', {class: 'scopenote', text: `One-off day: ${spikes.map((l) => `${l.n} ${rs(l.a)} against a ${rs(l.avg)} daily average`).join('; ')}. Read a jump in these lines as timing, not a trend. With lumpy lines spread over the month, cost per pick is ${pn(cur.cpp_smooth, 2)} paise against ${pn(cur.cpp, 2)}.`}) : el('p', {class: 'note', text: `With lumpy lines spread over the month, cost per pick is ${pn(cur.cpp_smooth, 2)} paise against ${pn(cur.cpp, 2)} as booked.`}),
     newL.length ? el('p', {class: 'scopenote', text: `New expense line${newL.length === 1 ? '' : 's'} today: ${newL.map((l) => l.n).join(', ')}. Shown as lumpy until it is tagged.`}) : null));
 
-  // ---- 3. trends. Every chart or group of charts has its own period switch (perBar), kept on this device.
+  // ---- 3. trends. Every chart or group of charts has its own period switch (perBar), kept with the email.
   const onPick = pickDay;
   const per = (g) => { const P = cPeriod(g); return {P, dates: P.map((d) => d.date), pre: preOf(cDays(), P)}; };
   const wPk = (d) => d.picks, wFpk = (d) => d.afold;
@@ -592,11 +594,11 @@ function pageCosting() {
 
   // ---- 5. production by head group
   const hgRows = cur.hg, pv = prev ? Object.fromEntries(prev.hg.map((h) => [h.hg, h])) : {};
-  // Today or month to date (switch kept on this device); the month view sums the month's days up to the day shown
+  // Today or month to date (switch kept with the email); the month view sums the month's days up to the day shown
   const ym = cur.date.slice(0, 7), agg = {};
   for (const d of D0.filter((x) => x.date.slice(0, 7) === ym && x.date <= cur.date)) for (const h of d.hg) { const g = agg[h.hg] = agg[h.hg] || {hg: h.hg, names: new Set(), dm: 0, nm: 0, tm: 0, pp: 0, loomdays: 0}; for (const n of h.names || []) g.names.add(n); g.dm += h.dm || 0; g.nm += h.nm || 0; g.tm += h.tm; g.pp += h.pp; g.loomdays += h.looms; }
   const ag = Object.values(agg).sort((a, c) => c.tm - a.tm), totM = ag.reduce((a, g) => a + g.tm, 0), totP = ag.reduce((a, g) => a + g.pp, 0);
-  const vb = (v, t) => el('button', {type: 'button', 'aria-pressed': CHGV === v ? 'true' : 'false', text: t, onclick: () => { CHGV = v; try { localStorage.setItem('w2-cost-hgview', v); } catch (e) {} render(); }});
+  const vb = (v, t) => el('button', {type: 'button', 'aria-pressed': CHGV === v ? 'true' : 'false', text: t, onclick: () => { CHGV = v; vcSet('w2-cost-hgview', v); render(); }});
   const hgSeg = el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Production view'}, vb('today', 'Today'), vb('mtd', 'Month to date')));
   if (typeof wkPut === 'function') { const h = CHGV === 'mtd' ? null : hgRows.find((x) => ok(x.conv) && x.hg !== 'Unassigned'); wkPut('J14', h ? {hg: h.hg, tm: h.tm, ppi: h.ppi, cpp: cur.cpp} : null); }   // Round J
   // Round A8 (scope item 3; Divyam, 25 Nov 2026): the owner's Folded cost per pick and Target folded cost columns (paise),
@@ -949,7 +951,7 @@ function cfmWorth(day, date) {
 }
 // Period for the air and compressor card's line: 7, 14 or 30 days, all days (default) or the shared "Dates" range.
 let CPWPER = 'all';
-try { const v = localStorage.getItem('w2-comp-period'); if (['7', '14', '30', 'mtd', 'all', 'range'].includes(v)) CPWPER = v; } catch (e) {}
+vcOne('w2-comp-period', ['7', '14', '30', 'mtd', 'all', 'range'], (v) => { CPWPER = v; });
 // Round T (Divyam, 20 Nov 2026): the CFM tab's top card. Three views (CFM, Air per 1,000 picks, Compressor power); it opens
 // on Air per 1,000 picks on every load (not kept). Each view has four tiles; tapping a tile charts its own figure day by day
 // (the first tile to begin with), and the period bar's week line follows the figure charted. Whole floor, both widths: one
@@ -965,6 +967,10 @@ const AP_REFS = [['bm', 'Benchmark', 'benchmark', 'var(--muted)'], ['best', 'Bes
 const apRefW = () => AP_REFS.find((r) => r[0] === APREF)[2];
 const APPICK = {cfm: 'cfm', air: 'apk', pow: 'kwhAir'};
 const AP_VIEWS = [['cfm', 'CFM', 'CFM'], ['air', 'Air per 1,000 picks', 'Air'], ['pow', 'Compressor power', 'Compressor']];   // short labels on a phone
+// B chain D2 (Divyam, 21 Dec 2026, "every view choice"): the view and the reference line are now kept with the email; they open
+// on Air per 1,000 picks and Target only until he picks another (Rounds T and U had them open there on every load)
+vcOne('w2-air-view', AP_VIEWS.map((x) => x[0]), (v) => { APVIEW = v; });
+vcOne('w2-air-ref', AP_REFS.map((x) => x[0]), (v) => { APREF = v; });
 const rsP2 = (x) => !ok(x) ? '—' : '₹' + x.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 function airRows() {
   const P = (D.power && D.power.days) || {};
@@ -1017,12 +1023,12 @@ function airCard() {
     k.addEventListener('click', go); k.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     return t;
   };
-  const vb = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': APVIEW === v ? 'true' : 'false', 'aria-label': t, onclick: () => { APVIEW = v; render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}));
+  const vb = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': APVIEW === v ? 'true' : 'false', 'aria-label': t, onclick: () => { APVIEW = v; vcSet('w2-air-view', v); render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}));
   const views = el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'View'}, ...AP_VIEWS.map(([v, t, sh]) => vb(v, t, sh))));
   const allF = all.filter((r) => ok(pick.get(r.a)));   // the days with the charted figure (compressor figures: from 7 Nov 2026)
   const inR = CPWPER === 'range' ? new Set(rngDays(allF.map((r) => r.d))) : null;
   const rows = CPWPER === 'all' ? allF : CPWPER === 'mtd' ? allF.filter((r) => r.d.slice(0, 7) === D.latest.slice(0, 7)) : inR ? allF.filter((r) => inR.has(r.d)) : allF.slice(-(+CPWPER));   // audit D1 (21 Dec 2026): Month to date joins the set; All days stays this card's own, and its default
-  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': CPWPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { CPWPER = v; try { localStorage.setItem('w2-comp-period', v); } catch (e) {} render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
+  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': CPWPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { CPWPER = v; vcSet('w2-comp-period', v); render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
   const name = pick.label + (pick.unit ? `, ${pick.unit.startsWith('a day') ? '₹ ' + pick.unit : pick.unit}` : '');   // Round X: "Cost per CFM, ₹ a day per CFM"
   const bar = allF.length > 1 ? el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('all', 'All days', 'All days'), b('range', 'Dates')),
     CPWPER === 'range' ? rngCtl(allF.map((r) => r.d), render) : null, rows.length ? el('span', {class: 'note', text: `${CPWPER === 'mtd' ? 'Month to date: ' : ''}${rows.length === 1 ? dfmt(rows[0].d) : `${dfmt(rows[0].d)} – ${dfmt(rows.at(-1).d)}`} · ${rows.length} day${rows.length === 1 ? '' : 's'}`}) : null,
@@ -1039,7 +1045,7 @@ function airCard() {
   // 19 Nov 2026): say so only while the days charted show it (less than 2% between the highest and lowest)
   const kw = rows.map((r) => r.a.kwh).filter(ok), flat = kw.length > 1 && Math.max(...kw) - Math.min(...kw) < 0.02 * Math.max(...kw);
   const sub = {cfm: 'Whole floor, both widths · the 24-h average draw and what the compressor costs per CFM', air: 'Whole floor, both widths · air and compressor cost for the picks woven', pow: 'Whole floor, both widths · the compressor\'s kWh and rupees, against the floor\'s air'}[APVIEW];
-  const rb = (v, t) => el('button', {type: 'button', 'aria-pressed': APREF === v ? 'true' : 'false', 'aria-label': `Reference line: ${t}`, text: t, onclick: () => { APREF = v; render(); }});
+  const rb = (v, t) => el('button', {type: 'button', 'aria-pressed': APREF === v ? 'true' : 'false', 'aria-label': `Reference line: ${t}`, text: t, onclick: () => { APREF = v; vcSet('w2-air-ref', v); render(); }});
   const refs = el('div', {class: 'toolbar'}, el('span', {class: 'note', text: 'Reference line'}), el('div', {class: 'seg', role: 'group', 'aria-label': 'Reference line'}, ...AP_REFS.map(([v, t]) => rb(v, t))));
   const lastR = rows.length ? rows.at(-1).a.ref[APREF] : null, gapOf = pick.gap ? figs.find((f) => f.k === pick.gap) : null;
   const refNote = pick.line ? (lineVals.some(ok) ? `Dashed line, At ${refW}: ${pick.label} with every loom above its ${refW} CFM brought down to it, the rest as they ran${lastR && lastR.none ? ` (${dfmt(rows.at(-1).d)}: ${lastR.none} loom${lastR.none === 1 ? '' : 's'} with no ${refW} CFM)` : ''}.${pick.comp ? ` The compressor's kWh fall by the air taken off × the energy rate for the CFM saving (${f2(erRateOf(rows.at(-1).d))} kWh per 1,000 ft³ on ${dfmt(rows.at(-1).d)}: ${erWord(erDay(rows.at(-1).d))}), and the rupees at the day's ₹ a unit, as in step 1 of Target cost per pick.` : ''}`
@@ -1076,7 +1082,7 @@ function pressWorth(pp) {
 // a week line on the average size of the deviation. Never drawn for any other role (so neither searched nor listed).
 const ER_CARD = 'Compressor kWh against the fit';
 let ERPER = 'mtd';
-try { const v = localStorage.getItem('w2-erdev-period'); if (['7', '14', '30', 'mtd', 'range'].includes(v)) ERPER = v; } catch (e) {}
+vcOne('w2-erdev-period', ['7', '14', '30', 'mtd', 'range'], (v) => { ERPER = v; });
 function erDevRows(press) {
   return erSeries().filter((r) => r.d <= D.latest).map((r) => { const f = erDay(r.d, press); return f && f.day ? {d: r.d, f, x: f.day} : null; }).filter(Boolean);
 }
@@ -1101,7 +1107,7 @@ function erDevCard() {
   if (!all.length) return card(ER_CARD, sub, fsw, el('p', {class: 'note', text: P ? 'No day from 5 Nov 2026 has a compressor reading, loom data and a floor pressure yet: pick Current fit, or check again after the daily run (it updates the app every hour, 10:40 to 16:40 IST).' : 'No day from 5 Nov 2026 has both a compressor reading and loom data yet. It fills in with the daily run (it updates the app every hour, 10:40 to 16:40 IST); if it stays empty, see Files per day on Data health.'}));
   const ds = all.map((r) => r.d), inR = ERPER === 'range' ? new Set(rngDays(ds)) : null, ym = D.latest.slice(0, 7);
   const rows = ERPER === 'mtd' ? all.filter((r) => r.d.slice(0, 7) === ym) : inR ? all.filter((r) => inR.has(r.d)) : all.slice(-(+ERPER));
-  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': ERPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { ERPER = v; try { localStorage.setItem('w2-erdev-period', v); } catch (e) {} render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
+  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': ERPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { ERPER = v; vcSet('w2-erdev-period', v); render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
   const bar = el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     ERPER === 'range' ? rngCtl(ds, render) : null, rows.length ? el('span', {class: 'note', text: `${ERPER === 'mtd' ? 'Month to date: ' : ''}${dfmt(rows[0].d)} – ${dfmt(rows.at(-1).d)} · ${rows.length} day${rows.length === 1 ? '' : 's'}`}) : null,
     wkPill(wkMean(all.map((r) => ({date: r.d, x: r.x})), D.latest, (r) => erAbsPct(r.x), null, 'down'), {what: 'Average deviation from the fit, either side', fmt: (v) => v.toFixed(2), unit: '%', dunit: ' points'}));
@@ -1327,7 +1333,7 @@ function tcCard() {
 // and named, never drawn as 0.
 let TCFPER = 'mtd';
 const FOLD_WIN = 5;   // Round C2b (audit #9): points either side of the month to date line that the day's own dots may stretch the axis to
-try { const v = localStorage.getItem('w2-act-fold-period'); if (['7', '14', '30', 'mtd', 'range'].includes(v)) TCFPER = v; } catch (e) {}
+vcOne('w2-act-fold-period', ['7', '14', '30', 'mtd', 'range'], (v) => { TCFPER = v; });
 function tcFoldCard() {
   if (!COST) return null;
   const title = ACTV.fold[0], bq = COST.bq || {}, sub = 'whole plant, both widths · 1 − (A-grade folded + B grade + cut piece picks) ÷ production picks';
@@ -1336,7 +1342,7 @@ function tcFoldCard() {
   const ds = all.map((r) => r.date), inR = TCFPER === 'range' ? new Set(rngDays(ds)) : null, ym = D.latest.slice(0, 7);
   const per = TCFPER === 'mtd' ? all.filter((r) => r.date.slice(0, 7) === ym) : inR ? all.filter((r) => inR.has(r.date)) : all.slice(-(+TCFPER));
   const good = all.filter((r) => !r.why), sh = (L) => { const P = L.reduce((a, r) => a + r.P, 0); return P > 0 ? 1 - L.reduce((a, r) => a + r.A + r.B + r.C, 0) / P : null; };
-  const b = (v, t, sh2) => el('button', {type: 'button', 'aria-pressed': TCFPER === v ? 'true' : 'false', 'aria-label': t, onclick: (ev) => { TCFPER = v; try { localStorage.setItem('w2-act-fold-period', v); } catch (e) {} redrawCard(ev.currentTarget); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh2 || t}));
+  const b = (v, t, sh2) => el('button', {type: 'button', 'aria-pressed': TCFPER === v ? 'true' : 'false', 'aria-label': t, onclick: (ev) => { TCFPER = v; vcSet('w2-act-fold-period', v); redrawCard(ev.currentTarget); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh2 || t}));
   const bar = el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
     TCFPER === 'range' ? rngCtl(ds, render) : null, per.length ? el('span', {class: 'note', text: `${TCFPER === 'mtd' ? 'Month to date: ' : ''}${dfmt(per[0].date)} – ${dfmt(per.at(-1).date)} · ${per.filter((r) => !r.why).length} of ${per.length} costing day${per.length === 1 ? '' : 's'} with every figure`}) : null,
     wkPill(wkBy(good, D.latest, (r) => r.date, sh, 'down'), {what: 'Folding shortage', fmt: (v) => (100 * v).toFixed(1), unit: '%', dunit: ' points'}));

@@ -36,9 +36,10 @@ const TRTABS = {
   warp: {metrics: ['warp'], mode: () => 'bm'}};
 const DASH_METRICS = ['erpm', 'rpm', 'eff', 'cfm', 'apk', 'main_max', 'warp'];
 const TR = {};                                   // per tab: {subj, metric}
-let TRP = {loom: '7', hg: '7'};                  // period per subject kind, kept on this device
-try { const p = JSON.parse(localStorage.getItem('w2-trend-period') || '{}'); if (['7', '14', '30', 'mtd', 'co', 'rng'].includes(p.loom)) TRP.loom = p.loom; if (['7', '14', '30', 'mtd', 'rng'].includes(p.hg)) TRP.hg = p.hg; } catch (e) {}
-function setPer(kind, v) { TRP[kind] = v; try { localStorage.setItem('w2-trend-period', JSON.stringify(TRP)); } catch (e) {} }
+const TRP = {loom: '7', hg: '7'};                // period per subject kind, kept with the email (B chain D2)
+vcReg('w2-trend-period', (raw) => { const p = vcJ(raw) || {};
+  TRP.loom = ['7', '14', '30', 'mtd', 'co', 'rng'].includes(p.loom) ? p.loom : '7'; TRP.hg = ['7', '14', '30', 'mtd', 'rng'].includes(p.hg) ? p.hg : '7'; });
+function setPer(kind, v) { TRP[kind] = v; lsSet('w2-trend-period', TRP); }
 
 // ---- the latest benchmarks (data.enc.json), whatever day the date chip shows
 let LBM = null, LBM_SRC = null, LBM_SIG = '';
@@ -198,9 +199,9 @@ function trWidth(where) {
   return Math.max(300, Math.min(1080, Math.floor(vw - side - pad - 32)));
 }
 // Reference lines on the trend charts (benchmark, best, target, efficiency or beam line, median) switch on and off with toggle
-// boxes; the data line always shows. One setting for every trend chart, kept on this device.
-let TRHIDE = new Set();
-try { const h = JSON.parse(localStorage.getItem('w2-trend-hide') || '[]'); if (Array.isArray(h)) TRHIDE = new Set(h); } catch (e) {}
+// boxes; the data line always shows. One setting for every trend chart, kept with the email (B chain D2).
+const TRHIDE = new Set();
+vcReg('w2-trend-hide', (raw) => { const h = vcJ(raw); TRHIDE.clear(); if (Array.isArray(h)) for (const k of h) TRHIDE.add(k); });
 const TRREF = {bm: ['Benchmark', 'var(--muted)', true], best: ['Best', 'var(--good)', true], tg: ['Target', 'var(--ink)', false], line: ['Line', 'var(--warn)', true], med: ['Median', 'var(--muted)', true], avg: ['Period average', 'var(--series)', true]};
 // Round C2a (Divyam, 28 Nov 2026, audit #29): the card's own period figure (T.per: the pooled loom-days of min_run_min (60) minutes or more;
 // looms and hours the mean of the days) drawn as a dotted line, thinner than the reference lines. None for main pressure (its
@@ -219,7 +220,7 @@ function trRefToggles(keys, m) {
   return el('div', {class: 'togs', role: 'group', 'aria-label': 'Reference lines shown'}, keys.map((k) => {
     const on = !TRHIDE.has(k), [, col, dash] = TRREF[k];
     return el('button', {type: 'button', class: 'tog', 'aria-pressed': on ? 'true' : 'false', title: (on ? 'Hide ' : 'Show ') + name(k).toLowerCase(),
-      onclick: (e) => { if (on) TRHIDE.add(k); else TRHIDE.delete(k); try { localStorage.setItem('w2-trend-hide', JSON.stringify([...TRHIDE])); } catch (x) {} if (e.currentTarget.closest('dialog')) drawPanel(true); else redrawCard(e.currentTarget); }},
+      onclick: (e) => { if (on) TRHIDE.add(k); else TRHIDE.delete(k); lsSet('w2-trend-hide', [...TRHIDE]); if (e.currentTarget.closest('dialog')) drawPanel(true); else redrawCard(e.currentTarget); }},
       el('i', {style: k === 'avg' ? `background:repeating-linear-gradient(90deg,${col} 0 2px,transparent 2px 5px)` : dash ? `background:repeating-linear-gradient(90deg,${col} 0 4px,transparent 4px 7px)` : `background:${col}`}), name(k));
   }));
 }

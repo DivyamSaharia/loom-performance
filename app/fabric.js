@@ -916,10 +916,10 @@ function pageRealisation() {
   return s;
 }
 // No page period (Divyam, 12 Nov 2026, second round): each card has its own period, ending on the day picked at the top of
-// the app (else the latest day the analysis holds), remembered per browser (w2-fx-periods). "Dates" uses the app's one
+// the app (else the latest day the analysis holds), kept with the email (w2-fx-periods, B chain D2). "Dates" uses the app's one
 // shared range (rngOf / rngCtl). Defaults: month to date everywhere.
-let FXSP = {};
-try { const v = JSON.parse(localStorage.getItem('w2-fx-periods') || '{}'); if (v && typeof v === 'object') FXSP = v; } catch (e) {}
+const FXSP = {};
+vcReg('w2-fx-periods', (raw) => vcObj(FXSP, raw));
 const FXSP_OK = ['day', '7', '14', '30', 'mtd', 'range'];
 const fxPer = (id) => FXSP_OK.includes(FXSP[id]) && !(id === 'trend' && FXSP[id] === 'day') ? FXSP[id] : 'mtd';
 const fxEnd = () => (D && D.latest) || (COST && COST.days || []).map((d) => d.date).concat(FX.loomdays.map((x) => x.date)).sort().pop() || fxToday();
@@ -1737,7 +1737,7 @@ function fxBeActTile(kpi, last7, spk) {
   return actTap(t, 'be');
 }
 let FXBEPER = 'mtd';
-try { const v = JSON.parse(localStorage.getItem('w2-act-be-period') || 'null'); if (['7', '14', '30', 'mtd', 'range'].includes(v)) FXBEPER = v; } catch (e) {}   // a choice only, kept with lsSet (no masters on the device)
+vcOne('w2-act-be-period', ['7', '14', '30', 'mtd', 'range'], (v) => { FXBEPER = v; }, true);   // a choice only, kept with lsSet (no masters on the device)
 // Break-even realisation by day: every costing day up to the date chip's day with its break-even (fxBreakEven, the chosen
 // basis), its own period (month to date to begin with), the period's average (Σ cost ÷ Σ looms running) as a line, and a
 // week line on the same average. A costing day with no loom running, or no folded cost, is left out and named.
@@ -1818,12 +1818,12 @@ const fxLoomsTxt = (pl) => !pl ? '—' : `${pl.looms} loom${pl.looms === 1 ? '' 
 const fxPerLoomName = (pl) => pl && pl.multi ? 'Realisation per loom per day' : 'Realisation per loom';
 const fxPerLoomTxt = (pl, sfx) => pl && ok(pl.per) ? `${fxMoney(pl.per)}${sfx || ''} (${fxMoney(pl.real)} ÷ ${pl.pld} ${pl.multi ? 'priced loom-days' : `priced loom${pl.pld === 1 ? '' : 's'}`})` : '— (no loom of it priced. Next: see Coverage on the Realisation tab)';
 // Round B3 (Divyam, 27 Nov 2026): a Bars · Pie switch on Realisation per pick by quality, and on Pie one ring of each
-// quality's share of the day's realisation ₹ with a Current · Best · Target switch (fcShare). Choices kept on the device.
+// quality's share of the day's realisation ₹ with a Current · Best · Target switch (fcShare). Choices kept with the email (B chain D2).
 let FXRQV = 'bars', FXPIEM = 'run', FXPIESEL = null, FXRQM = 'pp';
-// Round C2b (audit #19): the bars at Per folded pick (the split bar) or ₹ in the day (profit ₹, so volume counts), on the device
-try { const v = JSON.parse(localStorage.getItem('w2-act-real-mode') || 'null'); if (['pp', 'rs'].includes(v)) FXRQM = v; } catch (e) {}
-try { const v = JSON.parse(localStorage.getItem('w2-act-real-view') || 'null'); if (['bars', 'pie'].includes(v)) FXRQV = v; } catch (e) {}   // a choice only (no masters on the device)
-try { const v = JSON.parse(localStorage.getItem('w2-act-pie-mode') || 'null'); if (['run', 'best', 'tg'].includes(v)) FXPIEM = v; } catch (e) {}
+// Round C2b (audit #19): the bars at Per folded pick (the split bar) or ₹ in the day (profit ₹, so volume counts), with the email
+vcOne('w2-act-real-mode', ['pp', 'rs'], (v) => { FXRQM = v; }, true);
+vcOne('w2-act-real-view', ['bars', 'pie'], (v) => { FXRQV = v; }, true);   // a choice only (no masters on the device)
+vcOne('w2-act-pie-mode', ['run', 'best', 'tg'], (v) => { FXPIEM = v; }, true);
 // The pie for the day's priced qualities P (fcGroup by hg|width). Current: each quality's realisation ₹ and its per folded
 // pick figures as the bars show them (F.now). Best and Target: every loom-day of the day re-worked at its quality's best or
 // target effective RPM × its own run + stop minutes (fxRefRows, the By head group card's Best and Target: realisation and
@@ -2063,7 +2063,7 @@ function fxFqData(date, all) {
 // Round A6 (Divyam, 25 Nov 2026, answer 1 b): the view by width (each quality on its width, as before) or all widths
 // together (a quality across both widths by its head group's Style-map root, fcFqAll). A choice only, kept with lsSet.
 let FXFQW = 'w';
-try { const v = JSON.parse(localStorage.getItem('w2-act-fq-width') || 'null'); if (['w', 'all'].includes(v)) FXFQW = v; } catch (e) {}
+vcOne('w2-act-fq-width', ['w', 'all'], (v) => { FXFQW = v; }, true);
 // Round A6 (answers 2 a and 3 a): the target folded cost per pick by quality over the costing days from..to
 // (fcTargetFoldByQuality): each day's Target cost per pick records (tcRun) on the loom cost method's rows of that day, the
 // same s as the folded cost. A day with no loom cost, or no Target cost per pick, is left out and named.
