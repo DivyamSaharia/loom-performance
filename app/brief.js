@@ -117,21 +117,36 @@ function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
   brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(BREF, x.BREF); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
 }
-// End the visit: the page's own choices come back; redraw unless a handler is about to (a control the person changed)
-function brVisitEnd(draw) {
+// End the visit: the page's own choices come back; redraw unless a handler is about to (a control the person changed).
+// B chain BOT-2: a visit that set the loom day (an answer's link with a day on an Actions place) puts the date chip's day
+// back once this redraw is done, unless the person changed the date chip itself (keepView: their own choice stands).
+function brVisitEnd(draw, keepView) {
   if (!VISIT) return;
   const v = VISIT; VISIT = null; brRestore(v.snap);
   if (typeof bSync === 'function') bSync();
+  if (v.view0 != null && !keepView && VIEW !== v.view0) { setTimeout(() => { if (!VISIT && VIEW !== v.view0) setView(v.view0); }, 0); return; }
   if (draw) render();
 }
 const BR_REF = {Benchmark: 'bm', Best: 'best', Target: 'tgt'};
-function brOpen(k) {
+// from: 'brief' (the Daily Brief and its Data issues) or 'bot' (an answer on the Ask page, B chain BOT-2): the visit line's
+// words and its Back button. k.day (an answer's link, Actions and Costing places only): the date chip's day for the visit, on
+// Costing its Day (CDATE), on Actions the loom day (the date chip, VIEW), put back when the visit ends.
+function brOpen(k, from) {
   const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place));
   if (!pl) return;
-  brVisitEnd(false);
-  const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true};
+  const view0 = VISIT && VISIT.view0 != null ? VISIT.view0 : VIEW;   // a visit that follows another keeps the first one's day to go back to
+  brVisitEnd(false, true);
+  const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' ? 'bot' : 'brief', view0: null, waitView: null};
   if (pl.open) ACTOPEN = pl.open;
   if (pl.tab === 'costing' || pl.tab === 'actions') CDATE = D.latest;   // the brief's own day (the date chip's: the brief shown is D.latest's)
+  let toView = null;
+  if (k.day && pl.tab === 'costing') { CDATE = k.day; bits.push(dfmt(k.day)); }
+  if (k.day && pl.tab === 'actions') {
+    const last = LATEST && LATEST.latest, want = k.day === last ? '' : k.day;
+    if (want && !((LATEST && LATEST.snapshots) || []).includes(want)) bits.push(`${dfmt(k.day)} is not on the date chip, so ${dfmt(last)} is shown. Next: pick a day with the date chip at the top of the page`);
+    else { bits.push(dfmt(k.day)); if (want !== VIEW) toView = want; }
+  }
+  if (toView != null || view0 !== VIEW) { o.view0 = view0; if (toView == null) toView = view0; }
   if (k.width != null && pl.width) { W = String(k.width); bits.push(W === 'all' ? 'both widths' : W + ' cm'); }
   if (k.from && k.to && (pl.period || pl.qperiod)) {
     const one = k.from === k.to, last = one && k.to === D.latest;
@@ -155,8 +170,15 @@ function brOpen(k) {
   }
   if (k.sort && pl.sort) { o.sort = {basis: String(k.sort.basis), d: k.sort.desc === false ? 'a' : 'd'}; bits.push(`sorted by ${k.sort.basis}`); }
   if (hl) bits.push(`${hl.kind === 'loom' ? 'loom ' + hl.key : hl.kind === 'day' ? dfmt(hl.key) : hl.key} outlined`);
-  if (typeof prefGet === 'function' && prefGet('basis') === 'plant' && !isPlant()) bits.push('costs on Actual, as the brief (your Plant file choice is kept)');
+  if (typeof prefGet === 'function' && prefGet('basis') === 'plant' && !isPlant()) bits.push(`costs on Actual, as the ${o.from === 'bot' ? 'answer' : 'brief'} (your Plant file choice is kept)`);
   VISIT = o;
+  // the loom day first (it loads that day's figures, then redraws); the card is painted once the day is in
+  if (toView != null && toView !== VIEW) {
+    o.waitView = toView;
+    if (TAB !== pl.tab) { TAB = pl.tab; if (typeof HGF !== 'undefined') HGF = null; history.replaceState(null, '', '#' + TAB); }
+    setView(toView).then(() => { if (VISIT !== o) return; if (VIEW !== toView) bits.push(`${dfmt(k.day)} could not be loaded, so ${dfmt(D.latest)} is shown`); o.waitView = null; render(); });
+    return;
+  }
   if (TAB === pl.tab) render(); else setTab(pl.tab);
 }
 const brNorm = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -179,6 +201,7 @@ function brFindKey(c, hl) {
 function brVisitPaint() {
   if (!VISIT) return;
   if (TAB !== VISIT.tab) { brVisitEnd(false); return; }
+  if (VISIT.waitView != null) return;   // B chain BOT-2: the loom day the link asked for is still loading
   const h = brHead(VISIT.cards), c = h && h.closest('.card');
   if (!c) { if (VISIT.first && Date.now() - (VISIT.at || (VISIT.at = Date.now())) < 8000) setTimeout(() => { if (VISIT) brVisitPaint(); }, 300); return; }
   c.classList.remove('shut');
@@ -187,9 +210,10 @@ function brVisitPaint() {
   if (hit) { hit.classList.add('brhl'); if (hit.classList.contains('cut')) hit.classList.remove('cut'); }
   const what = hl ? (hl.kind === 'loom' ? 'loom ' + hl.key : hl.kind === 'day' ? dfmt(String(hl.key)) : String(hl.key)) : '';
   const miss = hl && !hit ? ` · ${what} is not on this card for this period. Next: change the card's period or width, or the date chip at the top of the page` : '';
+  const bot = VISIT.from === 'bot', back = bot ? 'bot' : 'brief';
   const line = el('div', {class: 'brvisit', role: 'status'},
-    el('span', {}, 'Opened from the Daily Brief', VISIT.bits.length ? ': ' + VISIT.bits.join(' · ') : '', miss),
-    el('span', {class: 'brvbtns'}, el('button', {type: 'button', class: 'link', text: 'Back to the brief', onclick: () => { brVisitEnd(false); setTab('brief'); }}),
+    el('span', {}, bot ? 'Opened from your question' : 'Opened from the Daily Brief', VISIT.bits.length ? ': ' + VISIT.bits.join(' · ') : '', miss),
+    el('span', {class: 'brvbtns'}, el('button', {type: 'button', class: 'link', text: bot ? 'Back to the answer' : 'Back to the brief', onclick: () => { brVisitEnd(false); setTab(back); }}),
       el('button', {type: 'button', class: 'link', text: 'Clear', onclick: () => brVisitEnd(true)})));
   const head = c.querySelector(':scope > .cardhead');
   if (head) head.after(line); else c.prepend(line);
@@ -202,12 +226,12 @@ function brVisitGuard(ev) {
   const c = ev.target.closest('.seg button, .segmented button, .perbar button, .sortbar input, .sortbar button, .trsugg button, .rngin, select, .gapsw button');
   // folding the visited card by its heading is the person's own choice too: the visit ends first, so the fold is theirs
   const fold = ev.type === 'click' && ev.target.closest('.cardhead') && !ev.target.closest('button, a') ? ev.target.closest('.cardhead').querySelector('h3') : null;
-  if ((c && !c.closest('.brvisit')) || (fold && brIsVisited(fold))) brVisitEnd(false);
+  if ((c && !c.closest('.brvisit')) || (fold && brIsVisited(fold))) brVisitEnd(false, !!(c && c.id === 'day'));   // the date chip: the person's own day stands
 }
 document.addEventListener('click', brVisitGuard, true);
 document.addEventListener('change', brVisitGuard, true);
 const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (pl ? pl.card + (pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
-const brLink = (k) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k)}, 'Open ', brLinkText(k), ' ›');
+const brLink = (k) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k, 'brief')}, 'Open ', brLinkText(k), ' ›');
 
 // ---- The scoreboard: ten tiles, the same every day, drawn from what was stored with the brief
 function brBoard(board) {

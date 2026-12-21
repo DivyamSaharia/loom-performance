@@ -151,7 +151,9 @@ async function fxLoad(force) {
     const srcOf = {}, fabOf = {}, yarnOf = {};
     for (const uid of Object.keys(M.fab)) { const s = fcVal(M.fab[uid], '_src', '9999-12-31'); if (s) { srcOf[uid] = s; fabOf[s] = +uid; } }
     for (const uid of Object.keys(M.yarn)) { const s = fcVal(M.yarn[uid], '_src', '9999-12-31'); if (s) yarnOf[s] = +uid; }
-    FX = {M, loomdays, fabOf, srcOf, yarnOf, imp: imp[0] || null, at: Date.now()};
+    // raw: the master rows as read (fcMasters copies them, never changes them), for the ask bot's base (bot.js botInp: the
+    // Daily Brief's bcBase builds its masters from these rows, as the brief's pack does)
+    FX = {M, loomdays, fabOf, srcOf, yarnOf, imp: imp[0] || null, at: Date.now(), raw: {fabric_versions: fv, sale_rates: sr, yarn_versions: yv, yarn_rates: yr, style_links: sl}};
     FXP = null;
     return FX;
   })();

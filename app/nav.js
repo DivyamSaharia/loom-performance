@@ -13,7 +13,7 @@ const ICONS = {
   help: [['circle', {cx: 12, cy: 12, r: 9}], 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6', ['circle', {cx: 12, cy: 17, r: 0.6}]],
   sun: [['circle', {cx: 12, cy: 12, r: 4}], 'M12 2v2', 'M12 20v2', 'M4.9 4.9l1.4 1.4', 'M17.7 17.7l1.4 1.4', 'M2 12h2', 'M20 12h2', 'M4.9 19.1l1.4-1.4', 'M17.7 6.3l1.4-1.4'],
   moon: ['M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'], brief: ['M6 3h9l3 3v15H6z', 'M9 9h6', 'M9 13h6', 'M9 17h4'], refresh: ['M20 11a8 8 0 0 0-14.6-4.5L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.6 4.5L20 16', 'M20 20v-4h-4'],
-  rupee: ['M7 5h10', 'M7 9.5h10', 'M7 5h2.5a4.5 4.5 0 0 1 0 9H7l7 6'], search: [['circle', {cx: 11, cy: 11, r: 7}], 'M20 20l-4-4'], dots: [['circle', {cx: 5, cy: 12, r: 1.4}], ['circle', {cx: 12, cy: 12, r: 1.4}], ['circle', {cx: 19, cy: 12, r: 1.4}]]};
+  rupee: ['M7 5h10', 'M7 9.5h10', 'M7 5h2.5a4.5 4.5 0 0 1 0 9H7l7 6'], ask: ['M4 5h16v11H10l-5 4v-4H4z', 'M8 9.5h8', 'M8 12.5h5'], search: [['circle', {cx: 11, cy: 11, r: 7}], 'M20 20l-4-4'], dots: [['circle', {cx: 5, cy: 12, r: 1.4}], ['circle', {cx: 12, cy: 12, r: 1.4}], ['circle', {cx: 19, cy: 12, r: 1.4}]]};
 function icon(name, size = 20) {
   const s = svgEl('svg', {width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'});
   for (const d of ICONS[name]) s.append(typeof d === 'string' ? svgEl('path', {d}) : svgEl(d[0], d[1]));
@@ -22,17 +22,19 @@ function icon(name, size = 20) {
 const NAV = [['actions', 'Actions', 'bolt'], ['quality', 'Quality', 'layers'], ['benchmarks', 'Benchmarks', 'bars'], ['cfm', 'CFM', 'wind'], ['erpm', 'Effective RPM', 'spin'], ['pressure', 'Pressure', 'gauge'],
   ['utilisation', 'Utilisation', 'power'], ['warp', 'Warp breaks', 'warp'], ['costing', 'Costing', 'rupee'], ['targets', 'Targets', 'target']];
 const TITLES = Object.assign(Object.fromEntries(NAV.map((n) => [n[0], n[1]])), {data: 'Data health', access: 'Access', fabric: 'Fabric health',
-  approvals: 'Approvals', masters: 'Fabric masters', links: 'Head-group links', realisation: 'Realisation', brief: 'Daily Brief'});
+  approvals: 'Approvals', masters: 'Fabric masters', links: 'Head-group links', realisation: 'Realisation', brief: 'Daily Brief', bot: 'Ask'});
 // The admin's own screens (database mode): Access and the fabric integration's. Realisation shows only once switched on.
 const ADMIN_TABS = ['access', 'fabric', 'approvals', 'masters', 'links', 'realisation'];
 const FAB_NAV = [['approvals', 'Approvals', 'layers', 'approvals'], ['masters', 'Fabric masters', 'layers'], ['links', 'Head-group links', 'layers'], ['realisation', 'Realisation', 'rupee', 'corrections']];
 // Reading order, not build order (11 Nov 2026): the sidebar and the More sheet are grouped Today / Looms / Money / Setup /
 // Admin. Items keep their ids and classes (sb-data, sb-access, sb-fabric, sb-fx, sb-realisation): the CSS, fxAfterSignIn
 // and tabAllowed hide what a role may not see, and a group whose items are all hidden hides its label (sbGroups).
-const GROUPS = [['Today', ['brief', 'actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
+// B chain BOT-2: Ask (the ask bot, the Admin's only) under Today, after the Daily Brief; on a phone under More
+const GROUPS = [['Today', ['brief', 'bot', 'actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
   ['Setup', ['targets', 'links', 'masters', 'approvals']], ['Admin', ['data', 'fabric', 'access']]];
 const ITEMS = Object.assign(Object.fromEntries(NAV.map((n) => [n[0], {label: n[1], ic: n[2]}])), {data: {label: 'Data health', ic: 'db', id: 'sb-data'}, access: {label: 'Access', ic: 'people', id: 'sb-access', db: true, badge: 'access'},
-  fabric: {label: 'Fabric health', ic: 'layers', id: 'sb-fabric', db: true}, brief: {label: 'Daily Brief', short: 'Brief', ic: 'brief', id: 'sb-brief', db: true, fx: true}}, Object.fromEntries(FAB_NAV.map((n) => [n[0], {label: n[1], ic: n[2], id: 'sb-' + n[0], db: true, fx: true, badge: n[3], hidden: n[0] === 'realisation'}])));
+  fabric: {label: 'Fabric health', ic: 'layers', id: 'sb-fabric', db: true}, brief: {label: 'Daily Brief', short: 'Brief', ic: 'brief', id: 'sb-brief', db: true, fx: true},
+  bot: {label: 'Ask', ic: 'ask', id: 'sb-bot', db: true}}, Object.fromEntries(FAB_NAV.map((n) => [n[0], {label: n[1], ic: n[2], id: 'sb-' + n[0], db: true, fx: true, badge: n[3], hidden: n[0] === 'realisation'}])));
 // The phone bar (Round D1, Divyam 29 Nov 2026): the owner's is Brief · Actions · Quality · Costing · More (CFM under More);
 // every other role keeps Actions · Quality · CFM · Costing · More. Rebuilt once the owner is known (navOwnerBar).
 const MOB_ALL = ['actions', 'quality', 'cfm', 'costing'], MOB_OWNER = ['brief', 'actions', 'quality', 'costing'];
@@ -82,10 +84,11 @@ function sbGroups() {
 }
 
 const PAGES = {actions: pageActions, quality: pageQuality, benchmarks: pageBench, pressure: pagePressure, cfm: pageCfm, erpm: pageErpm, utilisation: pageUtil, warp: pageWarp, costing: pageCosting, targets: pageTargets, data: pageData, access: pageAccess, fabric: pageFabric,
-  approvals: pageApprovals, masters: pageMasters, links: pageLinks, realisation: pageRealisation, brief: pageBrief};
+  approvals: pageApprovals, masters: pageMasters, links: pageLinks, realisation: pageRealisation, brief: pageBrief, bot: pageBot};
 function render() {
   if (!D) return;
   if (typeof VISIT !== 'undefined' && VISIT && TAB !== VISIT.tab) brVisitEnd(false);   // Round D1: leaving the tab ends a visit from the brief
+  document.body.classList.toggle('botok', typeof fxIsAdmin === 'function' && fxIsAdmin());   // B chain BOT-2: Ask shows for the Admin only (style.css)
   if (typeof spSync === 'function') spSync();   // Round V: the compressor set point in force on the day shown
   if (typeof bSync === 'function') bSync();   // Round B1: the costing basis, per email (user_prefs 'basis')
   for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.setAttribute('aria-pressed', b.dataset.w === W ? 'true' : 'false');
@@ -103,11 +106,11 @@ function render() {
   { // only the filters that change what the tab shows: Costing, Access and Data health don't follow the loom width or the day
     const noF = TAB === 'costing' || (ADMIN_TABS.includes(TAB) && TAB !== 'realisation');   // Realisation follows the width and the day (12 Nov 2026)
     const fl = $('.filters'); if (fl) fl.hidden = noF;
-    const wb = $('#wbar'); if (wb) { const off = noF || TAB === 'pressure' || TAB === 'data' || TAB === 'brief'; wb.hidden = off; if (off) wb.dataset.wOff = '1'; else delete wb.dataset.wOff; }   // Round A2: the sticky width row (one compressor: none on Pressure); Round D1: none on the brief; Round U-V: dateRowPlace may show it for the date row alone
-    const gs = $('#gsearch'); if (gs) gs.hidden = TAB === 'brief';   // Round D1: the brief has no table to filter
-    const dy = $('#day'); if (dy) dy.hidden = TAB === 'data';
+    const wb = $('#wbar'); if (wb) { const off = noF || TAB === 'pressure' || TAB === 'data' || TAB === 'brief' || TAB === 'bot'; wb.hidden = off; if (off) wb.dataset.wOff = '1'; else delete wb.dataset.wOff; }   // Round A2: the sticky width row (one compressor: none on Pressure); Round D1: none on the brief; Round U-V: dateRowPlace may show it for the date row alone
+    const gs = $('#gsearch'); if (gs) gs.hidden = TAB === 'brief' || TAB === 'bot';   // Round D1: the brief has no table to filter (BOT-2: nor Ask)
+    const dy = $('#day'); if (dy) dy.hidden = TAB === 'data' || TAB === 'bot';   // B chain BOT-2: answers are on the latest data, whatever the date chip
     // Round B1: the switch beside the date chip; Round D1: none on the brief (it is on Actual)
-    const bs = $('#basis'); if (bs) { const g = typeof basisSeg === 'function' && TAB !== 'data' && TAB !== 'brief' ? basisSeg() : null; if (g) bs.replaceChildren(g); else bs.replaceChildren(); bs.hidden = !g; }
+    const bs = $('#basis'); if (bs) { const g = typeof basisSeg === 'function' && TAB !== 'data' && TAB !== 'brief' && TAB !== 'bot' ? basisSeg() : null; if (g) bs.replaceChildren(g); else bs.replaceChildren(); bs.hidden = !g; }
     const as = $('#asof'); if (as) as.hidden = ADMIN_TABS.includes(TAB) && TAB !== 'realisation';
     dateRowPlace(); }
   for (const w of main.querySelectorAll(':scope>.pg-wait')) w.remove();   // an earlier redraw still waiting: this one replaces it
@@ -311,7 +314,7 @@ function jumpNav(page) {
 // Fabric masters, Head-group links or Access.
 const OWNER_TABS = ['fabric', 'realisation'], OWNER_NOT = ['approvals', 'masters', 'links', 'access'];
 const ownerRole = () => typeof isOwnerRole === 'function' && isOwnerRole();
-const tabAllowed = (t) => !!PAGES[t] && (t !== 'brief' || fxIsOwner()) && (!ADMIN_TABS.includes(t) || isAdmin() || (ownerRole() && OWNER_TABS.includes(t)))
+const tabAllowed = (t) => !!PAGES[t] && (t !== 'brief' || fxIsOwner()) && (t !== 'bot' || fxIsAdmin()) && (!ADMIN_TABS.includes(t) || isAdmin() || (ownerRole() && OWNER_TABS.includes(t)))
   && (!['approvals', 'masters', 'links'].includes(t) || fxIsAdmin()) && (t !== 'realisation' || fxAnalysisOn()) && !(t === 'data' && isPlant()) && !(ownerRole() && OWNER_NOT.includes(t));
 function setTab(t) {
   if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions
@@ -406,6 +409,7 @@ const NAV_STATIC = {
   brief: [() => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn && ((r.brief || {}).also || []).length ? 'Also noted' : null; },
     () => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn ? 'Not covered in this brief' : null; },
     () => typeof DI_SEARCH === 'function' ? DI_SEARCH() : null],   // Round D3 push 3: the Data issues view's sections (they open the view)
+  bot: [],   // B chain BOT-2: Ask (the Admin's only) has no card to find: the tab itself, and "Ask the data" under a question
   realisation: ['Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'By loom over time', 'Per folded pick: sale value to profit', 'By width'],   // Round V2: By loom over time
   data: ['Last 30 days', 'Files per day', 'Backup age', () => canEdit() ? 'Reload data' : null, 'Days', 'Files', 'Other alerts', 'Settings in use'],
   links: ['Head-group links'], masters: ['Fabrics', 'Yarns', 'Switches', 'History'], approvals: [],
@@ -534,6 +538,7 @@ function navPlace(it, count) {
 function navGo(it, q) {
   if (!it) return;
   if (it.search != null) { navOpen(it.search); return; }
+  if (it.ask != null) { botFromSearch(it.ask); return; }   // B chain BOT-2: "Ask the data" (never kept in Recent: a question is not saved)
   if (it.go) {   // looms, head groups, trends, fabrics
     if (it.id) navPlace(it, false); else if (q && q.trim()) navPlace({id: 'q:' + q.trim().toLowerCase(), label: q.trim(), sub: 'search again'}, false);
     it.go(); return;
@@ -709,6 +714,8 @@ function navFinder(inp, list, o) {
         if (tc.length || gd.length) parts.push(head('Names that match'));
       }
       (num ? [...sug, ...tc, ...gd] : [...tc, ...sug.slice(0, 12), ...gd]).forEach(add);
+      // B chain BOT-2: for the Admin, a question of three words or more gets one more line: ask the bot
+      if (!num && typeof botAskLine === 'function') { const it = botAskLine(q); if (it) add(it); }
       if (/^loom\s*$/i.test(q)) parts.unshift(el('div', {class: 'none', text: 'Type the loom number, then Enter.'}));
       else if (!rows.length && !askIsQuestion(q)) parts.push(el('div', {class: 'none', text: `Nothing matches “${q}”. Try a tab or card name, a loom number or a head group, or ask a question in a few words.`}));
     }
@@ -756,8 +763,8 @@ document.addEventListener('keydown', (e) => {
   if (k === 'g') { NAV_G = Date.now(); return; }
   if ((k === 'l' || k === 'L') && NAV_G && Date.now() - NAV_G < 1500) { NAV_G = 0; e.preventDefault(); navOpen('Loom '); return; }
   NAV_G = 0;
-  // Round D1: the Daily Brief takes no number, so 1 is still Actions
-  if (/^[1-9]$/.test(k)) { const t = navTabs().filter((x) => x !== 'brief')[+k - 1]; if (t) { e.preventDefault(); if (t === TAB) window.scrollTo(0, 0); else setTab(t); } }
+  // Round D1: the Daily Brief takes no number, so 1 is still Actions (B chain BOT-2: nor does Ask)
+  if (/^[1-9]$/.test(k)) { const t = navTabs().filter((x) => x !== 'brief' && x !== 'bot')[+k - 1]; if (t) { e.preventDefault(); if (t === TAB) window.scrollTo(0, 0); else setTab(t); } }
 });
 
 // Light / dark (follows the phone or laptop until switched here)

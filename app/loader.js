@@ -105,7 +105,7 @@ async function loadState() {
     targetsLoaded = true;
   }
   if (D) applyPanna(D);
-  if (D && !busyEditing('.tg') && !busyEditing('.assign') && !busyEditing('#gsearch') && !busyEditing('.trsearch')) { render(); if (dlg && dlg.open) drawPanel(true); }
+  if (D && !busyEditing('.tg') && !busyEditing('.assign') && !busyEditing('#gsearch') && !busyEditing('.trsearch') && !busyEditing('.botbox')) { render(); if (dlg && dlg.open) drawPanel(true); }
 }
 
 function fillDays() {
