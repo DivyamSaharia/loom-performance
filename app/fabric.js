@@ -2724,14 +2724,14 @@ function fxBeamTable(beams, recs) {
   if (!fxOn()) return null;
   if (!fxAll()) return el('p', {class: 'note', text: 'Realisation lost on each beam: loading the fabric masters…'});
   const rows = beams.map((b) => {
-    const L = recs.filter((x) => x.loom === b.loom && x.beam === b.beam);
+    const L = b.recs;   // BM3: the beam's own loom-days (beamOfRec), not its number's
     const r = fcBeamWarpLoss(L.map((x) => { const o = fxLd(x.date, x.loom, x.hg); return {warp_min: x.warp_min, rpm: x.rpm, pf: pf(x.width, x.hg), realPp: o && o.real_pp != null ? o.real_pp : null}; }));
     const t = Array.isArray(D.warp_links) && L.length ? wtOf(L.slice().sort((a, c) => a.date.localeCompare(c.date)).pop()) : null;   // B chain WT: the beam's warp type now
     return {b, ...r, wt: t};
   }).sort((a, c) => (c.rs ?? -1) - (a.rs ?? -1) || (c.min ?? -1) - (a.min ?? -1));
   const wtOn = Array.isArray(D.warp_links), wtT = (r) => !r.wt ? '—' : wtName(r.wt.type);
   if (typeof wkPut === 'function') { const r = rows.find((y) => y.rs != null);   // Round J: the beam that lost the most
-    wkPut('I3', r ? {beam: r.b.beam, days: recs.filter((x) => x.loom === r.b.loom && x.beam === r.b.beam).map((x) => { const o = fxLd(x.date, x.loom, x.hg); return {warp_min: x.warp_min, rpm: x.rpm, pf: pf(x.width, x.hg), realPp: o && o.real_pp != null ? o.real_pp : null}; })} : null); }
+    wkPut('I3', r ? {beam: r.b.beam, days: r.b.recs.map((x) => { const o = fxLd(x.date, x.loom, x.hg); return {warp_min: x.warp_min, rpm: x.rpm, pf: pf(x.width, x.hg), realPp: o && o.real_pp != null ? o.real_pp : null}; })} : null); }
   const rsC = (r) => r.rs != null ? el('b', {text: fxMoney(r.rs)}) : el('span', {class: 'pill muted', text: r.timed ? 'not priced' : 'no warp minutes yet'});
   const dc = (r) => el('span', {class: r.timed < r.days || r.priced < r.timed ? 'pill warn' : 'note', style: 'white-space:normal', text: `${r.timed} of ${r.days} days with warp minutes · ${r.priced} priced`});
   const hrs = (r) => r.min == null ? '—' : f1(r.min / 60), lk = (r) => r.picks == null ? '—' : fxLakh(r.picks);

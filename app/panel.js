@@ -353,12 +353,23 @@ function loomView(loom, date, ctx) {
       x0.hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No benchmark.'}) : benchSummary(x0.width, x0.hg, A, `Loom ${loom}, ${dfmt(x0.date)}`, {date: x0.date, loom})));
   }
   body.push(panelTrend({kind: 'loom', loom}));
+  body.push(loomBeams(loom));
   const m = (TR[TAB] && TR[TAB].metric) || (TRTABS[TAB] ? TRTABS[TAB].metrics[0] : 'erpm');   // the panel's 7-day trend's metric
   body.unshift(loomStep({loom, date, ctx, metric: m === 'hours' ? 'erpm' : m, where: 'panel', go: (l, dir) => loomStepGo(() => loomView(l, date, ctx), dir),
     pick: (ns) => loomStepGo(ns.kind === 'loom' ? () => loomView(ns.loom, date) : () => hgView(ns.hg, String(ns.w), date))}));
   return {title: loomQ(loom, date), sub: `${mc.width || '?'} cm ${mc.type || ''} · ${dfmt(date)}`, body};   // K chain R3: the quality in brackets after the loom number
 }
 
+// BM chain BM3 (22 Dec 2026; beam balance design 5.6): the beams this loom has had, newest first (calc.js beamLives). No money: every role.
+function loomBeams(loom) {
+  const V = beamLives(D), G = V.ok ? (V.by[loom] || []).slice().reverse() : [], title = 'Beams on this loom', wh = (p) => `${dfmt(p.day)}, shift ${p.sh}`;
+  if (!G.length) return card(title, null, el('div', {class: 'empty', text: V.ok ? 'This loom is not in the beam balance files. Next: check the monitor\'s sheet for it.' : `No beam balance file read yet. Next: ${beamSave()}.`}));
+  return card(title, `${G.length} since ${dfmt(V.from)}, newest first`,
+    actTable('loombeams', ['Beam', 'Quality', 'On', 'Off', ['Woven', 'm'], ['Change', 'h'], ['Warp breaks', 'per 100k picks']],
+      G.map((b) => [[el('span', {}, b.no || 'No number', b.same ? el('div', {class: 'note', text: 'number not changed'}) : null), (b.xs.some((x) => x.hg) ? [...new Set(b.xs.map((x) => x.hg).filter(Boolean))] : b.hgs.length ? b.hgs : ['—']).map((h) => h === 'Unassigned' ? 'no head group' : h).join(', then ').replace(/^—$/, 'not known'), b.on ? wh(b.on) : `before ${dfmt(V.from)}`, b.off ? wh(b.off) : 'on now',
+        b.m == null ? '—' : f0(b.m), b.h != null ? f1(b.h) : '—', b.rate != null ? f2(b.rate) : '—'], [b.no, b.hg || '', b.on ? b.on.day + b.on.sh : '', b.off ? b.off.day + b.off.sh : '9', b.m, b.h, b.rate]]), [4, 5, 6]),
+    el('p', {class: 'note', text: `A beam is told by the day it went on, not by its number. Change = the hours the loom stood before it wove on this beam. Woven${G.some((b) => !b.on) ? `: for the beam on before ${dfmt(V.from)}, only since then` : ' = the metres on this beam'}. "–" = not known, never 0.${G.some((b) => b.pg) ? ' ' + beamGapNote() : ''} Next: Warp breaks, Beam history compares each with its quality.`}));
+}
 // B chain WT (21 Dec 2026; design 2026-12-21_warp-type-analysis-design.md section 2.2): the line "Warp: <warp yarn> · <warp
 // type>" for a head group's or a loom's loom-days (each on its own day's link); a warp that changes inside them: each, the
 // later ones "from <date>"; Not known: the reason and its Next. Every role (names and types, no money).

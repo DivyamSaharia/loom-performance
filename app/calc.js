@@ -115,14 +115,17 @@ function floorLadder(looms, max = 5) {
 }
 
 // ---- Warp breaks by beam. recs: loom-day records (run ≥ min_run_min (60) minutes already applied). One row per loom and beam:
-// breaks ÷ machine picks × 100,000 over every day the beam ran.
-function beamStats(recs) {
+// breaks ÷ machine picks × 100,000 over every day the beam ran. idOf(record) → {id, no, life}: which beam it ran on (BM3: beamOfRec, the loom and
+// the day the beam went on); without it, the number in the record. recs: the beam's records.
+const beamOwnNo = (x) => x.beam ? {id: x.beam, no: x.beam} : null;
+function beamStats(recs, idOf = beamOwnNo) {
   const by = new Map();
   for (const x of recs || []) {
-    if (!x.beam) continue;
-    const k = x.loom + '|' + x.beam;
+    const o = idOf(x); if (!o) continue;
+    const k = x.loom + '|' + o.id;
     let b = by.get(k);
-    if (!b) by.set(k, b = {loom: x.loom, beam: x.beam, hg: x.hg, width: x.width, dates: new Set(), picks: 0, warp: 0, first: x.date, last: x.date});
+    if (!b) by.set(k, b = {loom: x.loom, beam: o.no, id: o.id, life: o.life || null, recs: [], hg: x.hg, width: x.width, dates: new Set(), picks: 0, warp: 0, first: x.date, last: x.date});
+    b.recs.push(x); if (o.life && !b.life) { b.life = o.life; b.beam = o.no; }
     b.dates.add(x.date); b.picks += x.picks || 0; b.warp += x.warp || 0;
     if (x.date < b.first) b.first = x.date;
     if (x.date >= b.last) { b.last = x.date; b.hg = x.hg; }
@@ -132,12 +135,12 @@ function beamStats(recs) {
 }
 // The beam each loom carries now: the beam of its latest record (the longer-running one when a day has two). A beam that has
 // been changed out is history and no longer actionable (Divyam, 10 Nov 2026), so the warp tab lists only these.
-function currentBeams(recs) {
+function currentBeams(recs, idOf = beamOwnNo) {   // → Map loom → the beam's id (its number without idOf)
   const cur = new Map();
   for (const x of recs || []) {
-    if (!x.beam) continue;
+    const o = idOf(x); if (!o) continue;
     const c = cur.get(x.loom);
-    if (!c || x.date > c.date || (x.date === c.date && (x.run || 0) > c.run)) cur.set(x.loom, {date: x.date, run: x.run || 0, beam: x.beam});
+    if (!c || x.date > c.date || (x.date === c.date && (x.run || 0) > c.run)) cur.set(x.loom, {date: x.date, run: x.run || 0, beam: o.id});
   }
   return new Map([...cur].map(([l, c]) => [l, c.beam]));
 }
@@ -2096,4 +2099,164 @@ function perAdd(items, rate, cdays) {
   let q = 0, rs = 0;
   for (const i of items || []) { q += i.q; const r = rate(i.date); if (ok(r)) rs += i.q * r; }
   return {q, rs: cdays > 0 ? rs : null, rs_day: cdays > 0 ? rs / cdays : null};
+}
+
+// ================================================================ BM chain BM3 (Divyam, 22 Dec 2026): beam to beam
+// Design claude/2026-12-22_beam-balance-design.md sections 5.6 and 5.9. A beam is one loom + the day it went on, by the rules above, never
+// its number (28 of 96 changes kept the old one). Metres, hours, counts and breaks: every role, no money. Used by the Warp breaks tab, the
+// Trend cards, the loom panel, the brief pack and the ask bot.
+const BEAM_RANK_M = 1500;   // ranked only with this many metres woven or more
+const BEAM_MIN_N = 5;       // a rank within a quality, and a median of falls, need this many
+const BEAM_START = [[0, 400], [400, 1000], [1000, 2500], [2500, Infinity]];   // metres since the beam went on, at the shift's start
+const BEAM_END = [[900, Infinity], [600, 900], [0, 600]];   // metres left, at the middle of the shift
+const beamMed = (a) => { const s = a.filter(ok).sort((x, y) => x - y), n = s.length; return !n ? null : n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2; };
+// ---- Every beam in the data. → {ok, from, to, beams, by: {loom: [its beams, oldest first]}}
+// a beam: {loom, id, no (its number as the files name it last), same (the number was not changed when it went on), width, on, off ({day, sh}: the
+//   shifts the stops ended and began; on null = it was on before the data starts, off null = on the loom now), h (hours of the change that
+//   put it on; null = began before the data), how, early, set, about, fin (metres left when it came off), m (metres woven: a change of one
+//   shift gives each beam half the shift, a longer one its first shift to the old beam and the rest to the new; null = a shift's metres are
+//   not known), hg (the quality it wove most picks of), hgs (all of them), days ({day: metres}), and over its whole shifts (the shifts of
+//   the changes left out, minRun minutes or more, with metres, picks and warp stops read): n, mr (metres), picks, warp, run, stop, rate
+//   (warp stops per 100k picks; null with no picks), eff, xs (those shifts)}
+const BEAML_MEMO = new WeakMap();
+function beamLives(L) {
+  const E = beamEvents(L); if (!E.ok) return {ok: false, from: null, to: null, beams: [], by: {}};
+  const recs = (L && L.loomdays) || [], hit = BEAML_MEMO.get(E); if (hit && hit.recs === recs) return hit.out;
+  const B = L.beams, MR = beamGood((L.settings || {}).min_run_min) ? L.settings.min_run_min : 60, LD = new Map();
+  for (const r of recs) { const k = r.loom + '|' + r.date; if (!LD.has(k)) LD.set(k, []); LD.get(k).push(r); }
+  // the quality of a loom's shift: its loom-day's; on a day of two, the one that holds the shift's own style (null = cannot be told)
+  const hgOf = (n, x, raw) => { const R = LD.get(n + '|' + x.day) || []; if (R.length < 2) return R.length ? R[0].hg : null; const m = raw && raw[7] != null ? R.filter((r) => (r.styles || []).includes(raw[7])) : []; return m.length === 1 ? m[0].hg : null; };
+  const out = {ok: true, from: null, to: null, beams: [], by: {}};
+  for (const [n, o] of Object.entries(E.looms)) {
+    const R = o.rows, C = o.stops.filter((s) => s.kind === 'changed' || s.kind === 'early'), at = (p) => R.findIndex((x) => x.day === p.day && x.sh === p.sh); if (!R.length) continue;
+    if (!out.from || R[0].day < out.from) out.from = R[0].day; if (!out.to || R[R.length - 1].day > out.to) out.to = R[R.length - 1].day;
+    out.by[n] = [];
+    for (let i = 0; i <= C.length; i++) {
+      const p = C[i - 1] || null, q = C[i] || null, a = p ? at(p.end) : -1, z = q ? at(q.start) : R.length, days = {}; let m = 0;
+      const add = (x, f) => { const w = x.m == null ? null : f * x.m; m = m == null || w == null ? null : m + w; days[x.day] = days[x.day] === null || w == null ? null : (days[x.day] || 0) + w; };
+      if (p) { const s0 = at(p.start); if (s0 === a) add(R[a], 0.5); else for (let j = s0 + 1; j <= a; j++) add(R[j], 1); }
+      for (let j = a + 1; j < z; j++) add(R[j], 1);
+      if (q) add(R[z], at(q.end) === z ? 0.5 : 1);
+      // its number: the last file that shows this beam (a length and number entered before the next change belong to the next one)
+      const S = o.snaps.filter((c) => (!p || c.day >= (p.jump && p.how !== 'before' ? p.jump : p.end.day)) && (!q || c.day < (q.how === 'before' && q.jump ? q.jump : q.start.day)));
+      const no = S.length ? S[S.length - 1].beam : p ? p.beam1 || '' : q ? q.beam0 : o.snaps.length ? o.snaps[o.snaps.length - 1].beam : '';
+      const b = {loom: +n, id: p ? `${n}|${p.end.day}` : `${n}|#${beamKey(o.snaps.length ? o.snaps[0].beam : no)}`, no, same: !!(p && p.same), on: p ? p.end : null, off: q ? q.start : null,
+        h: p && at(p.start) > 0 ? p.h : null, how: p ? p.how : null, early: !!p && p.kind === 'early', set: p ? p.set : null, about: !!p && p.about, fin: q ? q.fin : null, m, days,
+        n: 0, mr: 0, picks: 0, warp: 0, run: 0, stop: 0, xs: [], pg: false};
+      const by = new Map();
+      let since = p ? (() => { const s0 = at(p.start); let t = 0; for (let j = s0 === a ? a : s0 + 1; j <= a; j++) t = t == null || R[j].m == null ? null : t + (s0 === a ? 0.5 : 1) * R[j].m; return t; })() : null;
+      for (let j = a + 1; j < z; j++) {
+        const x = R[j], raw = B.sh[x.day][x.sh][n] || null, s0 = since; since = since == null || x.m == null ? null : since + x.m;
+        if (raw && x.run >= MR && !ok(raw[6])) b.pg = true;   // picks not read into the block yet
+        if (!raw || x.run < MR || x.m == null || !ok(raw[4]) || !(raw[6] > 0)) continue;
+        const hg = hgOf(n, x, raw);
+        // left: the metres left on this beam at the middle of the shift; null while the counter still shows the old beam (until the file with
+        // the new length) or already the next one (a length entered before the change)
+        const old = p && p.how !== 'before' && (!p.jump || x.day <= p.jump), nxt = q && q.how === 'before' && x.day > q.jump;
+        b.xs.push({day: x.day, sh: x.sh, m: x.m, picks: raw[6], warp: raw[4], run: raw[0], stop: raw[1], long: x.long || x.line, since: s0, left: old || nxt || x.e0 == null || x.e1 == null ? null : (x.e0 + x.e1) / 2, hg});
+        b.n += 1; b.mr += x.m; b.picks += raw[6]; b.warp += raw[4]; b.run += raw[0]; b.stop += raw[1];
+        if (hg) by.set(hg, (by.get(hg) || 0) + raw[6]);
+      }
+      const H = [...by.entries()].sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map((x) => x[0]);
+      // no whole shift counted: the quality of the days it was on, the latest first
+      if (!H.length) for (const d of Object.keys(days).sort().reverse()) { const r = LD.get(n + '|' + d) || []; if (r.length === 1) { H.push(r[0].hg); break; } }
+      const w0 = LD.get(n + '|' + Object.keys(days).sort().pop()), mc = ((L.machine || {})[n] || {}).width;
+      Object.assign(b, {hg: H[0] || null, hgs: H, width: String(mc != null ? mc : w0 && w0[0] ? w0[0].width : ''), rate: b.picks > 0 ? b.warp / b.picks * 1e5 : null, eff: b.run + b.stop > 0 ? 100 * b.run / (b.run + b.stop) : null});
+      out.beams.push(b); out.by[n].push(b);
+    }
+  }
+  BEAML_MEMO.set(E, {recs, out});
+  return out;
+}
+// ---- Which beam a loom-day record ran on → {id, no} (null = no beam known). On a change day: the beam whose number the record carries, when only
+// one of them does, else the one that wove the most metres that day. A day outside the beam data: the record's own number, as before BM3 (the beam
+// on the loom when the data starts keeps that identity, so its earlier days stay with it).
+function beamOfRec(L, x) {
+  const V = beamLives(L), own = x.beam ? {id: `${x.loom}|#${beamKey(x.beam)}`, no: x.beam} : null;
+  const S = V.ok ? (V.by[x.loom] || []).filter((b) => x.date in b.days) : []; if (!S.length) return own;
+  const k = beamKey(x.beam), hit = S.length > 1 && k ? S.filter((b) => beamKey(b.no) === k) : [];
+  const b = S.length === 1 ? S[0] : hit.length === 1 ? hit[0] : S.reduce((a, c) => (c.days[x.date] || 0) >= (a.days[x.date] || 0) ? c : a);
+  return {id: b.id, no: b.no || x.beam || '', life: b};
+}
+// ---- Beam ranking: each beam against the others of its own quality (head group and width). Ranked: 1,500 m or more on its whole shifts, went on
+// inside the data, its quality known. → {rows ({b, n, med, x (times its quality's median; null with fewer than 5 beams or a median of 0), rank}),
+// the worst first by x, then those with no rank by rate), med, p90 (of all of them), worst (share of the warp stops on the worst fifth, %), cut (on
+// before the data), short, noq, gap (picks or metres not read)}
+function beamRank(L, keep = () => true) {
+  const V = beamLives(L), A = V.beams.filter((b) => keep(b)), out = {ok: V.ok, from: V.from, to: V.to, cut: 0, short: 0, noq: 0, gap: 0, rows: []}, by = new Map();
+  for (const b of A) {
+    if (!b.on) out.cut++;
+    else if (b.rate == null || b.m == null) { if (b.pg || b.m == null) out.gap++; else out.short++; }
+    else if (b.mr < BEAM_RANK_M) out.short++;
+    else if (!b.hg || b.hg === 'Unassigned') out.noq++;
+    else { const k = b.width + '|' + b.hg; if (!by.has(k)) by.set(k, []); by.get(k).push(b); }
+  }
+  for (const G of by.values()) {
+    const S = G.slice().sort((a, b) => b.rate - a.rate || a.loom - b.loom), n = S.length, med = beamMed(S.map((b) => b.rate));
+    for (const b of S) out.rows.push({b, n, med: n >= BEAM_MIN_N ? med : null, x: n >= BEAM_MIN_N && med > 0 ? b.rate / med : null, rank: n >= BEAM_MIN_N ? 1 + S.filter((c) => c.rate > b.rate).length : null});
+  }
+  const v = (x) => x == null ? -1 : x;
+  out.rows.sort((a, b) => v(b.x) - v(a.x) || b.b.rate - a.b.rate || a.b.loom - b.b.loom);
+  const r = out.rows.map((x) => x.b).sort((a, b) => b.rate - a.rate), k = Math.floor(r.length / 5), W = r.reduce((a, b) => a + b.warp, 0);
+  out.med = beamMed(r.map((b) => b.rate)); out.p90 = r.length ? r[r.length - 1 - Math.floor(0.9 * r.length)].rate : null;
+  out.worst = k > 0 && W > 0 ? 100 * r.slice(0, k).reduce((a, b) => a + b.warp, 0) / W : null; out.k = k;
+  return out;
+}
+// ---- Start and end of a beam: warp stops per 100k picks and efficiency by metres since the beam went on and by metres left on it. Whole shifts only
+// (minRun minutes or more), shifts with a long stop left out; Σ ÷ Σ. → {ok, start: [{lo, hi, n (shifts), beams, rate, eff}], end: the same}
+function beamEnds(L, keep = () => true) {
+  const V = beamLives(L), A = V.beams.filter((b) => keep(b));
+  const bin = (B, f) => B.map(([lo, hi]) => { const o = {lo, hi, n: 0, picks: 0, warp: 0, run: 0, stop: 0}, S = new Set();
+    for (const b of A) for (const x of b.xs) { const v = f(x); if (x.long || v == null || v < lo || v >= hi) continue; o.n++; S.add(b.id); for (const k of ['picks', 'warp', 'run', 'stop']) o[k] += x[k]; }
+    return {...o, beams: S.size, rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, eff: o.run + o.stop > 0 ? 100 * o.run / (o.run + o.stop) : null}; });
+  return {ok: V.ok, from: V.from, to: V.to, gap: A.some((b) => b.pg), start: bin(BEAM_START, (x) => x.since), end: bin(BEAM_END, (x) => x.left > 0 ? x.left : null)};
+}
+// ---- Beam length: changes and beam-stop hours per lakh metres woven, by quality, at its own set length and at `len` metres. A beam weaves its set length less
+// the level the counter finishes at (beam_finish_m). Own length = the median worked-out set length of its beams (one entered on another day than the
+// change is left out). Hours a change = the average of the quality's changes, or of its width's with fewer than 5. No length known = a gap.
+// → {ok, fin, rows: [{hg, width, n (beams that went on), k (with a length), set, per (changes a lakh metres), hc, hn, own (the quality's own hours), hrs
+//   (hours a lakh metres), per2, hrs2, less (% fewer changes at len; a minus = more)}], late (beams with no length or one entered late)}
+function beamLength(L, len, keep = () => true) {
+  const V = beamLives(L), FIN = beamLim(L, 'beam_finish_m'), A = V.beams.filter((b) => keep(b) && b.on && b.hg && b.hg !== 'Unassigned'), by = new Map(), W = new Map(), avg = (a) => a.reduce((t, x) => t + x, 0) / a.length;
+  for (const b of A) { const k = b.width + '|' + b.hg; if (!by.has(k)) by.set(k, []); by.get(k).push(b); }
+  for (const b of V.beams) if (b.on && b.h != null) { if (!W.has(b.width)) W.set(b.width, []); W.get(b.width).push(b.h); }
+  const per = (l) => l != null && l > FIN ? 1e5 / (l - FIN) : null, t = beamGood(len) && len > FIN ? len : null, mul = (a, b) => a == null || b == null ? null : a * b;
+  const rows = [...by.values()].map((G) => {
+    const S = G.filter((b) => b.set != null && !b.about).map((b) => b.set), H = G.filter((b) => b.h != null).map((b) => b.h), w = W.get(G[0].width) || [], own = H.length >= BEAM_MIN_N, Q = own ? H : w;
+    const set = beamMed(S), hc = Q.length >= BEAM_MIN_N ? avg(Q) : null, p1 = per(set), p2 = per(t);
+    return {hg: G[0].hg, width: G[0].width, n: G.length, k: S.length, set, per: p1, hc, hn: Q.length, own, hrs: mul(p1, hc), per2: p1 == null ? null : p2, hrs2: p1 == null ? null : mul(p2, hc), less: p1 == null || p2 == null ? null : 100 * (1 - p2 / p1)};
+  }).sort((a, b) => b.n - a.n || (a.hg < b.hg ? -1 : 1));
+  return {ok: V.ok, from: V.from, to: V.to, fin: FIN, len: t, rows, late: A.filter((b) => b.set == null || b.about).length};
+}
+// ---- What makes a fall long: the hours of the beam falls that ended in a new beam (one that began before the data starts left out), median by width,
+// by looms standing for a beam in the shift it began (both widths), by that shift, and by a change of quality. Fewer than 5 falls = no figure.
+// → {ok, all: {n, med}, groups: [{k, name, rows: [{v, name, n, med}]}], noq (falls whose old or new quality is not known)}
+function beamFallsBy(L, keep = () => true) {
+  const E = beamEvents(L), V = beamLives(L), F = [], down = new Map(), key = (p) => p.day + p.sh;
+  for (const o of Object.values(E.looms)) for (const s of o.stops) if (BEAM_KINDS.includes(s.kind)) { const a = key(s.start), z = key(s.end); for (const x of o.rows) if (x.long && key(x) >= a && key(x) <= z) down.set(key(x), (down.get(key(x)) || 0) + 1); }
+  for (const [n, o] of Object.entries(E.looms)) for (const s of o.stops) {
+    if (s.kind !== 'changed' || !o.rows.length || key(s.start) === key(o.rows[0])) continue;
+    const G = V.by[n] || [], i = G.findIndex((b) => b.on && key(b.on) === key(s.end)), b = G[i], a = G[i - 1]; if (!b || !keep(b)) continue;
+    const c = down.get(key(s.start)) || 1, known = (y) => y && y.hg && y.hg !== 'Unassigned';
+    // the quality that came off is the old beam's last, the one that went on the new beam's first
+    const last = (y, first) => { const q = y.xs.filter((x) => x.hg); return q.length ? q[first ? 0 : q.length - 1].hg : y.hg; };
+    F.push({loom: +n, h: s.h, width: b.width, down: c <= 3 ? 0 : c <= 5 ? 1 : 2, sh: s.start.sh, q: known(a) && known(b) ? (last(a) === last(b, true) ? 0 : 1) : null});
+  }
+  const one = (R) => ({n: R.length, med: R.length >= BEAM_MIN_N ? beamMed(R.map((x) => x.h)) : null});
+  const g = (k, name, f, vs) => ({k, name, rows: vs.map(([v, t]) => ({v, name: t, ...one(F.filter((x) => x[f] === v))}))});
+  return {ok: E.ok, from: V.from, to: V.to, all: one(F), noq: F.filter((x) => x.q == null).length,
+    groups: [g('width', 'Loom width', 'width', [...new Set(F.map((x) => x.width))].sort().map((w) => [w, `${w} cm`])), g('down', 'Looms standing for a beam then', 'down', [[0, '1 to 3 standing'], [1, '4 or 5 standing'], [2, '6 or more standing']]),
+      g('sh', 'Shift it began in', 'sh', [['A', 'Shift A'], ['B', 'Shift B']]), g('q', 'Quality', 'q', [[0, 'The same quality'], [1, 'Another quality']])]};
+}
+// A beam's warp type: its quality's, on the last day it wove it ('unknown' with none; null while the data carries no warp types)
+function beamWt(L, b) {
+  if (!Array.isArray(L.warp_links)) return null;
+  const R = (L.loomdays || []).filter((x) => x.loom === b.loom && x.hg === b.hg && x.date in b.days), r = R.reduce((a, x) => !a || x.date > a.date ? x : a, null);
+  return r ? wtOfL(L.warp_links, r, r.date).type : 'unknown';
+}
+// The ranking's beams by warp type, in the app's order: [{type, n, med (null with fewer than 5 beams), rate (breaks ÷ picks over them all)}]
+function beamRankWt(L, R) {
+  if (!Array.isArray(L.warp_links)) return [];
+  const by = new Map(); for (const x of R.rows) { const t = beamWt(L, x.b); if (!by.has(t)) by.set(t, []); by.get(t).push(x.b); }
+  return WT_ORDER.filter((t) => by.has(t)).map((t) => { const B = by.get(t), p = B.reduce((a, b) => a + b.picks, 0); return {type: t, n: B.length, med: B.length >= BEAM_MIN_N ? beamMed(B.map((b) => b.rate)) : null, rate: p > 0 ? B.reduce((a, b) => a + b.warp, 0) / p * 1e5 : null}; });
 }

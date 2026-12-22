@@ -206,7 +206,7 @@ function botGiveUp(Q, why) {
   for (const x of Q.log) {
     const a = x.input || {}, f = a.fig || (x.name === 'compare' && a.kind === 'line' ? 'line:' : x.name === 'review' ? 'picks' : x.name === 'beams' ? 'beam_chg' : null);
     if (!f) continue;
-    const id = bcPlaceOf(f), pl = BRIEF_PLACES.find((p) => p.id === id);
+    const id = x.name === 'beams' && a.about ? 'beam-hist' : bcPlaceOf(f), pl = BRIEF_PLACES.find((p) => p.id === id);
     if (pl && !seen.has(id) && tabAllowed(pl.tab)) { seen.add(id); links.push({place: id}); }
   }
   Q.giveUp = links.slice(0, 4);

@@ -840,7 +840,7 @@ const labL = (rows, narrow) => { const r = rows[0], per = r && !r.label && (r.x 
 // While a shared choice is set to a period, a card of the group that is still a day card says so (cards 1, 2 and 10 until BM4)
 function perStillDay(g, what) {
   if (perOf(g).one) return null;
-  return el('p', {class: 'note stillday'}, el('b', {text: `Last day (${dfmt(D.latest)})`}), `: this card does not follow the period picked on ${what}; its figures are for that day only. Next: read a period on Realisation's own cards.`);
+  return el('p', {class: 'note stillday'}, el('b', {text: `Last day (${dfmt(D.latest)})`}), `: this card does not follow the period picked on ${what}; its figures are for that day only. Next: for a period, open the Realisation tab and set the period on its By head group card.`);
 }
 function lPerBar(g, all, o = {}) {
   const cur = lPer(g), P = o.P ? o.P.days : lDays(g, all);
@@ -1051,7 +1051,7 @@ function pagePressure() {
     return card(`Current vs benchmark and best, ${phg ? 'by head group' : 'by loom'}`, (phg ? `${pRows.length} head groups` : PALL || shown.length <= 25 ? `All ${shown.length} ${lw}` : `First 25 of ${shown.length} ${lw}`) + ' in the Sorting basis order' + (pr ? ` · ${P1.span}${PW === 'all' ? '' : ` · ${PW} cm only`}` : pwNote),
       el('div', {class: 'toolbar'}, bvSeg('pressure'), pressWidthSeg(), hgfBar(pr || looms, {hgView: phg})), lPerBar('presscmp', P1.all, {P: P1}),
       !pr && !looms.length ? el('p', {class: 'empty', text: pNoRead(D.latest)}) : !phg && !pRows.length && hgf() ? perHgfEmpty(P1) : pr && !pr.length ? el('p', {class: 'empty', text: `No loom has a main pressure reading on ${P1.span}${PW === 'all' ? '' : ` on ${PW} cm`}. Next: pick another period, or check those days' loom files.`})
-        : sortableChart('pressure', pRows, [{v: 'name', label: phg ? 'Head group' : 'Loom', get: (r) => r.label || r.loom}, {v: 'now', label: 'Now', get: (r) => r.main}, {v: 'ref', label: 'Reference', get: (r) => ok(r.ref) ? r.ref : null}, {v: 'gap', label: 'Excess', sub: 'over reference', get: (r) => ok(r.ref) ? r.main - r.ref : null}],
+        : sortableChart('pressure', pRows, [{v: 'name', label: phg ? 'Head group' : 'Loom', get: (r) => r.label || r.loom}, {v: 'now', label: pr ? 'Period average' : 'Now', get: (r) => r.main}, {v: 'ref', label: 'Reference', get: (r) => ok(r.ref) ? r.ref : null}, {v: 'gap', label: 'Excess', sub: 'over reference', get: (r) => ok(r.ref) ? r.main - r.ref : null}],
           (R) => el('div', {class: 'tablebox'}, pressureChart(pLim ? R.slice(0, pLim) : R, pr ? null : floorNow, pr ? null : floorNew)), {b: 'gap', d: 'd'}),
       el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'Current'), el('span', {class: 'lg'}, legendShape('tick'), 'Benchmark'),
         el('span', {class: 'lg'}, legendShape('circle'), 'Best'), pr ? null : el('span', {class: 'lg'}, legendShape('dot'), 'Floor now'), pr ? null : el('span', {class: 'lg'}, legendShape('dash'), 'Floor after the work')),
@@ -1689,6 +1689,7 @@ function pageUtil() {
         f1(r.avg), f1(r.gap), r.win[r.win.length - 1].date === D.latest ? f1(r.win[r.win.length - 1].eff) : `ran ${dfmt(r.cur.date)}`, f1(r.warp),
         ...lowEffSplitCells(r)]), [3, 5, 6, 7, 8, 9, 10, 11, 12, 13])
       : lf && bad.length ? hgfEmpty((n) => `No loom that ran ${n} in its recent days is below ${f0(EFF_BAD())}% on most of them`) : el('div', {class: 'empty', text: `No loom has been below ${f0(EFF_BAD())}% on most of its recent days. Next: nothing to do here; Powered down above lists the looms that were off.`}),
+    badF.some((r) => r.beamOff.length) ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:color-mix(in srgb, var(--u-beam) 32%, var(--soft))'}), 'Its days: a low day with a beam stop, not counted as low')) : null,   // BM2 advisory
     !BH.ok ? el('p', {class: 'note', text: `No beam balance file read yet, so days with a beam stop count as low days like any other. Next: ${beamSave()}.`})
       : el('p', {class: 'note', text: bOut.days ? `Left out of the days low: ${bOut.days} low day${bOut.days === 1 ? '' : 's'} with a beam stop (a beam fall or change) on ${bOut.looms} loom${bOut.looms === 1 ? '' : 's'}${bOut.gone.length ? `; ${bOut.gone.length} loom${bOut.gone.length === 1 ? ' is' : 's are'} off this list for it: ${bOut.gone.map((l) => loomQ(l, D.latest).replace(/^L/, 'l')).join(', ')}` : ''}. The average still counts every running day. Beam stops are known from ${dfmt(BH.days[0])} on.` : `No low day had a beam stop in these windows. Beam stops are known from ${dfmt(BH.days[0])} on.`})));
   const u0 = bad[0] ? bad[0].loom : offLong[0] ? offLong[0].loom : null;
@@ -1785,8 +1786,9 @@ let WBALL = false, WQV = 'n';   // Round C3 (#13): By quality's bars, Breaks ('n
 const beamLine = (w, hg) => { const b = bench(w, hg); return Math.max((S().warp_multiple || 2) * ((b && b.warp_med) || 0), S().warp_min_rate || 3); };
 function warpBeamCards(dates) {
   const recs = (D.loomdays || []).filter((x) => inW(x.width) && x.run >= MIN_RUN() && x.date <= D.latest);
-  const inP = new Set(dates), cur = currentBeams(recs);
-  const beams0 = beamStats(recs).filter((b) => ok(b.rate) && cur.get(b.loom) === b.beam && b.dates.some((d) => inP.has(d)));
+  // BM3 (beam balance design 5.6): a beam is the loom and the day it went on (beamOfRec), not its number, on the days the beam balance files cover
+  const inP = new Set(dates), idOf = (x) => beamOfRec(D, x), cur = currentBeams(recs, idOf);
+  const beams0 = beamStats(recs, idOf).filter((b) => ok(b.rate) && cur.get(b.loom) === b.id && b.dates.some((d) => inP.has(d)));
   const beams = bv('warp') === 'hg' ? beams0 : hgfKeep(beams0);   // Round L1: the head group filter (a beam is in when its loom is on the picked quality now)
   const over = beams.filter((b) => b.rate > beamLine(b.width, b.hg)).length;
   if (typeof wkPut === 'function') { const b = beams.slice().sort((a, c) => c.rate - a.rate)[0];   // Round J: the beam breaking most
@@ -1795,19 +1797,95 @@ function warpBeamCards(dates) {
   const bx = beams0.map((b) => ({hg: b.hg, width: b.width}));
   // B chain WT (design 2.1): each beam's warp type and yarn from its loom-days (a type change during its run is named in the
   // tooltip; its rate stays the whole beam's)
-  const bWarp = (b) => { const R = recs.filter((x) => x.loom === b.loom && x.beam === b.beam).sort((a, c) => a.date.localeCompare(c.date)), T = R.map((x) => wtOf(x, x.date));
+  const bWarp = (b) => { const R = b.recs.slice().sort((a, c) => a.date.localeCompare(c.date)), T = R.map((x) => wtOf(x, x.date));
     const last = T[T.length - 1] || wtOf({}, D.latest), ch = T.findIndex((t) => t.type !== (T[0] || {}).type);
     return {t: last, short: Array.isArray(D.warp_links) ? ' · ' + wtShort(last.type) : '', tip: !Array.isArray(D.warp_links) ? '' : `; warp: ${last.type === 'unknown' ? 'not known (' + wtWhy(last.why) + ')' : `${last.yarn_name} · ${wtName(last.type)}`}${ch > 0 ? `; warp type changed on ${dfmt(R[ch].date)}` : ''}`}; };
   const c1 = cardFn(() => card('Break rate by beam',   /* K chain R3: Show all redraws this card alone */ `${beams.length} beam${beams.length === 1 ? '' : 's'} still on the loom · rate over each beam's whole run · in the Sorting basis order`,
     el('div', {class: 'toolbar'}, bvSeg('warp'), hgfBar(bx)),
-    beams.length ? hbars(beams.map((b) => { const ln = beamLine(b.width, b.hg), bw = bWarp(b); return {label: `${b.beam} · loom ${b.loom}${bw.short}`, loom: b.loom, v: b.rate, tol: ln, color: 'var(--bad)', text: f2(b.rate), onClick: () => openLoom(b.loom, b.last),
-      title: `Beam ${b.beam} on loom ${b.loom} (${b.hg}, ${b.width} cm): ${f0(b.warp)} breaks over ${f2(b.picks / 1e5)} lakh machine picks on ${b.days} day${b.days === 1 ? '' : 's'} (${dfmt(b.first)}–${dfmt(b.last)}) = ${f2(b.rate)} per 100k picks; beam line ${f2(ln)}${bw.tip}`}; }),
+    beams.length ? hbars(beams.map((b) => { const ln = beamLine(b.width, b.hg), bw = bWarp(b); return {label: `${b.beam || 'No number'} · loom ${b.loom}${bw.short}`, loom: b.loom, v: b.rate, tol: ln, color: 'var(--bad)', text: f2(b.rate), onClick: () => openLoom(b.loom, b.last),
+      title: `Beam ${b.beam || 'with no number'} on loom ${b.loom} (${b.hg}, ${b.width} cm)${b.life && b.life.on ? `, on since ${dfmt(b.life.on.day)}${b.life.same ? ', its number not changed on the loom' : ''}` : ''}: ${f0(b.warp)} breaks over ${f2(b.picks / 1e5)} lakh machine picks on ${b.days} day${b.days === 1 ? '' : 's'} (${dfmt(b.first)}–${dfmt(b.last)}) = ${f2(b.rate)} per 100k picks; beam line ${f2(ln)}${bw.tip}`}; }),
       {aria: 'Warp break rate by beam', axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 170, limit: WBALL ? 0 : 15, nameLabel: 'Beam', sortLabel: 'Warp breaks per 100k picks'}) : hgf() && beams0.length ? hgfEmpty((n) => `No beam still on a loom of ${n} ran in this period`, {period: WPER !== 'day'}) : el('div', {class: 'empty', text: 'No beam still on a loom ran in this period.'}),
     beams.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad);opacity:.35'}), 'up to the beam line'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'past it'), el('span', {class: 'lg'}, legendShape('tick'), 'beam line of its head group')) : null,
     beams.length > 15 ? el('button', {class: 'link', type: 'button', text: WBALL ? 'Show the first 15' : `Show all ${beams.length} beams`, onclick: (e) => { WBALL = !WBALL; redrawCard(e.currentTarget); }}) : null,
-    el('p', {class: 'note', text: `${over} of ${beams.length} beam${beams.length === 1 ? ' is' : 's are'} past the beam line (${S().warp_multiple || 2}× the head group's median rate, at least ${S().warp_min_rate || 3} per 100k picks). Only the beam each loom carries now is listed: a beam already changed out cannot be acted on. A beam that breaks well past its head group points to warping or sizing, not the loom. Click a bar to open the loom.`}),
+    el('p', {class: 'note', text: `${over} of ${beams.length} beam${beams.length === 1 ? ' is' : 's are'} past the beam line (${S().warp_multiple || 2}× the head group's median rate, at least ${S().warp_min_rate || 3} per 100k picks). Only the beam each loom carries now is listed: a beam already changed out cannot be acted on.${beamEvents(D).ok ? ' A beam starts on the day it went on the loom, even when its number was not changed.' : ''} A beam that breaks well past its head group points to warping or sizing, not the loom. Click a bar to open the loom.`}),
     beams.length && typeof fxBeamTable === 'function' ? fxBeamTable(beams, recs) : null));   // R2: what each beam's stops cost in realisation (owner, analysis on)
   return [c1];
+}
+// ---- BM chain BM3 (Divyam, 22 Dec 2026; beam balance design 5.9): Beam history, four views of every beam since the beam balance files start,
+// whatever the tab's period (a beam runs for weeks). Every figure is calc.js's (beamRank, beamEnds, beamLength, beamFallsBy); breaks, metres and
+// hours, every role, no money. It follows the loom width and the tab's head group filter. The view and the length typed are kept with the email.
+const BH_VIEWS = [['rank', 'Ranking', 'Rank'], ['ends', 'Start and end', 'Ends'], ['len', 'Length', 'Length'], ['falls', 'Long falls', 'Falls']];
+let BHV = 'rank', BHLEN = 8000;
+vcReg('w2-beam-view', (v) => { if (BH_VIEWS.some((x) => x[0] === v)) BHV = v; });
+vcReg('w2-beam-len', (v) => { if (v && +v > 0) BHLEN = +v; });
+const beamNo = (b) => b.no || 'no number';
+const beamGapNote = () => 'The machine picks of each shift are not in this data yet, so no break rate can be worked for a beam. Next: they come with the next daily run (every hour, 10:40 to 16:40 IST).';
+function beamHistCard() {
+  const V = beamLives(D), seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'}, BH_VIEWS.map(([v, t, sh]) => el('button', {type: 'button', 'aria-pressed': BHV === v ? 'true' : 'false', 'aria-label': t,
+    onclick: (e) => { BHV = v; vcSet('w2-beam-view', v); redrawCard(e.currentTarget); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
+  const title = `Beam history · ${BH_VIEWS.find((x) => x[0] === BHV)[1]}`, f = hgf(), keep = (b) => inW(b.width) && (!f || hgfIn(b, f));
+  if (!V.ok || !V.from) return card(title, wLabel(), el('div', {class: 'toolbar'}, seg), el('p', {class: 'empty', text: `No beam balance file read yet, so the beams cannot be told apart. Next: ${beamSave()}.`}));
+  const bar = el('div', {class: 'toolbar'}, seg, hgfBar(V.beams.filter((b) => inW(b.width) && b.hg && b.hg !== 'Unassigned'), {noGbq: true}));
+  return card(title, `${dfmt(V.from)} – ${dfmt(V.to)} · every beam in these days, whatever the period above · ${wLabel()}`, bar, ...{rank: bhRank, ends: bhEnds, len: bhLen, falls: bhFalls}[BHV](V, keep));
+}
+// Ranking: each beam's break rate as a multiple of the median of its own quality's beams
+function bhRank(V, keep) {
+  const R = beamRank(D, keep), top = R.rows.filter((r) => r.x != null), WLok = Array.isArray(D.warp_links), mult = S().warp_multiple || 2, m = (v) => v == null ? '—' : f0(v);
+  if (!R.rows.length && R.gap) return [el('p', {class: 'empty', text: beamGapNote()})];
+  const left = [[R.cut, `already on when the data starts (${dfmt(V.from)})`], [R.short, `under ${f0(BEAM_RANK_M)} m woven yet`], [R.noq, 'on no head group'], [R.gap, 'with a shift\'s metres or picks not read']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`);
+  const out = left.length ? `Left out: ${left.join(', ')}.` : '';
+  if (!R.rows.length) return [hgf() ? hgfEmpty((n) => `No beam of ${n} has woven ${f0(BEAM_RANK_M)} m since it went on`, {period: false}) : el('p', {class: 'empty', text: `No beam that went on in these days has woven ${f0(BEAM_RANK_M)} m yet. Next: the ranking fills as beams run.`}), el('p', {class: 'note', text: out})];
+  const tip = (r) => `Beam ${beamNo(r.b)} on loom ${r.b.loom} (${r.b.hg}, ${r.b.width} cm), on since ${dfmt(r.b.on.day)}: ${f0(r.b.warp)} breaks over ${f2(r.b.picks / 1e5)} lakh machine picks = ${f2(r.b.rate)} per 100k picks${r.med != null ? `; the median of its quality's ${r.n} beams ${f2(r.med)}` : ''}`;
+  const T = beamRankWt(D, R);
+  return [el('p', {class: 'note bhlead', text: `${R.rows.length} beam${R.rows.length === 1 ? '' : 's'} compared · median ${f2(R.med)} breaks per 100k picks · one in ten over ${f2(R.p90)}${R.worst != null ? ` · the worst fifth (${R.k}) carr${R.k === 1 ? 'ies' : 'y'} ${f0(R.worst)}% of their breaks` : ''}`}),
+    top.length ? hbars(top.map((r) => ({label: `${beamNo(r.b)} · loom ${r.b.loom}`, loom: r.b.loom, v: r.x, tol: mult, notol: true, past: 'var(--bad)', text: `${f1(r.x)}× · ${f2(r.b.rate)}`, onClick: () => openLoom(r.b.loom, r.b.off ? r.b.off.day : D.latest), title: tip(r)})),
+      {aria: 'Beams against the median of their own quality', axis: '× the median rate of its own quality\'s beams', fmt: f1, labelW: 170, limit: 15, wideText: true, ref: {v: 1, label: 'the median'}, nameLabel: 'Beam', sortLabel: '× its quality\'s median', sortId: 'beam-rank'})
+      : el('p', {class: 'empty', text: `No quality has ${BEAM_MIN_N} beams or more to compare yet, so no beam is ranked. Next: the ranking fills as beams run; the rates so far are below.`}),
+    top.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), `past ${mult}× the median`)) : null,
+    actTable('beamrank', ['Beam', 'Quality', ...(WLok ? ['Warp type'] : []), ['Woven', 'm'], ['Rate', 'per 100k picks'], ['Quality median', 'per 100k picks'], ['Times', 'the median'], 'Rank'],
+      R.rows.map((r) => { const t = WLok ? beamWt(D, r.b) : null, more = r.b.hgs.length > 1;
+        return [[el('span', {}, `${beamNo(r.b)} · `, loomLink(r.b.loom, r.b.off ? r.b.off.day : D.latest, 'loom ' + r.b.loom), el('div', {class: 'note', text: `${dfmt(r.b.on.day)} – ${r.b.off ? dfmt(r.b.off.day) : 'on now'}`})), el('span', {}, `${r.b.hg} · ${r.b.width} cm`, more ? el('div', {class: 'note', text: `also wove ${r.b.hgs.slice(1).join(', ')}`}) : null),
+          ...(WLok ? [wtShort(t)] : []), f0(r.b.mr), f2(r.b.rate), r.med != null ? f2(r.med) : '—', r.x != null ? f1(r.x) + '×' : '—', r.rank ? `${r.rank} of ${r.n}` : sortAs(el('span', {class: 'note', text: `${r.n} beam${r.n === 1 ? '' : 's'}, no rank`}), null)],
+        [r.b.loom, r.b.hg, ...(WLok ? [wtShort(t)] : []), r.b.mr, r.b.rate, r.med, r.x, r.rank]]; }), (WLok ? [3, 4, 5, 6] : [2, 3, 4, 5])),
+    T.length ? el('p', {class: 'note', text: `By warp type (median breaks per 100k picks): ${T.map((t) => `${wtName(t.type)} ${t.med != null ? f2(t.med) : 'too few'} (${t.n} beam${t.n === 1 ? '' : 's'})`).join(' · ')}.`}) : null,
+    el('p', {class: 'note', text: `A beam is compared only with beams of its own quality and width; a quality with fewer than ${BEAM_MIN_N} shows no rank. Counted: a beam's whole shifts of ${MIN_RUN()} minutes or more between its changes, ${f0(BEAM_RANK_M)} m or more. ${out} Next: a beam well past its quality points to its warping or sizing; tap it to open its loom.`})];
+}
+// Start and end of a beam
+const bhM = (lo, hi, w) => lo === 0 ? `${w[0]} ${f0(hi)} m` : hi === Infinity ? `${w[1]} ${f0(lo)} m${w[2]}` : `${f0(lo)} to ${f0(hi)} m`;
+function bhEnds(V, keep) {
+  const E = beamEnds(D, keep), A = E.start.map((x) => ({...x, name: bhM(x.lo, x.hi, ['First', 'After', ''])})), Z = E.end.map((x) => ({...x, name: bhM(x.lo, x.hi, ['Last', 'Over', ' left']) + (x.lo && x.hi !== Infinity ? ' left' : '')}));
+  if (![...A, ...Z].some((x) => x.n)) return [E.gap ? el('p', {class: 'empty', text: beamGapNote()}) : hgf() ? hgfEmpty((n) => `No whole shift of ${n} in these days`, {period: false}) : el('p', {class: 'empty', text: 'No whole shift to count yet. Next: this fills as beams run.'})];
+  const has = (x) => x.n >= BEAM_MIN_N && x.rate != null, bars = (R, aria) => hbars(R.filter(has).map((x) => ({label: x.name, v: x.rate, color: 'var(--bar)', text: `${f2(x.rate)} · ${f1(x.eff)}%`, title: `${x.name}: ${f2(x.rate)} breaks per 100k picks, efficiency ${f1(x.eff)}%, over ${f0(x.n)} shifts on ${x.beams} beams`})),
+    {aria, axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 150, wideText: true, nosort: true});
+  const row = (x, w) => [[x.name, w, has(x) ? f2(x.rate) : '—', has(x) ? f1(x.eff) : '—', f0(x.n), x.beams], [x.name, w, has(x) ? x.rate : null, has(x) ? x.eff : null, x.n, x.beams]];
+  return [el('h4', {class: 'trh', text: 'By metres woven since the beam went on'}), A.some(has) ? bars(A, 'Break rate by metres since the beam went on') : el('p', {class: 'empty', text: 'No beam that went on in these days has enough whole shifts yet. Next: this fills as beams run.'}),
+    el('h4', {class: 'trh', text: 'By metres left on the beam'}), Z.some(has) ? bars(Z, 'Break rate by metres left on the beam') : el('p', {class: 'empty', text: 'No shift with a known balance yet. Next: this fills with the beam balance files.'}),
+    actTable('beamends', ['Stretch', 'Counted by', ['Rate', 'per 100k picks'], ['Efficiency', '%'], 'Shifts', 'Beams'], [...A.map((x) => row(x, 'since it went on')), ...Z.map((x) => row(x, 'left'))], [2, 3, 4, 5]),
+    el('p', {class: 'note', text: `Each bar: breaks per 100k picks · efficiency. Whole shifts only, those with a long stop left out; the shift is put where it began (since it went on) or by its middle (left), so the steps are approximate. A shift whose balance is not known is in the first part only. Fewer than ${BEAM_MIN_N} shifts = no figure. Next: expect more breaks in a beam's first and last metres before blaming the loom.`})];
+}
+// Beam length: changes and beam-stop hours a lakh metres, at the quality's own length and at the length typed
+function bhLen(V, keep) {
+  const G = beamLength(D, BHLEN, keep), n0 = (v) => v == null ? '—' : f0(v), n1 = (v) => v == null ? '—' : f1(v);
+  const inp = el('input', {type: 'number', min: '1000', max: '20000', step: '100', value: String(BHLEN), inputmode: 'numeric', 'aria-label': 'Beam length to try, metres', style: 'width:92px;box-sizing:border-box',
+    onchange: (e) => { const v = Math.round(+e.currentTarget.value); if (v > 0) { BHLEN = v; vcSet('w2-beam-len', v); } redrawCard(e.currentTarget); }});
+  const ctl = el('div', {class: 'toolbar'}, el('label', {class: 'note'}, 'Length to try ', inp, ' m'));
+  if (!G.rows.length) return [ctl, hgf() ? hgfEmpty((n) => `No beam of ${n} went on in these days`, {period: false}) : el('p', {class: 'empty', text: 'No beam went on in these days. Next: this fills as beams are changed.'})];
+  const none = G.rows.filter((r) => r.set == null), at = G.len != null ? `at ${f0(G.len)} m` : 'at that length';
+  return [ctl, G.len == null ? el('p', {class: 'note', text: `Type a length above ${f0(G.fin)} m, where beams finish, to compare. Next: change Length to try.`}) : null,
+    actTable('beamlen', ['Quality', ['Beams', 'went on'], ['Own length', 'm'], ['Changes', 'a lakh m'], ['Hours', 'a lakh m'], ['Changes', at], ['Hours', at], ['Fewer', '% changes']],
+      G.rows.map((r) => [[el('span', {}, `${r.hg} · ${r.width} cm`, r.hc != null ? el('div', {class: 'note', text: `${f1(r.hc)} h a change${r.own ? '' : `, average of ${r.width} cm`}`}) : null), r.n,
+        r.set == null ? el('span', {class: 'note', text: 'not known'}) : el('span', {}, f0(r.set), el('div', {class: 'note', text: `from ${r.k} beam${r.k === 1 ? '' : 's'}`})), n1(r.per), n0(r.hrs), n1(r.per2), n0(r.hrs2), n0(r.less)],
+      [r.hg, r.n, r.set, r.per, r.hrs, r.per2, r.hrs2, r.less]]), [1, 2, 3, 4, 5, 6, 7]),
+    none.length ? el('p', {class: 'note', text: `Length not known for ${none.length} qualit${none.length === 1 ? 'y' : 'ies'}: no beam of ${none.length === 1 ? 'it' : 'them'} had its length entered on the day it went on. Next: enter the new length on the loom at gating.`}) : null,
+    el('p', {class: 'note', text: `Own length = the median set length of the quality's beams, worked out from the first balance after the change plus the metres woven on it by then${G.late ? `; ${G.late} beam${G.late === 1 ? '' : 's'} whose length was entered late or not at all ${G.late === 1 ? 'is' : 'are'} left out` : ''}. Changes a lakh metres = 1,00,000 ÷ (length − ${f0(G.fin)} m, where beams finish). Hours = beam-stop hours a lakh metres: those changes × the average hours a change (the quality's own with ${BEAM_MIN_N} or more, else its width's). A minus = more changes. The most metres a beam can physically hold is not known to the app. Next: check it with warping before planning a longer beam.`})];
+}
+// What makes a fall long
+function bhFalls(V, keep) {
+  const F = beamFallsBy(D, keep), all = [{name: 'All falls', g: '', ...F.all}, ...F.groups.flatMap((g) => g.rows.map((r) => ({...r, g: g.name})))], has = all.filter((r) => r.med != null);
+  if (!F.all.n) return [hgf() ? hgfEmpty((n) => `No beam fall of ${n} ended in these days`, {period: false}) : el('p', {class: 'empty', text: 'No beam fall has ended in these days. Next: this fills as beams are changed.'})];
+  return [has.length ? hbars(has.map((r) => ({label: r.name, v: r.med, color: r.g ? 'var(--bar)' : 'var(--muted-2)', text: `${f1(r.med)} h`, title: `${r.g ? r.g + ', ' : ''}${r.name}: median ${f1(r.med)} h over ${r.n} falls`})), {aria: 'Median hours of a beam fall', axis: 'Median hours, stop to weaving', fmt: f1, labelW: 150, nosort: true}) : el('p', {class: 'empty', text: `Only ${F.all.n} fall${F.all.n === 1 ? '' : 's'} so far; a median needs ${BEAM_MIN_N}. Next: this fills as beams are changed.`}),
+    actTable('beamfalls', ['Which falls', 'Split by', ['Median', 'h'], ['Falls', 'counted']], all.map((r) => [[r.name, r.g || '—', r.med != null ? f1(r.med) : '—', r.n], [r.name, r.g, r.med, r.n]]), [2, 3]),
+    el('p', {class: 'note', text: `A beam fall that ended in a new beam, from the stop until the loom wove again: waiting, gating and restarting together. Looms standing for a beam then = both widths, in the shift the fall began. Fewer than ${BEAM_MIN_N} falls = no figure.${F.noq ? ` ${F.noq} fall${F.noq === 1 ? '' : 's'} not in the Quality split: the old or new quality is not known.` : ''} Each split is on its own: a longer median in one can come from another. Next: see the Gating plan on Actions for the days when many beams fall together.`})];
 }
 // Warp breaks head-group-wise (12 Nov 2026): each head group's break rate over the period (its looms' breaks ÷ machine picks
 // × 100k, looms that ran at least min_run_min (60) minutes), against its beam line, highest first. The beams behind it are in its panel.
@@ -2009,6 +2087,7 @@ function pageWarp() {
         rows.map((r) => [el('span', {}, loomLink(r.loom, r.recs[r.recs.length - 1].date), el('div', {class: 'note', text: r.recs[0].type})), f0(r.A.warp), f2(r.A.warpRate), ok(med) && med > 0 ? f1(r.A.warpRate / med) + '×' : '—', f1(r.A.eff), new Set(r.recs.map((x) => x.date)).size, r.beams.join(', ') || '—']), [1, 2, 3, 4, 5])));
   }
   grp.append(...warpBeamCards(dates));
+  s.append(cardFn(beamHistCard));   // BM3: outside the period group, since it reads every beam in the data
   s.append(cardFn(() => trendCard('warp', q ? {kind: 'hg', w: String(q.w), hg: q.hg} : null)));   // K chain R3
   const wl0 = (D.warp || []).filter((x) => inW(x.width)), wq = (D.warp_quality || []).filter((x) => inW(x.width));
   // Round L1 (rule 1, period form): a flagged loom is in when it is on the picked quality or ran it on any of the last 5 days; a row

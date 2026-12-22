@@ -176,7 +176,13 @@ function trSeries(s, m, mode, dates) {
     pts.forEach((p, i) => { if (!p.hg) return; if (prev && p.hg !== prev) marks.push({i, text: '→ ' + p.hg}); prev = p.hg; });
   }
   const beams = [];
-  if (s.kind === 'loom') { let pb = null; pts.forEach((p, i) => { if (!p.beam) return; if (pb && p.beam !== pb) beams.push({i, from: pb, to: p.beam}); pb = p.beam; }); }
+  // BM3 (beam balance design 5.6): a B on the day a beam went on, by the beam rules; before the beam balance files, where the number changed
+  if (s.kind === 'loom') {
+    const V = beamLives(D), G = V.ok ? V.by[s.loom] || [] : [];
+    let pb = null; pts.forEach((p, i) => { if (!p.beam || (G.length && p.d >= V.from)) return; if (pb && p.beam !== pb) beams.push({i, from: pb, to: p.beam}); pb = p.beam; });
+    if (G.length && pb && !G[0].on && beamKey(pb) !== beamKey((G[0].id.split('#')[1]) || '')) { const i = pts.findIndex((p) => p.d >= V.from); if (i > 0) beams.push({i, from: pb, to: G[0].no}); }
+    G.forEach((b, k) => { const i = b.on ? pts.findIndex((p) => p.d === b.on.day) : -1; if (i >= 0) beams.push({i, from: G[k - 1] ? G[k - 1].no : '', to: b.no, same: b.same}); });
+  }
   // period figure: summed totals of the counted loom-days (≥ min_run_min (60) minutes), not an average of the points
   const counted = s.kind === 'loom' ? pts.filter((p) => p.r && !p.short).flatMap((p) => p.recs.filter((r) => r.run >= MIN_RUN())) : pts.flatMap((p) => p.L60 || []);
   const PA = agg(counted);
@@ -305,7 +311,7 @@ function trChart(T, o = {}) {
   // beam changes: a B on the axis
   for (const bm of T.beams) {
     const tx = svgText({x: x(bm.i), y: H - m.b - 4, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 700, fill: css('--info')}, 'B');
-    const tt = svgEl('title'); tt.textContent = `Beam changed: ${bm.from} → ${bm.to}`; tx.append(tt); svg.append(tx);
+    const tt = svgEl('title'); tt.textContent = bm.same ? `Beam changed (its number was not changed: ${bm.to || 'none'})` : `Beam changed: ${bm.from || 'no number'} → ${bm.to || 'no number'}`; tx.append(tt); svg.append(tx);
   }
   // the line: solid between consecutive days, dotted across days with no record
   for (let i = 0, j = null; i < n; i++) {

@@ -363,9 +363,26 @@ function botBeamStop(P, n, s) {
   if (s.kind !== 'fall' && !s.jump) { o.why = 'The new beam\'s length was not entered.'; o.next = BOT_BEAMNX; }
   return o;
 }
+// BM3 (beam balance design section 8): the Beam history card in the bot: about = 'ranking' (the worst beams against their own quality), 'start_end',
+// 'length' (len = a length to try, metres) or 'falls' (what makes a fall long), for the floor, a width, a quality or a loom; over every beam in the data
+const BOT_BEAMAB = {ranking: ['ranking'], start_end: ['since_on', 'left'], length: ['length'], falls: ['falls']}, BOT_BEAMVW = {ranking: 'Ranking', start_end: 'Start and end', length: 'Length', falls: 'Long falls'};
+function botBeamHist(P, L, a) {
+  const lv = a.lv || 'floor', k = bcLvKind(String(lv)), q = k === 'quality' ? {width: String(lv).split('|')[1], hg: String(lv).split('|').slice(2).join('|')} : null;
+  if (!BOT_BEAMAB[a.about]) return {lv, why: `about is one of ${Object.keys(BOT_BEAMAB).join(', ')}.`, next: 'Ask with one of them.'};
+  if (!['floor', 'width', 'quality', 'loom'].includes(k) || (k !== 'floor' && !(P.levels || {})[lv])) return {lv, why: `Beam history is told for the floor, a width, a quality or a loom; there is no "${lv}".`, next: 'Use find to get the id.'};
+  if (a.len != null && !(typeof a.len === 'number' && a.len > beamLim(L, 'beam_finish_m'))) return {lv, why: `A length to try is metres above ${botM(beamLim(L, 'beam_finish_m'))}, where beams finish.`, next: 'Ask with a longer length.'};
+  const keep = (b) => k === 'floor' || (k === 'width' ? b.width === lv.split('|')[1] : k === 'loom' ? 'l|' + b.loom === lv : b.width === q.width && b.hg === q.hg), H = bcBeamHist(L, keep, a.len);
+  if (!H) return {lv, why: 'No beam balance file has been read yet.', next: BOT_NOBEAM.next};
+  const out = {lv, level: botLvName(P, lv, H.from, H.to), from: H.from, to: H.to, about: a.about, place: `beam-hist, view "${BOT_BEAMVW[a.about]}"`};
+  for (const x of BOT_BEAMAB[a.about]) out[x] = H[x];
+  // each beam's loom with the quality this beam wove
+  if (out.ranking) out.ranking = {...out.ranking, worst: out.ranking.worst.map((r) => ({...r, level: `Loom ${r.loom} (${r.quality.replace(/ · \d+ cm$/, '')})`}))};
+  return out;
+}
 function botBeams(P, a) {
   a = a || {};
   const L = (BOT_SRC.get(P) || {}).loom || {}, E = beamEvents(L), lv = a.lv || 'floor', k = bcLvKind(String(lv));
+  if (a.about != null) return botBeamHist(P, L, a);   // BM3
   if (!['floor', 'width', 'loom'].includes(k) || (k !== 'floor' && !(P.levels || {})[lv])) return {lv, why: `Beams are told for the floor, a width or a loom; there is no "${lv}".`, next: 'Use find to get a loom\'s id.'};
   if ((a.from != null || a.to != null) && !(botIsDay(a.from) && botIsDay(a.to) && a.from <= a.to)) return {lv, why: 'The window needs from ≤ to, as YYYY-MM-DD.', next: 'Ask with dates.'};
   if (!E.ok) return Object.assign({lv}, {why: 'No beam balance file has been read yet.', next: BOT_NOBEAM.next});
@@ -376,6 +393,9 @@ function botBeams(P, a) {
     if (x.bal == null) { o.why = 'The counter ran past zero: the new beam\'s length was not entered.'; o.next = BOT_BEAMNX; } return o; };
   const stops = Object.entries(E.looms).filter(([n]) => keep(n)).flatMap(([n, o]) => o.stops.filter((s) => BEAM_KINDS.includes(s.kind) && s.start.day <= to && s.end.day >= from).map((s) => botBeamStop(P, n, s)))
     .sort((x, y) => (y.end || '9').localeCompare(x.end || '9') || x.loom - y.loom);
+  // BM3: every beam this loom has had in the data, newest first (a beam is told by the day it went on, not its number)
+  if (k === 'loom') out.beams = (beamLives(L).by[lv.slice(2)] || []).slice().reverse().slice(0, BOT_LIM.events).map((b) => ({beam_shown: b.no || 'no number', number_not_changed: b.same || undefined, qualities: b.hgs, on: b.on ? b.on.day : null, on_note: b.on ? undefined : 'on before the beam data starts',
+    off: b.off ? b.off.day : null, now: b.off ? undefined : true, woven_shown: botM(b.m), change_shown: b.h != null ? botH(b.h) : 'not known', rate_shown: b.rate != null ? fwN(b.rate, 2) + ' breaks per 100k picks' : 'not known'}));
   if (k === 'loom') { const x = N.looms.find((y) => 'l|' + y.loom === lv); if (x) out.now = st(x); else Object.assign(out, N.file ? {why: 'This loom is not in the latest beam balance file.', next: 'Check the monitor\'s sheet for it.'} : BOT_NOBEAM); }
   else if (!N.file) Object.assign(out, BOT_NOBEAM);
   else {

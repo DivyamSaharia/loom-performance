@@ -194,6 +194,7 @@ function bcBeams(P, L) {
     looms: N.looms.map((x) => { const o = {loom: x.loom, state: x.state, m: r(x.bal, 0), days: r(x.left, 1)}; if (x.past != null) o.past = r(x.past, 0); if (x.stop && x.stop.open) o.stood_h = r(x.stop.h, 1); return o; }),
     changed: N.looms.filter((x) => x.changed && x.changed.end.day === N.day).map((x) => ({loom: x.loom, kind: x.changed.kind, h: r(x.changed.h, 1), left_m: r(x.changed.fin, 0)})),
     due: W.days.map((d) => ({day: d.day, looms: d.looms, heavy: d.heavy})), unknown: W.unknown};
+  P.beams.history = bcBeamHist(L, () => true, null);   // BM3
   const E = beamEvents(L), H = beamHours(L); if (!H.ok) return;
   const mw = (n) => { const m = (L.machine || {})[n], l = (P.levels || {})['l|' + n]; return m ? String(m.width) : l ? l.width : null; }, S = {}, days = H.days.filter((d) => P.days.includes(d));
   for (const [n, o] of Object.entries(E.looms)) {
@@ -207,6 +208,27 @@ function bcBeams(P, L) {
   }
   const due = {}; for (const x of N.looms) if (x.state === 'low') for (const lv of ['floor'].concat(mw(x.loom) ? ['w|' + mw(x.loom)] : [])) due[lv] = (due[lv] || 0) + 1;
   P.bst = S; P.bdays = days; if (N.file) P.bdue = due;
+}
+// ---- BM chain BM3 (22 Dec 2026; beam balance design 5.9 and 8): the Beam history card's four views in words, by the screens' own rules (beamRank,
+// beamEnds, beamLength, beamFallsBy in calc.js), over every beam in the data. keep(beam); len: a beam length to try (m), or null. The pack carries it for
+// the floor; the ask bot's beams tool gives it for a width, a quality or a loom too. No figure = "not known" or "too few", never 0.
+function bcBeamHist(L, keep, len) {
+  const R = beamRank(L, keep), E = beamEnds(L, keep), G = beamLength(L, len, keep), F = beamFallsBy(L, keep); if (!R.ok || !R.from) return null;
+  const f = (v, d, u) => bcOk(v) ? fwN(v, d) + (u || '') : 'not known', br = (v) => f(v, 2, ' breaks per 100k picks'), WT = beamRankWt(L, R);
+  const span = ([lo, hi]) => hi === Infinity ? `over ${fwN(lo, 0)} m` : lo === 0 ? `up to ${fwN(hi, 0)} m` : `${fwN(lo, 0)} to ${fwN(hi, 0)} m`;
+  const bin = (x) => x.n >= BEAM_MIN_N && x.rate != null ? {stretch_shown: span([x.lo, x.hi]), rate_shown: br(x.rate), efficiency_shown: f(x.eff, 1, '%'), shifts_shown: `${x.n} shifts`} : {stretch_shown: span([x.lo, x.hi]), why: `fewer than ${BEAM_MIN_N} whole shifts`};
+  const fall = (x) => x.med != null ? {median_shown: f(x.med, 1, ' h'), falls_shown: `${x.n} falls`} : {falls_shown: `${x.n} falls`, why: `fewer than ${BEAM_MIN_N} falls`};
+  return {from: R.from, to: R.to,
+    ranking: {compared_shown: `${R.rows.length} beams`, ...(R.rows.length ? {median_shown: br(R.med), one_in_ten_over_shown: br(R.p90)} : {why: R.gap ? 'the machine picks of each shift are not in the data yet' : `no beam that went on in these days has woven ${fwN(BEAM_RANK_M, 0)} m`}),
+      ...(R.worst != null ? {worst_fifth_shown: `${R.k} beams carry ${fwN(R.worst, 0)}% of the breaks`} : {}),
+      worst: R.rows.slice(0, 10).map((r) => ({loom: r.b.loom, beam_shown: r.b.no || 'no number', quality: `${r.b.hg} · ${r.b.width} cm`, on: r.b.on.day, off: r.b.off ? r.b.off.day : null, woven_shown: f(r.b.mr, 0, ' m'), rate_shown: br(r.b.rate),
+        ...(r.rank ? {quality_median_shown: br(r.med), times_shown: r.x != null ? f(r.x, 1, '×') : 'not known', rank_shown: `${r.rank} of ${r.n}`} : {why: `no rank: its quality has fewer than ${BEAM_MIN_N} beams to compare`})})),
+      warp_types: WT.map((t) => ({type: wtName(t.type), beams_shown: `${t.n} beams`, ...(t.med != null ? {median_shown: br(t.med)} : {why: `fewer than ${BEAM_MIN_N} beams`})}))},
+    since_on: E.start.map(bin), left: E.end.map(bin),
+    length: {finish_shown: f(G.fin, 0, ' m'), ...(G.len != null ? {tried_shown: f(G.len, 0, ' m')} : {}), qualities: G.rows.slice(0, 15).map((r) => ({quality: `${r.hg} · ${r.width} cm`, beams_shown: `${r.n} beams`,
+      ...(r.set == null ? {why: 'its beams\' length was not entered on the day they went on', next: 'Enter the new length on the loom at gating.'} : {length_shown: f(r.set, 0, ' m'), changes_shown: f(r.per, 1, ' changes a lakh metres'), hours_shown: r.hrs != null ? f(r.hrs, 0, ' h a lakh metres') : 'too few changes to average',
+        ...(r.per2 != null ? {changes_tried_shown: f(r.per2, 1, ' changes a lakh metres'), hours_tried_shown: r.hrs2 != null ? f(r.hrs2, 0, ' h a lakh metres') : 'too few changes to average', fewer_shown: `${f(r.less, 0, '%')} fewer changes`} : {})})}))},
+    falls: {all: fall(F.all), splits: F.groups.map((g) => ({by: g.name, rows: g.rows.map((x) => ({name: x.name, ...fall(x)}))}))}};
 }
 // A beam figure over a window: over the days with beam data only; beam_open and beam_due as at the window's last day
 function bcBeamFig(P, fig, lv, from, to) {
@@ -843,7 +865,10 @@ const BRIEF_PLACES = [
   {id: 'hgl-report', tab: 'links', card: 'Guessed links report', hl: ['name'], money: true},
   // BM chain BM2 (beam balance design section 8): Actions → Beams (a loom outlined) and Actions → Gating plan (a day picked)
   {id: 'beams', tab: 'actions', card: 'Beams', width: true, hl: ['loom']},
-  {id: 'gating', tab: 'actions', card: 'Gating plan', hl: ['day', 'loom']}
+  {id: 'gating', tab: 'actions', card: 'Gating plan', hl: ['day', 'loom']},
+  // BM chain BM3 (beam balance design section 8): Warp breaks → Break rate by beam (the tab's period), and Beam history on one of its four views
+  {id: 'beam-rate', tab: 'warp', card: 'Break rate by beam', period: true, width: true, hl: ['loom']},
+  {id: 'beam-hist', tab: 'warp', card: 'Beam history', width: true, view: ['Ranking', 'Start and end', 'Length', 'Long falls'], hl: ['loom', 'hg']}
 ];
 const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width', 'warptype', 'warpyarn', 'name'];
 const BP_WT = ['tpm', 'nontpm', 'sized', 'mono', 'unknown'];   // warp-q's wt: the Warp type box (WT_ORDER, calc.js)
@@ -933,7 +958,7 @@ const BRIEF_COVER = {
   'c:warp|by quality': 'warp-q',
   'c:warp|by warp type': 'warp-type',   // B chain WT
   'c:warp|loom-wise: rangila twill, # cm': BCV_YET,
-  'c:warp|break rate by beam': BCV_YET,
+  'c:warp|break rate by beam': 'beam-rate', 'c:warp|beam history · ranking': 'beam-hist',   // BM chain BM3
   'c:warp|trend': BCV_YET,
   'c:warp|flagged looms': BCV_YET,
   'c:warp|qualities breaking at over twice the width median': BCV_YET,
