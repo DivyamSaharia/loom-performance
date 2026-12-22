@@ -1867,6 +1867,12 @@ function fxPerRows(P) {
   if (!A.per.has(k)) { const R0 = fxAllAt(P.from, P.to), R = R0.filter((r) => r.date >= P.from && r.date <= P.to); R.S = R0.S; R.lday = R0.lday || A.rows.lday; A.per.set(k, R); }
   return A.per.get(k);
 }
+// BM2: each priced loom-day's realisation per woven pick, in rupees, at the period's own folding % (its rows, one a style, pooled)
+function fxPerPp(P) {
+  const R = fxPerRows(P) || []; if (R.pp) return R.pp;
+  const t = new Map(); for (const r of R) { if (r.gap || !(r.picks > 0)) continue; const k = r.date + '|' + r.loom + '|' + r.hg, o = t.get(k) || {p: 0, r: 0}; o.p += r.picks; o.r += r.real; t.set(k, o); }
+  return (R.pp = new Map([...t].map(([k, o]) => [k, o.r / o.p])));
+}
 const fxHgPer = (P, w, hg) => { const rows = fxPerRows(P); return rows ? fxHgOf(rows, w, hg) : null; };
 const fxP = (P) => typeof P === 'string' ? {from: P, to: P} : P;   // a day, or a period {from, to}
 const fxOne = (P) => P.from === P.to;
@@ -2228,7 +2234,7 @@ function fxRealQCard() {
     now: (g) => ({rp: rv(g), fc: fpp(g), pf: lf(g), rwhy: ok(rv(g)) ? null : fwhy(g), fwhy: ok(fpp(g)) ? null : fwhy(g)}),
     tgt: (g) => { const r = fxTgtReal(g.rows); return {rp: r, fc: tpp(g), pf: tprof(g), rwhy: ok(r) ? null : 'no folding figure for it', fwhy: ok(tpp(g)) ? null : twhy(g)}; }}) : null;
   return card(title, `${sub} · each quality's realisation per A-grade folded pick against the folded cost per pick of the same loom-days · ${fxSTxt(A.S, true)}${fxBTxt()}`,
-    tfull, vseg, ...(pie || (FXRQM === 'rs' ? rsBars() : null) || [
+    perStillDay('act', 'Picks, Efficiency and Average CFM by quality'), tfull, vseg, ...(pie || (FXRQM === 'rs' ? rsBars() : null) || [
     bars.length ? signedBars(bars.map((g) => { const s = sp(g), c = s.cost, d = lf(g), t = tpp(g);
       return {label: `${g.hg} · ${g.width}`, v: rv(g), split: s, lf: d, fc: c, dia: t, tp: tprof(g), prs: prs(g),
         text: ok(d) ? `${fxPaise(rv(g))} · ${sg(d)}` : `${fxPaise(rv(g))} · cost —`, onClick: () => openHg(g.hg, g.width, D.latest),
@@ -2427,7 +2433,7 @@ function fxFoldQCard() {
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), 'folded cost per pick, the day'), el('span', {class: 'lg'}, legendShape('diamond'), 'target folded cost, the day')),
     qo.length ? el('p', {class: 'note', text: `No folded cost per pick for the day (not drawn, never 0): ${qo.map(fxFqName).join('; ')}; the table says why. Next: ${tcNext()}.`}) : null,
     actCut(qb.length, 15, 'qualities')] : [];
-  return card(title, sub, bar,
+  return card(title, sub, perStillDay('act', 'Picks, Efficiency and Average CFM by quality'), bar,
     el('p', {class: 'note', style: 'background:var(--accent-soft);color:var(--accent-ink);padding:8px 10px;border-radius:8px', text: `Each quality at its own folding % (the plant's ${(100 * s.ps).toFixed(1)}%, month to date, ${fs.days} of ${fs.of} days), taken off its picks before its own B grade and cut piece picks; the targets use the same figures. See By quality under Folding shortage.`}),
     dayOut ? el('p', {class: 'note', text: `${dfmt(D.latest)} has no figure of its own: ${dayOut.why}. Next: ${tcNext()}. The month to date columns still show the days that have one.`}) : null,
     ...qchart,
@@ -2581,14 +2587,16 @@ function fxErpmCell(x, fabricPicks) {
   if (!(fabricPicks > 0.5)) return fxAll() ? '0' : fxRsCell(null);
   return fxRsCell(fxPicksRs(x.date, x.loom, x.hg, fabricPicks / FC_PICKS_PER_INCH));
 }
-function fxErpmHgCell(R) {   // R: [{x, gain}] of one head group on the day
+function fxErpmHgCell(R, P) {   // R: [{x, gain}] of one head group on the day; BM2: P {from, to}, the loom-days of a period, at the period's own folding %
   if (!fxOn()) return null;
   if (!fxAll()) return fxRsCell(null);
+  const by = P ? fxPerPp(P) : null, val = (r) => { const k = r.gain / FC_PICKS_PER_INCH, id = r.x.date + '|' + r.x.loom + '|' + r.x.hg;
+    return !by ? fxPicksRs(r.x.date, r.x.loom, r.x.hg, k) : by.has(id) ? k * by.get(id) : null; };
   let rs = 0, n = 0, m = 0;
-  for (const r of R) { if (!(r.gain > 0.5)) continue; m++; const v = fxPicksRs(r.x.date, r.x.loom, r.x.hg, r.gain / FC_PICKS_PER_INCH); if (v != null) { rs += v; n++; } }
+  for (const r of R) { if (!(r.gain > 0.5)) continue; m++; const v = val(r); if (v != null) { rs += v; n++; } }
   if (!m) return '0';
   if (!n) return fxRsCell(null);
-  return el('span', {}, fxMoney(rs), n < m ? el('div', {class: 'note', text: `${n} of ${m} looms priced`}) : null);
+  return el('span', {}, fxMoney(rs), n < m ? el('div', {class: 'note', text: `${n} of ${m} ${P ? 'loom-days' : 'looms'} priced`}) : null);
 }
 // Effective RPM tab (12 Nov 2026): realisation against production. Each loom's realisation at an effective RPM = that
 // effective RPM × the loom's run + stop minutes × its panna factor ÷ 39.37 × that loom-day's realisation per pick
@@ -2645,7 +2653,7 @@ function fxErpmRealCard(recs) {
   const top = Math.max(1, ...rows.map((r) => Math.max(r.v || 0, r.bm || 0, r.best || 0, r.tg || 0))), [, , ticks] = niceRange(0, top), every = ticks.length > 1 ? ticks[1] - ticks[0] : top;
   const noTg = rows.filter((r) => !ok(r.tg)).length, gaps = L.filter((y) => y.gap).length;
   return card(`${title}, ${hg ? 'by head group' : 'by loom'}`, `${dfmt(D.latest)} · ₹ of realisation in the day at each effective RPM · in the Sorting basis order`,
-    el('div', {class: 'toolbar'}, bvSeg('erpm-real'), hgfBar(L.map((y) => y.r.x), {hgView: hg})),   // Round L1: the head group filter (loom-wise only)
+    perStillDay('erpmcmp', 'the two comparison cards of this tab'), el('div', {class: 'toolbar'}, bvSeg('erpm-real'), hgfBar(L.map((y) => y.r.x), {hgView: hg})),   // Round L1: the head group filter (loom-wise only)
     // audit 20 Dec 2026: with the head group filter on, looms that ran it but are not priced are named as that (it said "No loom ran …")
     !hg && !rows.length && hgf() ? hgfEmpty(hgfKeep(L, (y) => y.r.x).length ? (n) => `No loom on ${n} is priced on ${dfmt(D.latest)} (see Coverage on the Realisation tab)` : null) : rows.length ? refBars(rows, {limit: hg || FXER_ALL ? 0 : 25, step: every / 2, labelEvery: every, axis: `₹ realisation ${hg ? 'per loom-day' : 'in the day'} (sale value less yarn)`, axisShort: '₹ realisation', aria: `Realisation ${hg ? 'by head group' : 'per loom'}: now against benchmark, best and target`, dec: 0, exSign: '−', fmt: (v) => Math.round(v).toLocaleString('en-IN'), tick: (v) => v >= 1000 ? (v / 1000).toLocaleString('en-IN') + 'k' : String(v),
       gapId: hg ? 'real-hg' : 'real-loom', refDefault: 'tg', refName: 'target', unit: 'rupees', legend: chartLegend('realisation', '−n after the value = rupees short of the target (the benchmark where no target is set)')})

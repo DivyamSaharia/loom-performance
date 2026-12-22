@@ -1487,7 +1487,9 @@ const UTIL_VIEWS = [
   {v: 'stop', label: 'Stopped', what: 'hours stopped while powered on', hue: '--u-stop', cuts: [2.5, 4, 7]},
   {v: 'warp', label: 'Stopped (Warp)', what: 'hours stopped on warp breaks', hue: '--u-warp', cuts: [0.5, 1.5, 3], split: true},
   {v: 'weft', label: 'Stopped (Weft)', what: 'hours stopped on weft breaks', hue: '--u-weft', cuts: [1.25, 1.75, 2.5], split: true},   // set 5 Dec from 2,231 back-filled loom-days: 55 / 22 / 14 / 9%
-  {v: 'other', label: 'Stopped (Other)', what: 'hours stopped on anything else, stopped − warp − weft', hue: '--u-other', cuts: [0.25, 0.5, 1.5], split: true}];   // 51 / 26 / 13 / 9%
+  {v: 'other', label: 'Stopped (Other)', what: 'hours stopped on anything else, stopped − warp − weft', hue: '--u-other', cuts: [0.25, 0.5, 1.5], split: true},   // 51 / 26 / 13 / 9%
+  // BM2 (beam balance design 5.4): the seventh view; its cells come from beamHours, not utilCell. Most loom-days have none (blank)
+  {v: 'beam', label: 'Beam change', what: 'hours standing for a beam change (a beam fall or a change)', hue: '--u-beam', cuts: [4, 8, 16], blank0: true, beam: true}];
 const UTIL_LV = [0.12, 0.32, 0.56, 0.85];
 const utilView = (v) => UTIL_VIEWS.find((x) => x.v === v) || UTIL_VIEWS[0];
 const utilHTxt = (x) => String(+x.toFixed(2));
@@ -1856,12 +1858,15 @@ const beamKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-
 // Standing minutes of one loom in one shift: stopped less warp and weft minutes, plus powered down, plus the warp minutes above
 // 10 a warp stop (part of a warp-out is logged as one long warp stop). No row in the shift: the whole shift. x = [run, stop,
 // warp min, weft min, warp stops, metres]; with no warp or weft minutes only the powered-down part is known to be standing.
-function beamStand(x) {
-  if (!x) return BEAM_SHIFT;
-  const off = BEAM_SHIFT - x[0] - x[1], o = off > 10 ? off : 0;
-  if (!ok(x[2]) || !ok(x[3])) return o;
-  return Math.max(0, x[1] - x[2] - x[3]) + o + Math.max(0, x[2] - 10 * (x[4] || 0));
+// BM2: in their three parts, so the calendar's Beam change view can say what it takes out of the other views: off (powered down), other
+// (stopped less warp and weft), warp (the warp minutes above 10 a stop).
+function beamStandParts(x) {
+  if (!x) return {off: BEAM_SHIFT, other: 0, warp: 0};
+  const f = BEAM_SHIFT - x[0] - x[1], off = f > 10 ? f : 0;
+  if (!ok(x[2]) || !ok(x[3])) return {off, other: 0, warp: 0};
+  return {off, other: Math.max(0, x[1] - x[2] - x[3]), warp: Math.max(0, x[2] - 10 * (x[4] || 0))};
 }
+function beamStand(x) { const p = beamStandParts(x); return p.other + p.off + p.warp; }
 // ---- Every long stop and every new length in the data, by loom. → {ok, day, looms: {n: {rows, stops, free, snaps}}, lines}
 // rows: a loom's shifts, oldest first {day, sh, stand, m, e0, e1 (balance before and after; null before any file), line, long}.
 // stops: {loom, start, end ({day, sh}), sh (shifts), h (hours standing), fin (balance at the stop: the last close less the metres
@@ -1899,7 +1904,7 @@ function beamEvents(L) {
     // the closes with a balance for this loom, moved by the file's lag
     const snaps = sd.filter((d) => B.snap[d][n] && ok(B.snap[d][n][0])).map((d) => ({day: d, bal: B.snap[d][n][0] - ((B.lag || {})[d] || 0), beam: B.snap[d][n][1], style: B.snap[d][n][2]}));
     // m: the metres woven; not in the shift's file = powered down, 0 m; in the file with no metres = null, a gap
-    const sh = SH.map(([d, s]) => { const x = at(d, s, n); return {day: d, sh: s, stand: beamStand(x), m: !x ? 0 : ok(x[5]) ? x[5] : null, run: x ? x[0] : 0}; });
+    const sh = SH.map(([d, s]) => { const x = at(d, s, n); return {day: d, sh: s, stand: beamStand(x), parts: beamStandParts(x), m: !x ? 0 : ok(x[5]) ? x[5] : null, run: x ? x[0] : 0}; });
     const add = (t, m) => t == null || m == null ? null : t + m;
     const woven = (a, b) => sh.reduce((t, x) => x.day > a && x.day <= b ? add(t, x.m) : t, 0);
     let si = -1, since = 0, cur = null;
@@ -2003,4 +2008,92 @@ function beamDue(L, n = 7) {
   for (const x of N.looms) { if (x.left == null || !['low', 'weaving', 'standing'].includes(x.state)) continue; const k = Math.max(1, Math.ceil(x.left - 1e-9)); if (k <= n) days[k - 1].looms.push(x.loom); }
   for (const d of days) d.heavy = d.looms.length >= heavy;
   return {day: N.day, file: true, days, unknown: N.looms.filter((x) => x.state === 'unknown' || x.state === 'standing_unknown').map((x) => x.loom)};
+}
+
+// ================================================================ BM chain BM2 part B (Divyam, 22 Dec 2026): beams on the daily screens
+// Design claude/2026-12-22_beam-balance-design.md sections 5.1 to 5.5. Hours and counts, every role. Used by Actions, Utilisation, the brief
+// pack and the ask bot, so every one of them counts a beam stop the same way.
+// ---- The minutes each loom stood in a beam stop (a beam fall, a beam changed or changed early), day by day.
+// → {ok, days (the days with shift data in the block), looms: {n: {day: {min, off, other, warp, unk (minutes in a stop whose balance is
+// not known, so a beam change or not cannot be told), kind}}}}. A day with no beam stop has no record (0 h, a true zero); a day not in
+// `days` has no beam data (a gap). A shift of a line stop inside a beam stop is not counted, as in the stop's own hours.
+const BEAM_KINDS = ['fall', 'changed', 'early'];
+const BEAMH_MEMO = new WeakMap();
+function beamHours(L) {
+  const E = beamEvents(L); if (!E.ok) return {ok: false, days: [], looms: {}};
+  if (BEAMH_MEMO.has(E)) return BEAMH_MEMO.get(E);
+  const out = {ok: true, days: [...new Set(Object.values(E.looms).flatMap((o) => o.rows.map((x) => x.day)))].sort(), looms: {}};
+  for (const [n, o] of Object.entries(E.looms)) {
+    const by = out.looms[n] = {};
+    for (const s of o.stops) {
+      const beam = BEAM_KINDS.includes(s.kind); if (!beam && s.kind !== 'unknown') continue;
+      const a = s.start.day + s.start.sh, z = s.end.day + s.end.sh;
+      for (const x of o.rows) { const t = x.day + x.sh; if (!x.long || t < a || t > z) continue;
+        const r = by[x.day] || (by[x.day] = {min: 0, off: 0, other: 0, warp: 0, unk: 0, kind: null});
+        if (!beam) { r.unk += x.stand; continue; }
+        r.min += x.stand; r.kind = s.kind; for (const k of ['off', 'other', 'warp']) r[k] += x.parts[k]; }
+    }
+  }
+  BEAMH_MEMO.set(E, out);
+  return out;
+}
+// The minutes a loom stood in a beam stop on a day (0 = none; null = no beam data for the day)
+const beamMin = (H, loom, day) => !H.ok || !H.days.includes(day) || !H.looms[loom] ? null : (H.looms[loom][day] || {min: 0}).min;
+// ---- Efficiency with the beam stops taken out: run ÷ (run + stopped − the stopped part of the beam stops), %, over loom-days
+// recs [{loom, date, run, stop}]. The powered-down part of a beam stop is not in efficiency, so it is not taken out. null = no beam data
+// on any of the days; loom-days on days with no beam data are left out of both sides.
+function beamEff(L, recs) {
+  const H = beamHours(L); if (!H.ok) return null;
+  let run = 0, stop = 0, out = 0; const seen = new Set();
+  for (const x of recs || []) {
+    if (!H.days.includes(x.date) || !H.looms[x.loom]) continue;
+    run += x.run || 0; stop += x.stop || 0;
+    const k = x.loom + '|' + x.date; if (seen.has(k)) continue; seen.add(k);
+    const r = H.looms[x.loom][x.date]; if (r) out += r.other + r.warp;
+  }
+  const t = run + Math.max(0, stop - out);
+  return t > 0 ? {eff: 100 * run / t, all: 100 * run / (run + stop), min: out} : null;
+}
+// ---- The Beams card of the latest day: the open falls (longest first), the looms whose change ended in the day (longest first), the
+// low beams (soonest first) and the looms whose balance is not known. keep(loom) = the looms on the width shown. No file for the day:
+// file false and every list empty.
+function beamBoard(L, keep = () => true) {
+  const N = beamNow(L), R = N.looms.filter((x) => keep(x.loom)), by = (f) => (a, b) => f(b) - f(a) || a.loom - b.loom;
+  return {day: N.day, file: N.file,
+    falls: R.filter((x) => x.state === 'fall').sort(by((x) => x.stop.h)),
+    changed: R.filter((x) => x.state !== 'fall' && x.changed && x.changed.end.day === N.day).sort(by((x) => x.changed.h)),
+    low: R.filter((x) => x.state === 'low' && !(x.changed && x.changed.end.day === N.day)).sort((a, b) => a.left - b.left || a.loom - b.loom),
+    unknown: R.filter((x) => x.state === 'unknown' || x.state === 'standing_unknown').sort((a, b) => a.loom - b.loom)};
+}
+// ---- The looms Work on these first leaves out for their beam: Map loom → {why: 'fall' | 'changed' | 'low', x}. Changed = in the last
+// 2 shifts (the latest day's), even on the same quality. A loom whose balance is not known stays in, unless it changed in those shifts.
+function beamOut(L) {
+  const B = beamBoard(L), m = new Map();
+  for (const why of ['low', 'changed', 'fall']) for (const x of B[why === 'fall' ? 'falls' : why]) m.set(x.loom, {why, x});
+  return m;
+}
+
+// ================================================================ BM chain BM2 part A (Divyam, 22 Dec 2026): a loom card over a period
+// One row a loom × head group × width over the period's loom-days (already filtered to the days, the width and the minimum run
+// minutes): Σ ÷ Σ, never an average of daily averages. recs: those loom-days, kept for what is added day by day. n: the days it ran that
+// quality; of: the days in the period. CFM and air per 1,000 picks: over the loom-days with a CFM reading (cfm_n; 0 is no reading); main: each
+// day's highest main pressure averaged over the run minutes of the days with a reading (main_n). No reading at all = null, never 0.
+function perLoomRows(L, of) {
+  const by = new Map(), sum = (R, k) => R.reduce((a, x) => a + (x[k] || 0), 0);
+  for (const x of L || []) { if (!(x.run > 0)) continue; const k = x.loom + '|' + x.width + '|' + x.hg; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  return [...by.values()].map((R) => {
+    const x0 = R.reduce((a, x) => x.date > a.date ? x : a), run = sum(R, 'run'), stop = sum(R, 'stop'), picks = sum(R, 'picks');
+    const fp = (x) => ok(x.fpicks) ? x.fpicks : (x.picks || 0), C = R.filter((x) => x.cfm > 0), cr = sum(C, 'run'), air = C.reduce((a, x) => a + x.cfm * x.run, 0), cfp = C.reduce((a, x) => a + fp(x), 0);
+    const M = R.filter((x) => x.main_max > 0), mr = sum(M, 'run'), days = (Q) => new Set(Q.map((x) => x.date)).size;
+    return {loom: x0.loom, hg: x0.hg, hg0: x0.hg0, width: x0.width, type: x0.type, date: x0.date, per: true, recs: R, n: days(R), of,
+      run, stop, picks, fpicks: R.reduce((a, x) => a + fp(x), 0), air, warp: sum(R, 'warp'), rpm: picks / run, eff: 100 * run / (run + stop), erpm: picks / (run + stop),
+      cfm: cr > 0 ? air / cr : null, cfm_run: cr, cfm_n: days(C), apk: cfp > 0 ? 1000 * air / cfp : null, main: mr > 0 ? M.reduce((a, x) => a + x.main_max * x.run, 0) / mr : null, main_n: days(M)};
+  }).sort((a, b) => a.loom - b.loom || b.run - a.run);
+}
+// What each day's own excess (or shortfall) adds up to over the period: items [{date, q (ft³)}], rate(date) = ₹ per ft³ on a day with a
+// compressor reading, else null; cdays = the period's days with a reading. → {q (Σ), rs (Σ ₹ on those days), rs_day (÷ cdays; null with none)}
+function perAdd(items, rate, cdays) {
+  let q = 0, rs = 0;
+  for (const i of items || []) { q += i.q; const r = rate(i.date); if (ok(r)) rs += i.q * r; }
+  return {q, rs: cdays > 0 ? rs : null, rs_day: cdays > 0 ? rs / cdays : null};
 }

@@ -81,7 +81,7 @@ function isLevels(settings) {
 // value never printed), the figures it feeds (the brief's BC_FIGS names), where it is read from (path) and how its
 // series is keyed (per: day | loom | line | quality | entry). Every field gets the generic scans of section 4.
 // tests/test_issues.py fails the build when the pipeline's outputs carry a key that is neither here nor in ISSUE_NOT_ENTRIES.
-const IS_LOOMF = ['picks', 'eff', 'rpm', 'erpm', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'looms', 'profit', 'real', 'profit_fp', 'real_fp', 'cost_fp'];
+const IS_LOOMF = ['picks', 'eff', 'rpm', 'erpm', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'looms', 'profit', 'real', 'profit_fp', 'real_fp', 'cost_fp', 'beam_h', 'eff_nb'];   // BM2: a loom missing from a file reads as standing
 // B chain WT: the figures a warp issue questions (on the Not known warp level, 'wt|unknown': isDoubt), and the rows behind
 // W1-W3: the warp_links rows the engine's links use on running loom-days of the last 7 days that pred keeps, one entry per
 // fabric (its on-screen name, else the link key), with its loom-days and the picks in Not known because of it
@@ -878,19 +878,19 @@ const ISSUE_CHECKS = [
    }},
   // ---------------- BM chain BM1 (22 Dec 2026; beam balance design 5.8): the beam balance file. The plant acts; no figure of the
   // screens rests on them, so they raise no data doubt. A finding that a later file puts right drops out by itself.
-  {id: 'B1', src: 'loom', title: 'Beam balance: no file for a day', sure: 'likely', who: 'plant', route: 'plant', figs: [], lvl: null, needs: ['beams'],
+  {id: 'B1', src: 'loom', title: 'Beam balance: no file for a day', sure: 'likely', who: 'plant', route: 'plant', figs: ['beam_open', 'beam_due'], lvl: null, needs: ['beams'],
    next: 'Ask the plant for the day\'s BEAM BALANCE file in the day\'s folder; one saved within 7 days is read by itself',
    run(X) { const bad = new Set((X.L.beams.bad || []).map((x) => x.day)); return (X.L.beams.missing || []).filter((d) => !bad.has(d)).map((d) => ({entry: 'day ' + d, days: [d], what: `${isDm(d)}: no beam balance file in the day's folder`})); }},
-  {id: 'B2', src: 'loom', title: 'Beam balance: a file not read, or in another day\'s folder', sure: 'likely', who: 'plant', route: 'plant', figs: [], lvl: null, needs: ['beams'],
+  {id: 'B2', src: 'loom', title: 'Beam balance: a file not read, or in another day\'s folder', sure: 'likely', who: 'plant', route: 'plant', figs: ['beam_open', 'beam_due'], lvl: null, needs: ['beams'],
    next: 'Ask the plant to save the monitor\'s "Yarn Inventory and Forecast" sheet again, whole, in the closed day\'s folder',
    run(X) {
      return (X.L.beams.bad || []).map((x) => ({entry: 'day ' + x.day, days: [x.day], what: `${isDm(x.day)}: the beam balance file could not be read (${isTxt(x.why)})`}))
        .concat((X.L.beams.moved || []).map((x) => ({entry: 'day ' + x.day, days: [x.day], what: `The beam balance file in the folder of ${isDm(x.folder)} is the close of ${isDm(x.day)} by its title; it is used for ${isDm(x.day)}`})));
    }},
-  {id: 'B3', src: 'loom', title: 'Beam balance: the file is behind the looms', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: null, needs: ['beams'],
+  {id: 'B3', src: 'loom', title: 'Beam balance: the file is behind the looms', sure: 'look', who: 'plant', route: 'plant', figs: ['beam_open', 'beam_due'], lvl: null, needs: ['beams'],
    next: 'Ask the plant to refresh the monitor before saving the file; its balances are moved by the lag until then',
    run(X) { return Object.entries(X.L.beams.lag || {}).filter(([, v]) => v).map(([d, v]) => ({entry: 'day ' + d, days: [d], what: `${isDm(d)}: the beam balances are about ${Math.round(Math.abs(v))} m ${v > 0 ? 'behind' : 'ahead of'} the metres woven`})); }},
-  {id: 'B4', src: 'loom', title: 'New beam length not entered at a beam change (gating)', sure: 'likely', who: 'plant', route: 'plant', figs: [], lvl: 'loom', needs: ['beams'],
+  {id: 'B4', src: 'loom', title: 'New beam length not entered at a beam change (gating)', sure: 'likely', who: 'plant', route: 'plant', figs: ['beam_h', 'beam_chg'], lvl: 'loom', needs: ['beams'],
    next: 'Ask the plant to enter the new beam\'s length and number on the loom; its balance is not known until then',
    run(X) {
      const N = beamNow(X.L), E = beamEvents(X.L);
@@ -916,14 +916,14 @@ const ISSUE_CHECKS = [
      return now.map(([k, o]) => { const days = []; for (const d of ds.slice().reverse()) { const y = by(d).get(k); if (!y || y.ls.length < 2) break; days.unshift(d); }
        return {entry: `beam ${isTxt(o.t)}`, days, looms: o.ls.sort((a, b) => a - b), what: `Beam ${isTxt(o.t)} is on looms ${isLoomList(o.ls)} at the same time`}; });
    }},
-  {id: 'B7', src: 'loom', title: 'Beam balance raised with no stop', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: 'loom', needs: ['beams'],
+  {id: 'B7', src: 'loom', title: 'Beam balance raised with no stop', sure: 'look', who: 'plant', route: 'plant', figs: ['beam_chg'], lvl: 'loom', needs: ['beams'],
    next: 'Ask the plant whether the loom\'s beam length was corrected, or a beam change was not stopped for on the monitor',
    run(X) {
      const E = beamEvents(X.L), lo = E.day ? isAdd(E.day, -13) : '', xs = [];
      for (const [n, o] of Object.entries(E.looms)) for (const f of o.free) if (f.day >= lo) xs.push({d: f.day, loom: +n, text: `loom ${n}: the balance rose by ${Math.round(f.up).toLocaleString('en-IN')} m with no long stop`});
      return isByDay(xs, 'looms with the balance raised and no long stop');
    }},
-  {id: 'B8', src: 'loom', title: 'Beam balance file changed after it was read', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: 'loom', needs: ['beams'],
+  {id: 'B8', src: 'loom', title: 'Beam balance file changed after it was read', sure: 'look', who: 'plant', route: 'plant', figs: ['beam_h', 'beam_chg'], lvl: 'loom', needs: ['beams'],
    next: 'Nothing if the plant corrected it (the newest file is used); else ask what changed',
    run(X) { const T = X.L.latest, lo = T ? isAdd(T, -13) : ''; return (X.L.beams.changed || []).filter((x) => x.day >= lo && (x.looms || []).length).map((x) => ({entry: 'day ' + x.day, days: [x.day], looms: x.looms, what: `${isDm(x.day)}: the beam balance file was saved again with other balances or beam numbers on loom${x.looms.length === 1 ? '' : 's'} ${isLoomList(x.looms)}; the newest is used`})); }},
   // ---------------- fabric masters and links (no rate is read)

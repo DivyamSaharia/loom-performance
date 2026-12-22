@@ -204,7 +204,7 @@ function botGiveUp(Q, why) {
   Q.why = why || Q.why; Q.code = 'refused';
   const seen = new Set(), links = [];
   for (const x of Q.log) {
-    const a = x.input || {}, f = a.fig || (x.name === 'compare' && a.kind === 'line' ? 'line:' : x.name === 'review' ? 'picks' : null);
+    const a = x.input || {}, f = a.fig || (x.name === 'compare' && a.kind === 'line' ? 'line:' : x.name === 'review' ? 'picks' : x.name === 'beams' ? 'beam_chg' : null);
     if (!f) continue;
     const id = bcPlaceOf(f), pl = BRIEF_PLACES.find((p) => p.id === id);
     if (pl && !seen.has(id) && tabAllowed(pl.tab)) { seen.add(id); links.push({place: id}); }

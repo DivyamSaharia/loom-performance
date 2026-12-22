@@ -38,7 +38,7 @@ function gbqLay(rows, o) {
   if (typeof gbq !== 'function' || !gbq() || rows.length < 2 || !rows.every((r) => (r.loom != null) || (r.x && r.x.loom != null))) return none;
   const loomOf = (r) => r.loom != null ? r.loom : r.x.loom, st = (o.gqId && sortGet('c:' + o.gqId)) || o.gqDef || null;
   const dir = st && st.b && st.b !== 'none' ? (st.d === 'a' ? 'a' : 'd') : null, rule = o.gqRule === 'sum' ? 'sum' : 'avg', nf = o.fmt || ((v) => String(+v.toFixed(2)));
-  const G = gbqGroups(rows, (r) => gbqQualOf(D.loomdays, loomOf(r), D.latest), (r) => r.v, rule, dir);
+  const G = gbqGroups(rows, (r) => r.x && r.x.per ? `${r.x.hg} · ${r.x.width}` : gbqQualOf(D.loomdays, loomOf(r), D.latest), (r) => r.v, rule, dir);
   const out = [], slot = [], bands = [];
   for (const g of G) {
     bands.push({slot: out.length + bands.length, text: `${g.name} · ${g.n} loom${g.n === 1 ? '' : 's'}${g.fig == null ? '' : ` · ${rule === 'sum' ? 'total' : 'average'} ${nf(g.fig)}`}`});

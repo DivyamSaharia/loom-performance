@@ -386,7 +386,7 @@ function beamFileNotes() {
   for (const x of B.moved || []) if (on(x.day)) L.push(`The beam balance file in the folder of ${dfmt(x.folder)} is the close of ${dfmt(x.day)} by its title, and is used for that day. Next: ask the plant to move it to its own day's folder.`);
   if (lag.length) L.push(`Behind the looms: ${lag.map(([d, v]) => `${dfmt(d)} by about ${f0(Math.abs(v))} m`).join(', ')}; the balances are moved by that much. Next: ask the plant to refresh the monitor before saving.`);
   if (B.waiting) L.push(`${B.waiting} day${B.waiting === 1 ? '\'s' : 's\''} shift files are still to be read again for their metres. Next: nothing to do; each hourly run reads up to 40.`);
-  return el('div', {class: 'beamfile'}, el('p', {class: 'note', text: `Beam balance file: read for ${have.filter(on).length} of the last 30 days${have.includes(T) ? `, the latest day (${dfmt(T)}) included` : `; not in yet for the latest day (${dfmt(T)})`}. Used by the beam rules; not on another screen yet.`}),
+  return el('div', {class: 'beamfile'}, el('p', {class: 'note', text: `Beam balance file: read for ${have.filter(on).length} of the last 30 days${have.includes(T) ? `, the latest day (${dfmt(T)}) included` : `; not in yet for the latest day (${dfmt(T)})`}. Used by the Beams and Gating plan cards on Actions, the Beam change view on Utilisation and Work on these first.`}),
     L.length ? el('ul', {class: 'note'}, L.map((t) => el('li', {text: t}))) : null);
 }
 

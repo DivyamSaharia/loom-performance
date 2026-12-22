@@ -111,10 +111,11 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}});
+const brSnap = () => ({W, HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, UVIEW, GPDAY});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
+  UVIEW = x.UVIEW; GPDAY = x.GPDAY;   // BM2
   WPER = x.WPER; WTL = x.WTL; WTF = x.WTF;   // B chain WT: Warp's period, By warp type's level and the Warp type box
   brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(BREF, x.BREF); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
 }
@@ -157,6 +158,8 @@ function brOpen(k, from) {
     const per = {'act-fold': () => { TCFPER = 'range'; }, 'act-be': () => { FXBEPER = 'range'; }, cpp: () => { CPG.cpp = 'range'; }, 'press-floor': () => { LPG.pfloor = 'range'; }, 'erpm-picks': () => { LPG.erpmday = 'range'; },
       'real-trend': () => { FXSP.trend = 'range'; }, 'real-by': () => { FXSP.by = last ? 'day' : 'range'; }, 'real-width': () => { FXSP.width = 'range'; },
       'warp-type': () => { WPER = last ? 'day' : 'range'; },
+      // BM2: the cards that gained a period bar; the calendar is day by day, so one day is Dates on that day
+      ...Object.fromEntries([['act-picks', 'act'], ['act-eff', 'act'], ['act-cfm', 'act'], ['cfm-cmp', 'cfmcmp'], ['erpm-cmp', 'erpmcmp']].map(([p, g]) => [p, () => { LPG[g] = last ? '1' : 'range'; }])), util: () => { LPG.ucal = 'range'; },
       'q-grid': () => { o.qp = last ? 'day' : 'range'; }, 'q-cur': () => { o.qp = last ? 'day' : 'range'; }}[pl.id];
     if (per) { per(); bits.push(one ? dfmt(k.from) : `${dfmt(k.from)} – ${dfmt(k.to)}`); }
   }
@@ -166,12 +169,14 @@ function brOpen(k, from) {
   }
   // the outline needs its row on the card: a head group on the loom-or-head-group charts and By loom
   const hl = k.hl && k.hl.key != null ? k.hl : null, byHg = (id) => { BVIEW[id] = hl && hl.kind === 'hg' ? 'hg' : 'loom'; };
+  if (pl.id === 'util') UVIEW = k.view === 'Beam change' ? 'beam' : 'lost';   // BM2: the calendar opens on Hours lost unless the link asks for Beam change
+  if (pl.id === 'gating' && hl && hl.kind === 'day') GPDAY = String(hl.key);
   if (pl.id === 'cfm-cmp') byHg('cfm'); if (pl.id === 'erpm-cmp') byHg('erpm'); if (pl.id === 'real-by' && hl) byHg('fx-by');
   if (k.view) {
     const v = k.view, set = {'act-real': () => { FXRQV = v === 'Pie' ? 'pie' : 'bars'; }, 'warp-q': () => { WQV = v === 'Rate' ? 'rate' : 'n'; }, 'real-by': () => { BVIEW['fx-by'] = v === 'By head group' ? 'hg' : 'loom'; },
       'warp-type': () => { WTL = v === 'Warp yarn' ? 'yarn' : 'type'; },
       'cfm-cmp': () => { GAPV['cfm-' + (bv('cfm') === 'hg' ? 'hg' : 'loom')] = v === 'Gap' ? 'gap' : 'bars'; }}[pl.id];
-    if (set) { set(); bits.push(v); }
+    if (set) { set(); bits.push(v); } else if (pl.id === 'util') bits.push(v);
   }
   if (k.sort && pl.sort) { o.sort = {basis: String(k.sort.basis), d: k.sort.desc === false ? 'a' : 'd'}; bits.push(`sorted by ${k.sort.basis}`); }
   if (k.wt && pl.wt && typeof wtName === 'function') { WTF = {tab: pl.tab, t: k.wt}; bits.push(`only ${wtName(k.wt)}`); }   // B chain WT: warp-q's Warp type box
@@ -197,6 +202,7 @@ function brFindKey(c, hl) {
   const key = String(hl.key), want = hl.kind === 'day' ? brNorm(dfmt(key)) : hl.kind === 'loom' ? null : brNorm(key);
   const okText = (t) => { const n = brNorm(t); return hl.kind === 'loom' ? new RegExp('^(loom )?' + key.replace(/\D/g, '') + '(\\b|$)').test(n) : n === want || n.startsWith(want + ' ') || n.startsWith(want + ' ·'); };
   if (hl.kind === 'loom') { const m = c.querySelector(`[data-loom="${CSS.escape(key)}"]`); if (m) return m.closest('tr') || m; }
+  if (hl.kind === 'day') { const m = c.querySelector(`[data-day="${CSS.escape(key)}"]`); if (m) return m; }   // BM2: the Gating plan's day
   if (hl.kind === 'hg') { const m = [...c.querySelectorAll('[data-hg]')].find((x) => brNorm(x.dataset.hg) === want); if (m) return m.closest('tr') || m; }
   if (hl.kind === 'warptype' || hl.kind === 'warpyarn') { const m = [...c.querySelectorAll('[data-wt]')].find((x) => brNorm(x.dataset.wt) === want || brNorm(x.dataset.wtk) === want); if (m) return m; }   // B chain WT
   if (hl.kind === 'name') { const m = [...c.querySelectorAll('[data-name]')].find((x) => brNorm(x.dataset.name) === want || brNorm(x.dataset.name).startsWith(want)); if (m) return m; }   // B chain GL2: a guessed name

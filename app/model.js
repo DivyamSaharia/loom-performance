@@ -418,7 +418,8 @@ function gbqTable(t, tb, order, total, heads, col, st, fix) {
   const tot = total && col >= 0 && total.children[col] ? sortVal(total.children[col]) : null;
   const rule = fix ? 'sum' : col >= 0 ? gbqRule(rows.map(cell), tot && typeof tot.n === 'number' ? tot.n : null) : 'avg';
   const dir = fix ? 'd' : col >= 0 && st && st.b && st.b !== 'none' ? (st.d === 'a' ? 'a' : 'd') : null;
-  const G = gbqGroups(rows, (r) => gbqQualOf(D.loomdays, loomOf(r), D.latest), cell, rule, dir);
+  // BM2: a period card's row (a loom × quality) names its own quality (data-gq)
+  const G = gbqGroups(rows, (r) => { const q = r.querySelector(':scope > td [data-gq]'); return q ? q.dataset.gq : gbqQualOf(D.loomdays, loomOf(r), D.latest); }, cell, rule, dir);
   const cap = fix ? fix.cap : col >= 0 ? headLabel(heads[col]) : '';
   const frag = document.createDocumentFragment();
   for (const g of G) {
