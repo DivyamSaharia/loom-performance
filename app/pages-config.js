@@ -113,7 +113,7 @@ function pageData() {
       ['Bad efficiency', `below ${f0(EFF_BAD())}%, any quality`], ['Benchmark percentile, RPM', st.benchmark_pct_high + 'th'], ['Benchmark percentile, air and pressure', st.benchmark_pct_low + 'th'],
       ['Loom-day counts toward benchmark from', st.benchmark_min_run_min + ' min run'], ['RPM tolerance', st.tol_rpm_pct + '%'],       ['Air and CFM tolerance', st.tol_air_pct + '%'], ['Pressure tolerance', LIM('pressure_tol_kgf') + ' kgf/cm²'], ['Set point margin over the floor', ok(st.setpoint_margin_kgf) ? st.setpoint_margin_kgf + ' kgf/cm²' : 'not set (setpoint_margin_kgf)'],
       ['Long power-down', LIM('off_long_min') / 60 + ' h'], ['Consistently low efficiency', `below ${f0(EFF_BAD())}% on ${LIM('low_eff_days')} of last ${LIM('low_eff_window')} running days`]]),
-    limTable(), appSetTable()));
+    limTable(), beamLimTable(), appSetTable()));
   s.append(el('p', {class: 'note', text: `Data generated ${D.generated_at} IST. Head groups, machine master and thresholds are edited in the W2 Loom Performance Config sheet; targets on the Targets tab.`}));
   return s;
 }
@@ -143,6 +143,16 @@ function limTable() {
     miss.size ? el('p', {class: 'err', text: `${miss.size} limit${miss.size === 1 ? ' is' : 's are'} not in the Settings tab (or not readable), so the built-in value is used: ${[...miss].map((k) => `${(LIM_WHAT[k] || [k])[0]} (${k})`).join(', ')}. Next: ${canEdit() ? 'add a row for each, key in column A and the value in column B' : 'tell the owner'}.`}) : null,
     table([['Limit', 'its key in the Settings tab'], 'Value', 'Status'], keys.map((k) => [el('span', {}, (LIM_WHAT[k] || [k])[0], el('div', {class: 'note'}, el('code', {text: k}))), `${val(k)}${(LIM_WHAT[k] || [])[1] ? ' ' + LIM_WHAT[k][1] : ''}`,
       miss.has(k) ? el('span', {class: 'pill bad', text: 'missing: built-in used'}) : el('span', {class: 'pill good', text: 'from the sheet'})])));
+}
+
+// BM chain BM1 (22 Dec 2026; beam balance design section 4): the beam limits (calc.js BEAM_DEF). Built in as tested on 23 days of
+// files; a row with the key in the Settings tab wins. No row is a fine state, so none is called missing.
+function beamLimTable() {
+  const st = S();
+  return el('div', {},
+    el('h4', {class: 'trh', text: 'Beam limits (built in; a row in the Settings tab wins)'}),
+    table([['Limit', 'its key in the Settings tab'], 'Value', 'Status'], Object.keys(BEAM_DEF).map((k) => [el('span', {}, BEAM_WHAT[k][1].replace(/^Beams: /, '').replace(/^./, (c) => c.toUpperCase()), el('div', {class: 'note'}, el('code', {text: k}))),
+      `${beamLim(D, k).toLocaleString('en-IN')} ${BEAM_WHAT[k][0]}`, beamGood(st[k]) ? el('span', {class: 'pill good', text: 'from the sheet'}) : el('span', {class: 'pill muted', text: 'built-in'})])));
 }
 
 // ---------------------------------------------------------------- Round GL2 (B chain, 22 Dec 2026): settings typed in the app
@@ -362,7 +372,22 @@ function dataHealthVisuals() {
       layers.length ? stackBars({dates, layers, fmt: f0, h: 220, int: true, aria: 'Files the daily run looked at, per day, by what it did with them'}) : el('div', {class: 'empty', text: 'No file on record for these days.'}),
       layers.length ? stackKey(layers) : null,
       el('p', {class: 'note', text: 'Two shift files a day is the normal day. Set aside means the run could not use the file (the table below says why); duplicates and superseded files are copies or older versions of a file already read.'}),
-      costPickNotes(dates)));
+      beamFileNotes(), costPickNotes(dates)));
+}
+// BM chain BM1 (22 Dec 2026; beam balance design 5.8 and 6): the beam balance file of each day shown (pipeline/beams.py): the
+// latest one read and, over the 30 days up to the latest loom day, the days with none, not read, behind the looms or in another day's folder, each with its next step.
+function beamFileNotes() {
+  const B = D.beams, have = B && B.snap ? Object.keys(B.snap).sort() : [];
+  if (!have.length) return el('p', {class: 'note beamfile', text: 'Beam balance file: none read yet. Next: ask the plant to save the monitor\'s sheet as BEAM BALANCE in the closed day\'s folder; the next hourly run reads it.'});
+  const T = D.latest, on = (d) => d > addDays(T, -30) && d <= T, bad = new Map((B.bad || []).map((x) => [x.day, x.why])), L = [];
+  const miss = (B.missing || []).filter((d) => on(d) && !bad.has(d)), lag = Object.entries(B.lag || {}).filter(([d, v]) => v && on(d));
+  if (miss.length) L.push(`No beam balance file for ${miss.map(dfmt).join(', ')}. Next: ask the plant for it in that day's folder (a file saved within 7 days is read by itself).`);
+  for (const [d, why] of bad) if (on(d)) L.push(`${dfmt(d)}: the beam balance file could not be read (${why}). Next: ask the plant to save the monitor's "Yarn Inventory and Forecast" sheet again, whole.`);
+  for (const x of B.moved || []) if (on(x.day)) L.push(`The beam balance file in the folder of ${dfmt(x.folder)} is the close of ${dfmt(x.day)} by its title, and is used for that day. Next: ask the plant to move it to its own day's folder.`);
+  if (lag.length) L.push(`Behind the looms: ${lag.map(([d, v]) => `${dfmt(d)} by about ${f0(Math.abs(v))} m`).join(', ')}; the balances are moved by that much. Next: ask the plant to refresh the monitor before saving.`);
+  if (B.waiting) L.push(`${B.waiting} day${B.waiting === 1 ? '\'s' : 's\''} shift files are still to be read again for their metres. Next: nothing to do; each hourly run reads up to 40.`);
+  return el('div', {class: 'beamfile'}, el('p', {class: 'note', text: `Beam balance file: read for ${have.filter(on).length} of the last 30 days${have.includes(T) ? `, the latest day (${dfmt(T)}) included` : `; not in yet for the latest day (${dfmt(T)})`}. Used by the beam rules; not on another screen yet.`}),
+    L.length ? el('ul', {class: 'note'}, L.map((t) => el('li', {text: t}))) : null);
 }
 
 // Round X (20 Nov 2026): which costing file each day used, found by its content, not its name (pipeline/file_pick.py).

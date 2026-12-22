@@ -1822,3 +1822,185 @@ function wtOfRecs(recs, WL) {
   const ks = Object.keys(n).sort((a, b) => WT_ORDER.indexOf(a) - WT_ORDER.indexOf(b));
   return {type: ks.length === 1 ? ks[0] : ks.length ? 'mixed' : 'unknown', by: n, guessed: p > 0 ? gp / p : gld ? 1 : 0, guess_ld: gld};
 }
+
+// ================================================================ BM chain BM1 part B (Divyam, 22 Dec 2026): beam balance
+// Design claude/2026-12-22_beam-balance-design.md sections 3 and 4 (docs branch). The daily run publishes D.beams
+// (pipeline/beams.py block): each close's balance, beam number and style by loom, how far each file ran behind (lag), and each
+// loom-shift's minutes and metres. The rules are here only, so the page, the brief pack and the ask bot use one set. Metres,
+// hours and counts: every role, no money. A balance past zero (the new length was not entered at gating) is a minus in the
+// block and "not known" in every answer here (bal null), never 0.
+//
+// The limits are Settings keys with these built-in values; a Settings tab row wins. They are not in pipeline/limits.py LIMITS (a
+// key there with no row makes every daily run complain, and no round writes the sheet): Data health lists them.
+const BEAM_DEF = {
+  beam_stop_min: 120,    // long stop: this many standing minutes in a shift
+  beam_low_m: 850,       // beam fall: a long stop with this balance or less
+  beam_far_m: 1500,      // or a stop of beam_far_h hours or more with the balance up to this
+  beam_far_h: 7,
+  beam_jump_m: 1000,     // a new beam: the balance rises by more than this
+  beam_finish_m: 420,    // the counter when a beam finishes: days left count down to it
+  beam_low_days: 1,      // low beam: this many days left or fewer
+  beam_heavy_day: 8,     // gating plan: a day with this many beams due is heavy
+  beam_line_looms: 6,    // a line stop: this many looms of one line standing (almost) the whole shift
+  beam_lag_m: 100        // the file is "behind" by more than this (read by pipeline/beams.py)
+};
+const BEAM_WHAT = {beam_stop_min: ['minutes', 'Beams: a long stop is this many standing minutes in a shift'], beam_low_m: ['m', 'Beams: a long stop with this much left or less is a beam fall'],
+  beam_far_m: ['m', 'Beams: a longer stop (beam_far_h) up to this much left is a beam fall too'], beam_far_h: ['hours', 'Beams: the longer stop that beam_far_m goes with'],
+  beam_jump_m: ['m', 'Beams: the balance rising by more than this is a new beam'], beam_finish_m: ['m', 'Beams: the balance a beam finishes at; days left count down to it'],
+  beam_low_days: ['days', 'Beams: a beam with this many days left or fewer is low'], beam_heavy_day: ['beams', 'Beams: this many due on one day is a heavy day'],
+  beam_line_looms: ['looms', 'Beams: this many looms of one line standing a whole shift is a line stop, not beams'], beam_lag_m: ['m', 'Beams: the monitor\'s file is behind when it lags by more than this']};
+const BEAM_SHIFT = 720, BEAM_LINE = 18, BEAM_LINE_MIN = 700, BEAM_LATE_DAYS = 14, BEAM_MIN_PACE = 50;
+const beamGood = (v) => typeof v === 'number' && isFinite(v) && v >= 0;
+const beamLim = (L, k) => { const v = ((L && L.settings) || {})[k]; return beamGood(v) ? v : BEAM_DEF[k]; };
+const beamKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Standing minutes of one loom in one shift: stopped less warp and weft minutes, plus powered down, plus the warp minutes above
+// 10 a warp stop (part of a warp-out is logged as one long warp stop). No row in the shift: the whole shift. x = [run, stop,
+// warp min, weft min, warp stops, metres]; with no warp or weft minutes only the powered-down part is known to be standing.
+function beamStand(x) {
+  if (!x) return BEAM_SHIFT;
+  const off = BEAM_SHIFT - x[0] - x[1], o = off > 10 ? off : 0;
+  if (!ok(x[2]) || !ok(x[3])) return o;
+  return Math.max(0, x[1] - x[2] - x[3]) + o + Math.max(0, x[2] - 10 * (x[4] || 0));
+}
+// ---- Every long stop and every new length in the data, by loom. → {ok, day, looms: {n: {rows, stops, free, snaps}}, lines}
+// rows: a loom's shifts, oldest first {day, sh, stand, m, e0, e1 (balance before and after; null before any file), line, long}.
+// stops: {loom, start, end ({day, sh}), sh (shifts), h (hours standing), fin (balance at the stop: the last close less the metres
+//   woven since, at the end of its first shift), kind, how, jump (the day of the file that shows the new length), b (the balance
+//   then), open (still standing at the end of the data), beam0, beam1, style0, style1, same (number not changed), set, about}
+// kind: 'fall' (open beam fall) · 'changed' (a beam fall followed by a new beam) · 'early' (changed early: a new beam after a
+//   long stop above the beam fall levels) · 'near' (stood near the beam's end: a fall that turned out not to be one) ·
+//   'unknown' (a short stop while already past zero, or the metres before it are not known) · 'other' (standing, not beam)
+// A shift whose metres are not in its file (null in the block) is a gap, never 0 m: the balance over it is not known (e0, e1 and
+//   fin null) until the next close, a stop's balance is then worked back from that close where the metres after it are known,
+//   the set length is null, and that day is left out of the pace.
+// how: 'same' (the length was entered at the stop) · 'late' (days after it, dated back) · 'before' (while the old beam still
+//   ran: the old beam's metres are carried on by metres woven) · null (no new length yet: the loom weaves on past zero)
+// free: a rise of the balance with no stop of its own [{day, up}]
+const BEAM_MEMO = new WeakMap();
+function beamEvents(L) {
+  const B = L && L.beams;
+  if (!B || !B.snap || !Object.keys(B.snap).length) return {ok: false, day: (L && L.latest) || null, looms: {}, lines: []};
+  const lim = (k) => beamLim(L, k), sig = Object.keys(BEAM_DEF).map(lim).join('|'), hit = BEAM_MEMO.get(B);
+  if (hit && hit.sig === sig) return hit.out;
+  const LONG = lim('beam_stop_min'), LOW = lim('beam_low_m'), FAR = lim('beam_far_m'), FARH = lim('beam_far_h'), JUMP = lim('beam_jump_m'), LINE = lim('beam_line_looms');
+  const days = (B.days || []).slice().sort(), sd = Object.keys(B.snap).sort(), SH = [];
+  for (const d of days) for (const s of ['A', 'B']) if (B.sh[d] && B.sh[d][s]) SH.push([d, s]);
+  const nums = new Set(); for (const d of sd) for (const n of Object.keys(B.snap[d])) nums.add(+n);
+  for (const [d, s] of SH) for (const n of Object.keys(B.sh[d][s])) nums.add(+n);
+  const looms = [...nums].sort((a, b) => a - b), top = Math.max(0, ...looms), at = (d, s, n) => B.sh[d][s][n] || null;
+  // a line stop: LINE looms or more of one 18-loom line standing 700 minutes or more of the shift
+  const lines = [], isLine = new Set();
+  for (const [d, s] of SH) for (let k = 0; k * BEAM_LINE < top; k++) {
+    const z = looms.filter((n) => n > k * BEAM_LINE && n <= (k + 1) * BEAM_LINE && beamStand(at(d, s, n)) >= BEAM_LINE_MIN);
+    if (z.length >= LINE) { isLine.add(d + s + k); lines.push({day: d, sh: s, line: k + 1, looms: z}); }
+  }
+  const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5), out = {};
+  for (const n of looms) {
+    // the closes with a balance for this loom, moved by the file's lag
+    const snaps = sd.filter((d) => B.snap[d][n] && ok(B.snap[d][n][0])).map((d) => ({day: d, bal: B.snap[d][n][0] - ((B.lag || {})[d] || 0), beam: B.snap[d][n][1], style: B.snap[d][n][2]}));
+    // m: the metres woven; not in the shift's file = powered down, 0 m; in the file with no metres = null, a gap
+    const sh = SH.map(([d, s]) => { const x = at(d, s, n); return {day: d, sh: s, stand: beamStand(x), m: !x ? 0 : ok(x[5]) ? x[5] : null, run: x ? x[0] : 0}; });
+    const add = (t, m) => t == null || m == null ? null : t + m;
+    const woven = (a, b) => sh.reduce((t, x) => x.day > a && x.day <= b ? add(t, x.m) : t, 0);
+    let si = -1, since = 0, cur = null;
+    const stops = [];
+    for (const x of sh) {
+      while (si + 1 < snaps.length && snaps[si + 1].day < x.day) { si++; since = woven(snaps[si].day, addDays(x.day, -1)); }
+      x.e0 = si < 0 || since == null ? null : snaps[si].bal - since; since = add(since, x.m); x.e1 = si < 0 || since == null ? null : snaps[si].bal - since;
+      x.line = isLine.has(x.day + x.sh + Math.floor((n - 1) / BEAM_LINE)) && x.stand >= BEAM_LINE_MIN;
+      x.long = x.stand >= LONG && !x.line;
+      if (x.long) { if (!cur) { cur = {x: []}; stops.push(cur); } cur.x.push(x); } else if (!(x.line && cur)) cur = null;
+    }
+    for (const s of stops) { const a = s.x[0], z = s.x[s.x.length - 1]; Object.assign(s, {loom: n, start: {day: a.day, sh: a.sh}, end: {day: z.day, sh: z.sh}, fin: a.e1, h: s.x.reduce((t, x) => t + x.stand, 0) / 60, J: null, how: null}); }
+    // is a stop a beam fall by its balance? Already past zero: a stop under FARH hours is none until a new beam shows
+    const isFall = (s) => ok(s.fin) && !(s.fin <= 0 && s.h < FARH && !s.J) && (s.fin <= LOW || (s.fin <= FAR && s.h >= FARH));
+    // every rise of the balance by over JUMP metres (with the metres not known, the rise itself, which is less than the true one)
+    const free = [], ups = [];
+    for (let i = 1; i < snaps.length; i++) {
+      const p = snaps[i - 1], d = snaps[i], w = woven(p.day, d.day), up = d.bal - p.bal + (w || 0);
+      if (up > JUMP) ups.push({day: d.day, prev: p.day, up, w, a: p.bal, b: d.bal, nc: beamKey(d.beam) !== beamKey(p.beam), sc: beamKey(d.style) !== beamKey(p.style)});
+    }
+    // a stop whose balance the metres before it do not give: worked back from the next close, when no rise lies between
+    for (const s of stops) {
+      if (s.fin != null) continue;
+      const a = s.x[0], c = snaps.find((z) => z.day >= a.day); if (!c || ups.some((j) => j.day === c.day)) continue;
+      const w = sh.reduce((t, x) => x.day <= c.day && (x.day > a.day || (x.day === a.day && x.sh > a.sh)) ? add(t, x.m) : t, 0);
+      if (w != null) s.fin = c.bal + w;
+    }
+    for (const j of ups) {
+      const p = {day: j.prev}, d = {day: j.day}, nx = days.find((x) => x > d.day) || d.day;
+      // the stop it belongs to: one that touches the days since the file before (or starts the shift after them), the longest;
+      // else, dated back, the loom's latest beam fall of the last 14 days with no new beam yet
+      let near = stops.filter((s) => !s.J && s.start.day <= nx && s.end.day > p.day && !(s.start.day > d.day && s.start.sh === 'B'));
+      const own = near.filter((s) => s.start.day <= d.day); if (own.length) near = own;
+      const back = stops.filter((s) => !s.J && s.end.day <= p.day && isFall(s) && gap(s.end.day, d.day) <= BEAM_LATE_DAYS), late = j.a <= 0 && !j.nc && !j.sc && back.length > 0;
+      let s = null;
+      if (near.length && !late) { s = near.reduce((a, b) => b.h > a.h ? b : a); s.how = 'same'; if (s.start.day > d.day) { s.how = 'before'; s.fin = j.w == null ? null : j.a - j.w; } }
+      else if (back.length) { s = back[back.length - 1]; s.how = 'late'; }
+      if (s) s.J = j; else free.push({day: j.day, up: j.up, b: j.b});
+    }
+    const last = SH.length ? SH[SH.length - 1] : null;
+    stops.forEach((s, i) => {
+      const nxt = stops[i + 1], till = nxt ? nxt.start.day : '9', fall = isFall(s);
+      s.open = !!last && s.end.day === last[0] && s.end.sh === last[1];
+      if (s.J) s.kind = fall || !ok(s.fin) ? 'changed' : 'early';
+      else if (!ok(s.fin)) s.kind = 'unknown';
+      else if (!fall) s.kind = s.fin <= 0 ? 'unknown' : 'other';
+      else if (s.open) s.kind = 'fall';
+      else {
+        // it wove on: past zero = a new beam whose length was not entered, unless under JUMP metres on it stopped again for the
+        // change itself (no beam is finished in that)
+        const past = snaps.some((c) => c.day < till && c.bal <= 0 && (c.day > s.end.day || (c.day === s.end.day && s.end.sh === 'A')));
+        const ch = stops.slice(i + 1).find((y) => y.J), wove = ch ? sh.filter((x) => (x.day > s.end.day || (x.day === s.end.day && x.sh > s.end.sh)) && (x.day < ch.start.day || (x.day === ch.start.day && x.sh <= ch.start.sh))).reduce((t, x) => add(t, x.m), 0) : Infinity;
+        s.kind = past && (wove == null || wove >= JUMP) ? 'changed' : 'near';
+      }
+      // the beam that came off and the one that went on, as the files name them
+      const b0 = snaps.filter((c) => c.day < s.start.day).pop() || snaps[0] || null, b1 = s.J ? snaps.find((c) => c.day === s.J.day) : snaps[snaps.length - 1] || null;
+      s.beam0 = b0 ? b0.beam : ''; s.style0 = b0 ? b0.style : '';
+      const chg = s.kind === 'changed' || s.kind === 'early';
+      s.beam1 = chg && b1 ? b1.beam : null; s.style1 = chg && b1 ? b1.style : null;
+      s.jump = s.J ? s.J.day : null; s.b = s.J ? s.J.b : null;
+      // the set length, worked out: the first balance after the change + the metres woven on the new beam since the stop (a
+      // one-shift stop: half that shift's metres); "about" when the length was entered on another day than the change
+      s.set = null; s.about = false;
+      if (s.J) { const e = sh.findIndex((x) => x.day === s.end.day && x.sh === s.end.sh), z = sh.slice(e).filter((x) => x.day <= s.J.day);
+        const w = z.reduce((t, x, k) => add(t, x.m == null ? null : k === 0 && s.x.length === 1 ? x.m / 2 : x.m), 0);
+        s.set = w == null ? null : s.J.b + w; s.about = s.how !== 'same'; }
+    });
+    // the number not changed at a change: still the old number at the latest file before the loom's next change
+    const chg = stops.filter((s) => s.kind === 'changed' || s.kind === 'early');
+    chg.forEach((s, i) => { const till = chg[i + 1] ? chg[i + 1].start.day : '9', c = snaps.filter((x) => x.day >= (s.jump || s.end.day) && x.day < till); s.same = !!beamKey(s.beam0) && c.length > 0 && c.every((x) => beamKey(x.beam) === beamKey(s.beam0)); });
+    for (const s of stops) { s.sh = s.x.length; delete s.x; delete s.J; }
+    out[n] = {rows: sh, stops, free, snaps};
+  }
+  const res = {ok: true, day: days[days.length - 1] || sd[sd.length - 1], looms: out, lines};
+  BEAM_MEMO.set(B, {sig, out: res});
+  return res;
+}
+// ---- Every loom at the close of the latest day. → {day, file (that day's file was read), looms: [{loom, state, bal (m; null = not
+// known), past (metres past zero), left (days to the finish level; null = no pace or not known), pace (m a day), beam, style,
+// stop (its latest stop), changed (its latest change)}]}. state: 'fall' · 'standing' (not beam) · 'standing_unknown' · 'unknown'
+// (weaving past zero) · 'low' · 'weaving'. No file for the day: file false and no loom (nobody is left out for beams).
+function beamNow(L) {
+  const E = beamEvents(L), T = (L && L.latest) || E.day, B = (L && L.beams) || {};
+  if (!E.ok || !B.snap[T]) return {day: T, file: false, looms: []};
+  const FIN = beamLim(L, 'beam_finish_m'), LOWD = beamLim(L, 'beam_low_days'), days = (B.days || []).filter((d) => d <= T).slice(-3), out = [];
+  for (const [n, o] of Object.entries(E.looms)) {
+    const c = o.snaps.find((x) => x.day === T); if (!c) continue;
+    const w = days.map((d) => o.rows.filter((x) => x.day === d).reduce((t, x) => t == null || x.m == null ? null : t + x.m, 0)).filter((v) => v != null).sort((a, b) => a - b), pace = w.length ? (w.length % 2 ? w[w.length >> 1] : (w[w.length / 2 - 1] + w[w.length / 2]) / 2) : null;
+    const known = c.bal > 0, left = known && pace > BEAM_MIN_PACE ? (c.bal - FIN) / pace : null, s = o.stops[o.stops.length - 1] || null, st = s && s.open ? s : null;
+    const state = st && st.kind === 'fall' ? 'fall' : st && st.kind === 'unknown' ? 'standing_unknown' : st && st.kind === 'other' ? 'standing' : !known ? 'unknown' : left != null && left <= LOWD ? 'low' : 'weaving';
+    out.push({loom: +n, state, bal: known ? c.bal : null, past: known ? null : -c.bal, left, pace, beam: c.beam, style: c.style, stop: s, changed: o.stops.filter((x) => x.kind === 'changed' || x.kind === 'early').pop() || null});
+  }
+  return {day: T, file: true, looms: out.sort((a, b) => a.loom - b.loom)};
+}
+// ---- The beams due on each of the next `n` days (the gating plan): a loom is due on day T + its days left, rounded up (at least
+// the next day). Looms in an open beam fall are not counted as due; looms whose balance is not known are counted beside it.
+function beamDue(L, n = 7) {
+  const N = beamNow(L), heavy = beamLim(L, 'beam_heavy_day'), days = [];
+  for (let i = 1; i <= n; i++) days.push({day: addDays(N.day, i), looms: [], heavy: false});
+  if (!N.file) return {day: N.day, file: false, days: [], unknown: []};
+  for (const x of N.looms) { if (x.left == null || !['low', 'weaving', 'standing'].includes(x.state)) continue; const k = Math.max(1, Math.ceil(x.left - 1e-9)); if (k <= n) days[k - 1].looms.push(x.loom); }
+  for (const d of days) d.heavy = d.looms.length >= heavy;
+  return {day: N.day, file: true, days, unknown: N.looms.filter((x) => x.state === 'unknown' || x.state === 'standing_unknown').map((x) => x.loom)};
+}

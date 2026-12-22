@@ -124,6 +124,12 @@ const ISSUE_FIELDS = [
   isF('loom.styles', 'loom', 'Style text', 'loomdays[].styles', {kind: 'name', per: 'loom', figs: IS_LOOMF, band: false, steady: true}),
   isF('loom.off', 'loom', 'Powered down minutes', 'util[].off', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', figs: ['off_h', 'lost_h'], band: false, occ: true}),
   isF('loom.weft', 'loom', 'Weft stops', 'store.shifts[].weft', {kind: 'count', unit: 'stops', lo: 0, per: 'loom', band: false, occ: true}),
+  // BM chain BM1 (22 Dec 2026): the beam balance file (pipeline/beams.py), and the shift files' metres it is followed with
+  isF('loom.metres', 'loom', 'Metres woven', 'store.shifts[].metres', {kind: 'count', unit: 'm', lo: 0, per: 'loom', band: false, occ: true}),
+  isF('beam.balance', 'loom', 'Beam balance', 'beams.snap[][].balance', {kind: 'meter', unit: 'm', per: 'loom', band: false, steady: true, occ: true}),
+  isF('beam.number', 'loom', 'Beam number in the beam balance file', 'beams.snap[][].beam', {kind: 'name', per: 'loom', band: false, steady: true, occ: true}),
+  isF('beam.style', 'loom', 'Style in the beam balance file', 'beams.snap[][].style', {kind: 'name', per: 'loom', band: false, steady: true, occ: true}),
+  isF('beam.forecast', 'loom', 'Warp out forecast (only: past the report time or not)', 'beams.snap[][].forecast', {kind: 'date', per: 'loom', band: false, steady: true, occ: true}),
   isF('loom.file', 'loom', 'Shift file', 'files[]', {kind: 'name', per: 'day', band: false, steady: true}),
   isF('loom.floor', 'loom', 'Floor pressure', 'pressure.floor[].floor', {kind: 'meter', unit: 'kgf/cm²', zero: false, lo: 3, hi: 8, figs: ['floor_p', 'main'], steady: true, minMove: 0.15}),
   // ---- costing file: the statement, power, production, B grade, folding and stock (Actual; the plant's figures as entered)
@@ -321,6 +327,23 @@ function isGroupRuns(g, c, words, pre = '') {
   const out = [];
   for (const [k, m] of g) for (const r of isRunsOn([...m.keys()], c.cal.cdays)) out.push({entry: `${pre}${k}`, days: r, what: words(k, r, m)});
   return out;
+}
+
+// BM chain BM1 (22 Dec 2026): G5's rows. A saved target sits under a head group's Style-map name (the primary's root; loader.js
+// hgRootOf), so a quality shown by its fabric's name is looked up as the screens do (loader.js hgKeys): its members' roots, the
+// primary first, the unlinked groups that joined it (hg_merged), then the shown name itself unless that is another group's own
+// Style-map name on the width. Rows whose id starts power__, panna__ or compsp__ are settings, not targets.
+function isTgtKeys(L, w, name) {
+  w = String(w);
+  const ns = (L.hg_names || []).filter((n) => n && n.root && n.name && String(n.width) === w), own = new Set(ns.map((n) => n.root)), roots = [], groups = new Set(ns.map((n) => n.name));
+  for (const n of ns) if (n.name === name && !roots.includes(n.root)) roots.push(n.root);
+  for (const m of L.hg_merged || []) if (m && m.root && String(m.width) === w && groups.has(m.name || m.root)) { own.add(m.root); if ((m.name || m.root) === name && !roots.includes(m.root)) roots.push(m.root); }
+  if (!roots.length) return own.has(name) ? [] : [name];   // another group's own row is never this one's
+  return roots.includes(name) || own.has(name) ? roots : roots.concat([name]);
+}
+function isNoTarget(L, targets) {
+  const T = new Set((targets || []).filter((t) => t && t.width && t.hg && !/^(power|panna|compsp)__/.test(String(t.id || ''))).map((t) => String(t.width) + '|' + String(t.hg)));
+  return ((L || {}).quality || []).filter((q) => q.hg && q.hg !== 'Unassigned' && !isTgtKeys(L, q.width, q.hg).some((k) => T.has(String(q.width) + '|' + k)));
 }
 
 const ISSUE_CHECKS = [
@@ -851,10 +874,58 @@ const ISSUE_CHECKS = [
   {id: 'G5', src: 'config', title: 'Targets: a running quality with no target', sure: 'look', who: 'divyam', route: 'config', figs: ['erpm_gap_t'], lvl: 'quality', needs: ['loom', 'targets'],
    next: 'Set the quality\'s targets on the Targets tab',
    run(X) {
-     const T = new Set((X.targets || []).map((t) => String(t.width) + '|' + String(t.hg))), out = [];
-     for (const q of X.L.quality || []) if (q.hg && q.hg !== 'Unassigned' && !T.has(String(q.width) + '|' + q.hg) && !T.has(String(q.width) + '|' + (q.root || ''))) out.push({entry: `quality ${q.hg} ${q.width}`, days: [X.L.latest].filter(Boolean), what: `${q.hg} · ${q.width} runs with no saved target`});
-     return out;
+     return isNoTarget(X.L, X.targets).map((q) => ({entry: `quality ${q.hg} ${q.width}`, days: [X.L.latest].filter(Boolean), what: `${q.hg} · ${q.width} runs with no saved target`}));
    }},
+  // ---------------- BM chain BM1 (22 Dec 2026; beam balance design 5.8): the beam balance file. The plant acts; no figure of the
+  // screens rests on them, so they raise no data doubt. A finding that a later file puts right drops out by itself.
+  {id: 'B1', src: 'loom', title: 'Beam balance: no file for a day', sure: 'likely', who: 'plant', route: 'plant', figs: [], lvl: null, needs: ['beams'],
+   next: 'Ask the plant for the day\'s BEAM BALANCE file in the day\'s folder; one saved within 7 days is read by itself',
+   run(X) { const bad = new Set((X.L.beams.bad || []).map((x) => x.day)); return (X.L.beams.missing || []).filter((d) => !bad.has(d)).map((d) => ({entry: 'day ' + d, days: [d], what: `${isDm(d)}: no beam balance file in the day's folder`})); }},
+  {id: 'B2', src: 'loom', title: 'Beam balance: a file not read, or in another day\'s folder', sure: 'likely', who: 'plant', route: 'plant', figs: [], lvl: null, needs: ['beams'],
+   next: 'Ask the plant to save the monitor\'s "Yarn Inventory and Forecast" sheet again, whole, in the closed day\'s folder',
+   run(X) {
+     return (X.L.beams.bad || []).map((x) => ({entry: 'day ' + x.day, days: [x.day], what: `${isDm(x.day)}: the beam balance file could not be read (${isTxt(x.why)})`}))
+       .concat((X.L.beams.moved || []).map((x) => ({entry: 'day ' + x.day, days: [x.day], what: `The beam balance file in the folder of ${isDm(x.folder)} is the close of ${isDm(x.day)} by its title; it is used for ${isDm(x.day)}`})));
+   }},
+  {id: 'B3', src: 'loom', title: 'Beam balance: the file is behind the looms', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: null, needs: ['beams'],
+   next: 'Ask the plant to refresh the monitor before saving the file; its balances are moved by the lag until then',
+   run(X) { return Object.entries(X.L.beams.lag || {}).filter(([, v]) => v).map(([d, v]) => ({entry: 'day ' + d, days: [d], what: `${isDm(d)}: the beam balances are about ${Math.round(Math.abs(v))} m ${v > 0 ? 'behind' : 'ahead of'} the metres woven`})); }},
+  {id: 'B4', src: 'loom', title: 'New beam length not entered at a beam change (gating)', sure: 'likely', who: 'plant', route: 'plant', figs: [], lvl: 'loom', needs: ['beams'],
+   next: 'Ask the plant to enter the new beam\'s length and number on the loom; its balance is not known until then',
+   run(X) {
+     const N = beamNow(X.L), E = beamEvents(X.L);
+     return N.looms.filter((x) => x.past != null).map((x) => {
+       const o = E.looms[x.loom], c = x.changed && !x.changed.jump ? x.changed : null;
+       let i = o.snaps.length - 1; while (i > 0 && o.snaps[i - 1].bal <= 0) i--;
+       const from = c ? c.end.day : o.snaps[i].day, days = o.snaps.map((s) => s.day).filter((d) => d >= from && d <= N.day);
+       return {entry: `loom ${x.loom}`, days: days.length ? days : [N.day], looms: [x.loom], what: `Loom ${x.loom}: ${c ? `a new beam since ${isDm(c.end.day)}, its length not entered` : 'the beam length was not entered'}; the counter is ${Math.round(x.past).toLocaleString('en-IN')} m past zero (it still counts the old beam down)`};
+     });
+   }},
+  {id: 'B5', src: 'loom', title: 'Beam number not changed at a beam change', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: 'loom', needs: ['beams'],
+   next: 'Ask the plant to enter the new beam\'s number when the beam is changed (at gating)',
+   run(X) {
+     const E = beamEvents(X.L), ls = []; if (!E.ok) return [];
+     for (const [n, o] of Object.entries(E.looms)) { const c = o.stops.filter((s) => s.kind === 'changed' || s.kind === 'early').pop(); if (c && c.jump && c.same) ls.push(+n); }   // no length either: B4 lists the loom, with both to enter
+     return ls.length ? [{entry: 'beam numbers', days: [E.day], looms: ls, what: `${ls.length} loom${ls.length === 1 ? ' still shows' : 's still show'} the old beam's number after the last beam change: loom${ls.length === 1 ? '' : 's'} ${isLoomList(ls)}`}] : [];
+   }},
+  {id: 'B6', src: 'loom', title: 'One beam number on two looms', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: 'loom', needs: ['beams'],
+   next: 'Ask the plant which loom the beam is on, and correct the other loom\'s beam number',
+   run(X) {
+     const B = X.L.beams, ds = Object.keys(B.snap).sort(), by = (d) => { const g = new Map(); for (const [n, r] of Object.entries(B.snap[d])) { const k = beamKey(r[1]); if (k) (g.get(k) || g.set(k, {t: r[1], ls: []}).get(k)).ls.push(+n); } return g; };
+     const now = [...by(ds[ds.length - 1])].filter(([, o]) => o.ls.length > 1);
+     return now.map(([k, o]) => { const days = []; for (const d of ds.slice().reverse()) { const y = by(d).get(k); if (!y || y.ls.length < 2) break; days.unshift(d); }
+       return {entry: `beam ${isTxt(o.t)}`, days, looms: o.ls.sort((a, b) => a - b), what: `Beam ${isTxt(o.t)} is on looms ${isLoomList(o.ls)} at the same time`}; });
+   }},
+  {id: 'B7', src: 'loom', title: 'Beam balance raised with no stop', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: 'loom', needs: ['beams'],
+   next: 'Ask the plant whether the loom\'s beam length was corrected, or a beam change was not stopped for on the monitor',
+   run(X) {
+     const E = beamEvents(X.L), lo = E.day ? isAdd(E.day, -13) : '', xs = [];
+     for (const [n, o] of Object.entries(E.looms)) for (const f of o.free) if (f.day >= lo) xs.push({d: f.day, loom: +n, text: `loom ${n}: the balance rose by ${Math.round(f.up).toLocaleString('en-IN')} m with no long stop`});
+     return isByDay(xs, 'looms with the balance raised and no long stop');
+   }},
+  {id: 'B8', src: 'loom', title: 'Beam balance file changed after it was read', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: 'loom', needs: ['beams'],
+   next: 'Nothing if the plant corrected it (the newest file is used); else ask what changed',
+   run(X) { const T = X.L.latest, lo = T ? isAdd(T, -13) : ''; return (X.L.beams.changed || []).filter((x) => x.day >= lo && (x.looms || []).length).map((x) => ({entry: 'day ' + x.day, days: [x.day], looms: x.looms, what: `${isDm(x.day)}: the beam balance file was saved again with other balances or beam numbers on loom${x.looms.length === 1 ? '' : 's'} ${isLoomList(x.looms)}; the newest is used`})); }},
   // ---------------- fabric masters and links (no rate is read)
   {id: 'F1', src: 'fabric', title: 'A running head group × width with no fabric link', sure: 'likely', who: 'divyam', route: 'fabric', figs: ['real', 'profit', 'coverage'], lvl: 'quality', needs: ['masters'],
    next: 'Link the head group to its fabric on Head-group links',
@@ -1053,9 +1124,10 @@ function isSweep(inp) {
   if (X.M && !X.M.fab) X.M = fcMasters(X.M);
   X.store = X.store || {};
   const has = {loom: (X.L.loomdays || []).length > 0, entered: (X.C.days_entered || []).length > 0, costing: (X.C.days || []).length > 0, files: (X.L.files || []).length > 0, cost_checks: !!(X.CC && X.CC.days), log: !!X.store.log, bglog: !!X.store.bglog,
-    shifts: Array.isArray(X.store.shifts) && X.store.shifts.length > 0, cfg: !!(X.cfg && X.cfg.style_map), masters: !!X.M, targets: Array.isArray(X.targets), corrections: Array.isArray(X.corrections)};
+    shifts: Array.isArray(X.store.shifts) && X.store.shifts.length > 0, cfg: !!(X.cfg && X.cfg.style_map), masters: !!X.M, targets: Array.isArray(X.targets), corrections: Array.isArray(X.corrections),
+    beams: !!(X.L.beams && X.L.beams.snap && Object.keys(X.L.beams.snap).length)};
   const WHY = {loom: 'no loom data read', entered: 'the costing as entered (Plant file) was not read', costing: 'no costing day read yet', files: 'the loom data carries no file register', cost_checks: 'no sheet checks read', log: 'the costing log (the daily run\'s store) was not read',
-    bglog: 'the B grade log (the daily run\'s store) was not read', shifts: 'the shift log (the daily run\'s store) was not read', cfg: 'the Config sheet\'s Style map was not read',
+    bglog: 'the B grade log (the daily run\'s store) was not read', shifts: 'the shift log (the daily run\'s store) was not read', cfg: 'the Config sheet\'s Style map was not read', beams: 'no beam balance file was read yet',
     masters: 'the fabric masters were not read (the realisation analysis is off or the tables are missing)', targets: 'the targets were not read', corrections: 'the corrections were not read'};
   const cal = isCalendar(X, lv), series = isSeries(X, cal);
   const cd = isEntered(X), bq = X.C.bq || {};

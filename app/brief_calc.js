@@ -79,6 +79,10 @@ const BC_FIGS = {
   erpm: {name: 'Effective RPM', unit: 'RPM', dp: 0, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL.concat(BC_WT)},
   erpm_gap_t: {name: 'Effective RPM gap to target', unit: '% of target (− = under)', dp: 1, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL},
   erpm_gap_b: {name: 'Effective RPM gap to benchmark', unit: '% of benchmark (− = under)', dp: 1, side: 'loom', agg: 'ratio', good: 1, lv: BC_ALL},
+  // BM chain BM1 (22 Dec 2026): the reference each gap is measured against, on the gap's own loom-days (er_rm ÷ er_m, bm_rm ÷
+  // bm_m), so a gap can be told with both its numbers; noscan: a reference moving is not a finding of the scan
+  erpm_t: {name: 'Target effective RPM', unit: 'RPM', dp: 0, side: 'loom', agg: 'ratio', good: 0, noscan: true, lv: BC_ALL},
+  erpm_b: {name: 'Benchmark effective RPM', unit: 'RPM', dp: 0, side: 'loom', agg: 'ratio', good: 0, noscan: true, lv: BC_ALL},
   cfm: {name: 'Average CFM per loom', unit: 'CFM', dp: 1, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL},
   air_cfm: {name: 'Total CFM consumption', unit: 'CFM', dp: 0, side: 'loom', agg: 'mean', good: -1, add: true, notot: true, lv: BC_ALL},
   apk: {name: 'Air per 1,000 picks', unit: 'ft³', dp: 1, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL},
@@ -165,16 +169,29 @@ function bcBase(inp) {
   P.events = bcEvents(P, inp, L, C);
   P.checks = bcChecks(P, inp, L, C);
   bcGuessPack(P, inp);   // Round GL1: guessed links (only while the switch is On: inp.masters.guesses)
+  bcBeams(P, L);   // BM chain BM1: the day's beam states and the beams due
   P.places = BRIEF_PLACES;
   P.covers = {loom: !!T, costing: !!(T && P.cost[T]), money: !!(T && P.money && P.money.priced[T])};
   return P;
+}
+// ---- BM chain BM1 part B (22 Dec 2026; beam balance design section 8): the beams at the day's close, by the app's own rules
+// (beamNow, beamDue in calc.js): each loom's state, metres left (null = not known, never 0), days left and hours standing in an
+// open stop, the changes that ended on the day, and the beams due on each of the next 7 days. Carried in the pack for the rounds
+// after this one: no figure (BC_FIGS), no candidate and no sentence uses it yet. Left out while no beam file has been read.
+function bcBeams(P, L) {
+  if (!L.beams || typeof beamNow !== 'function') return;
+  const N = beamNow(L), W = beamDue(L), r = (x, d) => bcOk(x) ? +x.toFixed(d) : null;
+  P.beams = {day: N.day, file: N.file,
+    looms: N.looms.map((x) => { const o = {loom: x.loom, state: x.state, m: r(x.bal, 0), days: r(x.left, 1)}; if (x.past != null) o.past = r(x.past, 0); if (x.stop && x.stop.open) o.stood_h = r(x.stop.h, 1); return o; }),
+    changed: N.looms.filter((x) => x.changed && x.changed.end.day === N.day).map((x) => ({loom: x.loom, kind: x.changed.kind, h: r(x.changed.h, 1), left_m: r(x.changed.fin, 0)})),
+    due: W.days.map((d) => ({day: d.day, looms: d.looms, heavy: d.heavy})), unknown: W.unknown};
 }
 // ---- Loom side: one additive record per level per day, from the loom-days that ran (run > 0, as the Actions tiles), plus
 // the powered-down minutes (util) and the effective RPM references of the loom-days that ran min_run_min (60) minutes or more (the Quality
 // grid's rule): er_* against each loom-day's target effective RPM (erpm_target_pct (93%) of its target RPM), bm_* against its benchmark (P90).
 function bcLoomParts(P, L, TG) {
   const parts = {}, levels = {floor: {kind: 'floor'}}, BM = new Map((L.benchmarks || []).map((b) => [String(b.width) + '|' + b.hg, b]));
-  const rec = (lv, d) => { const a = parts[lv] || (parts[lv] = {}); return a[d] || (a[d] = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, ld: 0, looms: [], er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0}); };
+  const rec = (lv, d) => { const a = parts[lv] || (parts[lv] = {}); return a[d] || (a[d] = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, ld: 0, looms: [], gm: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0}); };
   const inDays = new Set(P.days), WL = Array.isArray(L.warp_links) ? L.warp_links : null;
   for (const x of L.loomdays || []) {
     if (!inDays.has(x.date) || !(x.run > 0)) continue;
@@ -198,6 +215,7 @@ function bcLoomParts(P, L, TG) {
       if (x.main > 0) { o.mw += x.main * x.run; o.mr += x.run; }   // K4: a main pressure of 0 is not a reading (no pressure data)
       o.ld += 1; if (!o.looms.includes(x.loom)) o.looms.push(x.loom);
       if (x.run >= MIN_RUN() && x.hg !== 'Unassigned' && mm > 0) {
+        o.gm += mm;   // BM1: the minutes a gap could be measured on (with er_m 0: no target saved, never "no reading")
         if (bcOk(tE) && tE > 0) { o.er_m += mm; o.er_p += x.picks || 0; o.er_rm += tE * mm; }
         if (bcOk(bE) && bE > 0) { o.bm_m += mm; o.bm_p += x.picks || 0; o.bm_rm += bE * mm; }
       }
@@ -309,7 +327,7 @@ function bcLoomFig(P, fig, lv, from, to) {
     for (const d of ds) { const u = U[d]; if (!u) continue; off += u.off; st += u.stop; k++; }
     return k ? {v: (fig === 'off_h' ? off : off + st) / 60 / k, n: k, of: ds.length, w: fig === 'off_h' ? off : off + st} : {v: null, n: 0, of: ds.length, w: 0};
   }
-  const S = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, looms: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0};
+  const S = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, looms: 0, gm: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0};
   let n = 0;
   for (const d of ds) { const o = D[d]; if (!o) continue; n++; for (const k of Object.keys(S)) if (bcOk(o[k])) S[k] += o[k]; }
   const r = (v, w) => ({v: bcOk(v) ? v : null, n, of: ds.length, w});
@@ -321,6 +339,8 @@ function bcLoomFig(P, fig, lv, from, to) {
     case 'erpm': return r(S.r + S.s > 0 ? S.p / (S.r + S.s) : null, S.r + S.s);
     case 'erpm_gap_t': return S.er_m > 0 ? r((S.er_p / S.er_m - S.er_rm / S.er_m) / (S.er_rm / S.er_m) * 100, S.er_m) : r(null, 0);
     case 'erpm_gap_b': return S.bm_m > 0 ? r((S.bm_p / S.bm_m - S.bm_rm / S.bm_m) / (S.bm_rm / S.bm_m) * 100, S.bm_m) : r(null, 0);
+    case 'erpm_t': return S.er_m > 0 ? r(S.er_rm / S.er_m, S.er_m) : r(null, 0);
+    case 'erpm_b': return S.bm_m > 0 ? r(S.bm_rm / S.bm_m, S.bm_m) : r(null, 0);
     case 'cfm': return r(S.r > 0 ? S.a / S.r : null, S.r);
     case 'air_cfm': return r(S.a / 1440 / n, S.a);
     case 'apk': return r(S.fp > 0 ? 1000 * S.a / S.fp : null, S.fp);
@@ -331,6 +351,16 @@ function bcLoomFig(P, fig, lv, from, to) {
     case 'looms': return r(S.looms / n, S.looms);
   }
   return r(null, 0);
+}
+// BM1 (22 Dec 2026): both sides of an effective RPM gap on the gap's own loom-days, so actual, reference and gap tie: {now, ref,
+// gap, n (days with one), why}. No gap: why = 'run' (the level did not run), 'min' (only loom-days under min_run_min minutes or with no head
+// group) or 'ref' (it ran, and no target or benchmark is there).
+function bcGapSides(P, fig, lv, from, to) {
+  const k = fig === 'erpm_gap_b' || fig === 'erpm_b' ? 'bm' : 'er', D = P.parts[lv] || {};
+  let m = 0, p = 0, rm = 0, gm = 0, n = 0, nf = 0;
+  for (const d of P.days) { const o = d >= from && d <= to ? D[d] : null; if (!o) continue; n++; if (o[k + '_m'] > 0) nf++; m += o[k + '_m'] || 0; p += o[k + '_p'] || 0; rm += o[k + '_rm'] || 0; gm += o.gm || 0; }
+  if (!(m > 0)) return {now: null, ref: null, gap: null, why: !n ? 'run' : gm > 0 ? 'ref' : 'min'};
+  return {now: p / m, ref: rm / m, gap: (p / m - rm / m) / (rm / m) * 100, n: nf, why: null};
 }
 function bcCostFig(P, F, fig, from, to) {
   const ds = bcWinDays(P, 'cost', from, to), C = ds.map((d) => P.cost[d]);
@@ -570,6 +600,7 @@ function bcScan(P) {
   for (const b of P.last || []) for (const f of b.findings || []) for (const c of f.claims || []) said.add(c.fig + '|' + c.lv);
   for (const [fig, by] of Object.entries(P.series)) {
     const F = bcFigDef(P, fig);
+    if (F.noscan) continue;   // BM1: a target or benchmark moving is a setting, not a finding
     for (const [lv, s] of Object.entries(by)) {
       const pts = s.filter((x) => bcOk(x[1]));
       if (!pts.length || pts[pts.length - 1][0] !== T || pts.length < BC_MIN_PTS) continue;
@@ -1060,7 +1091,7 @@ function bcNotCovered(P, B, n = 8) {
 function bcPlaceOf(fig) {
   const F = bcFigDef(null, fig) || {};
   if (String(fig).startsWith('line:')) return 'cpp-mtd';
-  return {picks: 'act-picks', eff: 'act-eff', rpm: 'erpm-cmp', erpm: 'erpm-cmp', erpm_gap_t: 'q-grid', erpm_gap_b: 'q-grid', cfm: 'act-cfm', air_cfm: 'act-cfm', apk: 'cfm-cmp', main: 'press-floor', floor_p: 'press-floor',
+  return {picks: 'act-picks', eff: 'act-eff', rpm: 'erpm-cmp', erpm: 'erpm-cmp', erpm_gap_t: 'q-grid', erpm_gap_b: 'q-grid', erpm_t: 'erpm-cmp', erpm_b: 'erpm-cmp', cfm: 'act-cfm', air_cfm: 'act-cfm', apk: 'cfm-cmp', main: 'press-floor', floor_p: 'press-floor',
     warp: 'warp-q', warp_rate: 'warp-q', off_h: 'act-off', lost_h: 'util', looms: 'act-picks', cpp: 'cpp', fcpp: 'act-fq', cost_rs: 'cpp', bgrade_rs: 'cpp-mtd', cut_rs: 'cpp-mtd', prod_m: 'prodchk',
     fold_s: 'act-fold', fold_mtd: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', real_ld: 'real-by', profit_ld: 'real-by',
     unrec: 'real-trend', coverage: 'real-trend', be: 'act-be', over_be: 'act-be'}[fig] || (F.side === 'money' ? 'real-trend' : 'act-picks');

@@ -8,10 +8,13 @@
 'use strict';
 
 const BOT_V = 1;
-const BOT_LIM = {text: 1800, ask: 200, choice: 40, choices: 4, links: 4, label: 60, daily: 62, rows: 30, find: 8, events: 40, checks: 6};
+const BOT_LIM = {text: 1800, ask: 200, choice: 40, choices: 4, links: 4, label: 60, daily: 62, rows: 30, find: 8, events: 40, checks: 6, visuals: 2, doubts: 3};
 // The base the tools work on: the brief's base from the data the page has loaded (inp as bcPack's: loom, costing, masters,
 // targets, tg, single, compsp, rates, corrections, issues)
-function botBase(inp) { return bcBase(inp); }
+// BM chain BM1 (22 Dec 2026): the loom-days behind a base, kept beside it (never in it, so the brief's pack is not touched), for a
+// loom's qualities in any window
+const BOT_SRC = new WeakMap();
+function botBase(inp) { const P = bcBase(inp); BOT_SRC.set(P, {recs: (inp.loom && inp.loom.loomdays) || []}); return P; }
 
 // ---------------------------------------------------------------- figures: the brief's, plus the bot's own cpicks
 // cpicks: the picks in the costing file (lakh a day, floor), as the Production check's costing side
@@ -40,6 +43,7 @@ const BOT_SHORT = {'lakh a day': 'lakh', 'metres a day': 'metres a day'};
 // A figure as the app prints it: kind 'v' (the value), 'chg' (a change: signed, % figures in points), 'pct' (a % change),
 // 'tot' (a total over the window: the unit without "a day")
 function botShow(F, v, kind = 'v') {
+  if (kind === 'gap') return bcOk(v) ? (v > 0 && /[1-9]/.test(fwN(v, 1)) ? '+' : '') + fwN(v, 1) + '%' : 'no figure';   // BM1: a gap to a target or benchmark, signed
   if (!F || !bcOk(v)) return 'no figure';
   if (kind === 'pct') return (v > 0 && /[1-9]/.test(fwN(v, 1)) ? '+' : '') + fwN(v, 1) + '%';
   const sg = (s) => kind === 'chg' && v > 0 && /[1-9]/.test(s) ? '+' + s : s;
@@ -49,7 +53,19 @@ function botShow(F, v, kind = 'v') {
   return sg(fwN(v, F.dp)) + ' ' + (kind === 'tot' && u === 'lakh' ? 'lakh' : BOT_SHORT[u] || u);
 }
 const botRsShow = (x) => bcOk(x) ? fcLk(x) + (fcLkU(x) ? ' lakh' : '') + ' a day' : 'no figure';
-const botLvName = (P, lv) => lv === 'floor' ? 'the floor' : bcLvName(lv, P);
+// BM1 (his rule: every loom carries its quality): a loom is named with the qualities it ran in the window asked (most run minutes
+// first; loomQuals and loomQStr, as the screens), or with its latest day's when no window is given
+function botLoomQ(P, n, from, to) {
+  const src = BOT_SRC.get(P), lv = 'l|' + n;
+  if (src && botIsDay(from)) return loomQStr(loomQuals(src.recs, n, from, to || from));
+  return ((P.levels || {})[lv] || {}).q || '';
+}
+function botLvName(P, lv, from, to) {
+  if (lv === 'floor') return 'the floor';
+  if (bcLvKind(String(lv)) !== 'loom') return bcLvName(lv, P);
+  const q = botLoomQ(P, lv.slice(2), from, to);
+  return `loom ${lv.slice(2)}${q ? ` (${q})` : ''}`;
+}
 
 // ---------------------------------------------------------------- why a window has no figure, with its next step
 function botSpanOf(P, side) { const ds = side === 'loom' || side === 'money' ? P.days : Object.keys(P.cost).sort(); return {a: ds[0] || null, b: ds[ds.length - 1] || null}; }
@@ -70,14 +86,32 @@ function botNoWhy(P, F, fig, lv, from, to) {
 }
 // One figure on one level over a window: {fig, name, lv, level, from, to, v, shown, unit, n, of, doubt, why?, next?}
 function botRec(P, fig, lv, from, to) {
-  const F = botFigDef(P, fig), base = {fig, name: F ? F.name : fig, lv, level: botLvName(P, lv), from, to};
+  const F = botFigDef(P, fig), base = {fig, name: F ? F.name : fig, lv, level: botLvName(P, String(lv || ''), from, to), from, to};
   const no = botNoWhy(P, F, fig, lv, from, to);
   if (no) return Object.assign(base, {v: null, shown: 'no figure', unit: F ? F.unit : null, n: 0, of: 0, doubt: []}, no);
   const r = botVal(P, fig, lv, from, to);
   const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {});
+  if (BOT_GAPF[fig]) {
+    const G = bcGapSides(P, fig, lv, from, to);
+    if (!bcOk(r.v)) return r.of ? Object.assign(o, botGapWhy(P, fig, lv, from, to, G)) : Object.assign(o, {why: `There is no loom day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
+    o.n = G.n;   // the days with a gap, not every day it ran
+    // a gap goes with both its numbers, on the gap's own loom-days, so the three tie
+    if (BOT_GAPF[fig].gap) Object.assign(o, {now_v: botR(G.now), now_shown: botShow(BC_FIGS.erpm, G.now), ref_v: botR(G.ref), ref_shown: botShow(BC_FIGS.erpm, G.ref), gap_shown: botGapShown(fig, G)});
+    return o;
+  }
   if (!bcOk(r.v)) Object.assign(o, r.of ? {why: `No figure on these days: ${botLvName(P, lv)} has no ${F.side === 'loom' ? 'loom reading' : F.side === 'money' ? 'priced day' : 'costing figure'} for ${F.name} in the window.`, next: 'Ask about days it ran, or about another level.'}
     : {why: `There is no ${F.side === 'loom' ? 'loom' : 'costing'} day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
   return o;
+}
+// BM1: the figures measured against a target or a benchmark. A gap prints as "1,036 RPM against a target of 1,117 RPM, −7.2%";
+// with none, the why says which side is missing (and says "no saved target" only when there is none)
+const BOT_GAPF = {erpm_gap_t: {gap: true, ref: 'target'}, erpm_gap_b: {gap: true, ref: 'benchmark'}, erpm_t: {gap: false, ref: 'target'}, erpm_b: {gap: false, ref: 'benchmark'}};
+const botGapShown = (fig, G) => `${botShow(BC_FIGS.erpm, G.now)} against a ${BOT_GAPF[fig].ref} of ${botShow(BC_FIGS.erpm, G.ref)}, ${botShow(null, G.gap, 'gap')}`;
+function botGapWhy(P, fig, lv, from, to, G) {
+  const n = botLvName(P, lv, from, to), t = BOT_GAPF[fig].ref === 'target';
+  if (G.why === 'ref') return t ? {why: `${n} has no saved target RPM on the days it ran.`, next: 'Set it on Targets.'} : {why: `${n} has no benchmark effective RPM on the days it ran.`, next: 'See Benchmarks: a quality gets one after enough loom-days.'};
+  if (G.why === 'min') return {why: `${n} has no loom-day of ${MIN_RUN()} minutes or more with a head group in the window, so nothing is measured against its ${BOT_GAPF[fig].ref}.`, next: 'Ask about other days.'};
+  return {why: `${n} did not run on these days.`, next: 'Ask about days it ran, or about another level.'};
 }
 // Round GL1 (guessed links design 6): a money figure priced partly on a guessed link carries guessed (its share of the priced
 // picks, %) and guessed_shown, which the model must say ("rests on a guessed link"); none: nothing added
@@ -128,10 +162,10 @@ function botRow(P, fig, lv, from, to, vs) {
 }
 // A row inside a compare or a review, kept short: the window, unit and name are the result's own; a gap's fields and the
 // data checks' detail (the result's checks list) left out; doubt = the kinds of check that touch it
-function botSlim(r, keepName) {
+function botSlim(r, keepName, keepLevel) {   // keepLevel (BM1): a loom's row keeps its name with the qualities it ran
   const o = {};
   for (const [k, v] of Object.entries(r)) {
-    if (k === 'from' || k === 'to' || k === 'level' || (!keepName && (k === 'name' || k === 'unit' || k === 'fig'))) continue;
+    if (k === 'from' || k === 'to' || (k === 'level' && !keepLevel) || (!keepName && (k === 'name' || k === 'unit' || k === 'fig'))) continue;
     if (v == null || (k === 'rs_shown' && v === 'no figure')) continue;
     o[k] = k === 'doubt' ? [...new Set(v.map((c) => c.kind))] : v;
   }
@@ -218,8 +252,9 @@ function botDaily(P, a) {
   const F = botFigDef(P, a.fig), no = botNoWhy(P, F, a.fig, a.lv, a.from, a.to);
   if (no) return Object.assign({fig: a.fig, lv: a.lv, days: []}, no);
   if (botNDays(a.from, a.to) > BOT_LIM.daily) return {fig: a.fig, lv: a.lv, days: [], why: `A day-by-day list is ${BOT_LIM.daily} days at most.`, next: 'Ask for a shorter window, or for the window\'s figure.'};
-  const days = botDayVals(P, a.fig, a.lv, a.from, a.to).map(([d, v]) => [d, botR(v), botShow(F, v)]);
-  return Object.assign({fig: a.fig, name: F.name, lv: a.lv, level: botLvName(P, a.lv), unit: F.unit, from: a.from, to: a.to, days, n: days.filter((x) => x[1] != null).length, of: days.length, doubt: botDoubt(P, a.fig, a.lv, a.from, a.to)},
+  const gap = BOT_GAPF[a.fig] && BOT_GAPF[a.fig].gap;   // BM1: a gap's day carries both its numbers
+  const days = botDayVals(P, a.fig, a.lv, a.from, a.to).map(([d, v]) => [d, botR(v), botShow(F, v)].concat(gap && bcOk(v) ? [botGapShown(a.fig, bcGapSides(P, a.fig, a.lv, d, d))] : []));
+  return Object.assign({fig: a.fig, name: F.name, lv: a.lv, level: botLvName(P, a.lv, a.from, a.to), unit: F.unit, from: a.from, to: a.to, days, n: days.filter((x) => x[1] != null).length, of: days.length, doubt: botDoubt(P, a.fig, a.lv, a.from, a.to)},
     botGuessed(P, a.fig, a.lv, a.from, a.to));   // Round GL1: over the whole window
 }
 // compare: every level of a kind on one figure (or each cost line), notable and the largest moves first
@@ -233,15 +268,31 @@ function botCompare(P, a) {
   else {
     const F = botFigDef(P, a.fig);
     if (!F || a.fig === 'cpicks' || !F.lv.includes(kind)) return {rows: [], why: F ? `${F.name} is not worked on each ${kind}.` : `There is no figure "${a.fig}".`, next: 'Use find (kind figure) for a figure of that level.'};
+    if (a.quality != null && kind !== 'loom') return {rows: [], why: 'quality keeps the looms that ran one quality: it goes with kind loom only.', next: 'Ask with kind loom, or leave quality out.'};
     pairs = bcLvOf(P, kind).filter((lv) => !a.width || (P.levels[lv] || {}).width === String(a.width)).map((lv) => [a.fig, lv]);
   }
+  // BM1 (his rule 7): only the looms that ran one quality on its width in the window; a loom that also ran another says so
+  let only = null;
+  if (a.quality != null) {
+    const Q = (P.levels || {})[a.quality];
+    if (!Q || Q.kind !== 'quality') return {rows: [], why: `There is no quality "${a.quality}" in the data.`, next: 'Use find (kind quality) to get its id.'};
+    if (!botIsDay(a.from) || !botIsDay(a.to) || a.from > a.to) return {rows: [], why: 'The window needs from ≤ to, as YYYY-MM-DD.', next: 'Ask with dates.'};
+    const recs = (BOT_SRC.get(P) || {recs: []}).recs, ran = new Set(recs.filter((x) => x.run > 0 && x.hg === Q.hg && String(x.width) === Q.width && x.date >= a.from && x.date <= a.to).map((x) => 'l|' + x.loom));
+    pairs = pairs.filter(([, lv]) => ran.has(lv));
+    if (!pairs.length) return {rows: [], why: `No loom ran ${Q.hg} on ${Q.width} cm between ${botDm(a.from)} and ${botDm(a.to)}.`, next: 'Ask about days it ran.'};
+    only = Q;
+  }
   const rows = pairs.map(([fig, lv]) => Object.assign({id: kind === 'line' ? fig : lv}, botRow(P, fig, lv, a.from, a.to, vs)));
+  if (only) for (const r of rows) {
+    const o = loomQuals(BOT_SRC.get(P).recs, r.lv.slice(2), a.from, a.to).qs.filter((q) => q !== only.hg);
+    if (o.length) r.also_ran = o.map((q) => q === 'Unassigned' ? 'no head group' : q);
+  }
   if (kind !== 'line') botRanks(rows, (botFigDef(P, a.fig) || {}).good || 0);
   else { const ok = rows.filter((x) => bcOk(x.v)).sort((x, y) => y.v - x.v); rows.forEach((x) => { x.rank = bcOk(x.v) ? 1 + ok.indexOf(x) : null; x.rank_of = ok.length; }); }
   rows.sort((x, y) => (y.notable ? 1 : 0) - (x.notable ? 1 : 0) || (bcOk(y.pct_change) ? Math.abs(y.pct_change) : -1) - (bcOk(x.pct_change) ? Math.abs(x.pct_change) : -1));
   const kept = rows.slice(0, BOT_LIM.rows);
   const F0 = kind === 'line' ? {name: 'each cost line, paise per pick', unit: 'paise per pick'} : botFigDef(P, a.fig);
-  return {kind, fig: kind === 'line' ? null : a.fig, name: F0.name, unit: F0.unit, from: a.from, to: a.to, vs, width: a.width || null, rows: kept.map((r) => botSlim(r, kind === 'line')), checks: botChecksOf(kept), levels: rows.length, more: rows.length > kept.length,
+  return {kind, fig: kind === 'line' ? null : a.fig, name: F0.name, unit: F0.unit, from: a.from, to: a.to, vs, width: a.width || null, ...(only ? {quality: a.quality, quality_note: `Only the looms that ran ${only.hg} on ${only.width} cm in the window. A figure is the loom's whole window; also_ran names the other qualities it ran.`} : {}), rows: kept.map((r) => botSlim(r, kind === 'line', kind === 'loom')), checks: botChecksOf(kept), levels: rows.length, more: rows.length > kept.length,
     notable_count: rows.filter((x) => x.notable).length, rule: BOT_RULE};
 }
 // review: one level's whole bundle
@@ -264,7 +315,7 @@ function botReview(P, a) {
   const money = P.money ? BOT_REV_MONEY.filter((f) => BC_FIGS[f].lv.includes(k)).map(row) : [];
   const cd = bcWinDays(P, 'money', a.from, a.to), ev = botEventsOf(P, lv, a.from, a.to);
   const checks = botChecksOf(loom.concat(money));
-  return {lv, level: botLvName(P, lv), from: a.from, to: a.to, vs, rank_among: peers ? `${k === 'width' ? 'the widths' : k === 'warptype' ? 'the warp types' : k === 'warpyarn' ? 'the warp yarns' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
+  return {lv, level: botLvName(P, lv, a.from, a.to), from: a.from, to: a.to, vs, rank_among: peers ? `${k === 'width' ? 'the widths' : k === 'warptype' ? 'the warp types' : k === 'warpyarn' ? 'the warp yarns' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
     loom: loom.map((r) => botSlim(r, true)), money: money.map((r) => botSlim(r, true)), money_days: cd.length ? {from: cd[0], to: cd[cd.length - 1], n: cd.length} : null,
     money_note: !P.money ? 'No money figures: the fabric masters are not loaded on this page. Next: open Realisation once, then ask again.' : cd.length ? 'Money on the costing days inside the window, costs on Actual.' : 'No costing day in the window, so no money figure. Next: ask about days with costing.',
     events: ev, checks, rule: BOT_RULE};
@@ -277,7 +328,7 @@ function botEventsOf(P, lv, from, to) {
   return (P.events || []).filter((e) => e.date >= from && e.date <= to && mine(e)).slice(0, BOT_LIM.events).map((e) => {
     const o = {id: e.id, kind: e.kind, date: e.date};
     for (const f of ['loom', 'from', 'to', 'kgf', 'fabric', 'width', 'hg', 'why', 'name']) if (e[f] != null) o[f] = e[f];
-    if (e.lv) o.level = botLvName(P, e.lv);
+    if (e.lv) o.level = botLvName(P, e.lv, e.date, e.date);
     return o;
   });
 }
@@ -322,46 +373,152 @@ function botNums(text) {
   }
   return out;
 }
-// What the log holds: entries {x, sign, chg, good, doubt} from every figure, change, rank and rupees a day, and the numbers
-// inside the shown texts, whys and next steps; counts (n, of, rows, levels, rank_of) as exact integers
-const BOT_VALK = new Set(['v', 'vs_v', 'change', 'pct_change', 'rs', 'rank']);
+// What the log holds: entries {x, sign, chg, good, doubt, gap, fig, lv, from, to} from every figure, change, rank and rupees a
+// day, and the numbers inside the shown texts, whys and next steps; counts (n, of, rows, levels, rank_of) as exact integers;
+// says: the whys and the data checks' words (rule 6: "no target" needs one of them). gap (BM1) = {now, ref} on a gap to a target
+// or a benchmark: the answer must give its reference too (rule 5).
+const BOT_VALK = new Set(['v', 'vs_v', 'change', 'pct_change', 'rs', 'rank', 'now_v', 'ref_v']);
 const BOT_CNTK = new Set(['n', 'of', 'count', 'levels', 'rank_of', 'notable_count']);
 const BOT_CHGK = new Set(['change', 'pct_change', 'change_shown', 'pct_shown']);
 function botPool(log) {
-  const E = [], C = new Set();
+  const E = [], C = new Set(), says = [];
+  const put = (c, x, sign, chg, gap) => E.push({x: Math.abs(x), sign, chg: !!chg, good: c.good, doubt: c.doubt, gap: gap || null, fig: c.fig, lv: c.lv, from: c.from, to: c.to});
   const walk = (o, ctx, key) => {
     if (o == null) return;
-    if (Array.isArray(o)) { if (key === 'days' && o.length && Array.isArray(o[0])) C.add(o.length); for (const x of o) walk(x, ctx, key === 'days' ? 'dayv' : key); return; }
+    if (Array.isArray(o)) {
+      if (key === 'days' && o.length && Array.isArray(o[0])) C.add(o.length);
+      for (const x of o) {
+        if (key === 'days' && Array.isArray(x) && x[3]) {   // a gap's day: [day, gap, shown, both numbers]
+          const m = botNums(x[3]), g = {now: m[0].x, ref: m[1].x};
+          put(ctx, x[1], Math.sign(x[1]), false, g); for (const n of botNums(x[2])) put(ctx, n.x, 0, false, g);
+          put(ctx, g.now, 0); put(ctx, g.ref, 0);
+        } else walk(x, ctx, key === 'days' ? 'dayv' : key);
+      }
+      return;
+    }
     if (typeof o === 'object') {
-      const F = typeof o.fig === 'string' ? (BC_FIGS[o.fig] || (o.fig.startsWith('line:') ? {good: -1} : o.fig === 'cpicks' ? BOT_CPICKS : null)) : null;
-      const c = F ? {good: F.good || 0, doubt: Array.isArray(o.doubt) && o.doubt.length > 0} : ctx;
+      const fig = typeof o.fig === 'string' ? o.fig : (typeof o.lv === 'string' && ctx.fig) || null;
+      const F = fig ? (BC_FIGS[fig] || (fig.startsWith('line:') ? {good: -1} : fig === 'cpicks' ? BOT_CPICKS : null)) : null;
+      const c = F ? {good: F.good || 0, doubt: Array.isArray(o.doubt) && o.doubt.length > 0, fig, lv: typeof o.lv === 'string' ? o.lv : ctx.lv, from: ctx.from, to: ctx.to} : Object.assign({}, ctx);
+      if (typeof o.lv === 'string' && !F) c.lv = o.lv;
+      if (botIsDay(o.from) && botIsDay(o.to)) { c.from = o.from; c.to = o.to; }
+      const gap = typeof o.ref_v === 'number' && typeof o.now_v === 'number' ? {now: o.now_v, ref: o.ref_v} : null;
       if (Array.isArray(o.rows)) C.add(o.rows.length);
       if (Array.isArray(o.events)) C.add(o.events.length);
       for (const [k, v] of Object.entries(o)) {
+        if (k === 'gap_shown') continue;   // its three numbers are now, ref and v
+        const g = gap && (k === 'v' || k === 'shown') ? gap : null;
         if (typeof v === 'number' && isFinite(v)) {
           if (BOT_CNTK.has(k) && Number.isInteger(v)) C.add(v);
-          if (BOT_VALK.has(k)) E.push({x: Math.abs(v), sign: Math.sign(v), chg: BOT_CHGK.has(k), good: c.good, doubt: c.doubt});
+          if (BOT_VALK.has(k)) put(c, v, Math.sign(v), BOT_CHGK.has(k), g);
         } else if (typeof v === 'string' && (/shown$/.test(k) || ['why', 'next', 'vs_why', 'what', 'rule'].includes(k))) {
           if (/^\d{4}-\d\d-\d\d$/.test(v)) continue;
+          if (['why', 'vs_why', 'what'].includes(k)) says.push(v);
           const neg = /^\s*[−-]/.test(v), pos = /^\s*\+/.test(v);
-          for (const n of botNums(v.replace(/\b\d{4}-\d\d-\d\d\b/g, ' '))) E.push({x: n.x, sign: neg ? -1 : pos ? 1 : 0, chg: BOT_CHGK.has(k), good: c.good, doubt: c.doubt});
+          for (const n of botNums(v.replace(/\b\d{4}-\d\d-\d\d\b/g, ' '))) put(c, n.x, neg ? -1 : pos ? 1 : 0, BOT_CHGK.has(k), g);
         } else if (v && typeof v === 'object') walk(v, c, k);
       }
       return;
     }
-    if (typeof o === 'number' && isFinite(o) && key === 'dayv') E.push({x: Math.abs(o), sign: Math.sign(o), chg: false, good: ctx.good, doubt: ctx.doubt});
-    else if (typeof o === 'string' && key === 'dayv' && !/^\d{4}-\d\d-\d\d$/.test(o)) for (const n of botNums(o)) E.push({x: n.x, sign: 0, chg: false, good: ctx.good, doubt: ctx.doubt});
+    if (typeof o === 'number' && isFinite(o) && key === 'dayv') put(ctx, o, Math.sign(o), false);
+    else if (typeof o === 'string' && key === 'dayv' && !/^\d{4}-\d\d-\d\d$/.test(o)) for (const n of botNums(o)) put(ctx, n.x, 0, false);
   };
-  for (const r of log || []) walk(r && r.result !== undefined ? r.result : r, {good: 0, doubt: false}, '');
-  return {E, C};
+  for (const r of log || []) walk(r && r.result !== undefined ? r.result : r, {good: 0, doubt: false, fig: null, lv: null, from: null, to: null}, '');
+  return {E, C, says};
+}
+
+// ---------------------------------------------------------------- BM1 (his rule 1): every loom carries its quality
+// The loom numbers in a text: "loom 65", "looms 12, 14 and 20", each with the brackets right after it: [{n, i, len, br: {i, len,
+// text} | null}]. Only looms in the data; a list goes on only after "looms", and stops at a number that counts something
+// ("looms 12 and 14, 3 breaks").
+const BOT_UNITW = /^\s*(?:%|(?:breaks?|stops?|days?|looms?|hours?|loom-h|h|rpm|cfm|lakh|picks?|points?|paise|metres?|m|kgf|ft³|times?|shifts?|of)\b)/i;
+function botLooms(P, text) {
+  const t = String(text), out = [], known = (n) => !!(P.levels || {})['l|' + n];
+  const re = /\b(looms?) (?=\d)/gi;
+  let m;
+  while ((m = re.exec(t))) {
+    const many = /s$/i.test(m[1]);
+    let i = m.index + m[0].length;
+    for (;;) {
+      const d = /^\d{1,3}(?![\d%]|[.,]\d)/.exec(t.slice(i));
+      if (!d || !known(String(+d[0]))) break;
+      const rest = t.slice(i + d[0].length);
+      if (out.length && many && out[out.length - 1].run === m.index && BOT_UNITW.test(rest)) break;
+      const b = /^ ?\((?:[^()]|\([^()]*\))*\)/.exec(rest), o = {n: String(+d[0]), i, len: d[0].length, run: m.index, br: null};
+      if (b) { const lead = b[0].startsWith(' ') ? 1 : 0; o.br = {i: i + d[0].length + lead + 1, len: b[0].length - lead - 2, text: b[0].slice(lead + 1, -1)}; }
+      out.push(o);
+      i += d[0].length + (b ? b[0].length : 0);
+      const sep = many ? /^(?:, and | and | or | & |, )(?=\d)/.exec(t.slice(i)) : null;
+      if (!sep) break;
+      i += sep[0].length;
+    }
+    re.lastIndex = Math.max(re.lastIndex, i);
+  }
+  return out;
+}
+// The windows a conversation used: each result's own, its vs, each event's day, and the latest day
+function botWindows(P, log) {
+  const W = [], add = (a, b) => { if (botIsDay(a) && botIsDay(b) && a <= b && !W.some((w) => w.from === a && w.to === b)) W.push({from: a, to: b}); };
+  for (const r of log || []) {
+    for (const o of [r && r.result !== undefined ? r.result : r, r && r.input]) {
+      if (!o || typeof o !== 'object') continue;
+      add(o.from, o.to); if (o.vs) add(o.vs.from, o.vs.to);
+      for (const e of Array.isArray(o.events) ? o.events : []) add(e.date, e.date);
+    }
+  }
+  add(P.day, P.day);
+  return W;
+}
+// The words in a loom's brackets: the qualities it ran in the window of the latest result that names it, else the latest day's
+function botQFor(P, n, log) {
+  const re = new RegExp(`"l\\|${n}"|"loom":${n}[,}]`);
+  for (const r of (log || []).slice().reverse()) {
+    const o = r && r.result !== undefined ? r.result : r;
+    if (!o || typeof o !== 'object' || !botIsDay(o.from) || !botIsDay(o.to) || !re.test(JSON.stringify(o))) continue;
+    const q = botLoomQ(P, n, o.from, o.to); if (q) return q;
+  }
+  return botLoomQ(P, n, P.day, P.day);
+}
+// A text with every loom's quality in brackets: a missing one is written in (his yes); a quality the loom did not run in any
+// window used is refused with the right name. → {text, why}
+function botBrackets(P, text, log, where, W) {
+  const why = [], names = bcQNames(P), pad = (s) => ' ' + botNorm(s) + ' ';
+  let t = String(text);
+  for (const o of botLooms(P, t).reverse()) {
+    const q = botQFor(P, o.n, log); if (!q) continue;
+    if (!o.br) { t = t.slice(0, o.i + o.len) + ` (${q})` + t.slice(o.i + o.len); continue; }
+    const mine = new Set();
+    const src = BOT_SRC.get(P);
+    if (src) { for (const w of W) for (const x of loomQuals(src.recs, o.n, w.from, w.to).qs) mine.add(x === 'Unassigned' ? 'no head group' : x); }
+    else for (const x of names) if (q.includes(x)) mine.add(x);
+    let left = o.br.text; const got = [];
+    for (const x of names.concat(['no head group'])) if (left.toLowerCase().includes(x.toLowerCase())) { got.push(x); left = left.replace(new RegExp(x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' '); }
+    const bad = got.find((x) => !mine.has(x));
+    if (bad) { why.push(`${where}: loom ${o.n} did not run ${bad} in any window used; it is Loom ${o.n} (${q})`); continue; }
+    if (got.length) continue;
+    const first = o.br.text.split(',')[0], a = pad(first), rest = o.br.text.slice(first.length);
+    let nt = `${q}, ${o.br.text}`;
+    if (a.trim().length >= 3 && /[a-z]/.test(a)) {
+      if ([...mine].some((x) => pad(x).includes(a))) nt = q + rest;   // a short form of its own quality
+      else { const other = names.find((x) => pad(x).includes(a)); if (other) { why.push(`${where}: loom ${o.n} did not run ${first.trim()} in any window used; it is Loom ${o.n} (${q})`); continue; } }
+    }
+    t = t.slice(0, o.br.i) + nt + t.slice(o.br.i + o.br.len);
+  }
+  return {text: t, why};
 }
 // The text with what is not a figure blanked out (same length, so places stay): the digits of a quality's own name, dates
 // and date ranges, times, loom numbers of looms in the data, widths
 const BOT_NUMW = /\b(half|halved|double|doubled|twice|triple|tripled|quarter|thirds?)\b/i;
 const BOT_COUNTW = {two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20};
-function botBlank(P, text) {
-  const sp = (m) => ' '.repeat(m.length);
+function botBlank(P, text, W) {
+  const sp = (m) => ' '.repeat(m.length), cut = (t, i, n) => t.slice(0, i) + ' '.repeat(n) + t.slice(i + n);
   let t = String(text);
+  // loom numbers of looms in the data, and in a loom's brackets the words the app writes for it ("A / B +1", "A, last ran 1 Dec")
+  for (const o of botLooms(P, t)) {
+    if (o.br) { const own = [...new Set((W || []).map((w) => botLoomQ(P, o.n, w.from, w.to)).concat([botLoomQ(P, o.n, P.day, P.day)]).filter(Boolean))].sort((a, b) => b.length - a.length);
+      const q = own.find((x) => o.br.text.startsWith(x)); if (q) t = cut(t, o.br.i, q.length); }
+    t = cut(t, o.i, o.len);
+  }
   for (const n of bcQNames(P)) if (/\d/.test(n)) t = t.split(n).join(sp(n));
   const M = BC_MON;
   t = t.replace(new RegExp(`\\b\\d{1,2}(st|nd|rd|th)?\\s*[–-]\\s*\\d{1,2}(st|nd|rd|th)? ${M}\\b( \\d{4})?`, 'g'), sp)
@@ -370,11 +527,10 @@ function botBlank(P, text) {
     .replace(new RegExp(`\\b${M} \\d{1,2}(st|nd|rd|th)?\\b(,? \\d{4})?`, 'g'), sp)
     .replace(/\b\d{4}-\d\d-\d\d\b/g, sp).replace(/\b\d{1,2}:\d\d\b/g, sp)
     .replace(/\b(190|280)(?= ?cm\b)/g, sp).replace(/· (190|280)\b/g, sp);
-  t = t.replace(/\b(looms?) (\d+(?:(?:, | and | or |, and )\d+)*)/gi, (m, w, g) => g.split(/, and | and | or |, /).every((n) => (P.levels || {})['l|' + n]) ? w + sp(m.slice(w.length)) : m);
   return t;
 }
-function botNumWhy(P, text, pool, where, ans) {
-  const why = [], t = botBlank(P, text), used = [];
+function botNumWhy(P, text, pool, where, W) {
+  const why = [], t = botBlank(P, text, W), used = [];
   const w = t.match(BOT_NUMW); if (w) why.push(`${where}: "${w[0]}" is a figure worked out in words; copy a figure a tool returned instead`);
   for (const m of t.matchAll(/\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/gi)) if (!pool.C.has(BOT_COUNTW[m[1].toLowerCase()])) why.push(`${where}: "${m[1]}" is a count no tool returned`);
   for (const n of botNums(t)) {
@@ -394,36 +550,138 @@ function botNumWhy(P, text, pool, where, ans) {
   }
   return {why, used};
 }
+// BM1 (his rule 6): "no target", "missing target", "the target is not set" and the like: only when a tool's why or a data check
+// says so. The noun must be a figure's setting or reading, not "no rate change".
+const BOT_MISSN = '(targets?|benchmarks?|rates?|readings?|settings?|set points?)', BOT_MISSA = '(?:(?:saved|set|effective|rpm|cfm|main|pressure|compressor|sale|valid|own|published|an?|any|the|its)\\s+){0,3}';
+const BOT_MISS = [new RegExp(`\\b(?:no|missing|without|lacks?|lacking|not have|not got)\\s+${BOT_MISSA}${BOT_MISSN}\\b(?!\\s+(?:changes?|changed|approvals?|moves?|moved|events?))`, 'gi'),
+  new RegExp(`\\b${BOT_MISSN}\\s+(?:(?:is|are|was|were|has|have|been|still|not yet|rpm|cfm)\\s+){0,3}(?:missing|not set|not saved|unset|not there|blank)\\b`, 'gi')];
+function botMissWhy(text, pool, where) {
+  const why = [];
+  for (const re of BOT_MISS) for (const m of String(text).matchAll(re)) {
+    const stem = m[1].toLowerCase().replace(/s$/, '');
+    if (!pool.says.some((x) => x.toLowerCase().includes(stem) && /\b(no|not|missing|without|blank)\b/i.test(x))) why.push(`${where}: "${m[0]}": no tool result says it is missing; leave it out, or ask the figure tool and say its why`);
+  }
+  return why;
+}
 // ans = the answer tool's input; log = every tool result of this conversation ([{name, input, result}] or the results);
-// ctx = {P}. → {ok, why: [reasons]}; nothing is fixed quietly.
+// ctx = {P, attempt}. → {ok, why: [reasons], text, links, ask, choices (what the app shows: each loom's quality written in), doubts
+// (the data checks that touch the figures used: {what, next}, 3 at most), visuals (the drawable ones), left (why a visual was
+// left out, on the retry)}; nothing else is changed, and nothing is fixed quietly.
 function botCheck(ans, log, ctx) {
-  const P = (ctx && ctx.P) || ctx, why = [];
+  const P = (ctx && ctx.P) || ctx, why = [], last = !!(ctx && ctx.attempt === 2);
   if (!ans || typeof ans !== 'object') return {ok: false, why: ['the answer is not an object']};
-  const pool = botPool(log);
+  const pool = botPool(log), W = botWindows(P, log);
+  const named = (s, where) => { const r = botBrackets(P, s, log, where, W); why.push(...r.why); return r.text; };
   if (ans.ask != null) {
     if (typeof ans.ask !== 'string' || !ans.ask.trim() || ans.ask.length > BOT_LIM.ask) why.push(`ask: a question of 1 to ${BOT_LIM.ask} characters`);
-    if (ans.text != null || (ans.links && ans.links.length)) why.push('ask: a question back has no text and no links');
+    if (ans.text != null || (ans.links && ans.links.length) || (ans.visuals && ans.visuals.length)) why.push('ask: a question back has no text, no links and no visuals');
     const ch = ans.choices == null ? [] : ans.choices;
     if (!Array.isArray(ch) || ch.length > BOT_LIM.choices || ch.some((c) => typeof c !== 'string' || !c.trim() || c.length > BOT_LIM.choice)) why.push(`choices: up to ${BOT_LIM.choices}, each 1 to ${BOT_LIM.choice} characters`);
-    for (const s of [ans.ask].concat(Array.isArray(ch) ? ch : [])) if (typeof s === 'string' && /\d/.test(botBlank(P, s))) why.push('ask: a question back holds no figure');
-    return {ok: !why.length, why};
+    const say = (s) => typeof s === 'string' ? named(s, 'ask') : s, ask = say(ans.ask), choices = Array.isArray(ch) ? ch.map(say) : [];
+    for (const s of [ask].concat(choices)) if (typeof s === 'string' && /\d/.test(botBlank(P, s, W))) why.push('ask: a question back holds no figure');
+    return {ok: !why.length, why, ask, choices};
   }
+  // the length limit is on the model's own words, before the app writes a quality in
   if (typeof ans.text !== 'string' || !ans.text.trim() || ans.text.length > BOT_LIM.text) why.push(`text: 1 to ${BOT_LIM.text} characters`);
   const L = Array.isArray(ans.links) ? ans.links : [];
   if (!L.length || L.length > BOT_LIM.links) why.push(`links: 1 to ${BOT_LIM.links}`);
-  const T = typeof ans.text === 'string' ? botNumWhy(P, ans.text, pool, 'text', ans) : {why: [], used: []};
-  why.push(...T.why);
-  const used = T.used.slice();
+  const text = typeof ans.text === 'string' ? named(ans.text, 'text') : '';
+  const T = botNumWhy(P, text, pool, 'text', W);
+  why.push(...T.why, ...botMissWhy(text, pool, 'text'));
+  const used = T.used.slice(), links = [];
   L.forEach((k, i) => {
     const y = k && typeof k === 'object' ? bcLinkWhy(P, k) : 'a link is an object';
     if (y) why.push(`link ${i + 1}: ${y}`);
-    if (k && typeof k.label === 'string') { const r = botNumWhy(P, k.label, pool, `link ${i + 1} label`, ans); why.push(...r.why); used.push(...r.used); }
+    if (k && typeof k.label === 'string') {
+      const w = `link ${i + 1} label`, lab = named(k.label, w), r = botNumWhy(P, lab, pool, w, W);
+      why.push(...r.why, ...botMissWhy(lab, pool, w)); used.push(...r.used); links.push(Object.assign({}, k, {label: lab}));
+    } else links.push(k);
   });
+  // the visuals (BM1): a bad one sends the answer back once; on the retry it is left out with its reason
+  const visuals = [], left = [], V = ans.visuals == null ? [] : ans.visuals;
+  if (!Array.isArray(V) || V.length > BOT_LIM.visuals) { if (last) left.push(`A chart or table was left out: ${BOT_LIM.visuals} at most. Next: ask for the other one by itself.`); else why.push(`visuals: ${BOT_LIM.visuals} at most`); }
+  for (const [i, v] of (Array.isArray(V) ? V.slice(0, BOT_LIM.visuals) : []).entries()) {
+    const y = botVisWhy(P, v);
+    if (!y) visuals.push(v); else if (last) left.push(`A ${BOT_VISK[v && v.kind] ? BOT_VISK[v.kind].word : 'chart'} was left out: ${y} Next: ${botVisNext(y)}`); else why.push(`visual ${i + 1}: ${y}`);
+  }
+  // rule 5: a number that can only be a gap to a target or benchmark needs its reference number in the text, or a visual of it
+  for (const u of used) {
+    if (u.cnt || !u.hit.length || !u.hit.every((e) => e.gap)) continue;
+    const said = u.hit.some((e) => T.used.some((o) => Math.abs(o.n.x - e.gap.ref) <= 0.5 * Math.pow(10, -o.n.d) + 1e-9)), drawn = u.hit.some((e) => visuals.some((v) => botVisHas(v, e.fig, e.lv)));
+    if (!said && !drawn) why.push(`text: "${u.n.t}" is a gap: give both its numbers with it, as gap_shown has them (actual, then ${BOT_GAPF[u.hit[0].fig] ? BOT_GAPF[u.hit[0].fig].ref : 'reference'}, then the gap), or draw it`);
+  }
   if (typeof ans.text === 'string' && BC_CAUSE.test(ans.text) && !(log || []).some((r) => { const x = r && r.result !== undefined ? r.result : r; return x && ((Array.isArray(x.events) && x.events.length) || Array.isArray(x.rows) && x.rows.length); }))
     why.push('text: "because" needs an event (events or review) or a compare row in this conversation; else say "at the same time as"');
-  if (ans.doubt !== true && used.some((u) => !u.cnt && u.hit.length && u.hit.every((e) => e.doubt))) why.push('doubt: a figure the answer uses carries a data check; set doubt: true');
+  const dq = used.filter((u) => !u.cnt && u.hit.length && u.hit.every((e) => e.doubt));
+  if (ans.doubt !== true && dq.length) why.push('doubt: a figure the answer uses carries a data check; set doubt: true');
   if (ans.doubt != null && typeof ans.doubt !== 'boolean') why.push('doubt: true or false');
-  return {ok: !why.length, why};
+  // the checks that touch the figures used, named on the card
+  const doubts = [];
+  for (const u of dq) for (const e of u.hit) if (e.fig && e.lv && botIsDay(e.from) && botIsDay(e.to)) for (const c of botDoubt(P, e.fig, e.lv, e.from, e.to)) if (doubts.length < BOT_LIM.doubts && !doubts.some((x) => x.what === c.what)) doubts.push({what: c.what, next: c.next, from: e.from, to: e.to});
+  return {ok: !why.length, why, text, links, doubts, visuals, left};
+}
+
+// ---------------------------------------------------------------- BM1: charts and tables in an answer
+// The model names what to draw (kind, figure, levels, window), never a value; every value here comes from the same engine as the
+// tools (botRec, bcDaily, bcGapSides). kind: line (daily lines, 1 to 4 levels; effective RPM on one level may carry its Target or
+// Benchmark), bars (one figure ranked, 2 to 15 levels), target (effective RPM against its Target or Benchmark, 1 to 15 levels),
+// table (1 to 4 figures, 1 to 15 levels; a gap opens into Actual, Target or Benchmark, Gap).
+const BOT_VISK = {line: {word: 'line chart', lo: 1, hi: 4}, bars: {word: 'bar chart', lo: 2, hi: 15}, target: {word: 'target chart', lo: 1, hi: 15}, table: {word: 'table', lo: 1, hi: 15}};
+const BOT_VREF = {Target: 'erpm_gap_t', Benchmark: 'erpm_gap_b'};
+const botVFigs = (v) => v.kind === 'table' ? (Array.isArray(v.figs) ? v.figs : v.fig ? [v.fig] : []) : v.kind === 'target' ? ['erpm'] : [v.fig];
+// Why a visual cannot be drawn ('' = it can)
+function botVisWhy(P, v) {
+  const K = v && typeof v === 'object' ? BOT_VISK[v.kind] : null;
+  if (!K) return `kind must be ${Object.keys(BOT_VISK).join(', ')}.`;
+  const lv = Array.isArray(v.levels) ? v.levels : [], figs = botVFigs(v);
+  if (lv.length < K.lo || lv.length > K.hi || new Set(lv).size !== lv.length) return `a ${K.word} takes ${K.lo} to ${K.hi} different levels.`;
+  if (v.kind === 'table' && (!figs.length || figs.length > 4 || new Set(figs).size !== figs.length)) return 'a table takes 1 to 4 different figures (figs).';
+  if (v.kind === 'target' && v.fig != null && v.fig !== 'erpm') return 'a target chart draws effective RPM (erpm) only.';
+  if (v.kind === 'target' && !BOT_VREF[v.ref]) return 'a target chart needs ref: Target or Benchmark.';
+  if (v.kind === 'line' && v.ref != null && !(BOT_VREF[v.ref] && v.fig === 'erpm' && lv.length === 1)) return 'a line\'s ref (Target or Benchmark) goes with effective RPM (erpm) on one level.';
+  if ((v.kind === 'bars' || v.kind === 'table') && v.ref != null) return `a ${K.word} takes no ref.`;
+  for (const f of figs) for (const x of lv) { const no = botNoWhy(P, botFigDef(P, f), f, x, v.from, v.to); if (no) return no.why; }
+  if (v.kind === 'line') {
+    if (botNDays(v.from, v.to) > BOT_LIM.daily) return `a line chart is ${BOT_LIM.daily} days at most.`;
+    for (const x of lv) if (botDayVals(P, v.fig, x, v.from, v.to).filter((d) => bcOk(d[1])).length < 3) return `a line needs 3 days with a figure; ${botLvName(P, x, v.from, v.to)} has fewer in the window.`;
+    return '';
+  }
+  const ok = lv.filter((x) => figs.some((f) => bcOk(botVal(P, f, x, v.from, v.to).v))).length, need = v.kind === 'table' ? 1 : Math.min(2, lv.length);
+  return ok < need ? `it needs ${need === 1 ? 'a row' : need + ' rows'} with a figure; the window has ${ok || 'none'}.` : '';
+}
+// The next step for a visual left out, by its reason
+const botVisNext = (y) => /needs 3 days|days at most/.test(y) ? 'ask with a window of 3 to 62 days.' : /with a figure|no level|reach back|reaches|start on/.test(y) ? 'ask about looms or qualities, and days, that have readings.' : 'ask for it again, naming the figure and the looms or qualities.';
+// Does a visual show a gap (rule 5)?
+const botVisHas = (v, fig, lv) => !!(BOT_GAPF[fig] && (v.levels || []).includes(lv) && (v.kind === 'target' ? BOT_VREF[v.ref] === fig : v.kind === 'table' && botVFigs(v).includes(fig)));
+// "14–20 Dec", "28 Nov – 4 Dec", "20 Dec"
+function botSpanTxt(a, b) { return a === b ? botDm(a) : a.slice(0, 7) === b.slice(0, 7) ? `${+a.slice(8)}–${botDm(b)}` : `${botDm(a)} – ${botDm(b)}`; }
+// A row's name: a loom shows its quality without pointing ("65 · BSY 3184 68")
+function botRowName(P, lv, from, to) {
+  if (bcLvKind(lv) === 'loom') { const q = botLoomQ(P, lv.slice(2), from, to); return lv.slice(2) + (q ? ' · ' + q : ''); }
+  const n = botLvName(P, lv, from, to); return n[0].toUpperCase() + n.slice(1);
+}
+// What a visual draws, every value worked here: {kind, title, sub, fig, unit, …}; a day or level with no figure is null, never 0
+function botVisual(P, v) {
+  const figs = botVFigs(v), F = botFigDef(P, figs[0]), span = botSpanTxt(v.from, v.to), lv = v.levels, nm = (x) => botRowName(P, x, v.from, v.to);
+  const o = {kind: v.kind, from: v.from, to: v.to, unit: F.unit, title: `${figs.map((f) => botFigDef(P, f).name).join(' and ')}${v.kind === 'target' ? ` against its ${v.ref.toLowerCase()}` : ''}, ${span}`};
+  if (v.kind === 'line') {
+    const g = v.ref ? (v.ref === 'Target' ? 'erpm_t' : 'erpm_b') : null, by = lv.map((x) => botDayVals(P, v.fig, x, v.from, v.to));
+    o.fig = v.fig; o.dates = by[0].map((d) => d[0]); o.series = lv.map((x, i) => ({lv: x, name: nm(x), vals: by[i].map((d) => bcOk(d[1]) ? d[1] : null)}));
+    if (g) o.ref = {name: v.ref, vals: botDayVals(P, g, lv[0], v.from, v.to).map((d) => bcOk(d[1]) ? d[1] : null)};
+    if (g && !o.ref.vals.some(bcOk)) { o.ref_why = botGapWhy(P, g, lv[0], v.from, v.to, bcGapSides(P, g, lv[0], v.from, v.to)); o.ref = null; }
+    return o;
+  }
+  const rec = (f, x) => botRec(P, f, x, v.from, v.to), desc = (a, b) => (bcOk(b.v) ? b.v : -Infinity) - (bcOk(a.v) ? a.v : -Infinity);
+  if (v.kind === 'bars') { o.fig = v.fig; o.rows = lv.map((x) => { const r = rec(v.fig, x); return {lv: x, name: nm(x), v: r.v, shown: r.shown, why: r.why || null, next: r.next || null}; }).sort(desc); return o; }
+  if (v.kind === 'target') {
+    // on the gap's own loom-days, so the bar, the mark and the gap tie; with no reference, its effective RPM and why
+    o.fig = 'erpm'; o.ref = v.ref;
+    o.rows = lv.map((x) => { const g = rec(BOT_VREF[v.ref], x); if (g.v != null) return {lv: x, name: nm(x), v: g.now_v, shown: g.now_shown, ref: g.ref_v, ref_shown: g.ref_shown, gap: g.v, gap_shown: botShow(null, g.v, 'gap')}; const r = rec('erpm', x); return {lv: x, name: nm(x), v: r.v, shown: r.shown, ref: null, why: r.v == null ? r.why : g.why, next: r.v == null ? r.next : g.next}; }).sort(desc);
+    return o;
+  }
+  o.cols = figs.flatMap((f) => { const D = botFigDef(P, f), g = BOT_GAPF[f] && BOT_GAPF[f].gap; return g ? [['Actual', 'RPM'], [BOT_GAPF[f].ref === 'target' ? 'Target' : 'Benchmark', 'RPM'], [BOT_GAPF[f].ref === 'target' ? 'Gap to target' : 'Gap to benchmark', '%']] : [[D.name, D.unit]]; });
+  o.rows = lv.map((x) => ({lv: x, name: nm(x), cells: figs.flatMap((f) => { const r = rec(f, x), none = {v: null, shown: 'no figure', why: r.why || null}; return BOT_GAPF[f] && BOT_GAPF[f].gap ? (r.v == null ? [none, none, none] : [{v: r.now_v, shown: r.now_shown}, {v: r.ref_v, shown: r.ref_shown}, {v: r.v, shown: botShow(null, r.v, 'gap')}]) : [r.v == null ? none : {v: r.v, shown: r.shown}]; })}));
+  return o;
 }
 
 // ---------------------------------------------------------------- B chain COV: what the figure tool answers (conventions: Wider tools follow every change)
@@ -441,7 +699,7 @@ const BOT_TOOLS = {
   compare: (P, a) => botCompare(P, a),
   review: (P, a) => botReview(P, a),
   events: (P, a) => botEvents(P, a),
-  answer: (P, a, log) => botCheck(a, log, {P})
+  answer: (P, a, log) => botCheck(a, log, {P})   // the answer tool is the checker
 };
 // A tool call from the model: its result, or an error the model can read (never a crash)
 function botRun(P, name, input, log) {

@@ -138,7 +138,7 @@ function hbars0(rows0, o = {}) {
   const fmt = o.fmt || pn, G = gbqLay(rows0, {...o, gqId: o.sortId || o.aria || 'hbars', gqDef: {b: 'val', d: o.sortDir || 'd'}, fmt}), rows = G.rows;   // Round V1
   const tq = (r, t) => lqTip(r, t, o);   // K chain R2 (6.1): the quality in brackets in a loom row's hover text, never on its label
   return fitted((W) => {
-    const rowH = 24, L = Math.round(Math.max(64, Math.min(o.labelW || 170, W * (W < 480 ? 0.38 : 0.32)))), R = (W < 420 ? 52 : 70) + (o.wideText ? 44 : 0), T = o.ref ? 20 : 6, B = 32;   // Round C2a: o.wideText leaves room for a two-part value
+    const rowH = 24, L = Math.round(Math.max(64, Math.min(o.labelW || 170, W * (o.labelShare || (W < 480 ? 0.38 : 0.32))))), R = (W < 420 ? 52 : 70) + (o.wideText ? 44 : 0), T = o.ref ? 20 : 6, B = 32;   // Round C2a: o.wideText leaves room for a two-part value
     const H = T + B + (rows.length + G.bands.length) * rowH, hiV = Math.max(...rows.map((r) => Math.max(r.v || 0, r.tol || 0, r.tick || 0)), o.ref && ok(o.ref.v) ? o.ref.v : 0, 1e-9);
     const [, b, ticks] = niceRange(0, hiV);
     const x = (v) => L + (W - L - R) * Math.max(0, v) / (b || 1);
@@ -187,7 +187,7 @@ function hbars0(rows0, o = {}) {
 function signedBars0(rows, o = {}) {
   const fmt = o.fmt || pn, tq = (r, t) => lqTip(r, t, o);   // K chain R2 (6.1)
   return fitted((W) => {
-    const rowH = 24, L = Math.round(Math.max(64, Math.min(o.labelW || 170, W * (W < 480 ? 0.38 : 0.32)))), R = (W < 420 ? 52 : 70) + (o.wideText ? 40 : 0), T = o.ref ? 20 : 6, B = 32;   // Round A5: o.wideText leaves room for a two-figure value
+    const rowH = 24, L = Math.round(Math.max(64, Math.min(o.labelW || 170, W * (o.labelShare || (W < 480 ? 0.38 : 0.32))))), R = (W < 420 ? 52 : 70) + (o.wideText ? 40 : 0), T = o.ref ? 20 : 6, B = 32;   // Round A5: o.wideText leaves room for a two-figure value
     const H = T + B + rows.length * rowH;
     const vs = rows.flatMap((r) => [r.v, r.split ? r.split.cost : null, r.dia, r.mk]).filter(ok).concat(o.ref && ok(o.ref.v) ? [o.ref.v] : []);
     const lo = Math.min(0, ...vs), hi = Math.max(0, ...vs, 1e-9);

@@ -187,12 +187,13 @@ async function botTurn(Q) {
     botPaint();
     if (ans) {
       // the answer is checked against what the tools had returned before it (the model had not seen this reply's others)
-      const c = botCheck(ans.input, before, {P});
-      if (c.ok) { Q.ans = ans.input; Q.ansId = ans.id; Q.rest = res; Q.by = r.label || Q.label; return; }
+      const c = botCheck(ans.input, before, {P, attempt: Q.attempt});
+      // what is shown is the checker's: each loom's quality written in, the visuals it can draw, the data checks it named
+      if (c.ok) { Q.ans = Object.assign({}, ans.input, ans.input.ask != null ? {ask: c.ask, choices: c.choices} : {text: c.text, links: c.links, visuals: c.visuals, doubts: c.doubts, left: c.left}); Q.ansId = ans.id; Q.rest = res; Q.by = r.label || Q.label; return; }
       if (Q.attempt === 2) { botGiveUp(Q, c.why); return; }
       Q.attempt = 2; Q.why = c.why;
       res.push({type: 'tool_result', tool_use_id: ans.id, is_error: true,
-        content: `The checker refused this answer, so it was not shown: ${c.why.join('; ')}. Every number must be one a tool returned in this conversation, at the rounding written; a change, share or rank is a field a tool returns. Call the tools again if needed, then the answer tool.`});
+        content: `The checker refused this answer, so it was not shown: ${c.why.join('; ')}. Every number must be one a tool returned in this conversation, at the rounding written; a gap goes with its reference number; a loom's brackets name a quality it ran; a change, share or rank is a field a tool returns. Call the tools again if needed, then the answer tool.`});
     }
     Q.msgs.push({role: 'user', content: res});
   }
@@ -294,6 +295,48 @@ function botLink(k, i) {
   if (!tabAllowed(pl.tab)) return el('span', {class: 'note botoff', text: `${brLinkText(k)}: ${TITLES[pl.tab] || pl.tab} is not shown now (Realisation shows once it is switched on).`});
   return el('button', {type: 'button', class: 'link bropen botgo', onclick: () => { BOTC.back = i; brOpen(k, 'bot'); }}, 'Open ', brLinkText(k), ' ›');
 }
+// BM1: a data check that touches a figure used, in its own words, its looms with their quality, and its next step
+function botDoubtLine(c) {
+  const what = loomsQText(String(c.what || ''), c.from, c.to).replace(/[.\s]+$/, ''), iss = !c.next || /Data issues/.test(c.next), nx = String(c.next || '').replace(/[.\s]+$/, '');
+  return el('p', {class: 'note botdoubt'}, `Data doubt: ${what}. Next: ${iss ? 'see ' : nx + '.'}`, iss ? el('button', {type: 'button', class: 'link', text: 'Data issues ›', onclick: () => brView('issues')}) : null);
+}
+// ---------------------------------------------------------------- BM1: the charts and tables of an answer
+// botVisual (bot_calc.js) works every value; here they are drawn with the app's own helpers, as the brief's evidence charts: no
+// Sorting basis, no period bar. A day or a level with no figure is a gap or "no figure", never 0.
+function botVisDraw(v, id) {
+  const P = BOTC.base; let d;
+  try { d = P ? botVisual(P, v) : null; } catch (e) { d = null; }
+  if (!d) return el('p', {class: 'note botleft', text: 'This chart could not be drawn on the data now loaded. Next: ask again.'});
+  const F = d.fig ? botFigDef(P, d.fig) : null, box = el('div', {class: 'botvis', 'data-vis': d.kind}, el('h4', {text: d.title}));
+  const rs = F && F.unit.startsWith('₹'), fmt = (x) => rs ? botShow(F, x).replace(/ a loom a day$| a day$/, '') : fwN(x, F.dp) + (F.unit === '%' || F.unit.startsWith('% of') ? '%' : ''), ax = F ? `${F.name}, ${F.unit.split(' (')[0]}` : '';
+  const gone = (R) => { const g = R.filter((r) => r.v == null); return g.length ? el('p', {class: 'note', text: `No figure: ${g.map((r) => r.name).join(', ')}. ${g[0].why || ''} Next: ${g[0].next || 'ask about days with a figure.'}`}) : null; };
+  if (d.kind === 'line') {
+    const cc = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
+    const series = d.series.map((s, i) => ({name: s.name, key: 's' + i, vals: s.vals, color: cc[i]})).concat(d.ref ? [{name: d.ref.name, key: 'ref', vals: d.ref.vals, color: 'var(--muted)'}] : []);
+    box.append(lineChart({id, dates: d.dates, series, fmt, aria: `${d.title}: ${d.series.map((s) => s.name).join(', ')}`, noread: true, breaks: true}));
+    if (d.series.length === 1 && !d.ref) box.append(el('p', {class: 'note', text: d.series[0].name}));
+    if (d.ref_why) box.append(el('p', {class: 'note', text: `${d.ref_why.why} Next: ${d.ref_why.next}`}));
+    const miss = d.series.reduce((a, s) => a + s.vals.filter((x) => x == null).length, 0);
+    if (miss) box.append(el('p', {class: 'note', text: 'A break in a line is a day with no figure. Next: ask about that day for its reason.'}));
+  } else if (d.kind === 'bars') {
+    const R = d.rows.filter((r) => r.v != null), rows = R.map((r) => ({label: r.name, v: r.v, val: r.v, text: fmt(r.v), title: `${r.name}: ${r.shown}`}));
+    box.append((R.some((r) => r.v < 0) ? signedBars0 : hbars0)(rows, {fmt, aria: d.title, axis: ax, labelW: 220, labelShare: 0.52}));
+    const g = gone(d.rows); if (g) box.append(g);
+  } else if (d.kind === 'target') {
+    const R = d.rows.filter((r) => r.v != null), tg = d.ref === 'Target';
+    const rows = R.map((r) => ({label: r.name, v: r.v, val: r.v, [tg ? 'dia' : 'tick']: r.ref, text: `${fmt(r.v)}${r.ref != null ? ` / ${fmt(r.ref)}` : ''}`, title: `${r.name}: ${r.shown}${r.ref != null ? ` against a ${d.ref.toLowerCase()} of ${r.ref_shown}, ${r.gap_shown}` : `, no ${d.ref.toLowerCase()}`}`}));
+    box.append((tg ? signedBars0 : hbars0)(rows, {fmt, aria: d.title, axis: 'Effective RPM', labelW: 220, labelShare: 0.44, wideText: true}),
+      el('p', {class: 'note', text: `${tg ? '◇ = the target effective RPM' : '| = the benchmark effective RPM'}; the figures read actual / ${d.ref.toLowerCase()}, on the loom-days that have both.`}));
+    const un = R.filter((r) => r.ref == null); if (un.length) box.append(el('p', {class: 'note', text: `${un.map((r) => r.why).join(' ')} Next: ${un[0].next}`}));
+    const g = gone(d.rows); if (g) box.append(g);
+  } else {
+    const num = d.cols.map((_, i) => i + 1);
+    box.append(el('div', {class: 'botscroll'}, table(['', ...d.cols], d.rows.map((r) => [r.name, ...r.cells.map((c) => c.v == null ? el('span', {class: 'note', text: 'no figure', title: c.why || null}) : c.shown.replace(/ (RPM|CFM|kgf\/cm²|ft³|paise per folded pick|paise|lakh|a day|per 100k picks|loom-h a day|looms|metres a day)$/, ''))]), num)));
+    const w = [...new Set(d.rows.flatMap((r) => r.cells.filter((c) => c.v == null && c.why).map((c) => c.why)))];
+    if (w.length) box.append(el('p', {class: 'note', text: `${w.slice(0, 3).join(' ')} Next: set or ask for what is missing, or pick days with a figure.`}));
+  }
+  return box;
+}
 const botN = (n) => Math.round(n).toLocaleString('en-IN');
 function botMeta(Q, head) {
   const n = Q.steps, t = Q.tok;
@@ -317,10 +360,13 @@ function botAnswerCard(Q, i, last) {
     a.append(botMeta(Q, 'Asked back'));
   } else if (Q.ans) {
     a.append(...botText(Q.ans.text));
+    (Q.ans.visuals || []).forEach((v, n) => { const g = botVisDraw(v, `bot:${i}:${n}`); if (g) a.append(g); });
+    for (const w of Q.ans.left || []) a.append(el('p', {class: 'note botleft', text: w}));
     const L = (Q.ans.links || []).map((k) => botLink(k, i)).filter(Boolean);
     if (L.length) a.append(el('div', {class: 'botlinks'}, L));
     a.append(botMeta(Q));
-    if (Q.ans.doubt) a.append(el('p', {class: 'note botdoubt'}, 'Data doubt: a data check touches these figures. Next: see ',
+    if (Q.ans.doubts && Q.ans.doubts.length) for (const c of Q.ans.doubts) a.append(botDoubtLine(c));
+    else if (Q.ans.doubt) a.append(el('p', {class: 'note botdoubt'}, 'Data doubt: a data check touches these figures. Next: see ',
       el('button', {type: 'button', class: 'link', text: 'Data issues ›', onclick: () => brView('issues')})));
   } else if (Q.code === 'refused') {
     a.append(el('p', {class: 'botstate', text: BOT_REFUSED}));
