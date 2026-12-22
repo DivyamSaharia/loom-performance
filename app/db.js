@@ -197,6 +197,18 @@ function showNoAccess() {
 // and redraws, except inside a Save all (STATE_HOLD > 0), which reloads once at the end.
 let STATE_HOLD = 0;
 async function holdState(fn) { STATE_HOLD += 1; try { return await fn(); } finally { STATE_HOLD -= 1; if (!STATE_HOLD) await loadState(); } }
+// Fix F-4: a head-group answer's row. Two names can clean to one id ("BS-58[3184" and "BS-58 3184"), so the name's own row
+// is used wherever it is; a new one takes the plain id, or id~hash of the name when another name holds it. db/sync.py _aid
+// is the same rule ('~' never comes out of the cleaning, so the two kinds cannot meet).
+function asgHash(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0; return h.toString(16).padStart(8, '0'); }
+async function asgId(c, id, style) {
+  const own = await c.from('assignments').select('id, at').eq('style', style);
+  if (own.error) throw sbFail(own.error);
+  if ((own.data || []).length) return own.data.slice().sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0].id;
+  const held = await c.from('assignments').select('style').eq('id', id);
+  if (held.error) throw sbFail(held.error);
+  return (held.data || []).some((r) => r.style !== style) ? `${id}~${asgHash(style)}` : id;
+}
 const supaDb = {
   collection: (name) => ({
     doc: (id) => ({
@@ -205,6 +217,7 @@ const supaDb = {
         const row = name === 'targets'
           ? {id, width: String(data.width || ''), hg: String(data.hg || ''), cfm: ok(data.cfm) ? data.cfm : null, rpm: ok(data.rpm) ? data.rpm : null, main: ok(data.main) ? data.main : null, at: data.at || new Date().toISOString(), updated_by: ME && ME.email}
           : {id, style: String(data.style || ''), head_group: String(data.head_group || ''), is_new: !!data.is_new, status: data.status || 'pending', at: data.at || new Date().toISOString(), updated_by: ME && ME.email};
+        if (name === 'assignments') row.id = await asgId(c, id, row.style);
         const {error} = await c.from(name).upsert(row, {onConflict: 'id'});
         if (error) throw sbFail(error);
         if (!STATE_HOLD) await loadState();

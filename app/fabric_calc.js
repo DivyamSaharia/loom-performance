@@ -304,6 +304,31 @@ function fcGuessFill(gs, x, d, L) {
     return g && d >= g.first_day ? {id: null, eff_from: g.first_day, value: {greige: g.greige, rfd: g.rfd, basis: null}, guess: g.id} : null;
   });
 }
+// ---- Fix F-4 (22 Dec 2026): what the Admin has already saved for an open guess, so it stops asking before the read closes it.
+// null = still waiting for him. {st, value, hg}: 'linked' / 'pinned' (a link holds the slot; for a name, its head group's),
+// 'answered' (the name's head-group answer is pending, value = that group's link on the width or null), 'moved' (the answer
+// is applied and its group has no link there: the group is guessed at the next read, this guess is over). pending: the
+// pending head-group answers by style; loomdays: the page's (published by the daily run, newer than the read's copy).
+function fcGuessSaved(M, g, pending, loomdays) {
+  const w = String(g.width), at = (k) => { const e = fcInForce(M.links[k + '|' + w], '9999-12-31'); return e ? e.value : null; };
+  const set = (v, hg) => ({st: v.greige == null && v.rfd == null ? 'pinned' : 'linked', value: v, hg});
+  const own = at(g.key);
+  if (own) return set(own, null);
+  if (!fcIsNm(g.key)) return null;
+  const key = fcNmName(g.key), P = pending || {};
+  const p = Object.keys(P).find((n) => P[n] && fcStyleKey(n) === key);
+  if (p != null) return {st: 'answered', value: at(FC_HG + P[p].head_group), hg: P[p].head_group};
+  // applied: the name's latest loom-day on the width carries its head group (a row still without one wins a tie)
+  const none = (x) => !x.hg || x.hg === 'Unassigned';
+  let x = null;
+  for (const r of loomdays || []) {
+    if (String(r.width) !== w || (x && (r.date < x.date || (r.date === x.date && !none(r))))) continue;
+    if ((r.styles || []).some((s) => fcStyleKey(s) === key)) x = r;
+  }
+  if (!x || none(x)) return null;
+  const root = x.hg0 && x.hg0 !== 'Unassigned' ? x.hg0 : x.hg, v = at(FC_HG + root);
+  return v ? set(v, root) : {st: 'moved', value: null, hg: root};
+}
 // The approved links alone reach every style name (the data issue F1 and the guess report ask this, never the guesses)
 function fcDayLinkedA(M, x, d) { const L = fcDayLinksA(M, x, d); return L.length > 0 && L.every(Boolean); }
 // a loom-day valued through a direct link (any style name on it has one in force on d)

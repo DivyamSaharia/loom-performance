@@ -612,7 +612,7 @@ function fxOneStepRow(u, o) {
   const msg = el('div', {class: 'meta'}), out = el('div', {class: 'note os-out'});
   const prev = assigned[u.style];
   if (prev) { msg.className = 'saved'; msg.textContent = `Saved as ${prev.head_group}. Applies on the next daily run, or press Reload data.`; }
-  flashShow(id, msg);
+  flashShow('os:' + u.style, msg);
   const waiting = (FXWAIT && FXWAIT.rows) || [];
   const lists = ws.map((w) => {
     const sel = el('select', {'aria-label': `Fabric for ${u.style}${w ? ` on ${w} cm` : ''}`, class: 'os-fab'}, el('option', {value: '', text: 'Choose its fabric…'}));
@@ -631,7 +631,7 @@ function fxOneStepRow(u, o) {
     sel.value = dr.pick[w] != null ? String(dr.pick[w]) : '';
     if (sel.value === '' && dr.pick[w] != null) delete dr.pick[w];   // a draft pick no longer listed (retired since)
     const twin = el('div', {class: 'note os-twin'});
-    sel.addEventListener('change', () => { if (sel.value) dr.pick[w] = +sel.value; else delete dr.pick[w]; delete dr.noTwin[w]; FLASH.delete(id); paint(); });
+    sel.addEventListener('change', () => { if (sel.value) dr.pick[w] = +sel.value; else delete dr.pick[w]; delete dr.noTwin[w]; FLASH.delete('os:' + u.style); paint(); });
     return {w, sel, twin};
   });
   const from = fxDateIn(dr.from || (u.first && u.first < FX_START ? u.first : FX_START), 'Links from');
@@ -678,7 +678,7 @@ function fxOneStepRow(u, o) {
         msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save') + ' Press Save again: it writes only what is missing.'; res = 'err';
         await fxOneStepLoad(true).catch(() => {});
       }
-      flashSet(id, msg.className, msg.textContent);
+      flashSet('os:' + u.style, msg.className, msg.textContent);
     });
     btn.disabled = !db;
     return res;
@@ -727,15 +727,10 @@ function fxGuessLine(rows, what) {
 }
 const fxGuessName = (g) => fcIsHg(g.key) ? `${fxHgNow(fcHgName(g.key), g.width)} (head group)` : (g.names || []).join(', ') || g.key;
 const fxGuessFab = (v) => !v ? '—' : v.greige != null && v.rfd != null ? `${fxName(v.greige)} (greige) and ${fxName(v.rfd)} (RFD)` : v.greige == null && v.rfd == null ? 'not a fabric to value' : fxName(v.greige != null ? v.greige : v.rfd);
-// The approved link the Admin has already saved for a guess's slot (seen before the next fabric read closes the guess):
-// 'linked' (Approve or Fix of a head group, or a direct link), 'pinned' (Not a fabric), 'answered' (a name's one-step Save:
-// its head-group answer applies on the next daily run), else null
-function fxGuessSaved(g) {
-  const L = fcInForce(FX.M.links[g.key + '|' + g.width], '9999-12-31');
-  if (L) return L.value.greige == null && L.value.rfd == null ? 'pinned' : 'linked';
-  if (fcIsNm(g.key) && (g.names || []).some((n) => assigned[n])) return 'answered';
-  return null;
-}
+// What the Admin has already saved for a guess, seen before the next fabric read closes it (fcGuessSaved; null = waiting).
+// Every "n waiting" counts fxGuessWaiting, never the answered ones.
+const fxGuessSaved = (g) => FX && FX.M ? fcGuessSaved(FX.M, g, assigned, (D && D.loomdays) || []) : null;
+const fxGuessWaiting = (list) => list.filter((g) => !fxGuessSaved(g));
 // What one Save writes for a guess (design 2.5): slots {greige, rfd}, the guess's own (Approve) or another fabric (Fix).
 // A head group with no link on that width ('hg:<root>'): its link from the guess's first day. A name with no head group
 // ('nm:<key>'): LNK's one-step Save for its first name on the guess's width (fcOneStep: the head-group answer, and the group's
@@ -776,10 +771,14 @@ const fxGuessMeta = (g) => `${g.looms || 0} loom${g.looms === 1 ? '' : 's'} · $
 function fxGuessCard() {
   const store = fxGuessStore(); if (!store) return null;
   const G = fcGuessOpen(store); if (!G.n) return null;
-  if (!fxIsAdmin()) return el('div', {class: 'card attn', id: 'act-guess'}, el('p', {style: 'margin:0', text: `${G.n} guessed link${G.n === 1 ? ' is' : 's are'} waiting for Divyam; figures resting on them are marked guessed. Next: nothing to do here; he approves or fixes them.`}));
+  if (!fxIsAdmin()) {
+    if (!FX && typeof fxLoad === 'function' && !FXP) fxLoad().then(() => { if (TAB === 'actions') render(); }, () => {});
+    const n = fxGuessWaiting([...G.sure, ...G.ask]).length;
+    return n ? el('div', {class: 'card attn', id: 'act-guess'}, el('p', {style: 'margin:0', text: `${n} guessed link${n === 1 ? ' is' : 's are'} waiting for Divyam; figures resting on them are marked guessed. Next: nothing to do here; he approves or fixes them.`})) : null;
+  }
   let c = null;
   const redraw = () => { if (c && c.isConnected) c.replaceWith(fxGuessCard() || el('div')); };
-  const title = `Guessed links: ${G.n} waiting for you`;
+  let title = 'Guessed links';   // the count waits for the masters: only then is it known which are answered
   if (!fxOneStepReady()) {
     fxOneStepLoad().then(redraw, (e) => { if (c && c.isConnected) { const x = card(title, null, el('p', {class: 'err', text: `The fabric masters could not be loaded (${sbErr(e)}). Next: press Refresh (the round-arrow icon); if it stays, see Fabric health.`})); x.id = 'act-guess'; c.replaceWith(x); c = x; } });
     c = card(title, null, fxLoading()); c.id = 'act-guess'; return c;
@@ -801,10 +800,13 @@ function fxGuessCard() {
     try { await fxRpc('fm_link_style', {p_style: g.key, p_width: String(g.width), p_greige: null, p_rfd: null, p_eff: g.first_day, p_mode: 'new', p_note: 'not a fabric (from a guess)'}); await fxOneStepLoad(true); return 'saved'; }
     catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Not a fabric'); return 'err'; }
   };
-  const done = (g, st) => el('div', {class: 'row os grow gdone'}, el('div', {}, el('div', {class: 'name'}, fxGuessName(g), wTag(g.width)), el('div', {class: 'meta', text: fxGuessMeta(g)})),
-    el('div', {class: 'saved', text: st === 'answered' ? `Approved: ${fxGuessFab(g)}. Applies on the next daily run (or Reload data); until then the guessed link keeps pricing its looms. Next: nothing to do.`
-      : st === 'pinned' ? 'Set as not a fabric to value. The guessed link closes at the next fabric read. Next: undo it on Head-group links if that was wrong.'
-      : `Saved: linked to ${fxGuessFab((fcInForce(M.links[g.key + '|' + g.width], '9999-12-31') || {}).value)}. The guessed link closes at the next fabric read. Next: nothing to do.`}));
+  const doneText = (g, s) => s.st === 'pinned' ? 'Set as not a fabric to value. The guessed link closes at the next fabric read. Next: undo it on Head-group links if that was wrong.'
+    : s.st === 'moved' ? `Now in head group ${fxHgNow(s.hg, g.width)}, with no fabric link on ${g.width} cm. This guess closes at the next fabric read and one is made for the group. Next: link it on Head-group links.`
+    : s.st === 'linked' ? `Saved: linked to ${fxGuessFab(s.value)}. The guessed link closes at the next fabric read. Next: nothing to do.`
+    : !s.value ? `Saved under head group ${s.hg}, which has no fabric link on ${g.width} cm. Applies on the next daily run (or Reload data). Next: link it on Head-group links.`
+    : `${s.value.greige === g.greige && s.value.rfd === g.rfd ? 'Approved' : 'Saved'}: ${fxGuessFab(s.value)}. Applies on the next daily run (or Reload data); until then the guessed link keeps pricing its looms. Next: nothing to do.`;
+  const done = (g, s) => el('div', {class: 'row os grow gdone'}, el('div', {}, el('div', {class: 'name'}, fxGuessName(g), wTag(g.width)), el('div', {class: 'meta', text: fxGuessMeta(g)})),
+    el('div', {class: 'saved', text: doneText(g, s)}));
   // the Fix list: the guess's candidates first (★), then every fabric; its twin fills the other slot unless cleared
   const fixBox = (g, msg) => {
     const w = String(g.width), F = FXGFIX.get(g.id) || {uid: null, noTwin: false};
@@ -858,7 +860,7 @@ function fxGuessCard() {
         el('button', {type: 'button', class: 'ghost', text: 'Another fabric…', onclick: () => { FXGFIX.set(g.id, {uid: null, noTwin: false}); redraw(); }}),
         el('button', {type: 'button', class: 'ghost', text: 'Not a fabric', title: 'Not a fabric to value (a sample or trial), or not in the fabric app yet: its looms are not priced', onclick: async () => { if (await pin(g, msg) === 'saved') redraw(); }})), msg);
   };
-  const todo = G.sure.filter((g) => !fxGuessSaved(g)), allMsg = flashShow('act-guess-all', el('span', {class: 'meta'}));
+  const todo = fxGuessWaiting(G.sure), asks = fxGuessWaiting(G.ask), waiting = [...todo, ...asks], allMsg = flashShow('act-guess-all', el('span', {class: 'meta'}));
   const allBtn = todo.length > 1 ? el('button', {type: 'button', class: 'primary', text: `Approve all sure (${todo.length})`, onclick: async () => {
     allBtn.disabled = true; allMsg.className = 'meta'; allMsg.textContent = 'Saving…';
     let n = 0, bad = 0;
@@ -866,12 +868,16 @@ function fxGuessCard() {
     flashSet('act-guess-all', bad ? 'err' : 'saved', `${n} approved${bad ? ` · ${bad} could not be: press Approve on each for the reason` : ''}.`);
     redraw();
   }}) : null;
+  title = `Guessed links: ${waiting.length} waiting for you`;
+  // still priced on the guess: the waiting sure ones, and a name's answer not yet applied
+  const priced = G.sure.filter((g) => { const s = fxGuessSaved(g); return !s || s.st === 'answered'; }).length;
+  const oldest = waiting.map((g) => String(g.first_day)).sort()[0];
   c = el('div', {class: 'card attn', id: 'act-guess'}, el('div', {class: 'cardhead'}, el('h3', {text: title}),
-      el('span', {class: 'note', text: `${G.sure.length ? `${G.sure.length} priced on a guessed link, marked guessed on every figure` : ''}${G.sure.length && G.ask.length ? ' · ' : ''}${G.ask.length ? `${G.ask.length} to pick` : ''} · oldest since ${dfmt(G.oldest)}`})),
+      el('span', {class: 'note', text: [priced ? `${priced} priced on a guessed link, marked guessed on every figure` : '', asks.length ? `${asks.length} to pick` : '', oldest ? `oldest since ${dfmt(oldest)}` : ''].filter(Boolean).join(' · ')})),
     el('p', {class: 'note', style: 'margin:0 0 6px', text: 'The app\'s best guess of the fabric for each new Toyota name, from the codes and reed space in the name and the names you have linked. Nothing is saved as a link until you press a button here; a fix re-prices its looms from the first day.'}),
     allBtn || allMsg.textContent ? el('div', {class: 'toolbar'}, allBtn, allMsg) : null,
     el('div', {class: 'assign'}, G.sure.map(sureRow)),
-    G.ask.length ? el('h4', {class: 'trh', text: `Pick the fabric: ${G.ask.length}`}) : null,
+    G.ask.length ? el('h4', {class: 'trh', text: `Pick the fabric: ${asks.length}`}) : null,
     G.ask.length ? el('div', {class: 'assign'}, G.ask.map(askRow)) : null,
     el('div', {class: 'note'}, 'Every guessed link, its evidence and the decisions of the last 90 days: ', el('a', {href: '#links', text: 'Guessed links report on Head-group links ›', onclick: (e) => { e.preventDefault(); navGoCard('links', 'Guessed links report'); }})));
   return c;
@@ -885,9 +891,11 @@ function fxGuessBrief() {
   const adm = fxIsAdmin(), go = (t) => adm ? el('button', {type: 'button', class: 'link', text: t, onclick: () => navGoCard('actions', 'Guessed links')}) : null;
   const fab = (g) => FX ? fxGuessFab(g) : 'its guessed fabric';
   const nm = (g) => FX ? fxGuessName(g) : (g.names || []).join(', ');
-  return el('div', {class: 'card attn brguess', id: 'brief-guess'}, el('div', {class: 'cardhead'}, el('h3', {text: `${adm ? 'Waiting for you' : 'Waiting for Divyam'}: ${G.n} guessed link${G.n === 1 ? '' : 's'}`})),
-    G.sure.length ? el('ul', {class: 'bralso'}, G.sure.map((g) => el('li', {text: `${nm(g)} on ${g.width} cm → ${fab(g)}, since ${dfmt(g.first_day)}, ${g.loomdays || 0} loom-day${g.loomdays === 1 ? '' : 's'}`}))) : null,
-    G.ask.length ? el('p', {class: 'note'}, `${G.ask.length} name${G.ask.length === 1 ? ' needs' : 's need'} ${adm ? 'you' : 'Divyam'} to pick ${G.ask.length === 1 ? 'its' : 'their'} fabric. `, go('Pick on Actions ›')) : null,
+  const sure = fxGuessWaiting(G.sure), ask = fxGuessWaiting(G.ask), n = sure.length + ask.length;
+  if (!n) return null;
+  return el('div', {class: 'card attn brguess', id: 'brief-guess'}, el('div', {class: 'cardhead'}, el('h3', {text: `${adm ? 'Waiting for you' : 'Waiting for Divyam'}: ${n} guessed link${n === 1 ? '' : 's'}`})),
+    sure.length ? el('ul', {class: 'bralso'}, sure.map((g) => el('li', {text: `${nm(g)} on ${g.width} cm → ${fab(g)}, since ${dfmt(g.first_day)}, ${g.loomdays || 0} loom-day${g.loomdays === 1 ? '' : 's'}`}))) : null,
+    ask.length ? el('p', {class: 'note'}, `${ask.length} name${ask.length === 1 ? ' needs' : 's need'} ${adm ? 'you' : 'Divyam'} to pick ${ask.length === 1 ? 'its' : 'their'} fabric. `, go('Pick on Actions ›')) : null,
     el('p', {class: 'note'}, adm ? go('Approve or fix on Actions ›') : 'Next: nothing to do here; Divyam approves or fixes them on Actions. Figures resting on them are marked guessed in this brief and on every tab.'));
 }
 // Head-group links → "Guessed links report" (design 3.3), the Admin, under Names waiting for a fabric: every open guess with its

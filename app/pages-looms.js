@@ -429,6 +429,7 @@ function assignRow(u, o) {
   }
   const groups = D.head_groups || [];
   const id = 'as-' + u.style.replace(/[^A-Za-z0-9]/g, '_').slice(0, 60);
+  const dk = 'as:' + u.style;   // Fix F-4: unsaved picks and messages by the exact name (two names can clean to one element id)
   const sel = el('select', {id, 'aria-label': 'Head group for ' + u.style},
     el('option', {value: '', text: 'Choose head group…'}), groups.map((g) => el('option', {value: g, text: g})), el('option', {value: '__new', text: 'New head group…'}));
   const nw = el('input', {type: 'text', id: id + '-new', placeholder: 'New head group name', hidden: true});
@@ -438,12 +439,12 @@ function assignRow(u, o) {
   const savedSel = prev ? (prev.is_new ? '__new' : prev.head_group) : '', savedNew = prev && prev.is_new ? prev.head_group : '';
   if (prev) { msg.className = 'saved'; msg.textContent = `Saved as ${prev.head_group}. Applies on the next daily run, or press Reload data.`; }
   // 17 Nov 2026: a pick not yet saved survives a redraw (another style's save), kept by box id until it is saved
-  sel.value = draftOf(id, savedSel); nw.value = draftOf(id + '-new', savedNew); nw.hidden = sel.value !== '__new';
-  flashShow(id, msg);
+  sel.value = draftOf(dk, savedSel); nw.value = draftOf(dk + '-new', savedNew); nw.hidden = sel.value !== '__new';
+  flashShow(dk, msg);
   const changed = () => !!sel.value && (sel.value !== '__new' || !!nw.value.trim()) && !(sel.value === savedSel && (sel.value !== '__new' || nw.value.trim() === savedNew));
   const ready = () => { btn.disabled = !db || !(sel.value && (sel.value !== '__new' || nw.value.trim())); };
-  sel.addEventListener('change', () => { nw.hidden = sel.value !== '__new'; draftKeep(id, sel.value, savedSel); FLASH.delete(id); ready(); });
-  nw.addEventListener('input', () => { draftKeep(id + '-new', nw.value, savedNew); FLASH.delete(id); ready(); });
+  sel.addEventListener('change', () => { nw.hidden = sel.value !== '__new'; draftKeep(dk, sel.value, savedSel); FLASH.delete(dk); ready(); });
+  nw.addEventListener('input', () => { draftKeep(dk + '-new', nw.value, savedNew); FLASH.delete(dk); ready(); });
   ready();
   const save = async (onlyChanged) => {
     if (!sel.value) return 'none';
@@ -458,10 +459,10 @@ function assignRow(u, o) {
     try {
       await db.collection('assignments').doc(u.style.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120) || 'blank').set(
         {style: u.style, head_group: hg, is_new: isNew, status: 'pending', at: new Date().toISOString()});
-      DRAFT.delete(id); DRAFT.delete(id + '-new');
+      DRAFT.delete(dk); DRAFT.delete(dk + '-new');
       msg.className = 'saved'; msg.textContent = `Saved as ${hg}. Applies on the next daily run, or press Reload data.`;
     } catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save') + ' You can also assign it in the Config Sheet.'; res = 'err'; ready(); }
-    flashSet(id, msg.className, msg.textContent);
+    flashSet(dk, msg.className, msg.textContent);
     return res;
   };
   btn.addEventListener('click', () => save(false));
