@@ -960,6 +960,30 @@ function fcFoldByQuality(rows, reg, fold, s, from, to, scale, key) {
   [...groups, ...widths, all].forEach(strip);
   return {s, groups, widths, all, days: [...use], out};
 }
+// ---- BM chain BM4 (Divyam, 22 Dec 2026, period options): the days a money card over a period uses, and those it leaves out whole, each with its
+// reason, so realisation, folded cost and profit stand on the same days and no day counts as 0: a day needs its costing, its loom cost, its
+// folding figures and something priced. dates: the period's days; rows: fcAnalyse rows; lday: rows.lday; fold: {date: {C, w}}. → {days, out: [{date, why}]}
+function fcPerDays(dates, rows, lday, fold) {
+  const priced = new Set((rows || []).filter((r) => !r.gap).map((r) => r.date)), L = lday || {}, days = [], out = [];
+  for (const d of [...new Set(dates || [])].sort()) {
+    const why = !L[d] ? 'no costing day' : L[d].per == null ? L[d].why || 'no loom cost' : !(fold && fold[d] && typeof fold[d].C === 'number' && isFinite(fold[d].C)) ? 'no folding figures' : !priced.has(d) ? 'nothing priced' : null;
+    if (why) out.push({date: d, why}); else days.push(d);
+  }
+  return {days, out};
+}
+// The check line of the target folded cost over a period (fcTargetFoldByQuality's tie, one entry a day): the days' figures added
+function fcTieSum(tie) {
+  const o = {n: 0, cost: 0, lo: 0, sum: 0, want: 0, diff: 0};
+  for (const t of tie || []) { o.n++; for (const k of ['cost', 'lo', 'sum', 'want', 'diff']) o[k] += t[k]; }
+  return o;
+}
+// One loom row's realisation over a period at its effective RPM as run and at each reference: its priced loom-days' rupees added (items: [{gap} or
+// {now, bm, best, tg}]). A loom-day not priced is in neither side (gaps); a reference one of them lacks is null. → {now, bm, best, tg, n, gaps}
+function fcRefSums(items) {
+  const n = (v) => typeof v === 'number' && isFinite(v), P = (items || []).filter((x) => !x.gap && n(x.now)), o = {n: P.length, gaps: (items || []).length - P.length};
+  for (const k of ['now', 'bm', 'best', 'tg']) o[k] = P.length && P.every((x) => n(x[k])) ? P.reduce((a, x) => a + x[k], 0) : null;
+  return o;
+}
 // ---- Round A8 (Divyam, 25 Nov 2026, the Quality period bar, answers 2 a and 3 b): a quality's folded cost per pick over a
 // period = Σ the days' cost ÷ Σ their A-grade folded picks × 100, each day worked by fcFoldByQuality at its own month-to-date
 // folding shortage, and the reference the same way (each day re-worked at the reference effective RPM). days: [{date, why}
@@ -1373,6 +1397,21 @@ function fcBeamWarpLoss(days) {
     if (n(d.realPp)) { rs += p * d.realPp / 100; priced++; }
   }
   return {min: timed ? min : null, picks: timed ? picks : null, rs: priced ? rs : null, timed, priced, days: (days || []).length};
+}
+// BM chain BM4 (Divyam, 22 Dec 2026; beam balance design 5.7): realisation lost to beam stops, the method above on standing minutes: minutes × the
+// RPM of the loom's last running shift × its panna factor ÷ 39.37 × that loom-day's realisation paise per woven pick ÷ 100. rows: [{min, rpm, pf,
+// realPp}] (beamLossRows, calc.js, with the realisation put on each). A row with no RPM or not priced is a gap: its minutes are counted in gap, its
+// rupees never as 0. → {min, picks (null when nothing can be worked), rs (null when there are minutes and none is priced; 0 with no standing at all),
+// gap (minutes not valued)}
+function fcStandLoss(rows) {
+  const n = (v) => typeof v === 'number' && isFinite(v); let min = 0, picks = 0, rs = 0, gap = 0, pm = 0;
+  for (const r of rows || []) {
+    if (!n(r.min) || r.min <= 0) continue;
+    min += r.min; const p = n(r.rpm) ? r.min * r.rpm * (n(r.pf) ? r.pf : 1) / FC_PICKS_PER_INCH : null;
+    if (p != null) { picks += p; pm += r.min; }
+    if (p != null && n(r.realPp)) rs += p * r.realPp / 100; else gap += r.min;
+  }
+  return {min, picks: min > 0 && !pm ? null : picks, rs: min > 0 && min - gap <= 1e-9 ? null : rs, gap};
 }
 // Round C (Divyam, 17 Nov 2026): the 7-day realisation lines (sidebar, loom panel). For each date, the realisation per pick
 // of the rows kept (As sold rows from fcAnalyse; `keep` picks a loom or both widths): the day's realisation ÷ its priced

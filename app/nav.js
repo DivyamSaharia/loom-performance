@@ -411,7 +411,7 @@ const NAV_STATIC = {
     () => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn ? 'Not covered in this brief' : null; },
     () => typeof DI_SEARCH === 'function' ? DI_SEARCH() : null],   // Round D3 push 3: the Data issues view's sections (they open the view)
   bot: [],   // B chain BOT-2: Ask (the Admin's only) has no card to find: the tab itself, and "Ask the data" under a question
-  realisation: ['Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'By loom over time', 'Per folded pick: sale value to profit', 'By width'],   // Round V2: By loom over time
+  realisation: ['Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'By loom over time', 'Per folded pick: sale value to profit', 'Realisation lost to beam stops', 'By width'],   // Round V2: By loom over time
   data: ['Last 30 days', 'Files per day', 'Backup age', () => canEdit() ? 'Reload data' : null, 'Days', 'Files', 'Other alerts', 'Settings in use'],
   links: [() => typeof fxGuessOn === 'function' && fxGuessOn() && typeof fxIsAdmin === 'function' && fxIsAdmin() ? 'Guessed links report' : null, 'Head-group links'], masters: ['Fabrics', 'Yarns', 'Switches', 'History'], approvals: [],
   fabric: ['Fabrics', 'About this read', 'Recent reads'], access: ['Requests', 'People', 'Add someone directly']};

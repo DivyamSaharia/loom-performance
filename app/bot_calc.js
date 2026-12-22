@@ -99,7 +99,7 @@ function botRec(P, fig, lv, from, to) {
     if (BOT_GAPF[fig].gap) Object.assign(o, {now_v: botR(G.now), now_shown: botShow(BC_FIGS.erpm, G.now), ref_v: botR(G.ref), ref_shown: botShow(BC_FIGS.erpm, G.ref), gap_shown: botGapShown(fig, G)});
     return o;
   }
-  if (!bcOk(r.v) && F.beam && r.of) return Object.assign(o, botBeamWhy(P, fig, to));   // BM2
+  if (!bcOk(r.v) && F.beam && r.of) return Object.assign(o, botBeamWhy(P, fig, to, from));   // BM2
   if (!bcOk(r.v)) Object.assign(o, r.of ? {why: `No figure on these days: ${botLvName(P, lv)} has no ${F.side === 'loom' ? 'loom reading' : F.side === 'money' ? 'priced day' : 'costing figure'} for ${F.name} in the window.`, next: 'Ask about days it ran, or about another level.'}
     : {why: `There is no ${F.side === 'loom' ? 'loom' : 'costing'} day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
   return o;
@@ -298,7 +298,7 @@ function botCompare(P, a) {
 }
 // review: one level's whole bundle
 const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'beam_h', 'beam_chg'];
-const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'coverage'];
+const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'beam_rs', 'coverage'];
 function botReview(P, a) {
   a = a || {};
   const lv = a.lv, k = bcLvKind(String(lv || ''));
@@ -350,17 +350,19 @@ function botEvents(P, a) {
 const BOT_BEAMST = {fall: 'in a beam fall', standing: 'standing, not for its beam', standing_unknown: 'standing, its balance not known', unknown: 'weaving, its balance not known', low: 'low: due within a day', weaving: 'weaving'};
 const BOT_BEAMNX = 'Enter the new beam\'s length on the loom.', BOT_NOBEAM = {why: 'No beam balance file has been read for the latest day, so the beams\' state is not known.', next: 'Ask the plant to save BEAM BALANCE in that day\'s folder; the next hourly run reads it.'};
 const botM = (v) => bcOk(v) ? fwN(v, 0) + ' m' : 'not known', botH = (v) => bcOk(v) ? fwN(v, 1) + ' h' : 'not known';
-function botBeamWhy(P, fig, to) {
+function botBeamWhy(P, fig, to, from) {
   if (!P.bst) return {why: 'No beam balance file has been read yet.', next: BOT_NOBEAM.next};
+  if (fig === 'beam_rs' && P.bdays.some((d) => d >= from && d <= to)) return {why: 'The looms that stood for a beam on these days are not priced, so there is no rupee figure.', next: 'See Coverage on the Realisation tab; the hours are beam_h.'};   // BM4
   if (fig === 'beam_due') return {why: `Beams due within a day are known at the latest close (${botDm(P.day)}) with its beam balance file only.`, next: 'Ask for the latest day, or use the beams tool for the next 7 days.'};
   return {why: `There is no beam balance data on these days (it covers ${P.bdays.length ? `${botDm(P.bdays[0])} to ${botDm(P.bdays[P.bdays.length - 1])}` : 'no day yet'}).`, next: 'Ask about days it covers.'};
 }
-function botBeamStop(P, n, s) {
+function botBeamStop(P, n, s, from, to) {   // from, to (BM4): the window its rupees are worked in, when the money figures are on
   const o = {loom: +n, level: botLvName(P, 'l|' + n, s.start.day, s.end.day), kind: s.kind === 'fall' ? 'beam fall, still open' : s.kind === 'early' ? 'changed early' : 'beam changed', start: s.start.day, start_shift: s.start.sh, end: s.kind === 'fall' ? null : s.end.day, end_shift: s.kind === 'fall' ? null : s.end.sh,
     stood_shown: botH(s.h), left_shown: botM(s.fin)};
   if (s.beam0) o.beam_shown = s.beam0; if (s.beam1) o.new_beam_shown = s.beam1;
   if (s.set != null) o.length_shown = `${s.about ? 'about ' : ''}${botM(s.set)}`;
   if (s.kind !== 'fall' && !s.jump) { o.why = 'The new beam\'s length was not entered.'; o.next = BOT_BEAMNX; }
+  if (P.money && from && to) { const R = bcBeamLossAt(P, from, to).filter((x) => x.id === n + '|' + s.start.day + s.start.sh), t = fcStandLoss(R); if (R.length) o.lost_shown = t.rs == null ? 'not priced' : `${fwR(t.rs)} of realisation lost in the window`; }
   return o;
 }
 // BM3 (beam balance design section 8): the Beam history card in the bot: about = 'ranking' (the worst beams against their own quality), 'start_end',
@@ -391,7 +393,7 @@ function botBeams(P, a) {
   const st = (x) => { const o = {loom: x.loom, level: botLvName(P, 'l|' + x.loom, P.day, P.day), state: BOT_BEAMST[x.state], left_shown: botM(x.bal)}; if (x.beam) o.beam_shown = x.beam;
     if (x.left != null) o.days_left_shown = fwN(Math.max(0, x.left), 1) + ' days'; if (x.stop && x.stop.open) { o.stood_shown = botH(x.stop.h); o.since = x.stop.start.day; o.since_shift = x.stop.start.sh; }
     if (x.bal == null) { o.why = 'The counter ran past zero: the new beam\'s length was not entered.'; o.next = BOT_BEAMNX; } return o; };
-  const stops = Object.entries(E.looms).filter(([n]) => keep(n)).flatMap(([n, o]) => o.stops.filter((s) => BEAM_KINDS.includes(s.kind) && s.start.day <= to && s.end.day >= from).map((s) => botBeamStop(P, n, s)))
+  const stops = Object.entries(E.looms).filter(([n]) => keep(n)).flatMap(([n, o]) => o.stops.filter((s) => BEAM_KINDS.includes(s.kind) && s.start.day <= to && s.end.day >= from).map((s) => botBeamStop(P, n, s, from, to)))
     .sort((x, y) => (y.end || '9').localeCompare(x.end || '9') || x.loom - y.loom);
   // BM3: every beam this loom has had in the data, newest first (a beam is told by the day it went on, not its number)
   if (k === 'loom') out.beams = (beamLives(L).by[lv.slice(2)] || []).slice().reverse().slice(0, BOT_LIM.events).map((b) => ({beam_shown: b.no || 'no number', number_not_changed: b.same || undefined, qualities: b.hgs, on: b.on ? b.on.day : null, on_note: b.on ? undefined : 'on before the beam data starts',

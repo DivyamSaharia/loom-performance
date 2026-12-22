@@ -48,11 +48,15 @@ const cDay = () => { const D0 = cDays(); return D0.find((d) => d.date === CDATE)
 const CPG = {};
 vcReg('w2-cost-periods', (raw) => vcObj(CPG, raw));
 const CPER_OK = [7, 14, 30, 'mtd', 'range'];
-const cPer = (g) => CPER_OK.includes(CPG[g]) ? CPG[g] : (g === 'cpp' || g === 'types' ? 'mtd' : CPER);
+// BM chain BM4 (Divyam, 22 Dec 2026, period options): the two tables that were the Day's alone: 'prodhg' = Production by quality head group (it had Today
+// and Month to date; that choice, CHGV, is still read and kept in step), 'fixvar' = Fixed against variable cost. Both open on the Day ('day', the bar's Last day).
+const C_DAY = {prodhg: true, fixvar: true};
+const cPer = (g) => C_DAY[g] ? (CPG[g] === 'day' || CPER_OK.includes(CPG[g]) ? CPG[g] : g === 'prodhg' && CHGV === 'mtd' ? 'mtd' : 'day') : CPER_OK.includes(CPG[g]) ? CPG[g] : (g === 'cpp' || g === 'types' ? 'mtd' : CPER);
 function cPeriod(g) {
   const D0 = cDays(), cur = cDay(); if (!cur) return [];
   const per = g ? cPer(g) : CPER;
   const upto = D0.filter((d) => d.date <= cur.date);
+  if (per === 'day') return [cur];
   if (per === 'mtd') return upto.filter((d) => d.date.slice(0, 7) === cur.date.slice(0, 7));
   if (per === 'range') { const ds = new Set(rngDays(D0.map((d) => d.date))); return D0.filter((d) => ds.has(d.date)); }
   return upto.slice(-per);
@@ -68,15 +72,15 @@ function dlt(cur, prev, goodUp, fmt, unit = '') {
 // K chain R2 (K2 part 1): the period groups whose period only their own card reads redraw that card alone (cardFn /
 // redrawCard); 'cpp' stays on render() (Realisation against cost per pick reads its period), 'trends' too (its bar sits
 // above a grid of cards, outside any one card).
-const C_CARD_PER = new Set(['types', 'line', 'power', 'labour', 'hg', 'stock', 'fx']);
+const C_CARD_PER = new Set(['types', 'line', 'power', 'labour', 'hg', 'stock', 'fx', 'prodhg', 'fixvar']);
 const cRedraw = (g, e) => C_CARD_PER.has(g) ? redrawCard(e && e.currentTarget) : render();
 function perSegC(g) {
   const cur = cPer(g);
-  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (ev) => { CPG[g] = v; lsSet('w2-cost-periods', CPG); cRedraw(g, ev); }},
+  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (ev) => { CPG[g] = v; lsSet('w2-cost-periods', CPG); if (g === 'prodhg') { CHGV = v === 'mtd' ? 'mtd' : 'today'; vcSet('w2-cost-hgview', CHGV); } cRedraw(g, ev); }},
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));   // short labels on a phone, so every option fits (12 Nov 2026)
-  return el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b(7, '7 days', '7d'), b(14, '14 days', '14d'), b(30, '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates'));
+  return el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, C_DAY[g] ? b('day', 'Last day', 'Day') : null, b(7, '7 days', '7d'), b(14, '14 days', '14d'), b(30, '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates'));
 }
-const periodNote = (g) => { const P = cPeriod(g); return P.length ? `${dfmt(P[0].date)} – ${dfmt(P[P.length - 1].date)} · ${P.length} day${P.length === 1 ? '' : 's'}` : ''; };
+const periodNote = (g) => { const P = cPeriod(g); return !P.length ? '' : P.length === 1 && C_DAY[g] ? `${dfmt(P[0].date)} · 1 day` : `${dfmt(P[0].date)} – ${dfmt(P[P.length - 1].date)} · ${P.length} day${P.length === 1 ? '' : 's'}`; };
 // The period switch for one chart or one group of charts: buttons, the date boxes when "Dates" is on, the span shown, and
 // (past LONGP days) a Daily / Weekly switch for that group.
 const perBar = (g) => el('div', {class: 'toolbar perbar stickper'}, perSegC(g), cPer(g) === 'range' ? rngCtl(cDays().map((d) => d.date), render) : null, viewSeg(g, cPeriod(g).length), el('span', {class: 'note', text: periodNote(g)}), cWk(g));
@@ -111,7 +115,7 @@ const CVW = {};
 vcReg('w2-cost-view', (raw) => vcObj(CVW, raw));
 const cWeekly = (g, n) => CVW[g] === 'w' && n > LONGP;
 function viewSeg(g, n) {
-  if (n <= LONGP) return null;
+  if (n <= LONGP || C_DAY[g]) return null;   // BM4: a table over the period, no chart by day
   const b = (v, t) => el('button', {type: 'button', 'aria-pressed': (CVW[g] === 'w') === (v === 'w') ? 'true' : 'false', text: t,
     onclick: (ev) => { CVW[g] = v; lsSet('w2-cost-view', CVW); cRedraw(g, ev); }});
   return el('div', {class: 'seg', role: 'group', 'aria-label': 'Daily or weekly'}, b('d', 'Daily'), b('w', 'Weekly'));
@@ -439,6 +443,8 @@ function bgradeSection(cur) {
   return out;
 }
 
+// BM4: the days inside a period with no costing (or no picks): not in its figures, named
+const noCost = (L) => L.length ? el('p', {class: 'note', text: `No costing, so not in these figures (never counted as 0): ${L.length > 8 ? `${L.length} days` : L.map(dfmt).join(', ')}. Next: ${tcOwner() ? 'see Files per day on Data health' : 'tell the owner'}.`}) : null;
 function pageCosting() {
   const s = el('section', {class: 'page', id: 'costing'});
   if (!COST) {
@@ -510,16 +516,34 @@ function pageCosting() {
   // ---- 2. fixed against variable
   // Round C2a (Divyam, 28 Nov 2026, audit #30): one segmented bar of the cost types above the table (calc.js costTypeSplit, the
   // table's own figures): each part its paise per pick and share of the day's cost
+  // BM chain BM4: its own period; over a period each type's rupees added ÷ the days' picks added (costTypePer, calc.js), never an average of daily paise
+  s.append(cardFn(() => {
+  const FP = cPeriod('fixvar');
+  if (cPer('fixvar') !== 'day') {
+    if (!FP.length) return card('Fixed against variable cost', `each line is tagged once${bTxt()}`, perBar('fixvar'), el('p', {class: 'empty', text: 'No costing day on the days picked. Next: pick another period above.'}));
+    const X = costTypePer(FP), sum = X.split.reduce((a, o) => a + (ok(o.pp) ? o.pp : 0), 0), a0 = FP[0].date, a1 = FP[FP.length - 1].date, no = [...daysMissing(a0, a1, FP.map((d) => d.date)), ...X.out].sort();
+    const one = FP.flatMap((d) => d.lines.filter((l) => l.spike && l.a > (l.avg || 0)).map((l) => `${dfmt(d.date)} ${l.n} ${rs(l.a)}`)), nw = [...new Set(FP.flatMap((d) => d.lines.filter((l) => l.new).map((l) => l.n)))];
+    return card('Fixed against variable cost', `${a0 === a1 ? dfmt(a0) : `${dfmt(a0)} – ${dfmt(a1)}`} · ${X.n} costing day${X.n === 1 ? '' : 's'} · each line is tagged once${bTxt()}`, perBar('fixvar'),
+      segBar(X.split.map((o) => ({label: COST.types[o.t] || o.t, v: o.pp, color: CT_COLS[o.t] || 'var(--muted)', text: `${pn(o.pp, 2)} paise · ${pc(o.share)}`})),
+        {aria: 'The period\'s cost per pick split by cost type', total: `${pn(sum, 2)} paise a pick before the cut piece loss`, empty: 'No expense line in this period. Next: see Files per day on Data health.'}),
+      table(['Type', ['Amount', '₹ in the period'], ['Share', '% of cost'], ['Per pick', 'paise'], 'Largest lines'],
+        X.split.map((o) => [COST.types[o.t], rs(o.a), pc(o.share), pn(o.pp, 2), o.lines.slice(0, 3).map((l) => `${l.n} ${rs(l.a)}`).join(' · ')]), [1, 2, 3]),
+      el('p', {class: 'note', text: `Per pick = the type's rupees over the period ÷ the period's ${pn(X.picks, 2)} lakh picks, not an average of daily figures. Fixed lines move cost per pick only through volume, so this separates "we spent more" from "we made less". Lumpy lines are a bill on some days and nothing on others, so a longer period evens them out.`}),
+      one.length ? el('p', {class: 'scopenote', text: `One-off lines in the period: ${one.slice(0, 6).join('; ')}${one.length > 6 ? `; and ${one.length - 6} more` : ''}. Read them as timing, not a trend.`}) : null,
+      nw.length ? el('p', {class: 'scopenote', text: `New expense line${nw.length === 1 ? '' : 's'} in the period: ${nw.join(', ')}. Shown as lumpy until ${nw.length === 1 ? 'it is' : 'they are'} tagged.`}) : null,
+      noCost(no));
+  }
   const CTS = costTypeSplit(cur.lines, cur.total, cur.picks), ctSum = CTS.reduce((a, o) => a + (ok(o.pp) ? o.pp : 0), 0);
   const spikes = cur.lines.filter((l) => l.spike), newL = cur.lines.filter((l) => l.new);
-  s.append(card('Fixed against variable cost', `${dfmt(cur.date)} · each line is tagged once${bTxt()}`,
+  return card('Fixed against variable cost', `${dfmt(cur.date)} · each line is tagged once${bTxt()}`, perBar('fixvar'),
     segBar(CTS.map((o) => ({label: COST.types[o.t] || o.t, v: o.pp, color: CT_COLS[o.t] || 'var(--muted)', text: `${pn(o.pp, 2)} paise · ${pc(o.share)}`})),
       {aria: 'The day\'s cost per pick split by cost type', total: `${pn(ctSum, 2)} paise a pick before the cut piece loss`, empty: 'No expense line on this day. Next: see Files per day on Data health.'}),
     table(['Type', ['Amount', '₹'], ['Share', '% of cost'], ['Per pick', 'paise'], 'Largest lines'],
       CTS.map((o) => [COST.types[o.t], rs(o.a), pc(o.share), pn(o.pp, 2), o.lines.slice(0, 3).map((l) => `${l.n} ${rs(l.a)}`).join(' · ')]), [1, 2, 3]),
     el('p', {class: 'note', text: 'Fixed lines move cost per pick only through volume, so this separates "we spent more" from "we made less". Lumpy lines are a bill on some days and nothing on others.'}),
     spikes.length ? el('p', {class: 'scopenote', text: `One-off day: ${spikes.map((l) => `${l.n} ${rs(l.a)} against a ${rs(l.avg)} daily average`).join('; ')}. Read a jump in these lines as timing, not a trend. With lumpy lines spread over the month, cost per pick is ${pn(cur.cpp_smooth, 2)} paise against ${pn(cur.cpp, 2)}.`}) : el('p', {class: 'note', text: `With lumpy lines spread over the month, cost per pick is ${pn(cur.cpp_smooth, 2)} paise against ${pn(cur.cpp, 2)} as booked.`}),
-    newL.length ? el('p', {class: 'scopenote', text: `New expense line${newL.length === 1 ? '' : 's'} today: ${newL.map((l) => l.n).join(', ')}. Shown as lumpy until it is tagged.`}) : null));
+    newL.length ? el('p', {class: 'scopenote', text: `New expense line${newL.length === 1 ? '' : 's'} today: ${newL.map((l) => l.n).join(', ')}. Shown as lumpy until it is tagged.`}) : null);
+  }));
 
   // ---- 3. trends. Every chart or group of charts has its own period switch (perBar), kept with the email.
   const onPick = pickDay;
@@ -594,18 +618,16 @@ function pageCosting() {
 
   // ---- 5. production by head group
   const hgRows = cur.hg, pv = prev ? Object.fromEntries(prev.hg.map((h) => [h.hg, h])) : {};
-  // Today or month to date (switch kept with the email); the month view sums the month's days up to the day shown
-  const ym = cur.date.slice(0, 7), agg = {};
-  for (const d of D0.filter((x) => x.date.slice(0, 7) === ym && x.date <= cur.date)) for (const h of d.hg) { const g = agg[h.hg] = agg[h.hg] || {hg: h.hg, names: new Set(), dm: 0, nm: 0, tm: 0, pp: 0, loomdays: 0}; for (const n of h.names || []) g.names.add(n); g.dm += h.dm || 0; g.nm += h.nm || 0; g.tm += h.tm; g.pp += h.pp; g.loomdays += h.looms; }
-  const ag = Object.values(agg).sort((a, c) => c.tm - a.tm), totM = ag.reduce((a, g) => a + g.tm, 0), totP = ag.reduce((a, g) => a + g.pp, 0);
-  const vb = (v, t) => el('button', {type: 'button', 'aria-pressed': CHGV === v ? 'true' : 'false', text: t, onclick: () => { CHGV = v; vcSet('w2-cost-hgview', v); render(); }});
-  const hgSeg = el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Production view'}, vb('today', 'Today'), vb('mtd', 'Month to date')));
-  if (typeof wkPut === 'function') { const h = CHGV === 'mtd' ? null : hgRows.find((x) => ok(x.conv) && x.hg !== 'Unassigned'); wkPut('J14', h ? {hg: h.hg, tm: h.tm, ppi: h.ppi, cpp: cur.cpp} : null); }   // Round J
+  const ym = cur.date.slice(0, 7);
+  // BM chain BM4 (Divyam, 22 Dec 2026): its own period (Today or Month to date before it): the Day, or the metres, picks and loom-days of the period's costing days added
+  s.append(cardFn(() => {
+  const HP = cPeriod('prodhg'), hper = cPer('prodhg'), hday = hper === 'day', ag = hday ? [] : prodPer(HP), totM = ag.reduce((a, g) => a + g.tm, 0), totP = ag.reduce((a, g) => a + g.pp, 0), h0 = HP.length ? HP[0].date : cur.date, h1 = HP.length ? HP[HP.length - 1].date : cur.date;
+  if (typeof wkPut === 'function') { const h = !hday ? null : hgRows.find((x) => ok(x.conv) && x.hg !== 'Unassigned'); wkPut('J14', h ? {hg: h.hg, tm: h.tm, ppi: h.ppi, cpp: cur.cpp} : null); }   // Round J
   // Round A8 (scope item 3; Divyam, 25 Nov 2026): the owner's Folded cost per pick and Target folded cost columns (paise),
-  // all widths together by the quality's Style-map name; Today = the day, Month to date = MTD; a name with no match "—", named
-  const FQ = typeof fxCostFq === 'function' ? fxCostFq(cur.date, CHGV === 'mtd') : null, fqH = FQ ? [['Folded cost per pick', CHGV === 'mtd' ? 'paise, month to date' : 'paise, the day'], ['Target folded cost', CHGV === 'mtd' ? 'paise, month to date' : 'paise, the day']] : [];
+  // all widths together by the quality's Style-map name; the day, Month to date, or (BM4) the period; a name with no match "—", named
+  const wd = hday ? 'the day' : hper === 'mtd' ? 'month to date' : 'the period', FQ = typeof fxCostFq === 'function' ? fxCostFq(cur.date, hper === 'mtd', hday || hper === 'mtd' ? null : {from: h0, to: h1}) : null, fqH = FQ ? [['Folded cost per pick', `paise, ${wd}`], ['Target folded cost', `paise, ${wd}`]] : [];
   const fqN = (cols) => FQ ? [...cols, cols.length + 1, cols.length + 2] : cols;
-  const fqNote = () => FQ ? el('p', {class: 'note', text: `Folded cost per pick and Target folded cost (owner only): the Actions view Folded cost per pick by quality's All widths figures${CHGV === 'mtd' ? ', month to date' : ' for the day'}, each quality across both widths by its head group's Style-map name, in paise per A-grade folded pick (not per metre).${FQ.miss.length ? ` No match in the loom data, so "—": ${FQ.miss.join(', ')}. Next: check the name against the Style map on Head-group links.` : ''}`}) : null;
+  const fqNote = () => FQ ? el('p', {class: 'note', text: `Folded cost per pick and Target folded cost (owner only): the Actions view Folded cost per pick by quality's All widths figures${hday ? ' for the day' : hper === 'mtd' ? ', month to date' : ' for the same days'}, each quality across both widths by its head group's Style-map name, in paise per A-grade folded pick (not per metre).${FQ.miss.length ? ` No match in the loom data, so "—": ${FQ.miss.join(', ')}. Next: check the name against the Style map on Head-group links.` : ''}`}) : null;
   // Round C2a (Divyam, 28 Nov 2026, audit #31): ranked bars of metres above the table, day and night in two shades, each with
   // its share of all metres (calc.js prodBars, the table's figures). No money: the owner columns stay in the table.
   const prodChart = (R) => {
@@ -618,18 +640,21 @@ function pageCosting() {
       B.some((r) => !dn(r)) ? el('p', {class: 'note', text: `One colour, no day and night split in the file: ${B.filter((r) => !dn(r)).map((r) => r.hg).join(', ')}. Next: the metres are in the table.`}) : null,
       el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), 'Day'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar);opacity:.5'}), 'Night'), el('span', {class: 'lg', text: 'beside each bar: metres · share of all metres'})));
   };
-  if (CHGV === 'mtd') s.append(card('Production by quality head group', `${dfmt(ym + '-01')} – ${dfmt(cur.date)} · month to date · whole plant, both widths together · sorted by metres`, hgSeg, prodChart(ag),
+  if (!hday && !ag.length) return card('Production by quality head group', 'whole plant, both widths together', perBar('prodhg'), el('p', {class: 'empty', text: 'No costing day on the days picked. Next: pick another period above.'}));
+  if (!hday) return card('Production by quality head group', `${hper === 'mtd' ? `${dfmt(cur.date.slice(0, 7) + '-01')} – ${dfmt(cur.date)} · month to date` : h0 === h1 ? dfmt(h0) : `${dfmt(h0)} – ${dfmt(h1)}`} · whole plant, both widths together · sorted by metres`, perBar('prodhg'), prodChart(ag),
     table(['Head group', ['Metres', 'day / night'], ['Total', 'm'], ['Share', '% of metres'], ['Picks', 'lakh'], ['Share', '% of picks'], ['Average looms', 'a day'], ['Metres per loom-day', 'm'], ...fqH],
-      ag.map((g) => [el('span', {}, el('b', {text: g.hg}), el('div', {class: 'note', text: [...g.names].join(', ')})), `${f0(g.dm)} / ${f0(g.nm)}`, f0(g.tm), pc(g.tm / totM), pn(g.pp, 2), pc(totP ? g.pp / totP : null), pn(mtdDaily(g.loomdays, mtdDays(D0.map((x) => x.date), cur.date).n), 1), f0(g.tm / (g.loomdays || 1)), ...(FQ ? FQ.cells(g.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7])), fqNote(),
-    el('p', {class: 'note', text: `${mtdDays(D0.map((x) => x.date), cur.date).n} costing day${mtdDays(D0.map((x) => x.date), cur.date).n === 1 ? '' : 's'} of ${monthName(cur.date)}. Average looms = loom-days ÷ the month's costing days so far. Converting cost per metre is a day figure: switch to Today to see it.`})));
-  else s.append(card('Production by quality head group', `${dfmt(cur.date)} · whole plant, both widths together · sorted by metres${bTxt()}`, hgSeg, prodChart(hgRows),
+      ag.map((g) => [el('span', {}, el('b', {text: g.hg}), el('div', {class: 'note', text: [...g.names].join(', ')})), `${f0(g.dm)} / ${f0(g.nm)}`, f0(g.tm), pc(g.tm / totM), pn(g.pp, 2), pc(totP ? g.pp / totP : null), pn(mtdDaily(g.loomdays, HP.length), 1), f0(g.tm / (g.loomdays || 1)), ...(FQ ? FQ.cells(g.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7])), fqNote(),
+    el('p', {class: 'note', text: `${HP.length} costing day${HP.length === 1 ? '' : 's'}${hper === 'mtd' ? ` of ${monthName(cur.date)}` : ''}. Average looms = loom-days ÷ ${hper === 'mtd' ? 'the month\'s costing days so far' : 'the period\'s costing days'}. Converting cost per metre is a day figure: switch to Last day to see it.`}),
+    noCost(daysMissing(hper === 'mtd' ? cur.date.slice(0, 7) + '-01' : h0, h1, HP.map((d) => d.date))));
+  return card('Production by quality head group', `${dfmt(cur.date)} · whole plant, both widths together · sorted by metres${bTxt()}`, perBar('prodhg'), prodChart(hgRows),
     table(['Head group', ['Metres', 'day / night'], ['Total', 'm'], ['vs previous day', 'm'], ['Picks', 'lakh'], ['Share', '% of picks'], ['Looms', 'running'], ['Metres per loom', 'm'], ['Converting cost', '₹ per metre'], ...fqH],
       hgRows.map((h) => [el('span', {}, el('b', {text: h.hg}), el('div', {class: 'note', text: h.names.join(', ')})), `${f0(h.dm)} / ${f0(h.nm)}`, f0(h.tm), pv[h.hg] ? ((h.tm - pv[h.hg].tm) >= 0 ? '+' : '−') + f0(Math.abs(h.tm - pv[h.hg].tm)) : 'new', pn(h.pp, 2), pc(h.share), pn(h.looms, 2), f0(h.mpl), ok(h.conv) ? pn(h.conv, 2) : '—', ...(FQ ? FQ.cells(h.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7, 8])), fqNote(),
     el('p', {class: 'note', text: `Converting cost per metre = the day's cost per pick (${pn(cur.cpp, 2)} paise) × the quality's picks per inch, so it differs between groups only through picks per inch. A quality running on both widths counts once. Click a point on a chart below to open another day.`}),
     (() => { const R = hgRows.filter((h) => ok(h.conv) && h.hg !== 'Unassigned').sort((a, c) => c.conv - a.conv || a.hg.localeCompare(c.hg));
       return R.length ? el('div', {}, el('h4', {class: 'trh', text: 'Converting cost per metre'}),
         hbars(R.map((h) => ({label: h.hg, v: h.conv, color: 'var(--bar)', text: '₹' + pn(h.conv, 2), title: `${h.hg}: ₹${pn(h.conv, 2)} a metre = ${pn(cur.cpp, 2)} paise × ${pn(h.ppi, 1)} picks per inch · ${f0(h.tm)} m today`})),
-          {aria: 'Converting cost per metre by head group', axis: '₹ per metre', fmt: (v) => pn(v, 2), labelW: 150, nameLabel: 'Head group', sortLabel: 'Converting cost per metre'})) : null; })()));
+          {aria: 'Converting cost per metre by head group', axis: '₹ per metre', fmt: (v) => pn(v, 2), labelW: 150, nameLabel: 'Head group', sortLabel: 'Converting cost per metre'})) : null; })());
+  }));
   const hgNames = [...new Set(cDays().slice(-30).flatMap((d) => d.hg.map((h) => h.hg)))].sort();
   if (!hgNames.includes(CHSEL)) CHSEL = (cur.hg[0] || {}).hg || hgNames[0];
   const hsel = el('select', {id: 'chg', 'aria-label': 'Head group'}, hgNames.map((n) => el('option', {value: n, text: n, selected: n === CHSEL ? true : null})));

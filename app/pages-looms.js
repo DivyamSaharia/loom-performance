@@ -360,7 +360,7 @@ function actQBars(R, o) {
 // BM chain BM2: the three quality views follow one period bar (LPG.act; Last day to begin with, when every word and figure is the
 // tile's day's). Over a period: Σ ÷ Σ over its loom-days; picks are the period's total with the average a day beside it.
 const actPerSub = (P) => P.one ? actSub() : `${P.span} · ${P.n} day${P.n === 1 ? '' : 's'} · ${wLabel()}`;
-const actPerBar = (P) => lPerBar('act', P.all, {P, label: 'Period for the quality views', also: 'the same period on Picks, Efficiency and Average CFM'});
+const actPerBar = (P) => lPerBar('act', P.all, {P, label: 'Period for the quality views', also: typeof fxOn === 'function' && fxOn() ? 'the same period on the five quality views' : 'the same period on Picks, Efficiency and Average CFM'});   // BM4: Realisation per pick and Folded cost follow it too
 const actNone = (P) => P.one ? el('p', {class: 'empty', text: 'No loom ran on this day. Pick another day with the date chip at the top of the page.'}) : perEmpty(P);
 function actPicksCard() {
   const P = perOf('act'), Q = actByQuality(perRecs(P, 0)), R = Q.rows, T = Q.total, lk = (q) => q.fpicks / PICK_LAKH, wd = P.one ? 'day' : 'period';
@@ -800,8 +800,8 @@ const LPER_OK = ['7', '14', '30', 'mtd', 'range'];
 // Round U-V: a card may start on the date chip's day alone ('1', its bar's first button "Day"): LPER_DAY names those cards
 const LPER_DAY = {offper: true, act: true, cfmcmp: true, erpmcmp: true, presscmp: true};
 // BM chain BM2 (Divyam, 22 Dec 2026: "There needs to be more periodisation options"): the cards that were the date chip's day only.
-// act = the Actions quality views (Picks, Efficiency, Average CFM; Realisation per pick and Folded cost follow in BM4), cfmcmp = CFM's two
-// comparison cards, erpmcmp = Effective RPM's, presscmp = Pressure's; each group shares one choice, Last day to begin with, and a
+// act = the Actions quality views (Picks, Efficiency, Average CFM; BM4: Realisation per pick and Folded cost too), cfmcmp = CFM's two
+// comparison cards, erpmcmp = Effective RPM's (BM4: and Realisation now vs benchmark, best and target), presscmp = Pressure's; each group shares one choice, Last day to begin with, and a
 // group on two cards redraws the page (LPER_ALL). exday = Excess CFM by day and ucal = the Utilisation calendar (day by day: no Last day, 14
 // days to begin with).
 const LPER_ALL = {cfmcmp: true, erpmcmp: true};
@@ -837,11 +837,6 @@ const perDaysTxt = (n, of) => `${n} of ${of} day${of === 1 ? '' : 's'}`;
 // the width, so the quality still shows), and the room its name takes (px)
 const loomLab = (x, narrow) => x.per ? `${x.loom} · ${x.n}/${x.of} · ${x.hg}${narrow ? '' : ` · ${x.width}`}` : `${x.loom} · ${x.hg} · ${x.width}`;
 const labL = (rows, narrow) => { const r = rows[0], per = r && !r.label && (r.x || r).per; return narrow ? (per ? 146 : 122) : per ? 236 : 210; };
-// While a shared choice is set to a period, a card of the group that is still a day card says so (cards 1, 2 and 10 until BM4)
-function perStillDay(g, what) {
-  if (perOf(g).one) return null;
-  return el('p', {class: 'note stillday'}, el('b', {text: `Last day (${dfmt(D.latest)})`}), `: this card does not follow the period picked on ${what}; its figures are for that day only. Next: for a period, open the Realisation tab and set the period on its By head group card.`);
-}
 function lPerBar(g, all, o = {}) {
   const cur = lPer(g), P = o.P ? o.P.days : lDays(g, all);
   const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (e) => { LPG[g] = v; lsSet('w2-loom-periods', LPG); if (LPER_ALL[g]) render(); else redrawCard(e.currentTarget); }},   // K chain R3: the card alone
@@ -1499,7 +1494,7 @@ function pageErpm() {
   const sorted = recs.slice().sort((a, b) => b.ex - a.ex || a.x.erpm - b.x.erpm || a.x.loom - b.x.loom);
   // BM2: this card and Reference vs running effective RPM share one period (Last day to begin with = the day's records, as before)
   const PE = perOf('erpmcmp'), EP = !PE.one, eRecs = EP ? erpmPer(PE) : recs, eSorted = EP ? eRecs.slice().sort((a, b) => b.ex - a.ex || a.x.erpm - b.x.erpm || a.x.loom - b.x.loom) : sorted, lw = EP ? 'loom rows' : 'looms';
-  const eBar = () => lPerBar('erpmcmp', PE.all, {P: PE, label: 'Period for both comparison cards', also: 'this card and the other comparison card on this tab'});
+  const eBar = () => lPerBar('erpmcmp', PE.all, {P: PE, label: money ? 'Period for the comparison cards' : 'Period for both comparison cards', also: money ? 'the three comparison cards on this tab' : 'this card and the other comparison card on this tab'});
   const eNote = (add) => EP ? perRowsNote(PE, {add}) : null;
   const ehg = bv('erpm') === 'hg';   // 12 Nov 2026: loom-wise or head-group-wise
   const eHgRows = () => {
@@ -1802,8 +1797,8 @@ function warpBeamCards(dates) {
     return {t: last, short: Array.isArray(D.warp_links) ? ' · ' + wtShort(last.type) : '', tip: !Array.isArray(D.warp_links) ? '' : `; warp: ${last.type === 'unknown' ? 'not known (' + wtWhy(last.why) + ')' : `${last.yarn_name} · ${wtName(last.type)}`}${ch > 0 ? `; warp type changed on ${dfmt(R[ch].date)}` : ''}`}; };
   const c1 = cardFn(() => card('Break rate by beam',   /* K chain R3: Show all redraws this card alone */ `${beams.length} beam${beams.length === 1 ? '' : 's'} still on the loom · rate over each beam's whole run · in the Sorting basis order`,
     el('div', {class: 'toolbar'}, bvSeg('warp'), hgfBar(bx)),
-    beams.length ? hbars(beams.map((b) => { const ln = beamLine(b.width, b.hg), bw = bWarp(b); return {label: `${b.beam || 'No number'} · loom ${b.loom}${bw.short}`, loom: b.loom, v: b.rate, tol: ln, color: 'var(--bad)', text: f2(b.rate), onClick: () => openLoom(b.loom, b.last),
-      title: `Beam ${b.beam || 'with no number'} on loom ${b.loom} (${b.hg}, ${b.width} cm)${b.life && b.life.on ? `, on since ${dfmt(b.life.on.day)}${b.life.same ? ', its number not changed on the loom' : ''}` : ''}: ${f0(b.warp)} breaks over ${f2(b.picks / 1e5)} lakh machine picks on ${b.days} day${b.days === 1 ? '' : 's'} (${dfmt(b.first)}–${dfmt(b.last)}) = ${f2(b.rate)} per 100k picks; beam line ${f2(ln)}${bw.tip}`}; }),
+    beams.length ? hbars(beams.map((b) => { const ln = beamLine(b.width, b.hg), bw = bWarp(b); return {label: `${b.beam || 'no number'} · loom ${b.loom}${bw.short}`, loom: b.loom, v: b.rate, tol: ln, color: 'var(--bad)', text: f2(b.rate), onClick: () => openLoom(b.loom, b.last),
+      title: `Beam ${b.beam || '(no number)'} on loom ${b.loom} (${b.hg}, ${b.width} cm)${b.life && b.life.on ? `, on since ${dfmt(b.life.on.day)}${b.life.same ? ', its number not changed on the loom' : ''}` : ''}: ${f0(b.warp)} breaks over ${f2(b.picks / 1e5)} lakh machine picks on ${b.days} day${b.days === 1 ? '' : 's'} (${dfmt(b.first)}–${dfmt(b.last)}) = ${f2(b.rate)} per 100k picks; beam line ${f2(ln)}${bw.tip}`}; }),
       {aria: 'Warp break rate by beam', axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 170, limit: WBALL ? 0 : 15, nameLabel: 'Beam', sortLabel: 'Warp breaks per 100k picks'}) : hgf() && beams0.length ? hgfEmpty((n) => `No beam still on a loom of ${n} ran in this period`, {period: WPER !== 'day'}) : el('div', {class: 'empty', text: 'No beam still on a loom ran in this period.'}),
     beams.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad);opacity:.35'}), 'up to the beam line'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'past it'), el('span', {class: 'lg'}, legendShape('tick'), 'beam line of its head group')) : null,
     beams.length > 15 ? el('button', {class: 'link', type: 'button', text: WBALL ? 'Show the first 15' : `Show all ${beams.length} beams`, onclick: (e) => { WBALL = !WBALL; redrawCard(e.currentTarget); }}) : null,
@@ -1814,7 +1809,7 @@ function warpBeamCards(dates) {
 // ---- BM chain BM3 (Divyam, 22 Dec 2026; beam balance design 5.9): Beam history, four views of every beam since the beam balance files start,
 // whatever the tab's period (a beam runs for weeks). Every figure is calc.js's (beamRank, beamEnds, beamLength, beamFallsBy); breaks, metres and
 // hours, every role, no money. It follows the loom width and the tab's head group filter. The view and the length typed are kept with the email.
-const BH_VIEWS = [['rank', 'Ranking', 'Rank'], ['ends', 'Start and end', 'Ends'], ['len', 'Length', 'Length'], ['falls', 'Long falls', 'Falls']];
+const BH_VIEWS = [['rank', 'Ranking', 'Rank'], ['ends', 'Start and end', 'Start/end'], ['len', 'Length', 'Length'], ['falls', 'Long falls', 'Falls']];
 let BHV = 'rank', BHLEN = 8000;
 vcReg('w2-beam-view', (v) => { if (BH_VIEWS.some((x) => x[0] === v)) BHV = v; });
 vcReg('w2-beam-len', (v) => { if (v && +v > 0) BHLEN = +v; });

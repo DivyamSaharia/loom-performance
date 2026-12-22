@@ -100,6 +100,9 @@ const BC_FIGS = {
   beam_open: {name: 'Looms in a beam fall at the close', unit: 'looms', dp: 0, side: 'loom', agg: 'last', good: -1, beam: true, lv: BC_FW},
   beam_due: {name: 'Beams due within a day', unit: 'beams', dp: 0, side: 'loom', agg: 'last', good: 0, noscan: true, beam: true, lv: BC_FW},
   eff_nb: {name: 'Efficiency without beam changes', unit: '%', dp: 1, side: 'loom', agg: 'ratio', good: 1, noscan: true, beam: true, lv: ['floor', 'width', 'loom']},
+  // BM chain BM4 (22 Dec 2026; beam balance design 5.7 and 8): the rupees of it, by the Realisation tab's own rule (beamLossRows, fcStandLoss); 0 is a true
+  // zero, a day whose stops are not priced has none
+  beam_rs: {name: 'Realisation lost to beam stops', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: -1, add: true, beam: true, lv: BC_ALL},
   looms: {name: 'Looms running', unit: 'looms', dp: 0, side: 'loom', agg: 'mean', good: 0, add: true, lv: BC_FW.concat(['quality'], BC_WT)},
   cpp: {name: 'Cost per pick', unit: 'paise', dp: 2, side: 'cost', agg: 'ratio', good: -1, lv: ['floor']},
   fcpp: {name: 'Folded cost per pick', unit: 'paise', dp: 2, side: 'cost', agg: 'ratio', good: -1, lv: ['floor']},
@@ -208,6 +211,27 @@ function bcBeams(P, L) {
   }
   const due = {}; for (const x of N.looms) if (x.state === 'low') for (const lv of ['floor'].concat(mw(x.loom) ? ['w|' + mw(x.loom)] : [])) due[lv] = (due[lv] || 0) + 1;
   P.bst = S; P.bdays = days; if (N.file) P.bdue = due;
+  // BM4: each beam stop's standing minutes by day with the RPM, panna factor and loom-day it is valued at (minutes and RPM only: no money here)
+  P.bls = beamLossRows(L).filter((x) => days.includes(x.day)).map((x) => { const o = {d: x.day, l: x.loom, w: x.width, m: x.min, id: x.id, f: x.pf}; if (x.why) o.why = x.why; else Object.assign(o, {hg: x.hg, ref: x.ref, rpm: x.rpm}); return o; });
+}
+// BM4: the beam stops' minutes of a window with the realisation per woven pick of each one's loom-day, at the window's own folding figures (as fxPpAt on
+// the Realisation tab); g = the share of that loom-day's priced picks that rests on a guessed link. Cached by window.
+function bcBeamLossAt(P, from, to) {
+  const c = bcC(P), k = from + '|' + to; if (!c.bl) c.bl = new Map(); if (c.bl.has(k)) return c.bl.get(k);
+  const W = (P.bls || []).filter((x) => x.d >= from && x.d <= to), refs = new Set(W.map((x) => x.ref + '|' + x.l)), t = new Map();
+  if (P.money && W.length) for (const r of fcAtS(P.money.rows.filter((r) => refs.has(r.date + '|' + r.loom)), bcSAt(P, from, to))) { if (r.gap || !(r.picks > 0) || !bcOk(r.real)) continue;
+    const q = r.date + '|' + r.loom + '|' + r.hg, o = t.get(q) || {p: 0, r: 0, g: 0}; o.p += r.picks; o.r += r.real; if (r.guess) o.g += r.picks; t.set(q, o); }
+  const out = W.map((x) => { const o = t.get(x.ref + '|' + x.l + '|' + x.hg); return {...x, min: x.m, pf: x.f, realPp: o ? 100 * o.r / o.p : null, g: o ? o.g / o.p : 0}; });
+  c.bl.set(k, out); return out;
+}
+// The realisation lost to beam stops over a window: the mean a day of the days with beam data and a figure (0 on a day with no stop)
+function bcBeamRs(P, lv, from, to) {
+  const ds = bcWinDays(P, 'money', from, to), D = ds.filter((d) => (P.bdays || []).includes(d)), k = bcLvKind(lv), p = String(lv).split('|'), none = (why) => ({v: null, n: 0, of: ds.length, w: 0, why});
+  if (!D.length) return none('no beam balance data on these days');
+  const R = bcBeamLossAt(P, from, to).filter((x) => k === 'floor' || (k === 'width' ? x.w === p[1] : k === 'loom' ? String(x.l) === p[1] : x.w === p[1] && x.hg === p.slice(2).join('|')));
+  let rs = 0, n = 0, pk = 0, gk = 0;
+  for (const d of D) { const L = R.filter((x) => x.d === d), t = fcStandLoss(L); if (t.rs == null) continue; n++; rs += t.rs; for (const x of L) if (bcOk(x.realPp) && bcOk(x.rpm)) { const q = x.min * x.rpm * x.pf; pk += q; gk += q * x.g; } }
+  return n ? Object.assign({v: rs / n, n, of: ds.length, w: rs}, gk > 0 ? {guessed: gk / pk} : {}) : none('the looms that stood for a beam are not priced');
 }
 // ---- BM chain BM3 (22 Dec 2026; beam balance design 5.9 and 8): the Beam history card's four views in words, by the screens' own rules (beamRank,
 // beamEnds, beamLength, beamFallsBy in calc.js), over every beam in the data. keep(beam); len: a beam length to try (m), or null. The pack carries it for
@@ -446,6 +470,7 @@ function bcCostFig(P, F, fig, from, to) {
 function bcMoneyFig(P, fig, lv, from, to) {
   const ds = bcWinDays(P, 'money', from, to);
   if (!P.money) return {v: null, n: 0, of: ds.length, why: 'no fabric masters'};
+  if (fig === 'beam_rs') return bcBeamRs(P, lv, from, to);   // BM4
   const k = bcLvKind(lv), withU = k === 'floor' || k === 'width';
   if (fig === 'be' || fig === 'over_be') {
     let c = 0, l = 0, n = 0; const R = bcMoneyAt(P, from, to);
@@ -666,7 +691,7 @@ function bcScan(P) {
     if (F.noscan) continue;   // BM1: a target or benchmark moving is a setting, not a finding
     for (const [lv, s] of Object.entries(by)) {
       // BM2: a loom's own beam change is an event and the beams list, not a finding: the scan compares the floor's and the widths' beam figures
-      if (F.beam && lv.startsWith('l|')) continue;
+      if (F.beam && /^[lq]\|/.test(lv)) continue;   // BM4: nor a quality's (beam_rs)
       const pts = s.filter((x) => bcOk(x[1]));
       if (!pts.length || pts[pts.length - 1][0] !== T || pts.length < BC_MIN_PTS) continue;
       const v = pts[pts.length - 1][1], prev = pts[pts.length - 2], base = {fig, lv, day: T, said: said.has(fig + '|' + lv), doubt: bcDoubtOf(P, fig, lv, T, T).length > 0};
@@ -834,8 +859,8 @@ const BRIEF_PLACES = [
   {id: 'act-cfm', tab: 'actions', card: 'Average CFM per loom by quality', open: 'cfm', width: true, period: true, hl: ['hg']},
   {id: 'act-off', tab: 'actions', card: 'Powered down, loom by loom', open: 'off', width: true, hl: ['loom']},
   {id: 'act-floor', tab: 'actions', card: 'Looms at the floor pressure', open: 'floor', hl: ['loom']},
-  {id: 'act-real', tab: 'actions', card: 'Realisation per pick by quality', open: 'real', width: true, view: ['Bars', 'Pie'], hl: ['hg'], money: true},
-  {id: 'act-fq', tab: 'actions', card: 'Folded cost per pick by quality', open: 'fq', width: true, hl: ['hg'], money: true},
+  {id: 'act-real', tab: 'actions', card: 'Realisation per pick by quality', open: 'real', width: true, period: true, view: ['Bars', 'Pie'], hl: ['hg'], money: true},
+  {id: 'act-fq', tab: 'actions', card: 'Folded cost per pick by quality', open: 'fq', width: true, period: true, hl: ['hg'], money: true},
   {id: 'act-fold', tab: 'actions', card: 'Folding shortage by day', open: 'fold', period: true, hl: ['day', 'quality']},
   {id: 'act-be', tab: 'actions', card: 'Break-even realisation by day', open: 'be', period: true, hl: ['day'], money: true},
   {id: 'prio', tab: 'actions', card: 'Work on these first', width: true, hl: ['loom']},
@@ -868,7 +893,9 @@ const BRIEF_PLACES = [
   {id: 'gating', tab: 'actions', card: 'Gating plan', hl: ['day', 'loom']},
   // BM chain BM3 (beam balance design section 8): Warp breaks → Break rate by beam (the tab's period), and Beam history on one of its four views
   {id: 'beam-rate', tab: 'warp', card: 'Break rate by beam', period: true, width: true, hl: ['loom']},
-  {id: 'beam-hist', tab: 'warp', card: 'Beam history', width: true, view: ['Ranking', 'Start and end', 'Length', 'Long falls'], hl: ['loom', 'hg']}
+  {id: 'beam-hist', tab: 'warp', card: 'Beam history', width: true, view: ['Ranking', 'Start and end', 'Length', 'Long falls'], hl: ['loom', 'hg']},
+  // BM chain BM4 (beam balance design 5.7): Realisation → Realisation lost to beam stops, its own period, a loom outlined
+  {id: 'beam-loss', tab: 'realisation', card: 'Realisation lost to beam stops', period: true, width: true, hl: ['loom'], money: true}
 ];
 const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width', 'warptype', 'warpyarn', 'name'];
 const BP_WT = ['tpm', 'nontpm', 'sized', 'mono', 'unknown'];   // warp-q's wt: the Warp type box (WT_ORDER, calc.js)
@@ -997,6 +1024,7 @@ const BRIEF_COVER = {
   'c:realisation|by loom / by head group': 'real-by',
   'c:realisation|by loom over time': BCV_YET,
   'c:realisation|per folded pick: sale value to profit': BCV_YET,
+  'c:realisation|realisation lost to beam stops': 'beam-loss',   // BM chain BM4
   'c:realisation|by width': 'real-width',
   // Targets, Head-group links, Fabric masters, Data health, Fabric health, Access
   'c:targets|targets by head group': BCV_SET, 'c:targets|compressor power rule': BCV_SET, 'c:targets|realisation targets': BCV_SET,
@@ -1175,7 +1203,7 @@ function bcPlaceOf(fig) {
   const F = bcFigDef(null, fig) || {};
   if (String(fig).startsWith('line:')) return 'cpp-mtd';
   return {picks: 'act-picks', eff: 'act-eff', rpm: 'erpm-cmp', erpm: 'erpm-cmp', erpm_gap_t: 'q-grid', erpm_gap_b: 'q-grid', erpm_t: 'erpm-cmp', erpm_b: 'erpm-cmp', cfm: 'act-cfm', air_cfm: 'act-cfm', apk: 'cfm-cmp', main: 'press-floor', floor_p: 'press-floor',
-    warp: 'warp-q', warp_rate: 'warp-q', off_h: 'act-off', lost_h: 'util', beam_h: 'beams', beam_chg: 'beams', beam_open: 'beams', beam_due: 'gating', eff_nb: 'act-eff', looms: 'act-picks', cpp: 'cpp', fcpp: 'act-fq', cost_rs: 'cpp', bgrade_rs: 'cpp-mtd', cut_rs: 'cpp-mtd', prod_m: 'prodchk',
+    warp: 'warp-q', warp_rate: 'warp-q', off_h: 'act-off', lost_h: 'util', beam_h: 'beams', beam_chg: 'beams', beam_open: 'beams', beam_due: 'gating', beam_rs: 'beam-loss', eff_nb: 'act-eff', looms: 'act-picks', cpp: 'cpp', fcpp: 'act-fq', cost_rs: 'cpp', bgrade_rs: 'cpp-mtd', cut_rs: 'cpp-mtd', prod_m: 'prodchk',
     fold_s: 'act-fold', fold_mtd: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', real_ld: 'real-by', profit_ld: 'real-by',
     unrec: 'real-trend', coverage: 'real-trend', be: 'act-be', over_be: 'act-be'}[fig] || (F.side === 'money' ? 'real-trend' : 'act-picks');
 }

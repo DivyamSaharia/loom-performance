@@ -505,7 +505,8 @@ function trimCost(c) {
   return c;
 }
 let CDATE = '', CPER = 7, CLINE = 'POWER', CHG = '', CHSEL = '', CLINE_SET = false, CLQ = '';
-// Production by quality head group: 'today' (default) or 'mtd'. Kept with the email (B chain D2).
+// Production by quality head group: 'today' (default) or 'mtd'. Kept with the email (B chain D2). BM4: the card has a period bar now (costing.js cPer
+// 'prodhg', kept in w2-cost-periods); this one is read while no period was picked there, and kept in step.
 let CHGV = 'today';
 vcReg('w2-cost-hgview', (v) => { CHGV = v === 'mtd' ? 'mtd' : 'today'; });
 // Round B1 (Divyam, 27 Nov 2026): the Costing tab's own Power units switch is gone (the app-wide basis, BASIS in costing.js,

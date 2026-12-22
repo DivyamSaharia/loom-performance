@@ -198,7 +198,7 @@ const WK = {
   'I1:week': {t: 'Last 7 days', fn: 'I1', sec: 'g-warp', w: 'The same over the last 7 complete days.', x: '250 breaks ÷ 2,04,00,000 machine picks × 1,00,000 = 1.23 per 100k picks.'},
   I2: {t: 'Break rate by beam', sec: 'g-warp', w: 'The beam\'s warp breaks ÷ its machine picks × 1,00,000, over every day it has been on the loom (from the day it went on, by the beam balance files, even when its number was not changed). Only the beam each loom carries now is listed.',
     x: '30 breaks in 10,00,000 picks one day and 12 in 9,60,000 the next: 42 ÷ 19,60,000 × 1,00,000 = 2.14 per 100k picks.'},
-  I3: {t: 'Realisation lost on each beam', own: 'fx', sec: 'g-warp', w: 'Each day\'s warp-stop minutes (the report\'s "Warp (min)") × the loom\'s RPM × panels ÷ 39.37 × that day\'s realisation per pick, added up. A day with no warp minutes is left out and counted in "Days counted".', g: 'When none of the beam\'s days has warp minutes (the minutes and picks), or none is priced (the rupees). Next: see Coverage on the Realisation tab for what is not priced.',
+  I3: {t: 'Realisation lost on each beam', own: 'fx', sec: 'g-warp', w: '• Each day\'s warp-stop minutes (the report\'s "Warp (min)") × the loom\'s RPM × panels ÷ 39.37 × that day\'s realisation per pick, added up.\n• Warp minutes inside a beam stop are left out: Realisation lost to beam stops counts them.\n• A day with no warp minutes is left out and counted in "Days counted".', g: 'When none of the beam\'s days has warp minutes (the minutes and picks), or none is priced (the rupees). Next: see Coverage on the Realisation tab for what is not priced.',
     x: '25 warp minutes × 800 RPM ÷ 39.37 = 508 picks × 26.47 paise of realisation per woven pick (after its quality\'s folding %, 7.2% here) = ₹134; a second day with no warp minutes: "1 of 2 days with warp minutes · 1 priced".'},
   // ---- J. Costing
   J1: {t: 'Cost per pick (incl. cut piece loss)', sec: 'g-costing', w: '(Total expenses + cut piece loss) ÷ production picks, in paise, ' + WK_BW + '. B grade loss is not added.', g: 'When the day\'s costing file is not uploaded yet: {next}.',
@@ -298,12 +298,12 @@ const WK_AT = [
   {tab: 'actions', tile: 'Picks', ids: ['A1', 'A6']}, {tab: 'actions', tile: 'Efficiency', ids: ['A2:eff']}, {tab: 'actions', tile: 'Speed while running', ids: ['A2:rpm']},
   {tab: 'actions', tile: 'Average CFM per loom', ids: ['B1:cfm']}, {tab: 'actions', tile: 'Total CFM consumption', ids: ['B1:total']},
   {tab: 'actions', tile: 'Powered down', ids: ['B1:off']}, {tab: 'actions', tile: 'Floor pressure', ids: ['B1:floor']},
-  {tab: 'actions', tile: 'Realisation per pick', ids: ['B2:real']}, {tab: 'actions', tile: 'Folded cost per pick', ids: ['B2:fold']}, {tab: 'actions', card: 'Folded cost per pick by quality', ids: ['B2:fq', 'B2:fqt']},
+  {tab: 'actions', tile: 'Realisation per pick', ids: ['B2:real']}, {tab: 'actions', tile: 'Folded cost per pick', ids: ['B2:fold']}, {tab: 'actions', card: 'Folded cost per pick by quality', ids: ['B2:fq', 'B2:fqt'], one: 'act'},
   {tab: 'actions', tile: 'Target cost per pick', ids: ['B3']}, {tab: 'actions', tile: 'Folding shortage', ids: ['B4']},
   {tab: 'actions', tile: 'Target profit per pick', ids: ['B5:profit', 'B5:rs', 'B5:real']}, {tab: 'actions', tile: 'Break-even realisation', ids: ['B7']},
   {tab: 'actions', card: 'Work on these first', ids: ['B6', 'K12']}, {tab: 'actions', card: 'Where the saving is', ids: ['B3']},
   {tab: 'actions', card: 'Picks by quality', ids: ['A1'], one: 'act'}, {tab: 'actions', card: 'Efficiency by quality', ids: ['A2:eff'], one: 'act'}, {tab: 'actions', card: 'Average CFM per loom by quality', ids: ['B1:cfm', 'B1:total'], one: 'act'},
-  {tab: 'actions', card: 'Powered down, loom by loom', ids: ['B1:off']}, {tab: 'actions', card: 'Looms at the floor pressure', ids: ['B1:floor']}, {tab: 'actions', card: 'Realisation per pick by quality', ids: ['B2:real', 'B2:rlf', 'B2:rpl']},
+  {tab: 'actions', card: 'Powered down, loom by loom', ids: ['B1:off']}, {tab: 'actions', card: 'Looms at the floor pressure', ids: ['B1:floor']}, {tab: 'actions', card: 'Realisation per pick by quality', ids: ['B2:real', 'B2:rlf', 'B2:rpl'], one: 'act'},
   {tab: 'actions', card: 'Folding shortage by day', ids: ['B4', 'B4:q', 'B4:qt']}, {tab: 'actions', card: 'Break-even realisation by day', ids: ['B7']},
   {tab: 'quality', card: 'Gap to the reference, by head group', ids: ['C1', 'C4', 'C5']}, {tab: 'quality', card: 'Current vs reference', ids: ['A5', 'C2', 'C3', 'C6']}, {tab: 'quality', card: 'Drift alerts', ids: ['S_drift']},
   {tab: 'benchmarks', card: /: benchmark · /, ids: ['D1']}, {tab: 'panel', card: 'Benchmark, best and target', ids: ['A4']}, {tab: 'panel', card: 'Folded cost per pick', ids: ['B2:fq', 'B2:fqt']},
@@ -325,9 +325,9 @@ const WK_AT = [
   {tab: 'costing', tile: 'Cost per pick (incl. cut piece loss)', ids: ['J1']}, {tab: 'costing', tile: 'Folded cost per pick', ids: ['J2']}, {tab: 'costing', tile: 'Picks', ids: ['J3:picks']}, {tab: 'costing', tile: 'Total cost', ids: ['J3:total']},
   {tab: 'costing', tile: 'Metres produced', ids: ['J3:m']}, {tab: 'costing', tile: 'Fixed per day', ids: ['J4']}, {tab: 'costing', tile: 'Month to date', ids: ['J5']}, {tab: 'costing', tile: 'Same day last month', ids: ['J6']},
   {tab: 'costing', card: 'Sheet checks', ids: ['S_sc']}, {tab: 'costing', card: 'Plant file vs recomputed', ids: ['J19']}, {tab: 'costing', card: 'Month to date: file vs correct', ids: ['J20']}, {tab: 'costing', card: 'Day rules', ids: ['J21']},
-  {tab: 'costing', card: 'Why cost per pick moved', ids: ['J7']}, {tab: 'costing', card: 'Folded cost per pick', ids: ['J8']}, {tab: 'costing', card: 'Fixed against variable cost', ids: ['J9']}, {tab: 'costing', card: 'Cost per pick', ids: ['J1'], chart: true},
+  {tab: 'costing', card: 'Why cost per pick moved', ids: ['J7']}, {tab: 'costing', card: 'Folded cost per pick', ids: ['J8']}, {tab: 'costing', card: 'Fixed against variable cost', ids: ['J9'], cper: {fixvar: ['day']}}, {tab: 'costing', card: 'Cost per pick', ids: ['J1'], chart: true},
   {tab: 'costing', card: 'Realisation against cost per pick', ids: ['J22'], chart: true}, {tab: 'costing', card: 'Cost per pick by cost type', ids: ['J9']}, {tab: 'costing', card: 'Fixed-cost absorption', ids: ['J10'], chart: true},
-  {tab: 'costing', card: 'Any single expense line', ids: ['J11'], chart: true}, {tab: 'costing', card: 'Power', ids: ['J12']}, {tab: 'costing', card: 'Labour', ids: ['J13']}, {tab: 'costing', card: 'Production by quality head group', ids: ['J14', 'B2:fq', 'B2:fqt']},
+  {tab: 'costing', card: 'Any single expense line', ids: ['J11'], chart: true}, {tab: 'costing', card: 'Power', ids: ['J12']}, {tab: 'costing', card: 'Labour', ids: ['J13']}, {tab: 'costing', card: 'Production by quality head group', ids: ['J14', 'B2:fq', 'B2:fqt'], cper: {prodhg: ['day', 'mtd']}},
   {tab: 'costing', card: 'Stock and dispatch', ids: ['J15', 'J16']}, {tab: 'costing', card: 'Quality loss', ids: ['J17']}, {tab: 'costing', card: 'B grade by head group', ids: ['J18']}, {tab: 'costing', card: 'Month to date', ids: ['J5']}, {tab: 'costing', card: 'File health', ids: ['S_fh']},
   {tab: 'realisation', tile: 'Sale value at prevailing rate', ids: ['K7:sale', 'K1', 'K2', 'K3']}, {tab: 'realisation', tile: 'Realisation', ids: ['K7:real', 'K4', 'K5']}, {tab: 'realisation', tile: 'Profit (loom cost basis)', ids: ['K7:profit', 'K7:unrec', 'K6L']},
   {tab: 'realisation', tile: 'Break-even realisation', ids: ['K7:be']}, {tab: 'realisation', tile: 'Realisation, month to date', ids: ['K7:mtd']}, {tab: 'realisation', tile: 'Profit, month to date (loom cost basis)', ids: ['K7:pmtd']}, {tab: 'realisation', card: 'Corrections', ids: ['S_cor']}, {tab: 'realisation', card: 'Coverage', ids: ['K8', 'K10L']}, {tab: 'realisation', card: 'Trend', ids: ['K13']},
@@ -411,7 +411,7 @@ function wkScan(root, tab, each, whole) {
   }
   for (const h of root.querySelectorAll('.card > .cardhead > h3')) {
     if (h.closest('tr.drillrow')) continue;
-    const text = h.textContent.trim(), a = WK_AT.find((x) => x.card && wkAtTab(x, tab) && wkMatch(x.card, text) && (!x.when || x.when()) && (!x.one || perOf(x.one).one));   // BM2: one = the card's period group; its Working is the last day's, so no mark over a longer period (the card's own note says how)
+    const text = h.textContent.trim(), a = WK_AT.find((x) => x.card && wkAtTab(x, tab) && wkMatch(x.card, text) && (!x.when || x.when()) && (!x.one || perOf(x.one).one) && (!x.cper || Object.entries(x.cper).every(([g, v]) => v.includes(cPer(g)))));   // BM4: cper = the Costing card's period group and the periods its Working holds for. BM2: one = the card's period group; its Working is the last day's, so no mark over a longer period (the card's own note says how)
     if (a) seen(a, h, wkCardName(text));
   }
   if (was && [...was.keys()].some((a) => !WKN.has(a))) moved = true;

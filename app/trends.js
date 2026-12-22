@@ -311,7 +311,7 @@ function trChart(T, o = {}) {
   // beam changes: a B on the axis
   for (const bm of T.beams) {
     const tx = svgText({x: x(bm.i), y: H - m.b - 4, 'text-anchor': 'middle', 'font-size': 10.5, 'font-weight': 700, fill: css('--info')}, 'B');
-    const tt = svgEl('title'); tt.textContent = bm.same ? `Beam changed (its number was not changed: ${bm.to || 'none'})` : `Beam changed: ${bm.from || 'no number'} → ${bm.to || 'no number'}`; tx.append(tt); svg.append(tx);
+    const tt = svgEl('title'); tt.textContent = bm.same ? `Beam changed (its number was not changed: ${bm.to || 'no number'})` : `Beam changed: ${bm.from || 'no number'} → ${bm.to || 'no number'}`; tx.append(tt); svg.append(tx);
   }
   // the line: solid between consecutive days, dotted across days with no record
   for (let i = 0, j = null; i < n; i++) {

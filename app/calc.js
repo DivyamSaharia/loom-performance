@@ -1321,6 +1321,26 @@ function costTypeSplit(lines, total, picks) {
   for (const l of lines || []) { const o = by[l.t] = by[l.t] || {t: l.t, a: 0, lines: []}; o.a += l.a; o.lines.push(l); }
   return CT_ORDER.filter((t) => by[t]).map((t) => ({...by[t], share: total ? by[t].a / total : null, pp: picks ? by[t].a / (picks * 1e5) * 100 : null}));
 }
+// BM chain BM4 (Divyam, 22 Dec 2026, period options): the same split over a period: each line's rupees added over the days (the largest first),
+// ÷ the days' cost and ÷ their picks added, never an average of daily paise. A day with no picks has no cost per pick: left out and named (out).
+function costTypePer(days) {
+  const U = (days || []).filter((d) => d.picks > 0 && ok(d.total)), by = new Map();
+  for (const d of U) for (const l of d.lines || []) { if (!ok(l.a)) continue; const k = l.t + '|' + l.n; if (!by.has(k)) by.set(k, {n: l.n, t: l.t, a: 0}); by.get(k).a += l.a; }
+  const lines = [...by.values()].sort((a, b) => b.a - a.a || (a.n < b.n ? -1 : 1)), total = U.reduce((a, d) => a + d.total, 0), picks = U.reduce((a, d) => a + d.picks, 0);
+  return {n: U.length, lines, total, picks, split: costTypeSplit(lines, total, picks), out: (days || []).filter((d) => !U.includes(d)).map((d) => d.date)};
+}
+// Costing's Production by quality head group over a period: each head group's metres, picks and loom-days added over the costing days of the period
+function prodPer(days) {
+  const by = {};
+  for (const d of days || []) for (const h of d.hg || []) { const g = by[h.hg] = by[h.hg] || {hg: h.hg, names: new Set(), dm: 0, nm: 0, tm: 0, pp: 0, loomdays: 0}; for (const n of h.names || []) g.names.add(n); g.dm += h.dm || 0; g.nm += h.nm || 0; g.tm += h.tm; g.pp += h.pp; g.loomdays += h.looms; }
+  return Object.values(by).sort((a, c) => c.tm - a.tm);
+}
+// The calendar days between two days that are not among `have` (a period's days with no costing file: named, never counted as 0)
+function daysMissing(from, to, have) {
+  const H = new Set(have || []), out = []; if (!from || !to) return out;
+  for (let d = from; d <= to; d = addDays(d, 1)) if (!H.has(d)) out.push(d);
+  return out;
+}
 // #31 Production by quality head group: rows {hg, dm, nm, tm} → bars of metres with day and night parts and each row's share of
 // all metres (tm ÷ Σ tm). A row with no metres is left out of the chart (it stays in the table).
 function prodBars(rows) {
@@ -2042,6 +2062,47 @@ function beamHours(L) {
 }
 // The minutes a loom stood in a beam stop on a day (0 = none; null = no beam data for the day)
 const beamMin = (H, loom, day) => !H.ok || !H.days.includes(day) || !H.looms[loom] ? null : (H.looms[loom][day] || {min: 0}).min;
+// ---- BM chain BM4 (beam balance design 5.7): what each beam stop held up, day by day, for the realisation lost to it (fcStandLoss, fabric_calc.js, puts the
+// rupees on it; no money here). → [{loom, width, hg, day, min (standing minutes of the stop that day, as beamHours), warp (the warp minutes in
+// them), kind, start, end (null = still open), sh0, sh1, id (loom|start of the stop), ref (the day of the loom's last running shift), rpm, pf
+// (panna factor), why}]. The loom's last running shift = the last one up to the stop's own first shift in which it ran: its RPM (machine picks ÷
+// minutes run; the loom-day's own RPM until the shift's picks are read) and its quality. Nothing before the stop in the beam data: the loom's
+// latest earlier loom-day. No quality or no run on record: why, a gap, never 0.
+const BEAMS_MEMO = new WeakMap();
+function beamLossRows(L) {
+  const E = beamEvents(L); if (!E.ok) return [];
+  const recs = (L && L.loomdays) || [], hit = BEAMS_MEMO.get(E); if (hit && hit.recs === recs) return hit.out;
+  const LD = new Map(), by = new Map(), out = [], B = L.beams;
+  for (const r of recs) { if (!(r.run > 0)) continue; const k = r.loom + '|' + r.date; if (!LD.has(k)) LD.set(k, []); LD.get(k).push(r); if (!by.has(r.loom)) by.set(r.loom, new Set()); by.get(r.loom).add(r.date); }
+  for (const [n, o] of Object.entries(E.looms)) for (const s of o.stops) {
+    if (!BEAM_KINDS.includes(s.kind)) continue;
+    const a = s.start.day + s.start.sh, z = s.end.day + s.end.sh, x0 = o.rows.filter((x) => x.day + x.sh <= a && x.run > 0).pop() || null, raw = x0 ? B.sh[x0.day][x0.sh][n] : null;
+    const ref = x0 ? x0.day : [...(by.get(+n) || [])].filter((d) => d < s.start.day).sort().pop() || null, R = ref ? LD.get(n + '|' + ref) || [] : [];
+    // its quality: the loom-day's; on a day of two, the one that holds the shift's own style (with no such shift, the one it ran longest)
+    const st = raw && raw[7] != null ? R.filter((r) => (r.styles || []).includes(raw[7])) : [];
+    const q = R.length < 2 ? R[0] || null : st.length === 1 ? st[0] : raw ? null : R.reduce((x, y) => y.run > x.run ? y : x);
+    const mc = ((L.machine || {})[n] || {}).width, rpm = raw && raw[0] > 0 && raw[6] > 0 ? raw[6] / raw[0] : q && ok(q.rpm) ? q.rpm : q && q.picks > 0 ? q.picks / q.run : null;
+    const why = !ref || !R.length ? 'no run on record before the stop' : !q ? 'two qualities that day, and the shift\'s own is not known' : q.hg === 'Unassigned' ? 'no head group' : !ok(rpm) ? 'no RPM for its last running shift' : null;
+    const day = new Map();
+    for (const x of o.rows) { const t = x.day + x.sh; if (!x.long || t < a || t > z) continue; const d = day.get(x.day) || {min: 0, warp: 0}; d.min += x.stand; d.warp += x.parts.warp; day.set(x.day, d); }
+    for (const [d, v] of day) out.push({loom: +n, width: String(q ? q.width : mc != null ? mc : ''), hg: q ? q.hg : null, day: d, min: v.min, warp: v.warp, kind: s.kind, start: s.start.day, sh0: s.start.sh, end: s.kind === 'fall' ? null : s.end.day, sh1: s.kind === 'fall' ? null : s.end.sh,
+      id: n + '|' + a, ref, rpm: why ? null : rpm, pf: q && q.picks > 0 && ok(q.fpicks) ? q.fpicks / q.picks : 1, why});
+  }
+  BEAMS_MEMO.set(E, {recs, out});
+  return out;
+}
+// ---- A loom-day's warp-stop minutes less those inside its beam stops (beamHours), so the realisation lost on each beam and that lost to beam stops
+// never count a minute twice. → {min (what is left; null = no warp minutes in the file), out (what was taken off)}. A loom that ran two qualities in
+// the day has two records: they are taken off the one with the most warp minutes first, never below 0.
+function beamWarpNet(L, x) {
+  if (!ok(x.warp_min) || x.warp_min < 0) return {min: null, out: 0};
+  const H = beamHours(L), r = H.ok && H.looms[x.loom] ? H.looms[x.loom][x.date] : null; if (!r || !(r.warp > 0)) return {min: x.warp_min, out: 0};
+  let left = r.warp;
+  const R = ((L && L.loomdays) || []).filter((y) => y.loom === x.loom && y.date === x.date && ok(y.warp_min) && y.warp_min > 0).sort((a, b) => b.warp_min - a.warp_min || (a.hg < b.hg ? -1 : 1));
+  if (!R.includes(x)) return {min: Math.max(0, x.warp_min - left), out: Math.min(x.warp_min, left)};
+  for (const y of R) { const t = Math.min(y.warp_min, left); if (y === x) return {min: x.warp_min - t, out: t}; left -= t; }
+  return {min: x.warp_min, out: 0};
+}
 // ---- Efficiency with the beam stops taken out: run ÷ (run + stopped − the stopped part of the beam stops), %, over loom-days
 // recs [{loom, date, run, stop}]. The powered-down part of a beam stop is not in efficiency, so it is not taken out. null = no beam data
 // on any of the days; loom-days on days with no beam data are left out of both sides.

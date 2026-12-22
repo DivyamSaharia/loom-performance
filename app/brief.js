@@ -157,10 +157,10 @@ function brOpen(k, from) {
     const one = k.from === k.to, last = one && k.to === D.latest;
     if (!last || pl.id !== 'q-grid' && pl.id !== 'q-cur') { RNG.from = k.from; RNG.to = k.to; }
     const per = {'act-fold': () => { TCFPER = 'range'; }, 'act-be': () => { FXBEPER = 'range'; }, cpp: () => { CPG.cpp = 'range'; }, 'press-floor': () => { LPG.pfloor = 'range'; }, 'erpm-picks': () => { LPG.erpmday = 'range'; },
-      'real-trend': () => { FXSP.trend = 'range'; }, 'real-by': () => { FXSP.by = last ? 'day' : 'range'; }, 'real-width': () => { FXSP.width = 'range'; },
+      'real-trend': () => { FXSP.trend = 'range'; }, 'real-by': () => { FXSP.by = last ? 'day' : 'range'; }, 'real-width': () => { FXSP.width = 'range'; }, 'beam-loss': () => { FXSP.bst = last ? 'day' : 'range'; },   // BM4
       'warp-type': () => { WPER = last ? 'day' : 'range'; }, 'beam-rate': () => { WPER = last ? 'day' : 'range'; },
       // BM2: the cards that gained a period bar; the calendar is day by day, so one day is Dates on that day
-      ...Object.fromEntries([['act-picks', 'act'], ['act-eff', 'act'], ['act-cfm', 'act'], ['cfm-cmp', 'cfmcmp'], ['erpm-cmp', 'erpmcmp']].map(([p, g]) => [p, () => { LPG[g] = last ? '1' : 'range'; }])), util: () => { LPG.ucal = 'range'; },
+      ...Object.fromEntries([['act-picks', 'act'], ['act-eff', 'act'], ['act-cfm', 'act'], ['act-real', 'act'], ['act-fq', 'act'], ['cfm-cmp', 'cfmcmp'], ['erpm-cmp', 'erpmcmp']].map(([p, g]) => [p, () => { LPG[g] = last ? '1' : 'range'; }])), util: () => { LPG.ucal = 'range'; },
       'q-grid': () => { o.qp = last ? 'day' : 'range'; }, 'q-cur': () => { o.qp = last ? 'day' : 'range'; }}[pl.id];
     if (per) { per(); bits.push(one ? dfmt(k.from) : `${dfmt(k.from)} – ${dfmt(k.to)}`); }
   }

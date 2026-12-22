@@ -273,9 +273,10 @@ function stackBars(o) {
       const cx = L + slot * (i + 0.5), edge = cx + 22 > W, when = o.tips ? o.tips[i] : o.xlabels ? o.xlabels[i] : dfmt(d);
       if (!((n - 1 - i) % every)) svg.append(tx({x: edge ? W - 2 : cx, y: H - 12, 'text-anchor': edge ? 'end' : 'middle'}, o.xlabels ? o.xlabels[i] : dfmt(d)));
       // the whole column first (behind the segments): hovering above a short bar still gives the day's breakdown
+      const none = !!o.gaps && o.layers.every((l) => !ok(l.vals[i]));   // BM4: o.gaps = a day with no figure on any layer is a gap ("—"), never 0
       const parts = o.layers.map((l) => ok(l.vals[i]) && l.vals[i] > 0 ? `${l.name} ${fmt(l.vals[i])}` : null).filter(Boolean);
       const hit = svgEl('rect', {x: cx - slot / 2, y: T, width: slot, height: H - T - B, style: `fill:transparent;${o.onPick ? 'cursor:pointer' : ''}`});
-      tip(hit, `${when}: ${parts.join(' · ') || 'nothing'} · total ${fmt(tot[i])}`); if (pick(i)) hit.addEventListener('click', pick(i)); svg.append(hit);
+      tip(hit, none ? `${when}: no figure` : `${when}: ${parts.join(' · ') || 'nothing'} · total ${fmt(tot[i])}`); if (pick(i)) hit.addEventListener('click', pick(i)); svg.append(hit);
       let run = 0;
       o.layers.forEach((l, k) => {
         const v = ok(l.vals[i]) ? l.vals[i] : 0; if (v <= 0) return;
@@ -285,7 +286,7 @@ function stackBars(o) {
         if (h >= 15 && bw >= 30) { const t = tx({x: cx, y: Y(run + v / 2) + 4, 'text-anchor': 'middle', 'data-layer': k, class: 'sbval', 'pointer-events': 'none'}, fmt(v), `fill:${inkOn(l.color)};font-size:10px;font-weight:600`); svg.append(t); }
         run += v;
       });
-      if (o.total !== false && (slot >= 30 || i === n - 1)) svg.append(tx({x: cx, y: Y(Math.max(run, o.line && ok(o.line.vals[i]) ? o.line.vals[i] : 0)) - 5, 'text-anchor': cx > W - 20 ? 'end' : 'middle', 'pointer-events': 'none'}, fmt(o.line && ok(o.line.vals[i]) ? o.line.vals[i] : run), 'fill:var(--ink);font-size:10.5px;font-weight:600'));
+      if (o.total !== false && (slot >= 30 || i === n - 1 || none)) svg.append(tx({x: cx, y: Y(Math.max(run, o.line && ok(o.line.vals[i]) ? o.line.vals[i] : 0)) - 5, 'text-anchor': cx > W - 20 ? 'end' : 'middle', 'pointer-events': 'none'}, none ? '—' : fmt(o.line && ok(o.line.vals[i]) ? o.line.vals[i] : run), 'fill:var(--ink);font-size:10.5px;font-weight:600'));
     });
     if (o.line) o.dates.forEach((d, i) => { const v = o.line.vals[i]; if (!ok(v)) return; const cx = L + slot * (i + 0.5);
       svg.append(svgEl('line', {x1: cx - bw / 2 - 3, x2: cx + bw / 2 + 3, y1: Y(v), y2: Y(v), 'pointer-events': 'none', style: `stroke:${o.line.color || 'var(--ink)'};stroke-width:2;stroke-dasharray:4 3`})); });
