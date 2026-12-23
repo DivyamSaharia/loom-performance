@@ -8,7 +8,7 @@
 'use strict';
 
 const BOT_V = 1;
-const BOT_LIM = {text: 1800, ask: 200, choice: 40, choices: 4, links: 4, label: 60, daily: 62, rows: 30, find: 8, events: 40, checks: 6, visuals: 2, doubts: 3};
+const BOT_LIM = {text: 1800, ask: 200, choice: 40, choices: 4, links: 4, label: 60, daily: 62, rows: 72, find: 8, events: 40, checks: 6, visuals: 2, doubts: 3};
 // The base the tools work on: the brief's base from the data the page has loaded (inp as bcPack's: loom, costing, masters,
 // targets, tg, single, compsp, rates, corrections, issues)
 // BM chain BM1 (22 Dec 2026): the loom-days behind a base, kept beside it (never in it, so the brief's pack is not touched), for a
@@ -258,7 +258,7 @@ function botDaily(P, a) {
   return Object.assign({fig: a.fig, name: F.name, lv: a.lv, level: botLvName(P, a.lv, a.from, a.to), unit: F.unit, from: a.from, to: a.to, days, n: days.filter((x) => x[1] != null).length, of: days.length, doubt: botDoubt(P, a.fig, a.lv, a.from, a.to)},
     botGuessed(P, a.fig, a.lv, a.from, a.to));   // Round GL1: over the whole window
 }
-// compare: every level of a kind on one figure (or each cost line), notable and the largest moves first
+// compare (72 rows at most: every loom of the plant, CQ1; it was 30): every level of a kind on one figure (or each cost line), notable and the largest moves first
 function botCompare(P, a) {
   a = a || {};
   const kind = {'warp type': 'warptype', 'warp yarn': 'warpyarn'}[a.kind] || a.kind, vs = a.vs || (botIsDay(a.from) && botIsDay(a.to) ? botVsOf(a.from, a.to) : null);
@@ -777,4 +777,49 @@ function botRun(P, name, input, log) {
   const f = BOT_TOOLS[name];
   if (!f) return {is_error: true, result: {why: `There is no tool "${name}".`}};
   try { return {is_error: false, result: f(P, input || {}, log || [])}; } catch (e) { return {is_error: true, result: {why: `The ${name} tool failed on this input.`, next: 'Ask in other words, or about one figure at a time.'}}; }
+}
+
+// ---------------------------------------------------------------- CQ chain CQ1 (23 Dec 2026): what the model is sent
+// The page keeps every tool result whole (the log botCheck reads); the model gets it without what it may not copy anyway: the raw
+// number beside its shown text. A compare's rows go as lists in the order of row_fields, so 72 looms take about the room 30 took.
+const BOT_RAW = {v: 'shown', vs_v: 'vs_shown', change: 'change_shown', pct_change: 'pct_shown', rs: 'rs_shown', now_v: 'now_shown', ref_v: 'ref_shown'};
+const BOT_ROWF = ['id', 'level', 'shown', 'vs_shown', 'change_shown', 'pct_shown', 'better', 'rs_shown', 'rank', 'more'];
+function botSend(r) {
+  if (Array.isArray(r)) return r.map(botSend);
+  if (!r || typeof r !== 'object') return r;
+  if (typeof r.kind === 'string' && Array.isArray(r.rows) && r.rows.length && r.rows.every((x) => x && typeof x.id === 'string')) {
+    const o = botSend(Object.assign({}, r, {rows: null})), named = r.rows.some((x) => x.level), of = r.rows.find((x) => x.rank_of != null), f = BOT_ROWF.filter((k) => k !== 'level' || named);
+    o.row_fields = f; if (of) o.rank_of = of.rank_of;
+    o.rows = r.rows.map((x) => {
+      const y = botSend(x), more = {};
+      // the rest of a row only where it says something: a gap's two numbers, a guess, a data check, why there is no figure, why it is notable
+      for (const [k, v] of Object.entries(y)) if (!BOT_ROWF.includes(k) && !['lv', 'n', 'of', 'rank_of', 'fig', 'unit', 'now_shown', 'ref_shown', 'guessed'].includes(k) && !(k === 'notable' && !v) && !(k === 'notable_why' && !y.notable) && !(k === 'name' && r.kind !== 'line') && !(Array.isArray(v) && !v.length)) more[k] = v;
+      if (y.n != null && y.of != null && y.n !== y.of) more.days = `${y.n} of ${y.of}`;
+      const a = f.slice(0, -1).map((k) => y[k] == null ? null : y[k]);
+      if (Object.keys(more).length) a.push(more);
+      return a;
+    });
+    return o;
+  }
+  const o = {};
+  for (const [k, v] of Object.entries(r)) {
+    if (BOT_RAW[k] && typeof r[BOT_RAW[k]] === 'string') continue;
+    // a day by day list: [day, shown] (a gap's day keeps both its numbers)
+    o[k] = k === 'days' && Array.isArray(v) && v.every((x) => Array.isArray(x) && x.length >= 3) ? v.map((x) => [x[0]].concat(x.slice(2))) : botSend(v);
+  }
+  return o;
+}
+// An older result cut down when a question's messages grow past what one request takes: its own words and window, the first rows, and
+// what was left out with its next step. text = the result as it was sent; keep = how many entries of each list stay
+function botTrim(text, keep = 5) {
+  let r; try { r = JSON.parse(text); } catch (e) { return text; }
+  if (!r || typeof r !== 'object') return text;
+  const o = {}, cut = [];
+  for (const [k, v] of Object.entries(r)) {
+    if (Array.isArray(v) && v.length > keep && k !== 'row_fields') { o[k] = v.slice(0, keep); cut.push(`${v.length - keep} more ${k}`); } else if (v && typeof v === 'object' && !Array.isArray(v) && JSON.stringify(v).length > 1500) cut.push(k); else o[k] = v;
+  }
+  if (!cut.length) return text;
+  o.cut = `${cut.join(', ')} left out here to save room: call the tool again if the answer needs them.`;
+  const t = JSON.stringify(o);
+  return t.length < text.length ? t : text;
 }

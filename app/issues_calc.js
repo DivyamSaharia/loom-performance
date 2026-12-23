@@ -1048,6 +1048,16 @@ const ISSUE_CHECKS = [
      const lat = X.L.latest; if (lat && lat < isAdd(today, -2)) out.push({entry: 'loom data', days: [lat], what: `The loom data ends on ${isDm(lat)}`});
      const b = (X.backups || []).slice().sort().pop(); if (X.backups && (!b || (Date.parse(X.now) - Date.parse(b + 'T02:17:00+05:30')) / 36e5 > c.lv.x5_late_h + 24)) out.push({entry: 'backup', days: [today], what: b ? `The newest database backup is from ${isDm(b)}` : 'No database backup found'});
      return out;
+   }},
+  // CQ chain CQ1 (23 Dec 2026): the Daily run's figures check (pipeline/figures_check.py live, tests/consistency.js): one entry for
+  // each figure and place that disagree. Names and days only, never a value
+  {id: 'X6', src: 'system', title: 'Two screens show the same figure differently', sure: 'likely', who: 'code', route: 'code', figs: [], lvl: 'floor', needs: ['figcheck'],
+   next: 'Ask Claude to fix it: the figure, the place and the days are named here',
+   run(X) {
+     return (X.figcheck.groups || []).map((g) => {
+       const F = typeof BC_FIGS !== 'undefined' && BC_FIGS[g.fig], days = (g.days || []).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d));
+       return {entry: isTxt(`${g.fig} on ${g.place}`).slice(0, 200), days: days.length ? days : [X.today], figs: [g.fig], what: `${F ? F.name : isTxt(g.fig)} on ${isTxt(g.place)}: ${isTxt(g.what)} (${g.n} time${g.n === 1 ? '' : 's'})`};
+     });
    }}
 ];
 function isLoomList(ls) {
@@ -1124,11 +1134,11 @@ function isSweep(inp) {
   if (X.M && !X.M.fab) X.M = fcMasters(X.M);
   X.store = X.store || {};
   const has = {loom: (X.L.loomdays || []).length > 0, entered: (X.C.days_entered || []).length > 0, costing: (X.C.days || []).length > 0, files: (X.L.files || []).length > 0, cost_checks: !!(X.CC && X.CC.days), log: !!X.store.log, bglog: !!X.store.bglog,
-    shifts: Array.isArray(X.store.shifts) && X.store.shifts.length > 0, cfg: !!(X.cfg && X.cfg.style_map), masters: !!X.M, targets: Array.isArray(X.targets), corrections: Array.isArray(X.corrections),
+    shifts: Array.isArray(X.store.shifts) && X.store.shifts.length > 0, cfg: !!(X.cfg && X.cfg.style_map), masters: !!X.M, targets: Array.isArray(X.targets), corrections: Array.isArray(X.corrections), figcheck: !!(X.figcheck && X.figcheck.ok),
     beams: !!(X.L.beams && X.L.beams.snap && Object.keys(X.L.beams.snap).length)};
   const WHY = {loom: 'no loom data read', entered: 'the costing as entered (Plant file) was not read', costing: 'no costing day read yet', files: 'the loom data carries no file register', cost_checks: 'no sheet checks read', log: 'the costing log (the daily run\'s store) was not read',
     bglog: 'the B grade log (the daily run\'s store) was not read', shifts: 'the shift log (the daily run\'s store) was not read', cfg: 'the Config sheet\'s Style map was not read', beams: 'no beam balance file was read yet',
-    masters: 'the fabric masters were not read (the realisation analysis is off or the tables are missing)', targets: 'the targets were not read', corrections: 'the corrections were not read'};
+    masters: 'the fabric masters were not read (the realisation analysis is off or the tables are missing)', targets: 'the targets were not read', corrections: 'the corrections were not read', figcheck: 'the figures check did not run before this sweep'};
   const cal = isCalendar(X, lv), series = isSeries(X, cal);
   const cd = isEntered(X), bq = X.C.bq || {};
   const fold = cd.length ? foldDays(cd, bq.reg || [], (bq.days || []).filter((d) => d.reg).map((d) => d.date), null) : [];
@@ -1162,7 +1172,7 @@ function isSweep(inp) {
     return {check: o.check, src: o.src || (k && k.src), entry: isTxt(o.entry || 'all'), what: what.slice(0, 300), days, first: days[0] || null, last: days[days.length - 1] || null,
       sure: o.sure || (k && k.sure) || 'look', where: isTxt(o.where || (k && k.title) || ''), why: o.why || (k && k.title) || '', who: k ? k.who : 'plant', route: IS_ROUTE[k ? k.route : 'plant'],
       next: o.next || (k ? k.next : (f && f.src === 'loom' ? 'Ask the plant to check the loom\'s reading in the shift file' : 'Ask the plant to check the entry in costing.xlsx')),
-      figs: (k ? k.figs : f ? f.figs : []).slice(), lvl: k ? k.lvl : (f && f.per === 'loom' ? 'loom' : 'floor'), looms: o.looms || (f && f.per === 'loom' ? [+String(o.entry).replace(/\D+/g, '')] : []),
+      figs: (o.figs || (k ? k.figs : f ? f.figs : [])).slice(), lvl: k ? k.lvl : (f && f.per === 'loom' ? 'loom' : 'floor'), looms: o.looms || (f && f.per === 'loom' ? [+String(o.entry).replace(/\D+/g, '')] : []),
       values: f && f.rate ? {} : isVals(o.values), impact: imp, covered: isCovered(o, X)};
   });
   return {at: X.now || null, levels: lv, levels_missing: missing, checks, found: out, sources: Object.keys(has).filter((k) => has[k]), unread: series.unread || [],

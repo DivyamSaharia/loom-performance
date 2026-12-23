@@ -12,6 +12,7 @@
 
 const BOT_KEEP = 3;             // earlier questions sent with a new one, as plain text pairs (his words, the answer's text)
 const BOT_REQ_MAX = 118000;     // characters of a request: the function refuses one over 120,000
+const BOT_STEPS = 10;           // model replies to one question (CQ1; it was 6): the function's LIMITS.rounds, its last kept for the answer
 const BOT_ST_AGE = 5 * 60e3;    // the status call is asked again after five minutes
 // The conversation (qs), the switch (deep: off each time the app opens, as he left it while it is open, never stored), the
 // box's text, the function's status and the tools' base (built once per data load)
@@ -26,6 +27,7 @@ const BOT_STATES = {
   busy: 'The Claude API is busy. Next: Ask again in a minute.',
   upstream: 'The Claude API is busy. Next: Ask again in a minute.',
   rounds: 'That question needed more steps than one answer allows. Next: ask about one figure or one quality at a time.',
+  size: 'That question pulled in more figures than one answer can hold. Next: ask about fewer days, one width or one quality at a time.',
   rate: 'Six questions in a minute is the most. Next: wait a minute.',
   signin: 'Your sign-in has expired. Next: tap Refresh and sign in again.',
   admin: 'The ask function answers the Admin only, and did not take this sign-in as the Admin. Next: tap Refresh and sign in with the Admin\'s email.',
@@ -124,21 +126,32 @@ function botMessages(Q, keep) {
   for (const x of keep > 0 ? prev.slice(-keep) : []) out.push({role: 'user', content: [{type: 'text', text: botAsked(x)}]}, {role: 'assistant', content: [{type: 'text', text: x.ans.text}]});
   return out.concat(Q.msgs);
 }
-// The request: fewer earlier questions when it would be too long; null when this question alone is too long
+// CQ1: this question's messages with the older tool results cut down (botTrim): every result but those of the last `last` turns.
+// The turns themselves, thinking blocks and all, stay as they came; Q.msgs and the checker's log are never touched.
+function botTrimmed(msgs, last, keep) {
+  const at = msgs.map((m, i) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'tool_result') ? i : -1).filter((i) => i >= 0), stay = new Set(last > 0 ? at.slice(-last) : []);
+  return msgs.map((m, i) => !at.includes(i) || stay.has(i) ? m : Object.assign({}, m, {content: m.content.map((b) => b.type === 'tool_result' && !b.is_error && typeof b.content === 'string' ? Object.assign({}, b, {content: botTrim(b.content, keep)}) : b)}));
+}
+// The request: fewer earlier questions when it would be too long, then older tool results cut down; null when even that is too long
 function botBody(Q, P) {
   const context = botContext(P);
-  for (let keep = BOT_KEEP; keep >= 0; keep--) {
-    const b = {op: 'turn', attempt: Q.attempt, deep: !!Q.deep, context, messages: botMessages(Q, keep)};
-    if (JSON.stringify(b).length <= BOT_REQ_MAX) return b;
-  }
+  const fit = (ms) => { const b = {op: 'turn', attempt: Q.attempt, deep: !!Q.deep, context, messages: ms}; return JSON.stringify(b).length <= BOT_REQ_MAX ? b : null; };
+  for (let keep = BOT_KEEP; keep >= 0; keep--) { const b = fit(botMessages(Q, keep)); if (b) return b; }
+  for (const [last, keep] of [[2, 12], [1, 5], [0, 12], [0, 3]]) { const b = fit(botTrimmed(botMessages(Q, 0), last, keep)); if (b) return b; }
   return null;
+}
+// The model's replies since his last typed words, as the function counts them (core.js roundsSince)
+function botStepsOf(Q) {
+  let i = Q.msgs.length - 1; const typed = (m) => m.role === 'user' && Array.isArray(m.content) && m.content.some((b) => b.type === 'text');
+  while (i >= 0 && !typed(Q.msgs[i])) i--;
+  return Q.msgs.slice(i + 1).filter((m) => m.role === 'assistant').length;
 }
 // The retry from his question alone, on Opus 5.5: once, when Opus did not take the earlier turns (design: BOT-1's open point)
 // or a reply ended without the answer tool. The checker's reasons and the tool results so far go as text.
 function botRestart(Q, why) {
   if (why) Q.why = why;
   Q.attempt = 2; Q.restarted = true;
-  const res = JSON.stringify(Q.log.map((x) => ({tool: x.name, input: x.input, result: x.result})));
+  const res = JSON.stringify(Q.log.map((x) => ({tool: x.name, input: x.input, result: botSend(x.result)})));
   Q.msgs = [{role: 'user', content: [{type: 'text', text: `${botAsked(Q)}\n\n(An earlier attempt at this question was not shown: ${(Q.why || []).join('; ') || 'it did not end with the answer tool'}. Use the tools again as needed and end with the answer tool. The tool results so far, as text: ${res.length > 60000 ? res.slice(0, 60000) + ' …(cut)' : res})`}]}];
 }
 function botTok(Q, r) {
@@ -152,7 +165,7 @@ async function botTurn(Q) {
   for (let n = 0; n < 20; n++) {
     if (Q.dead) return;
     const body = botBody(Q, P);
-    if (!body) { Q.code = 'rounds'; return; }
+    if (!body) { Q.code = 'size'; return; }
     Q.wait = true; botPaint();
     const r = await botCall(body);
     Q.wait = false;
@@ -182,7 +195,7 @@ async function botTurn(Q) {
       }
       const x = botRun(P, u.name, u.input, Q.log);
       Q.log.push({name: u.name, input: u.input, result: x.result});
-      res.push(Object.assign({type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(x.result)}, x.is_error ? {is_error: true} : {}));
+      res.push(Object.assign({type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(botSend(x.result))}, x.is_error ? {is_error: true} : {}));
     }
     botPaint();
     if (ans) {
@@ -191,6 +204,7 @@ async function botTurn(Q) {
       // what is shown is the checker's: each loom's quality written in, the visuals it can draw, the data checks it named
       if (c.ok) { Q.ans = Object.assign({}, ans.input, ans.input.ask != null ? {ask: c.ask, choices: c.choices} : {text: c.text, links: c.links, visuals: c.visuals, doubts: c.doubts, left: c.left}); Q.ansId = ans.id; Q.rest = res; Q.by = r.label || Q.label; return; }
       if (Q.attempt === 2) { botGiveUp(Q, c.why); return; }
+      if (botStepsOf(Q) >= BOT_STEPS && !Q.restarted) { botRestart(Q, c.why); continue; }   // CQ1: refused at the last step: the retry starts from the question
       Q.attempt = 2; Q.why = c.why;
       res.push({type: 'tool_result', tool_use_id: ans.id, is_error: true,
         content: `The checker refused this answer, so it was not shown: ${c.why.join('; ')}. Every number must be one a tool returned in this conversation, at the rounding written; a gap goes with its reference number; a loom's brackets name a quality it ran; a change, share or rank is a field a tool returns. Call the tools again if needed, then the answer tool.`});
