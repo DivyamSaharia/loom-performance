@@ -1055,8 +1055,8 @@ const ISSUE_CHECKS = [
    next: 'Ask Claude to fix it: the figure, the place and the days are named here',
    run(X) {
      return (X.figcheck.groups || []).map((g) => {
-       const F = typeof BC_FIGS !== 'undefined' && BC_FIGS[g.fig], days = (g.days || []).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d));
-       return {entry: isTxt(`${g.fig} on ${g.place}`).slice(0, 200), days: days.length ? days : [X.today], figs: [g.fig], what: `${F ? F.name : isTxt(g.fig)} on ${isTxt(g.place)}: ${isTxt(g.what)} (${g.n} time${g.n === 1 ? '' : 's'})`};
+       const days = (g.days || []).filter((d) => /^\d{4}-\d\d-\d\d$/.test(d));
+       return {entry: isTxt(`${g.fig} on ${g.place}`).slice(0, 200), days: days.length ? days : [X.today], figs: [g.fig], what: `${isTxt(g.name || g.fig)} on ${isTxt(g.place)}: ${isTxt(g.what)} (${g.n} time${g.n === 1 ? '' : 's'})`};
      });
    }}
 ];
