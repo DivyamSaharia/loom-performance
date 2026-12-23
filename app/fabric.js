@@ -1664,9 +1664,11 @@ function fxHeatReal(P0, w, hg, mode) {
       onClick: () => openHg(hg, w, date)};
   };
   if (typeof wkPut === 'function' && !WKD.C4 && R && Gp && Gp.tot != null) wkPut('C4', {hg, now: h.T.real, at: R.ld * h.T.priced_ld, ref: name});   // Round J: the first head group with a reference
+  // CQ4: the total's cell says where the gap lies
+  const sp = fxGapSplit(P0, w, hg, mode), st = fxSplitTxt(sp), sx = (c) => st && c && !c.none ? Object.assign(c, {tip: c.tip.replace('\nClick to open', `\nOf it: ${st}\nClick to open`)}) : c;
   // Round GL2 (design 3.4): a cell whose figure rests partly on a guessed link carries the tag and its line on pointing
   const gt = fcGuessTip(h.T, fxGuessNext()), gx = (c) => gt && c ? Object.assign(c, {tip: `${c.tip}\nGuessed: ${gt}`, tag: fxGuessTag(h.T)}) : c;
-  return [gx(cell(h.real_ld, R && R.ld, Gp && Gp.ld, 'realisation per loom-day')), gx(cell(h.T.real, R && R.ld * h.T.priced_ld, Gp && Gp.tot, one ? 'realisation in the day' : `realisation in the period (${h.T.priced_ld} priced loom-days, ${fxSTxt(h.T.S || (fxPerRows(P) || {}).S, true)})`))];
+  return [gx(cell(h.real_ld, R && R.ld, Gp && Gp.ld, 'realisation per loom-day')), gx(sx(cell(h.T.real, R && R.ld * h.T.priced_ld, Gp && Gp.tot, one ? 'realisation in the day' : `realisation in the period (${h.T.priced_ld} priced loom-days, ${fxSTxt(h.T.S || (fxPerRows(P) || {}).S, true)})`)))];
 }
 // The analysis rows as they would be had every loom-day run at its head group's benchmark, best or target effective RPM
 // (Divyam, 12 Nov 2026, second round): each loom-day's picks become that effective RPM × its own run + stop minutes × panna
@@ -1944,7 +1946,7 @@ function fxHgCells(P0, w, hg, mode) {
   const h = hg === 'Unassigned' ? null : fxHgPer(P, w, hg);
   if (!h) return [el('td', {class: 'num'}, el('span', {class: 'pill muted', text: 'not priced', title: `No priced loom-day for this head group ${inD}: see Coverage on the Realisation tab`})), el('td', {class: 'num'})];
   const marg = h.margin == null ? null : el('span', {class: 'pill ' + (h.margin >= 0 ? 'good' : 'bad'), title: 'Margin over loom cost: the realisation above the loom cost of the loom-days with a loom cost profit, as a % of that loom cost', text: `${h.margin >= 0 ? '+' : '−'}${Math.abs(h.margin * 100).toFixed(0)}% over loom cost`});
-  const nm = {bm: 'benchmark', best: 'best', tgt: 'target'}[mode] || 'benchmark', RR = h.profit_ld == null ? null : fxRefRows(h.R, mode === 'tgt' ? 'tg' : mode || 'bm'), ref = RR ? fcSum(RR.rows, false) : null;
+  const nm = {bm: 'benchmark', best: 'best', tgt: 'target'}[mode] || 'benchmark', RR = fxHgRef(h, mode), ref = RR ? RR.ref : null;
   const miss = RR && RR.miss ? ` · ${RR.miss} loom-day${RR.miss === 1 ? '' : 's'} with no ${nm} effective RPM or minutes left out` : '';
   const tip = h.profit_ld == null ? null : `${hg}, ${w} cm · Profit (loom cost)\nCurrent: ${fxPaise(h.profit_pp)} paise per folded pick · ${fxMoney(h.profit_ld)} a loom a day\n${nm.charAt(0).toUpperCase() + nm.slice(1)}: ${ref && ref.lc_ld ? `${fxPaise(ref.profit_lc_pp)} paise per folded pick · ${fxMoney(ref.profit_lc_ld)} a loom a day (each loom at its ${nm} effective RPM, the loom cost held${miss})` : `none (no ${nm} effective RPM to compare with). Next: ${mode === 'tgt' ? 'set its target RPM on Targets' : 'use another reference above the table'}.`}`;
   const why = Object.keys(h.lc_gaps || {})[0];
@@ -1955,7 +1957,8 @@ function fxHgCells(P0, w, hg, mode) {
 // Quality, Current vs reference (13 Nov 2026): total loom realisation = looms ran × the head group's realisation per loom-day.
 // Unpriced looms are not guessed: with fewer priced, the cell shows the priced looms' total and says how many.
 // Round A8: over a period, looms = the period's loom-days that ran (min_run_min, 60 minutes, or more) and the total is loom-days × ₹ per loom-day.
-function fxHgTotalCell(P0, w, hg, looms) {
+// CQ4: under it, where the gap to the reference picked lies (no such reference: against the benchmark), its parts adding to the gap
+function fxHgTotalCell(P0, w, hg, looms, mode) {
   if (!fxOn()) return null;
   if (!fxAll()) return el('td', {class: 'num'}, el('span', {class: 'note', text: '…'}));
   const P = fxP(P0), one = fxOne(P), u = one ? 'looms' : 'loom-days';
@@ -1963,8 +1966,9 @@ function fxHgTotalCell(P0, w, hg, looms) {
   if (!T) return el('td', {class: 'num'}, el('span', {class: 'pill muted', text: 'not priced', title: `No priced loom-day for this head group ${one ? 'on this day' : 'in this period'}: see Coverage on the Realisation tab`}));
   if (typeof wkPut === 'function' && !WKD.C2) wkPut('C2', {hg, looms, ld: h.real_ld, priced: T.priced, full: T.full});   // Round J: the first priced head group
   if (typeof wkPut === 'function' && !WKD.C3 && h.margin != null) wkPut('C3', {hg, real: h.realC, conv: h.conv});
+  const sp = fxGapSplit(P0, w, hg, mode || 'bm') || fxGapSplit(P0, w, hg, 'bm'), spT = sp && sp.ok ? `gap to the ${{bm: 'benchmark', best: 'best', tgt: 'target'}[sp.mode]} ${fxGapRs(sp.tot)}: ${fxSplitTxt(sp)}` : '';
   return el('td', {class: 'num', 'data-sort': String(Math.round(T.rs))}, el('div', {class: 'mv'}, el('div', {class: 'v', text: fxMoney(T.rs)}),
-    el('div', {class: 'ref', text: T.full ? `${looms} × ${fxMoney(h.real_ld)}` : `${T.priced} of ${looms} ${u} priced`, title: T.full ? null : `Only the priced ${u} are counted; the rest are a gap in the realisation analysis, not guessed`})));
+    el('div', {class: 'ref', text: T.full ? `${looms} × ${fxMoney(h.real_ld)}` : `${T.priced} of ${looms} ${u} priced`, title: T.full ? null : `Only the priced ${u} are counted; the rest are a gap in the realisation analysis, not guessed`}), spT ? el('div', {class: 'ref gapsplit', text: spT.replace(/−₹/g, '−\u2060₹')}) : null));
 }
 // A money cell beside an existing figure: rupees, or a "not priced" pill (a gap, never ₹0); '…' while the masters load.
 function fxRsCell(rs, o) {
@@ -2356,6 +2360,34 @@ function fxFqDay(date, mode) {
   }
   return FXFQ.m.get(key);
 }
+// CQ4 (plan section 5): Profit (loom cost), ₹ a loom a day: the head group's own, with the same loom-days at the reference effective RPM under it (the loom cost
+// held). It is the figure of Current vs reference, not a gap: red below 0
+function fxHgRef(h, mode) { const RR = h && h.profit_ld != null ? fxRefRows(h.R, mode === 'tgt' ? 'tg' : mode || 'bm') : null; return RR ? {miss: RR.miss, ref: fcSum(RR.rows, false)} : null; }
+function fxHeatProfit(P0, w, hg, mode) {
+  if (!fxOn()) return null;
+  const P = fxP(P0), head = `${hg}, ${w} cm · Profit (loom cost), a loom a day`; if (!fxAll()) return {none: '…', tip: 'Loading the realisation analysis'};
+  const h = hg === 'Unassigned' ? null : fxHgPer(P, w, hg), nm = {bm: 'benchmark', best: 'best', tg: 'target'}[mode];
+  if (!h) return {none: 'not priced', tip: `${head}\nCurrent: not priced (no priced loom-day for this head group ${fxOne(P) ? 'on this day' : 'in this period'})\nNext: see Coverage on the Realisation tab`};
+  if (h.profit_ld == null) { const why = Object.keys(h.lc_gaps || {})[0] || 'no costing day'; return {none: 'no figure', tip: `${head}\nNo figure: ${why}.\nNext: ${fxLcNext(why)}`}; }
+  const r = fxHgRef(h, mode), v = r && r.ref && r.ref.lc_ld ? r.ref.profit_lc_ld : null, gt = fcGuessTip(h.T, fxGuessNext()), z = Math.abs(h.profit_ld) < 0.5;
+  if (typeof wkPut === 'function' && !WKD.C9 && v != null) wkPut('C9', {hg: `${hg}, ${w} cm`, name: nm, now: h.profit_ld, ref: v, ld: h.lc_ld, tot: h.profit});
+  return {text: fxMoney(h.profit_ld), sub: v == null ? `no ${nm}` : `${fxMoney(v)} at ${nm}`, v: h.profit_ld, level: heatLevel(h.margin == null ? 0 : h.margin * 100), tone: z ? 'none' : h.profit_ld < 0 ? 'bad' : 'good', tag: gt ? fxGuessTag(h.T) : null,
+    tip: `${head}\nCurrent: ${fxMoney(h.profit_ld)} (${fxPaise(h.profit_pp)} paise per folded pick)\n${nm.charAt(0).toUpperCase() + nm.slice(1)}: ${v == null ? `none (no ${nm} effective RPM to compare with)` : `${fxMoney(v)}, each loom at its ${nm} effective RPM, the loom cost held${r.miss ? ` · ${r.miss} loom-day${r.miss === 1 ? '' : 's'} left out` : ''}`}${gt ? `\nGuessed: ${gt}` : ''}\nClick to open the head group.`,
+    onClick: () => openHg(hg, w, P.to)};
+}
+// CQ4 (plan section 2): the head group's realisation gap to the reference (₹ total, as the grid) split into its running, its beam stops and its changeover shifts;
+// the three add to the gap. null with no reference or nothing priced; told false with no shift rows (nothing can be split)
+function fxGapSplit(P0, w, hg, mode) {
+  if (!fxOn() || !fxAll() || hg === 'Unassigned') return null;
+  const P = fxP(P0), h = fxHgPer(P, w, hg), E = fxRefErpm(w, hg, mode === 'tgt' ? 'tg' : mode), R = h ? fxRefLd(fxPerRows(P), w, hg, E) : null, G = h && R ? fcRealGap(h.real_ld, R.ld, h.T.priced_ld) : null; if (!G || G.tot == null) return null;
+  const real = new Map(); for (const r of h.R) if (!r.gap && r.picks > 0) { const k = r.date + '|' + r.loom; real.set(k, (real.get(k) || 0) + r.real); }
+  let beam = 0, chg = 0, told = 0, of = 0;
+  for (const x of D.loomdays || []) { if (x.hg !== hg || String(x.width) !== String(w)) continue; const v = real.get(x.date + '|' + x.loom); if (v == null) continue;
+    of++; const g = gapParts(D, x, E); if (!g || g.chg == null) continue; told++; beam += v * g.beam; chg += v * g.chg; }
+  return {tot: G.tot, beam, chg, run: G.tot - beam - chg, told, of, mode, ok: told > 0};
+}
+const fxSplitTxt = (S) => !S || !S.ok ? '' : `running ${fxGapRs(S.run)}, beam stops ${fxGapRs(S.beam)}, changeover shifts ${fxGapRs(S.chg)}${S.told < S.of ? ` (${S.of - S.told} loom-day${S.of - S.told === 1 ? '' : 's'} not split: no shift rows, counted as running)` : ''}`;
+const fxGapRs = (v) => Math.abs(v) < 0.5 ? '₹0' : (v > 0 ? '+' : '') + fxMoney(v);
 function fxHeatFold(P0, w, hg, mode) {
   if (!fxOn()) return null;
   const A = fxAll(), head = `${hg}, ${w} cm · Folded cost per pick (loom cost method)`, P = fxP(P0), date = P.to;
@@ -2404,12 +2436,12 @@ function fxHeatFoldPer(P, w, hg, mode, head) {
 }
 // Round A8 (scope items 2 and 3): Folded cost per pick by quality's figures for one day and its month to date, in one place
 // for the Actions view, the head group panel and Costing's Production by quality head group. all: All widths (fcFqAll).
-// Cached per analysis load, targets and set point (the month-to-date target runs Target cost per pick once a costing day).
+// Cached per analysis load, targets and pressure rule (the month-to-date target runs Target cost per pick once a costing day).
 // → {A, fs, s, reg, fold, pick, m0, Fd, Fm, Td, Tm}; {A: null} while the masters load; Fd… missing when s is not known.
 let FXFQD = null;
 function fxFqData(date, all) {
   const A = fxAll(); if (!A) return {A: null};
-  const sig = JSON.stringify([typeof TG !== 'undefined' ? TG : null, typeof COMP_SP !== 'undefined' ? COMP_SP : null, typeof SP_HIST !== 'undefined' && SP_HIST ? SP_HIST.length : null]);
+  const sig = JSON.stringify([typeof TG !== 'undefined' ? TG : null, typeof POWER_PCT !== 'undefined' ? POWER_PCT : null]);
   if (!FXFQD || FXFQD.A !== A || FXFQD.sig !== sig) FXFQD = {A, sig, m: new Map()};
   const k = date + '|' + (all ? 'all' : 'w');
   if (FXFQD.m.has(k)) return FXFQD.m.get(k);
@@ -2424,7 +2456,7 @@ function fxFqData(date, all) {
 // that day's figures, as the month to date; across months, its months weighted by its picks. → {A, s, F, T}; F and T missing with no figure at all.
 function fxFqPer(from, to, all, chip = D.latest) {
   const A = fxAll(); if (!A) return {A: null};
-  fxFqData(chip, all);   // sets (or clears) the cache for these targets, this set point and this load
+  fxFqData(chip, all);   // sets (or clears) the cache for these targets, this pressure rule and this load
   const k = ['p', from, to, chip, all ? 'all' : 'w'].join('|'); if (FXFQD.m.has(k)) return FXFQD.m.get(k);
   const I = fxFoldIn(chip), mo = (d) => String(d).slice(0, 7), same = mo(from) === mo(chip) && mo(to) === mo(chip), key = all ? fcFqAll : undefined;
   const q = same ? I.s : fcShortQPeriod(fxFoldBase().fd, (D && D.loomdays) || [], from, to, chip, fxFoldBase().picks), s = q && fcSOk(q) ? q : null, Q = {A, fs: I.fs, s};

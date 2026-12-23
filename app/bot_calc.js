@@ -10,7 +10,7 @@
 const BOT_V = 1;
 const BOT_LIM = {text: 1800, ask: 200, choice: 40, choices: 4, links: 4, label: 60, daily: 62, rows: 72, find: 8, events: 40, checks: 6, visuals: 2, doubts: 3};
 // The base the tools work on: the brief's base from the data the page has loaded (inp as bcPack's: loom, costing, masters,
-// targets, tg, single, compsp, rates, corrections, issues)
+// targets, tg, single, rates, corrections, issues)
 // BM chain BM1 (22 Dec 2026): the loom-days behind a base, kept beside it (never in it, so the brief's pack is not touched), for a
 // loom's qualities in any window
 const BOT_SRC = new WeakMap();
@@ -101,6 +101,7 @@ function botRec(P, fig, lv, from, to) {
   }
   if (!bcOk(r.v) && F.beam && r.of) return Object.assign(o, botBeamWhy(P, fig, to, from));   // BM2
   if (!bcOk(r.v) && F.wf && r.why && r.of) return Object.assign(o, {why: `${botLvName(P, lv, from, to)}: ${r.why}.`, next: 'Ask for its weft break rate (weft_rate) instead.'});   // CQ3
+  if (!bcOk(r.v) && (F.comp || F.press || F.gs) && r.why) return Object.assign(o, {why: `${botLvName(P, lv, from, to)}: ${r.why}.`, next: F.comp ? 'Ask for Compressor kWh over expected, or over other days.' : 'Ask over other days.'});   // CQ4
   if (!bcOk(r.v) && (F.ro || fig === 'chg_h') && r.why && r.of) return Object.assign(o, {why: `${botLvName(P, lv, from, to)}: ${r.why}.`, next: r.low != null ? 'Ask over more days, or for the As run figure.' : 'Ask for the As run figure.'});   // CQ2
   if (!bcOk(r.v)) Object.assign(o, r.of ? {why: `No figure on these days: ${botLvName(P, lv)} has no ${F.side === 'loom' ? 'loom reading' : F.side === 'money' ? 'priced day' : 'costing figure'} for ${F.name} in the window.`, next: 'Ask about days it ran, or about another level.'}
     : {why: `There is no ${F.side === 'loom' ? 'loom' : 'costing'} day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
@@ -306,8 +307,8 @@ function botCompare(P, a) {
     notable_count: rows.filter((x) => x.notable).length, rule: BOT_RULE};
 }
 // review: one level's whole bundle
-const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'weft_x', 'weft_gain', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'chg_h'];
-const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'beam_rs', 'weft_rs', 'coverage'];
+const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'weft_x', 'weft_gain', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'chg_h', 'comp_kwh', 'comp_air', 'comp_base', 'comp_over', 'comp_over_rs'];
+const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'profit_ld_b', 'profit_ld_t', 'gap_rs', 'gap_run', 'gap_beam', 'gap_chg', 'beam_rs', 'weft_rs', 'coverage'];
 function botReview(P, a) {
   a = a || {};
   const lv = a.lv, k = bcLvKind(String(lv || ''));
@@ -322,14 +323,26 @@ function botReview(P, a) {
     return r;
   };
   const ro = P.ro && ['quality', 'loom'].includes(k);   // CQ2: a quality or a loom on Running only, unless As run is asked
-  const loom = BOT_REV_LOOM.filter((f) => BC_FIGS[f].lv.includes(k)).map((f) => botRoFig(P, f, k, a.basis)).map(row);
+  const loom = BOT_REV_LOOM.filter((f) => BC_FIGS[f].lv.includes(k) && (P.comp || !BC_FIGS[f].comp)).map((f) => botRoFig(P, f, k, a.basis)).map(row);
   const money = P.money ? BOT_REV_MONEY.filter((f) => BC_FIGS[f].lv.includes(k)).map(row) : [];
   const cd = bcWinDays(P, 'money', a.from, a.to), ev = botEventsOf(P, lv, a.from, a.to);
   const checks = botChecksOf(loom.concat(money));
   return {lv, level: botLvName(P, lv, a.from, a.to), from: a.from, to: a.to, vs, ...(ro ? {basis_note: a.basis === 'as_run' ? BOT_AR_NOTE : BOT_RO_NOTE} : {}), rank_among: peers ? `${k === 'width' ? 'the widths' : k === 'warptype' ? 'the warp types' : k === 'warpyarn' ? 'the warp yarns' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
     loom: loom.map((r) => botSlim(r, true)), money: money.map((r) => botSlim(r, true)), money_days: cd.length ? {from: cd[0], to: cd[cd.length - 1], n: cd.length} : null,
     money_note: !P.money ? 'No money figures: the fabric masters are not loaded on this page. Next: open Realisation once, then ask again.' : cd.length ? 'Money on the costing days inside the window, costs on Actual.' : 'No costing day in the window, so no money figure. Next: ask about days with costing.',
-    events: ev, checks, rule: BOT_RULE};
+    ...(k === 'floor' ? botComp(P) : {}), events: ev, checks, rule: BOT_RULE};
+}
+// CQ4 (plan sections 9, 10 and 13.4): the compressor as on the latest day, in the card's own words: the line, what a CFM saved is worth, a rise of the base load
+// (its size, kWh and rupees so far) and the pressure the looms saw. {} with no compressor reading
+function botComp(P) {
+  const d = P.comp ? Object.keys(P.comp).sort().pop() : null; if (!d) return {};
+  const x = P.comp[d], k = (v) => `${fwN(v, 0)} kWh`, rs = (v) => bcOk(v) ? '₹' + fwN(v, 0) : null, ld = P.line ? Object.keys(P.line).sort().pop() : null, l = ld ? P.line[ld] : null;
+  const c = {day: d, base_load_shown: bcOk(x.b) ? `${k(x.b)} a day` : 'no figure yet', slope_shown: `${fwN(P.comp_slope, 2)} kWh per 1,000 ft³ of air${P.comp_est ? ', an estimate' : ''}`, cfm_saved_shown: bcOk(x.r) ? `₹${fwN(P.comp_slope * 1.44 * x.r, 2)} a day for each CFM saved` : 'no ₹ a unit that day',
+    expected_shown: bcOk(x.e) ? `${k(x.k)} used, ${k(x.e)} expected at the day's air` : `${k(x.k)} used, too few days to expect a figure`, typical_miss_shown: bcOk(P.comp_miss) ? k(P.comp_miss) : 'no figure yet',
+    rises: (P.rises || []).map((g) => ({from: g.from, to: g.to, state: g.open ? 'still up' : 'back since', more_shown: `${fwN(g.pct, 1)}% more for the same air`, kwh_shown: `${k(g.kwh)} over ${g.days} day${g.days === 1 ? '' : 's'}`, a_day_shown: `${k(g.kwh / g.days)} a day`, ...(bcOk(g.rs) ? {cost_shown: rs(g.rs), cost_a_day_shown: `${rs(g.rs / g.days)} a day`} : {})})),
+    ...(l ? {pressure_shown: `${l.g ? '' : 'at least '}${fwN(l.p, 2)} kgf/cm²`, pressure_day: ld, looms_near_shown: `${l.n} loom${l.n === 1 ? '' : 's'}`} : {}),
+    note: 'The compressor\'s set point is not known and not used. A rise names no cause: say what else changed near it only from an event.', place: 'cfm-air'};
+  return {compressor: c};
 }
 // events: what happened in a window (rate approvals: date and fabric only, no value)
 function botEventsOf(P, lv, from, to) {
@@ -338,10 +351,13 @@ function botEventsOf(P, lv, from, to) {
     || (k === 'width' && e.lv && (P.levels[e.lv] || {}).width === L.width);
   // BM2: the beam changes and falls (4 a day) are told on a loom only; over the floor, a width or a quality the beams tool lists them
   const bm = (e) => k === 'loom' || (e.kind !== 'beam change' && e.kind !== 'beam fall');
-  return (P.events || []).filter((e) => e.date >= from && e.date <= to && mine(e) && bm(e)).slice(0, BOT_LIM.events).map((e) => {
+  // CQ4: over the limit, the loom changeovers give way (changeover_pairs adds them up), so a shut shift, a pressure move or a base load step is never cut
+  let R = (P.events || []).filter((e) => e.date >= from && e.date <= to && mine(e) && bm(e));
+  if (R.length > BOT_LIM.events) { const co = (e) => e.kind === 'changeover' ? 1 : 0; R = R.map((e, i) => ({e, i})).sort((a, b) => co(a.e) - co(b.e) || a.i - b.i).slice(0, BOT_LIM.events).sort((a, b) => a.i - b.i).map((x) => x.e); }
+  return R.map((e) => {
     const o = {id: e.id, kind: e.kind, date: e.date};
     if (e.kind === 'beam change' || e.kind === 'beam fall') { o.stood_shown = botH(e.h); o.left_shown = botM(e.left_m); }   // BM2
-    for (const f of ['loom', 'from', 'to', 'shift', 'kgf', 'fabric', 'width', 'hg', 'why', 'name']) if (e[f] != null) o[f] = e[f];
+    for (const f of ['loom', 'from', 'to', 'shift', 'kgf', 'fabric', 'width', 'hg', 'why', 'name', 'what', 'prev']) if (e[f] != null) o[f] = e[f];
     if (e.lv) o.level = botLvName(P, e.lv, e.date, e.date);
     return o;
   });
@@ -353,7 +369,7 @@ function botEvents(P, a) {
   const ev = botEventsOf(P, a.lv || null, a.from, a.to);
   // CQ2: the changeovers of the window by pair of qualities, most hours first
   const pr = P.chgs ? bcPairs(P, a.lv && !/^w[ty]\|/.test(a.lv) ? a.lv : 'floor', a.from, a.to) : [];
-  return {lv: a.lv || null, from: a.from, to: a.to, events: ev, count: ev.length, ...(pr.length ? {changeover_pairs: pr.slice(0, 15).map((r) => ({from: r.from, to: r.to, width: r.width, changes_shown: `${r.n} change${r.n === 1 ? '' : 's'}`, total_shown: botH(r.tot),
+  return {lv: a.lv || null, from: a.from, to: a.to, events: ev, count: ev.length, ...(!a.lv || a.lv === 'floor' ? botComp(P) : {}), ...(pr.length ? {changeover_pairs: pr.slice(0, 15).map((r) => ({from: r.from, to: r.to, width: r.width, changes_shown: `${r.n} change${r.n === 1 ? '' : 's'}`, total_shown: botH(r.tot),
     median_shown: r.med != null ? `${fwN(r.med, 1)} h` : `no median under ${CQ_PAIR_N} changes`, ...(r.untold ? {untold_shown: `${r.untold} with no hours: the loom stood over ${CQ_IDLE / 2} days before`} : {})})), pairs_of: pr.length} : {})};
 }
 

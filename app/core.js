@@ -87,7 +87,7 @@ function bvSeg(id, redraw) {
 // tests/test_round_e1.py keeps the two equal). LIM(k) = the Settings tab's value (the loom data's settings; the money limits
 // from the owner-only cost checks, limSetOwn), else the built-in value. limMissing() lists the keys that fell back.
 const LIM_DEF = {erpm_target_pct: 93, pressure_tol_kgf: 0.1, min_run_min: 60, off_long_min: 240, off_ignore_min: 10, low_eff_days: 3, low_eff_window: 5,
-  gap_bands_pct: [2, 5, 10, 25], gap_none_pct: 0.05, month_days: 30, er_window_days: 30, er_min_days: 10, er_r2_min: 0.7, er_outlier_sd: 3,
+  gap_bands_pct: [2, 5, 10, 25], gap_none_pct: 0.05, month_days: 30, er_min_days: 10, er_r2_min: 0.7, er_outlier_sd: 3,
   fold_own_min_days: 7, correction_min_rs: 500, backup_late_h: 26, cut_piece_rs: 60, tpm_extra_rs_kg: 50, shift_min_one: 650, shift_min_both: 1300,
   wow_rpm_ratio: 0.98, wow_eff_pts: 3, wow_apk_ratio: 1.03, sc_tol_rs: 0.5, sc_tol_picks: 10, sc_tol_paise: 0.001,
   cost_fixed_lines: ['BANK INSTTALMENT', 'STAFF', 'SECURITY', 'COMPRESSOR MAINT.', 'OTHER CASE', 'PINNIG', 'FOOD+TEA', 'MAHARAJ', 'REED', 'FOOL']};

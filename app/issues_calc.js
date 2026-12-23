@@ -106,6 +106,7 @@ function isWarpRows(X, pred, what) {
 const IS_COSTF = ['cpp', 'fcpp', 'cost_rs', 'profit', 'profit_fp', 'cost_fp', 'be', 'over_be'];
 const IS_FOLDF = ['fold_s', 'fold_mtd', 'fold_behind', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp', 'real', 'profit'];
 const IS_AIRF = ['cfm', 'air_cfm', 'apk'];
+const IS_COMPF = IS_AIRF.concat(['comp_kwh']);   // CQ4: the compressor's own figures follow a doubt on its kWh (bcDoubtOf)
 const isF = (id, src, label, path, o) => Object.assign({id, src, label, path, kind: 'amount', unit: '', zero: true, lo: null, hi: null, steady: false, occ: false, rate: false, figs: [], per: 'day', band: true, minMove: 0}, o);
 const ISSUE_FIELDS = [
   // ---- loom shift files (the loom data's loom-days; the store's shift log for shift-level fields)
@@ -142,7 +143,7 @@ const ISSUE_FIELDS = [
   isF('cost.line_rate', 'costing', 'Statement line rate', 'costing.days[].lines[].r', {kind: 'rate', unit: '₹ a unit', rate: true, per: 'line', figs: IS_COSTF, steady: true, band: false, occ: true}),
   isF('cost.line_q', 'costing', 'Statement line quantity', 'store.log[].lines[].q', {kind: 'count', unit: '', lo: 0, per: 'line', figs: IS_COSTF, steady: true, occ: true, minMove: 3}),
   isF('cost.power_units', 'costing', 'POWER units', 'costing.days_entered[].power.units', {kind: 'meter', unit: 'units', zero: false, lo: 0, own: ['C15'], figs: IS_COSTF.concat(['line:POWER']), minMove: 1500}),
-  isF('cost.comp_kwh', 'costing', 'Compressor kWh', 'store.log[].memo.power_comp.q', {kind: 'meter', unit: 'kWh', zero: false, lo: 0, own: ['C17', 'C18'], figs: IS_AIRF.concat(['profit', 'cost_fp']), minMove: 500}),
+  isF('cost.comp_kwh', 'costing', 'Compressor kWh', 'store.log[].memo.power_comp.q', {kind: 'meter', unit: 'kWh', zero: false, lo: 0, own: ['C17', 'C18', 'C44'], figs: IS_COMPF.concat(['profit', 'cost_fp']), minMove: 500}),
   isF('cost.cut_pcs', 'costing', 'CUT PCS', 'costing.days[].bgrade.cut_pcs', {kind: 'count', unit: 'm', lo: 0, figs: IS_FOLDF.concat(['cut_rs']), minMove: 20}),
   isF('cost.bgrade_m', 'costing', 'B grade metres (statement)', 'costing.days[].bgrade.m', {kind: 'count', unit: 'm', lo: 0, figs: IS_FOLDF.concat(['bgrade_rs']), occ: true, minMove: 20}),
   isF('cost.bgrade_loss', 'costing', 'B grade loss', 'costing.days[].bgrade.loss', {kind: 'amount', unit: '₹', lo: 0, figs: ['bgrade_rs'], occ: true, band: false}),
@@ -419,6 +420,13 @@ const ISSUE_CHECKS = [
      const g = {}; for (const x of X.L.loomdays || []) if (x.run > 0 && c.cal.work.has(x.date) && !(isOk(x.cfm) && x.cfm > 0)) (g[x.date] = g[x.date] || []).push(x.loom);
      return Object.entries(g).map(([d, ls]) => ({entry: 'day ' + d, days: [d], looms: ls, what: `${isDm(d)}: ${ls.length} loom${ls.length === 1 ? '' : 's'} ran with no CFM reading: ${isLoomList(ls)}`}));
    }},
+  // CQ4 (plan section 9, change 6): a shift whose main pressure reads 0 on nearly every loom has no reading: a gap, told the same day
+  {id: 'L23', src: 'loom', title: 'No main pressure reading on nearly every loom', sure: 'likely', who: 'plant', route: 'plant', figs: ['main', 'floor_p', 'line_p', 'line_n'], lvl: 'floor', needs: ['loom'],
+   next: 'Ask the plant to check that the monitor sends main pressure (it reads 0); the app shows a gap for these shifts, never 0',
+   run(X) {
+     const g = {}; for (const s of linePress(X.L).shifts) if (s.none) (g[s.day] = g[s.day] || []).push(s);
+     return Object.entries(g).map(([d, S]) => ({entry: 'day ' + d, days: [d], what: `${isDm(d)}, shift ${S.map((s) => s.sh).join(' and ')}: main pressure reads 0 on ${S.map((s) => `${s.zero} of ${s.ran}`).join(' and ')} looms`}));
+   }},
   {id: 'L12', src: 'loom', title: 'Warp stops with no warp stop minutes', sure: 'look', who: 'plant', route: 'plant', figs: ['warp', 'warp_rate'], lvl: 'loom', needs: ['loom'],
    next: 'Ask the plant to fill the warp stop minutes in the shift files',
    run(X) {
@@ -631,7 +639,7 @@ const ISSUE_CHECKS = [
      }
      return out;
    }},
-  {id: 'C17', src: 'costing', title: 'Compressor kWh the same to the decimal on consecutive days', sure: 'likely', who: 'plant', route: 'backfill', figs: IS_AIRF.concat(['profit', 'cost_fp']), lvl: 'floor', needs: ['costing', 'log'],
+  {id: 'C17', src: 'costing', title: 'Compressor kWh the same to the decimal on consecutive days', sure: 'likely', who: 'plant', route: 'backfill', figs: IS_COMPF.concat(['profit', 'cost_fp']), lvl: 'floor', needs: ['costing', 'log'],   // CQ4: the energy rate's line judges the 2 days on their mean (cpFit)
    next: 'Ask the plant for the power register\'s WEAVING COMPRESSOR readings for these days; they go into the compressor kWh backfill',
    run(X, c) {
      const s = c.series.find((x) => x.f === 'cost.comp_kwh'); if (!s) return [];
@@ -641,28 +649,33 @@ const ISSUE_CHECKS = [
      flush();
      return out;
    }},
-  {id: 'C18', src: 'costing', title: 'Compressor kWh far off its fit against the floor\'s air', sure: 'look', who: 'plant', route: 'backfill', figs: IS_AIRF, lvl: 'floor', needs: ['costing', 'loom'],
+  {id: 'C18', src: 'costing', title: 'Compressor kWh far off what the floor\'s air explains', sure: 'look', who: 'plant', route: 'backfill', figs: IS_COMPF, lvl: 'floor', needs: ['costing', 'loom'],
    next: 'Ask the plant to check the day\'s compressor reading against the power register',
    run(X, c) {
-     const air = {}; for (const x of X.L.loomdays || []) if (isOk(x.air)) air[x.date] = (air[x.date] || 0) + x.air;
-     const P = (X.L.power || {}).days || {}, pts = Object.entries(P).filter(([d, p]) => p && isOk(p.kwh) && air[d] > 0 && c.cal.work.has(d)).map(([d, p]) => [d, air[d], p.kwh]).sort((a, b) => a[0].localeCompare(b[0]));
-     if (pts.length < 10) return [];
-     const n = pts.length, mx = pts.reduce((s, p) => s + p[1], 0) / n, my = pts.reduce((s, p) => s + p[2], 0) / n;
-     const sxx = pts.reduce((s, p) => s + (p[1] - mx) ** 2, 0), b = sxx > 0 ? pts.reduce((s, p) => s + (p[1] - mx) * (p[2] - my), 0) / sxx : 0, a = my - b * mx;
-     const res = pts.map((p) => p[2] - (a + b * p[1])), sd = isRsd(res);
-     if (!(sd > 0)) return [];
-     return pts.map((p, i) => [p, res[i]]).filter(([, r]) => Math.abs(r) > c.lv.c18_sd * sd).map(([p, r]) => ({entry: 'day ' + p[0], days: [p[0]], what: `${isDm(p[0])}: compressor ${Math.round(p[2]).toLocaleString('en-IN')} kWh, ${Math.round(Math.abs(r)).toLocaleString('en-IN')} kWh ${r > 0 ? 'above' : 'below'} its fit against the floor's air`}));
+     // CQ4: the app's own expected kWh (calc.js cpDays): one line for the card, the brief and this check; a joined reading is C17's or C44's
+     const T = cpDays(cpSeries(X.L), X.L.latest || '9999-12-31'); if (T.F.n < 10) return [];
+     return T.rows.filter((r) => isOk(r.z) && !r.join && Math.abs(r.z) > c.lv.c18_sd && c.cal.work.has(r.d)).map((r) => ({entry: 'day ' + r.d, days: [r.d], what: `${isDm(r.d)}: compressor ${Math.round(r.kwh).toLocaleString('en-IN')} kWh, ${Math.round(Math.abs(r.dev)).toLocaleString('en-IN')} kWh ${r.dev > 0 ? 'above' : 'below'} what its base load and the floor's air explain`}));
    }},
-  {id: 'C19', src: 'loom', title: 'The floor\'s pressure steps to a new level with no set point change', sure: 'look', who: 'divyam', route: 'config', figs: ['floor_p', 'main'], lvl: 'floor', needs: ['loom'],
-   next: 'If the compressor\'s set point was changed, type it on the Pressure tab\'s Compressor set point tile from that day',
+  {id: 'C44', src: 'costing', title: 'Compressor reading late: a high day, then as low a one', sure: 'likely', who: 'plant', route: 'backfill', figs: IS_COMPF.concat(['profit', 'cost_fp']), lvl: 'floor', needs: ['costing', 'loom'],
+   next: 'Ask the plant to read the compressor\'s meter at the same time every day; the app judges the 2 days on their mean',
+   run(X) {
+     return cpFit(cpSeries(X.L), X.L.latest || '9999-12-31').joins.filter((j) => j.kind === 'late').map((j) => ({entry: 'days ' + j.ds.join(' and '), days: j.ds.slice(), what: `Compressor kWh ${isDays(j.ds)}: the first is high and the second as low, and together they are usual, so the meter was likely read late`}));
+   }},
+  // CQ4 (plan sections 9 and 10): the base load up. Marked Known, the Daily Brief stops saying it (bcScan)
+  {id: 'C45', src: 'costing', title: 'The compressor uses more for the same air', sure: 'look', who: 'plant', route: 'known', figs: [], lvl: 'floor', needs: ['costing', 'loom'],
+   next: 'Ask the plant to look for leaks and for a compressor running unloaded; see Air and compressor on CFM. Mark it Known to take it out of the Daily Brief',
+   run(X) {
+     const F = cpFit(cpSeries(X.L), X.L.latest || '9999-12-31');
+     return F.rises.filter((r) => r.open).map((r) => ({entry: 'base load from ' + r.from, days: F.days.map((x) => x.d).filter((d) => d >= r.from && d <= r.to), what: `From ${isDm(r.from)} the compressor uses ${r.pct.toFixed(1)}% more for the same air, ${Math.round(r.extra).toLocaleString('en-IN')} kWh so far`}));
+   }},
+  {id: 'C19', src: 'loom', title: 'The floor\'s pressure steps to a new level', sure: 'look', who: 'plant', route: 'known', figs: ['floor_p', 'main'], lvl: 'floor', needs: ['loom'],
+   next: 'Nothing to type in. See Floor by day on Pressure for what the looms saw, and Air and compressor on CFM for the kWh beside it',
    run(X, c) {
-     const fl = ((X.L.pressure || {}).floor || []).filter((x) => isOk(x.floor)).sort((a, b) => a.date.localeCompare(b.date)), sp = new Set((X.compsp || []).map((r) => String(r.eff_from).slice(0, 10))), out = [];
+     const fl = ((X.L.pressure || {}).floor || []).filter((x) => isOk(x.floor) && x.floor > 0).sort((a, b) => a.date.localeCompare(b.date)), out = [];
      for (let i = 7; i + 2 < fl.length; i++) {
        const before = isMed(fl.slice(i - 7, i).map((x) => x.floor)), now = fl.slice(i, i + 3).map((x) => x.floor);
-       if (now.every((v) => Math.abs(v - before) >= c.lv.c19_kgf && Math.sign(v - before) === Math.sign(now[0] - before)) && Math.abs(fl[i - 1].floor - before) < c.lv.c19_kgf) {
-         const near = [...sp].some((d) => d >= isAdd(fl[i].date, -2) && d <= isAdd(fl[i].date, 2));
-         if (!near) out.push({entry: 'floor pressure', days: fl.slice(i, i + 3).map((x) => x.date), what: `The floor's pressure moved from about ${before.toFixed(2)} to ${now[0].toFixed(2)} kgf/cm² from ${isDm(fl[i].date)}, with no set point change entered`});
-       }
+       if (now.every((v) => Math.abs(v - before) >= c.lv.c19_kgf && Math.sign(v - before) === Math.sign(now[0] - before)) && Math.abs(fl[i - 1].floor - before) < c.lv.c19_kgf)
+         out.push({entry: 'floor pressure', days: fl.slice(i, i + 3).map((x) => x.date), what: `The floor's pressure moved from about ${before.toFixed(2)} to ${now[0].toFixed(2)} kgf/cm² from ${isDm(fl[i].date)}`});
      }
      return out;
    }},
@@ -1123,7 +1136,7 @@ function isImpact(det, X, c) {
     if (!l || !(l.r > 0)) return none('no POWER rate a unit that day');
     return sized('typical', (det.typical - det.values[day]) * l.r, {unit: '₹', about: 'about, if the true units are near their usual level'});
   }
-  if (det.check === 'C17' || det.field === 'cost.comp_kwh') return none('the compressor line is not in the day\'s total; it moves the energy rate, kWh against the fit and the split of loom cost by air');
+  if (det.check === 'C17' || det.field === 'cost.comp_kwh') return none('the compressor line is not in the day\'s total; it moves the energy rate, the kWh against expected and the split of loom cost by air');
   if (det.check === 'C27' || det.check === 'C33' || det.check === 'C37' || det.check === 'C36' || det.check === 'C34') return none('it moves the folding shortage and B grade, not the day\'s expenses; the size needs the right register or folding figures');
   if (det.src === 'loom') return none('a loom reading feeds the loom figures, not the day\'s rupees; the size needs the right reading');
   if (det.src === 'fabric' || det.check === 'L15' || det.check === 'L16' || det.check === 'C26') return none('it moves realisation on the loom-days concerned; the size needs the right quality or master figure');
@@ -1132,7 +1145,7 @@ function isImpact(det, X, c) {
 
 // ================================================================ 7. The sweep
 // inp: {L, C, CC, store: {log, bglog, shifts, picks} | null, cfg: {style_map, head_groups} | null, M: fm rows | null, targets,
-// compsp, corrections, pcset, backups, now, today}. → {at, levels, levels_missing, checks: [{id, title, ran, why, n}], found}
+// corrections, pcset, backups, now, today}. → {at, levels, levels_missing, checks: [{id, title, ran, why, n}], found}
 function isSweep(inp) {
   const X = Object.assign({L: {}, C: {}, CC: {}}, inp), {lv, missing} = isLevels((X.L || {}).settings);
   if (X.M && !X.M.fab) X.M = fcMasters(X.M);
@@ -1320,9 +1333,9 @@ const IS_SECTIONS = [['V1', 'New on this day'], ['V2', 'Standing, and it affects
 // The windows of design sections 3 and 5, one copy each: Resolved lists what closed in the last 30 days; a costing file is
 // re-read within 31 days (pipeline/cpp_run.py REREAD_DAYS); a fix is "still found" 3 days after its prompt
 const IS_RESOLVED_DAYS = 30, IS_REREAD_DAYS = 31, IS_STILL_DAYS = 3;
-// An issue on the compressor's kWh feeds the energy rate's fit (erFit: the last er_window_days valid days from ER_START with
+// An issue on the compressor's kWh feeds the energy rate's fit (calc.js cpFit: the valid days from ER_START with
 // kWh and floor air): its own checks C17, C18 and the generic scans on the compressor kWh entry
-const IS_FIT_CHECKS = new Set(['C17', 'C18']);
+const IS_FIT_CHECKS = new Set(['C17', 'C18', 'C44']);
 const isFitIssue = (r) => IS_FIT_CHECKS.has(r.check) || r.entry === 'compressor kWh';
 // Does this day's figure rest on the issue's entry? Its own day; for the costing file, a day of the same month up to this day
 // (month to date); for a compressor kWh issue, a day in this day's energy rate fit (fit: the fit's own days, erDay(day).days).

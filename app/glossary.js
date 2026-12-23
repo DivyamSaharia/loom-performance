@@ -64,15 +64,15 @@ const GLOSS = [
   // pressure, compressor and energy
   {t: 'main pressure', src: 'guide', to: ['g-pressure'], d: 'The air pressure at a loom\'s main supply, in kgf/cm², from its report. A reading of 0 is no reading, not a pressure. Lower is better.'},
   {t: 'floor pressure', src: 'working', to: ['g-pressure'], d: 'The highest main pressure any loom ran at that day, both widths: one compressor serves the whole floor, so it must supply at least that.'},
-  {t: 'set point', also: ['set points'], src: 'conventions', to: ['g-pressure', 'Compressor set point'], d: 'The pressure the compressor is set to, in kgf/cm². It needs to be the floor pressure plus a margin; anything above that is pressure paid for and not needed.'},
+  {t: 'line pressure', src: 'guide', to: ['g-pressure', 'Line pressure seen by the looms'], d: 'The pressure the compressor\'s line gives, as the looms see it: the highest main pressure of a shift when 3 looms or more sit near it for 3 shifts, else at least that. What the compressor is set at is not recorded, so it is not used.'},
   {t: 'floor ladder', src: 'working', to: ['g-pressure', 'Floor ladder'], d: 'The order to bring pressure down: bring the loom setting the floor pressure to its reference, the floor drops to the next-highest loom, and so on for five steps.'},
   {t: 'kgf/cm²', src: 'guess', d: 'Kilogram-force per square centimetre, the unit of air pressure on the looms (1 kgf/cm² is about 0.98 bar).'},
   {t: 'ft³', src: 'guess', d: 'Cubic feet, the unit of air volume. CFM is ft³ per minute.'},
   {t: 'kWh', cs: true, src: 'guess', d: 'Kilowatt-hour, the unit of electric energy (one unit on the power bill). The compressor\'s kWh a day come from the costing sheet\'s Power (Compressor) line.'},
-  {t: 'energy rate', src: 'working', to: ['g-cfm', 'Energy rate'], d: 'The kWh that cutting 1,000 ft³ of air takes off the compressor: the slope of its kWh a day against the floor\'s air over the last {L:er_window_days} days, or their average until that fit is good enough.'},
-  {t: 'R²', cs: true, src: 'guide', to: ['g-cfm', 'Energy rate'], d: 'How well a straight-line fit explains the days, from 0 (not at all) to 1 (exactly). The energy rate uses its fit only at R² {L:er_r2_min} or more.'},
-  {t: 'window average', wk: true, src: 'working', to: ['g-cfm', 'Energy rate'], d: 'The energy rate when the fitted line is not good enough (too few days, R² under {L:er_r2_min}, or a slope out of range): the window\'s total kWh ÷ its total air, over the last {L:er_window_days} days.'},
-  {t: 'outlier', also: ['outliers'], src: 'guide', to: ['g-pressure', 'Compressor kWh against the fit'], d: 'A day far from the fit: more than {L:er_outlier_sd} robust standard deviations away. It counts for less in the fit; check that day\'s reading in the power register.'},
+  {t: 'energy rate', src: 'working', to: ['g-cfm', 'Energy rate'], d: 'The kWh that cutting 1,000 ft³ of air takes off the compressor: the slope of its kWh a day against the floor\'s air. The base load is left out of it.'},
+  {t: 'base load', src: 'guide', to: ['g-cfm', 'Compressor power view'], d: 'The kWh a day the compressor uses whatever air the looms draw: leaks, the dryer, a compressor running unloaded.'},
+  {t: 'R²', cs: true, src: 'guide', to: ['g-cfm', 'Energy rate'], d: 'How well a straight line explains the days, from 0 (not at all) to 1 (exactly). The compressor\'s line is called good at {L:er_r2_min} or more.'},
+  {t: 'outlier', also: ['outliers'], src: 'guide', to: ['g-cfm', 'Compressor power view'], d: 'A day whose compressor kWh is far from expected: more than {L:er_outlier_sd} robust standard deviations away. It counts for less in the line; check that day\'s reading in the power register.'},
   // where the data comes from
   {t: 'IST', cs: true, src: 'guess', d: 'Indian Standard Time, the plant\'s clock (UTC + 5:30). Every time in the app is IST.'},
   {t: 'daily run', also: ['daily runs'], src: 'guide', to: ['g-data', 'Reload data'], d: 'The hourly job, 10:40 to 16:40 IST, that reads the plant\'s new files, works out every figure and loads it into the app. Reload data starts one at once.'},
@@ -123,7 +123,7 @@ const GLOSS = [
   {t: 'loom cost not recovered', own: true, src: 'guide', to: ['g-realisation', 'Loom cost not recovered'], d: 'The loom cost of looms that ran but are not priced, or wove no picks: still a cost, taken off the floor\'s and each width\'s profit.'},
   {t: 'profit', own: true, src: 'conventions', to: ['g-realisation', 'Profit (loom cost basis)'], d: 'Realisation less each loom\'s loom cost: the one profit in the app, per A-grade folded pick, a loom a day or in rupees. B grade is not a cost; it is valued in sale value.'},
   {t: 'break-even', also: ['break-even realisation'], own: true, src: 'working', to: ['g-realisation', 'Break-even realisation'], d: 'What each running loom has to realise in the day to cover the day\'s cost: (operating expenses + cut piece loss) ÷ the looms running, in ₹ a loom a day.'},
-  {t: 'target folded cost', own: true, src: 'guide', to: ['g-actions', 'Target folded cost'], d: 'A quality\'s folded cost per pick if its looms hit their targets (CFM, the set point their best pressures need, target effective RPM), with no B grade or cut pieces: the hollow diamond.'},
+  {t: 'target folded cost', own: true, src: 'guide', to: ['g-actions', 'Target folded cost'], d: 'A quality\'s folded cost per pick if its looms hit their targets (CFM, best main pressures, target effective RPM), with no B grade or cut pieces: the hollow diamond.'},
   {t: 'data doubt', own: true, src: 'guide', to: ['g-brief', 'data doubt'], d: 'A tag on a Daily Brief finding that rests on a figure one of the app\'s data checks questions. Next: see Data issues on the Brief tab.'},
 ];
 

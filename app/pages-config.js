@@ -111,8 +111,7 @@ function pageData() {
   s.append(card('Settings in use', 'Edit these in the Settings tab of the W2 Loom Performance Config sheet',
     table(['Setting', 'Value'], [
       ['Bad efficiency', `below ${f0(EFF_BAD())}%, any quality`], ['Benchmark percentile, RPM', st.benchmark_pct_high + 'th'], ['Benchmark percentile, air and pressure', st.benchmark_pct_low + 'th'],
-      ['Loom-day counts toward benchmark from', st.benchmark_min_run_min + ' min run'], ['RPM tolerance', st.tol_rpm_pct + '%'],       ['Air and CFM tolerance', st.tol_air_pct + '%'], ['Pressure tolerance', LIM('pressure_tol_kgf') + ' kgf/cm²'], ['Set point margin over the floor', ok(st.setpoint_margin_kgf) ? st.setpoint_margin_kgf + ' kgf/cm²' : 'not set (setpoint_margin_kgf)'],
-      ['Long power-down', LIM('off_long_min') / 60 + ' h'], ['Low on efficiency (Stops)', `below ${f0(EFF_BAD())}% on ${LIM('low_eff_days')} of last ${LIM('low_eff_window')} running days`]]),
+      ['Loom-day counts toward benchmark from', st.benchmark_min_run_min + ' min run'], ['RPM tolerance', st.tol_rpm_pct + '%'],       ['Air and CFM tolerance', st.tol_air_pct + '%'], ['Pressure tolerance', LIM('pressure_tol_kgf') + ' kgf/cm²'], ['Low on efficiency (Stops)', `below ${f0(EFF_BAD())}% on ${LIM('low_eff_days')} of last ${LIM('low_eff_window')} running days`]]),
     limTable(), beamLimTable(), appSetTable()));
   s.append(el('p', {class: 'note', text: `Data generated ${D.generated_at} IST. Head groups, machine master and thresholds are edited in the W2 Loom Performance Config sheet; targets on the Targets tab.`}));
   return s;
@@ -126,8 +125,8 @@ const LIM_WHAT = {erpm_target_pct: ['Target effective RPM', '% of the target RPM
   min_run_min: ['A loom-day counts from', 'minutes run'], off_long_min: ['Long power-down', 'minutes'], off_ignore_min: ['Powered down counts as 0 under', 'minutes'],
   low_eff_days: ['Low on efficiency: days low', 'days'], low_eff_window: ['Low on efficiency: window', 'running days'],
   gap_bands_pct: ['Gap to the reference: colour steps', '%'], gap_none_pct: ['Gap to the reference: no colour under', '%'], month_days: ['A month', 'days'],
-  er_window_days: ['Energy rate: window', 'days'], er_min_days: ['Energy rate: days a fit needs', 'days'], er_r2_min: ['Energy rate: how closely the days sit on the fitted line (R², at least)', ''],
-  er_outlier_sd: ['kWh against the fit: outlier at', 'robust standard deviations'], fold_own_min_days: ['Own folding %: used from', 'days in the month'],
+  er_min_days: ['Energy rate: an estimate under', 'days'], er_r2_min: ['Air and compressor: the fitted line is good from (R²)', ''],
+  er_outlier_sd: ['Compressor kWh against expected: outlier at', 'robust standard deviations'], fold_own_min_days: ['Own folding %: used from', 'days in the month'],
   correction_min_rs: ['Corrections: a move of', '₹ or more'], backup_late_h: ['Backup late after', 'hours'], cut_piece_rs: ['Cut piece rate', '₹ a metre'],
   tpm_extra_rs_kg: ['TPM yarn with no extra entered: base rate +', '₹ a kg'], shift_min_one: ['Shift file guard, one shift', 'minutes, median run + stop'],
   shift_min_both: ['Shift file guard, two shifts', 'minutes, median run + stop'], wow_rpm_ratio: ['Week on week alert: RPM below last week ×', ''],

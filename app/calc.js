@@ -646,7 +646,7 @@ function airDay(L, comp) {
 // Round U (Divyam, 20 Nov 2026): the card's reference line, one per reference (bm benchmark, best, tg target; key = the
 // loom-day field holding that reference CFM). Each loom above its reference is brought down to it, a loom at or below it
 // or with none stays as it ran (counted in `none`), as the at-target figures of Round T did. The compressor's kWh and
-// rupees fall by the air taken off × the energy rate for the CFM saving (Round V: the fitted slope, else the 30-day average;
+// rupees fall by the air taken off × the energy rate for the CFM saving (CQ4: the fitted slope;
 // comp.k), at the day's ₹ a unit (as Target cost per pick step 1), so Cost per CFM,
 // Energy per air and Cost per air have no line (they would not move). No loom with that reference = every figure null.
 // over / overApk: now − the line (CFM; ft³ per 1,000 picks), never below 0.
@@ -665,29 +665,21 @@ function airRef(R, key, air, run, fp, c) {
     kwh, rupees, kwhLakh: ok(kwh) && picks > 0 ? 1e5 * kwh / picks : null, ppPick: ok(rupees) && picks > 0 ? 100 * rupees / picks : null};
 }
 
-// ================================================================ Round V (Divyam, 20 Nov 2026): the energy rate for the CFM saving
-// A robust (Huber) regression of the compressor's kWh a day on the floor's air: kWh = a + b × air (1,000 ft³) + c × set point
-// (kgf/cm²). b, the kWh per 1,000 ft³ of air saved, replaces the day's average kWh per ft³ for the CFM saving, Target cost
-// per pick steps 1, 2 and 4 and the Air and compressor card's reference line. Settled (Divyam, 20 Nov 2026):
-//  · the window is the last the Settings tab's er_window_days valid days ending on the day shown, so a past day never moves; valid = from ER_START (the
-//    first power-register day; 1-4 Nov 2026 are left out), a compressor kWh and floor air on the day;
-//  · c enters only when the window holds at least two set points with ER_SPDAYS days or more each (else a + b × air);
-//  · the window average (the window's total kWh ÷ its total air) is used with fewer than the Settings tab's er_min_days days, R² under the Settings tab's er_r2_min, or b not above 0 and below the
-//    average; with no valid day in the window at all the caller uses the day's own rate, as before;
-//  · each day's deviation = its kWh − the fitted kWh of the fit used for that day; an outlier lies more than the Settings tab's er_outlier_sd robust
-//    standard deviations (1.4826 × the median absolute deviation of the window's residuals, Huber's own scale) from it,
-//    labelled only once the window has the Settings tab's er_min_days days.
-// Huber: tuning constant 1.345, solved by iteratively reweighted least squares from the ordinary fit, the scale taken again
-// each pass; R² is the plain one of the Huber line on the window's days.
-const ER_START = '2026-11-05', ER_K = 1.345, ER_SPDAYS = 5;
-// Round E1 (audit H1): the window, the days a fit needs, its R² floor and the outlier level are the Settings tab's er_window_days,
-// er_min_days, er_r2_min and er_outlier_sd (30, 10, 0.70, 3 when the round was built)
-// The set point in force on a day: the latest entry of the history [{from, kgf}] taking effect on or before it; null before any.
-function spAt(hist, d) {
-  let v = null, f = '';
-  for (const h of hist || []) if (h && ok(h.kgf) && h.from <= d && h.from >= f) { v = h.kgf; f = h.from; }
-  return v;
-}
+// ================================================================ CQ chain CQ4 (Divyam, 23 Dec 2026; plan sections 9, 10 and 13.4): the compressor
+// Two parts: kWh a day = base load (the level: leaks, dryer, a compressor running unloaded) + slope × the floor's air (1,000 ft³).
+//  · the slope, what a CFM saving saves, is a robust (Huber) line over every valid day since ER_START the loom data still holds, with steps in the
+//    level allowed; valid = a compressor kWh and floor air on the day. It never moves for pressure: no set point is known, so none is used;
+//  · the level now = the median of (kWh − slope × air) over the last CP.win valid days, since the last step;
+//  · a step: CP.need of CP.of days in a row over CP.step % above (or below) the level before it, the first of them over;
+//  · a saving always uses the slope, never the average. Under the Settings tab's er_min_days days, or a slope outside CP.lo to the average kWh per
+//    1,000 ft³, the slope is held to those limits and called estimated;
+//  · expected (cpDays): each day's kWh as the days BEFORE it say, base load + slope × its own air, so a day is never judged by a line it helped draw.
+//    typical miss = the median size of those misses; an outlier is over the Settings tab's er_outlier_sd robust standard deviations of them;
+//  · two equal readings in a row, or a day CP.pair % high followed by one as low whose mean is usual, are one reading split wrongly over 2 days:
+//    joined and judged on their mean.
+// Huber: tuning constant 1.345, iteratively reweighted least squares from the ordinary fit, the scale taken again each pass.
+const ER_START = '2026-11-05', ER_K = 1.345;
+const CP = {win: 7, base: 3, step: 3, of: 4, need: 3, lo: 1.5, pair: 5, back: 1.5};
 // Weighted least squares through the normal equations (rows X with the intercept column, weights w): β, or null when singular.
 function erWls(X, y, w) {
   const p = X[0].length, A = Array.from({length: p}, () => new Array(p + 1).fill(0));
@@ -719,57 +711,171 @@ function huberFit(X, y) {
   const r = res(b), my = y.reduce((a, v) => a + v, 0) / n, tot = y.reduce((a, v) => a + (v - my) ** 2, 0);
   return {beta: b, w, resid: r, scale: erScale(r), r2: tot > 0 ? 1 - r.reduce((a, v) => a + v * v, 0) / tot : null, iter: it};
 }
-// series: [{d, kwh, air (ft³)}], any order; hist: the set point history [{from, kgf}]; date: the day shown.
-// → {used: 'slope' | 'avg' | 'none', why (avg: 'few' | 'r2' | 'b'), k (kWh per ft³ to use), rate (kWh per 1,000 ft³), avg, a, b,
-//    c (null without the set point), useC, sps (set points in the window: [[kgf, days]]), r2, n, from, to, scale, days: [the
-//    window's days {d, kwh, air, sp, fit, dev, pct, z, out}], day (the day shown's own entry, or null)}
-// Round A2 (Divyam, 24 Nov 2026): opt.press fits a second model beside it, kWh a day = a + b × air (1,000 ft³) + p × the day's
-// floor pressure (series r.fl, the highest main pressure, kgf/cm²), on the valid days that also have a floor (no set point
-// term). Same window, Huber settings, R² floor and slope check; shown on the owner's kWh against the fit card only, with a
-// switch. The energy rate for the CFM saving keeps the current fit until Divyam picks the new one.
-function erFit(series, date, hist, opt) {
-  const pr = !!(opt && opt.press);
-  const W = (series || []).filter((r) => r && r.d >= ER_START && r.d <= date && r.kwh > 0 && r.air > 0 && (!pr || ok(r.fl))).sort((a, b) => a.d.localeCompare(b.d)).slice(-LIM('er_window_days'));
-  const n = W.length;
-  if (!n) return {used: 'none', why: 'none', k: null, rate: null, n: 0, press: pr, days: [], day: null};
-  const sk = W.reduce((a, r) => a + r.kwh, 0), sa = W.reduce((a, r) => a + r.air, 0), avg = 1000 * sk / sa;
-  const sp = W.map((r) => spAt(hist, r.d)), cnt = new Map();
-  for (const v of sp) if (ok(v)) cnt.set(v, (cnt.get(v) || 0) + 1);
-  const sps = [...cnt.entries()].sort((a, b) => a[0] - b[0]);
-  const useC = !pr && sp.every(ok) && sps.filter((e) => e[1] >= ER_SPDAYS).length >= 2;
-  let fit = null, why = null;
-  if (n < LIM('er_min_days')) why = 'few';
-  else {
-    fit = huberFit(W.map((r, i) => pr ? [1, r.air / 1000, r.fl] : useC ? [1, r.air / 1000, sp[i]] : [1, r.air / 1000]), W.map((r) => r.kwh));
-    if (!fit || !ok(fit.r2) || fit.r2 < LIM('er_r2_min')) why = 'r2';
-    else if (!(fit.beta[1] > 0) || !(fit.beta[1] < avg)) why = 'b';
-  }
-  const used = why ? 'avg' : 'slope', a = fit ? fit.beta[0] : null, b = fit ? fit.beta[1] : null, c = fit && useC ? fit.beta[2] : null, p = fit && pr ? fit.beta[2] : null;
-  const rate = used === 'slope' ? b : avg;
-  const fitted = (r, i) => used === 'slope' ? a + b * r.air / 1000 + (useC ? c * sp[i] : 0) + (pr ? p * r.fl : 0) : avg * r.air / 1000;
-  const days = W.map((r, i) => { const f = fitted(r, i); return {d: r.d, kwh: r.kwh, air: r.air, sp: sp[i], fl: pr ? r.fl : null, fit: f, dev: r.kwh - f, pct: f > 0 ? 100 * (r.kwh - f) / f : null}; });
-  const scale = used === 'slope' ? fit.scale : erScale(days.map((x) => x.dev));
-  for (const x of days) { x.z = scale > 0 ? x.dev / scale : null; x.out = n >= LIM('er_min_days') && ok(x.z) && Math.abs(x.z) > LIM('er_outlier_sd'); }
-  return {used, why, k: rate / 1000, rate, avg, a, b, c, p, press: pr, useC, sps, r2: fit ? fit.r2 : null, n, from: W[0].d, to: W[n - 1].d, scale,
-    days, day: days.find((x) => x.d === date) || null};
+// The model's days from the loom data: each day with a compressor reading, its kWh, ₹ a unit and the floor's air (0 when no loom-day is held)
+function cpSeries(L) {
+  const P = (L && L.power && L.power.days) || {}, air = new Map();
+  for (const x of (L && L.loomdays) || []) if (x.run > 0 && ok(x.cfm)) air.set(x.date, (air.get(x.date) || 0) + x.cfm * x.run);
+  return Object.keys(P).sort().map((d) => ({d, kwh: P[d].kwh, rate: ok(P[d].rate) ? P[d].rate : null, air: air.get(d) || 0}));
 }
-// Round V: the deviation card's week line, the average size of the deviation (|%|) over a week's days
+const cpRes = (u, b) => u.kwh - b * u.x;
+const cpOff = (u, b, L) => { const e = L + b * u.x; return e > 0 ? 100 * (u.kwh - e) / e : null; };
+// The first units of each level (always 0 first), at a slope: the walk of the rule above
+function cpSteps(U, b) {
+  const st = [0];
+  for (let i = CP.base; i < U.length; i++) {
+    const s = st[st.length - 1]; if (i < s + CP.base) continue;
+    const L = erMed(U.slice(Math.max(s, i - CP.win), i).map((u) => cpRes(u, b))), g = Math.sign(cpOff(U[i], b, L) || 0);
+    if (!(Math.abs(cpOff(U[i], b, L)) > CP.step)) continue;
+    let n = 0, c = 0; for (let j = i; j < U.length && n < CP.of; j++) { const k = Math.min(U[j].ds.length, CP.of - n); n += k; if (g * cpOff(U[j], b, L) > CP.step) c += k; }
+    if (c >= CP.need) st.push(i);
+  }
+  return st;
+}
+// The line on units [{ds, kwh, x (1,000 ft³)}]: slope and steps worked in turn until neither moves
+function cpSolve(U, avg) {
+  const hi = avg, lo = Math.min(CP.lo, avg), hold = (b) => !ok(b) ? lo : Math.min(hi, Math.max(lo, b));
+  let st = [0], b = lo, raw = null, fit = null;
+  for (let k = 0; k < 10; k++) {
+    fit = U.length >= st.length + 2 ? huberFit(U.map((u, i) => [u.x].concat(st.map((s, j) => i >= s && (j === st.length - 1 || i < st[j + 1]) ? 1 : 0))), U.map((u) => u.kwh)) : null;
+    raw = fit && ok(fit.beta[0]) ? fit.beta[0] : null; b = hold(raw);
+    const n = cpSteps(U, b); if (n.join() === st.join()) break; st = n;
+  }
+  return {st, b, raw, fit};
+}
+// series: [{d, kwh, air (ft³), rate (₹ a unit, or null)}], any order; date: the day shown. →
+// {used: 'slope' | 'est' | 'none', why (est: 'few' | 'flat' | 'low' | 'high'), k (kWh per ft³ saved), rate = b (per 1,000 ft³), raw (the fit's own slope),
+//  avg, level (base load now, kWh a day; null under CP.base units), since (the day the level began), r2 (on the day's kWh, steps in), n (days), from, to,
+//  units, seg [{from, to, level, before}], joins [{ds, kind: 'same' | 'late'}], rises [{from, prev, to, open, base, extra (kWh), rs, days, pct}]}
+// rises: the times the level stepped up: from its first day until the level is back within CP.back % of the one before it (or still on: open).
+// (kept by series and by the last valid day up to `date`: a page and the brief ask for the same days many times)
+const CP_MEMO = new WeakMap();
+function cpFit(series, date) {
+  if (!Array.isArray(series)) return cpFit1([], date);
+  let m = CP_MEMO.get(series); if (!m) CP_MEMO.set(series, m = new Map());
+  let k = ''; for (const r of series) if (r && r.d >= ER_START && r.d <= date && r.d > k && r.kwh > 0 && r.air > 0) k = r.d;
+  if (!m.has(k)) m.set(k, cpFit1(series, k)); return m.get(k);
+}
+function cpFit1(series, date) {
+  const W = (series || []).filter((r) => r && r.d >= ER_START && r.d <= date && r.kwh > 0 && r.air > 0).sort((a, b) => a.d.localeCompare(b.d)), n = W.length;
+  if (!n) return {used: 'none', why: 'none', k: CP.lo / 1000, rate: CP.lo, b: CP.lo, raw: null, avg: null, level: null, since: null, r2: null, n: 0, from: null, to: null, days: [], units: [], seg: [], joins: [], rises: []};
+  const avg = 1000 * W.reduce((a, r) => a + r.kwh, 0) / W.reduce((a, r) => a + r.air, 0);
+  const one = (r) => ({ds: [r.d], kwh: r.kwh, x: r.air / 1000, rows: [r]}), next = (a, b) => addDays(a.ds[a.ds.length - 1], 1) === b.ds[0];
+  const join = (a, b, kind) => ({ds: a.ds.concat(b.ds), kwh: (a.kwh + b.kwh) / 2, x: (a.x + b.x) / 2, rows: a.rows.concat(b.rows), kind});
+  let U = [];
+  for (const r of W) { const u = one(r), p = U[U.length - 1]; if (p && p.ds.length === 1 && next(p, u) && Math.abs(p.kwh - u.kwh) < 0.05) U[U.length - 1] = join(p, u, 'same'); else U.push(u); }
+  let S = cpSolve(U, avg);
+  for (let k = 0; k < 6; k++) {   // a high day, then a low one: the late reading
+    let hit = -1;
+    for (let i = CP.base; i + 1 < U.length && hit < 0; i++) {
+      const a = U[i], z = U[i + 1]; if (a.ds.length > 1 || z.ds.length > 1 || !next(a, z)) continue;
+      const L = erMed(U.slice(Math.max(0, i - CP.win), i).map((u) => cpRes(u, S.b)));
+      if (cpOff(a, S.b, L) >= CP.pair && cpOff(z, S.b, L) <= -CP.pair && Math.abs(cpOff(join(a, z), S.b, L)) <= CP.step) hit = i;
+    }
+    if (hit < 0) break;
+    U = U.slice(0, hit).concat([join(U[hit], U[hit + 1], 'late')], U.slice(hit + 2)); S = cpSolve(U, avg);
+  }
+  const {st, b, raw} = S, med = (i, j) => erMed(U.slice(Math.max(i, j - CP.win), j).map((u) => cpRes(u, b)));
+  const seg = st.map((s, j) => { const e = j + 1 < st.length ? st[j + 1] : U.length; return {i: s, e, from: U[s].ds[0], to: U[e - 1].ds[U[e - 1].ds.length - 1], level: med(s, e), before: j ? med(st[j - 1], s) : null}; });
+  const why = n < LIM('er_min_days') ? 'few' : raw == null ? 'flat' : raw < Math.min(CP.lo, avg) ? 'low' : raw > avg ? 'high' : null;
+  let r2 = null;
+  if (U.length >= CP.base) {
+    const my = U.reduce((a, u) => a + u.kwh, 0) / U.length, tot = U.reduce((a, u) => a + (u.kwh - my) ** 2, 0);
+    // held to a limit, or too few days: the R² of the line as it is drawn, each level at its own median
+    const res = why ? seg.flatMap((g) => { const L = erMed(U.slice(g.i, g.e).map((u) => cpRes(u, b))); return U.slice(g.i, g.e).map((u) => cpRes(u, b) - L); }) : S.fit.resid;
+    r2 = tot > 0 ? 1 - res.reduce((a, v) => a + v * v, 0) / tot : null;
+  }
+  const rises = []; let R = null;
+  const close = (to, open) => { const us = U.slice(R.i, to), E = us.reduce((a, u) => a + u.ds.length * (R.base + b * u.x), 0), rows = us.flatMap((u) => u.rows);
+    const x = rows.reduce((a, r) => a + r.kwh - R.base - b * r.air / 1000, 0), priced = rows.every((r) => ok(r.rate));
+    rises.push({from: U[R.i].ds[0], prev: U[R.i - 1].ds[U[R.i - 1].ds.length - 1], to: rows[rows.length - 1].d, open, base: R.base, extra: x, rs: priced ? rows.reduce((a, r) => a + (r.kwh - R.base - b * r.air / 1000) * r.rate, 0) : null, days: rows.length, pct: E > 0 ? 100 * x / E : null}); R = null; };
+  const up = (g, base) => { const m = U.slice(g.i, g.e).reduce((a, u) => a + u.x, 0) / (g.e - g.i); return 100 * (g.level - base) / (base + b * m); };
+  seg.forEach((g, j) => {
+    if (R && up(g, R.base) <= CP.back) close(g.i, false);
+    if (!R && j && g.level > g.before) R = {i: g.i, base: g.before};
+  });
+  if (R) { if (up(seg[seg.length - 1], R.base) <= CP.back) close(U.length, false); else close(U.length, true); }
+  const last = seg[seg.length - 1];
+  return {used: why ? 'est' : 'slope', why, k: b / 1000, rate: b, b, raw, avg, level: U.length >= CP.base ? last.level : null, since: last.from, r2, n, from: W[0].d, to: W[n - 1].d,
+    days: W.map((r) => ({d: r.d})), units: U, seg, joins: U.filter((u) => u.kind).map((u) => ({ds: u.ds, kind: u.kind})), rises};
+}
+// Every day with its expected kWh, oldest first: [{d, kwh, air, rate, exp (null: under CP.base days before it), level, b, dev, pct (a joined reading: its
+// 2 days' mean against theirs), z, out, join (its days, or null), step (the level stepped on this day)}] and the typical miss {kwh, pct} over the readings
+function cpDays(series, date) {
+  const F = cpFit(series, date), rows = [], miss = [], steps = new Set(F.seg.slice(1).map((g) => g.from));
+  for (const u of F.units) {
+    const M = cpFit(series, addDays(u.ds[0], -1)), has = M.units.length >= CP.base, e = (r) => has ? M.level + M.b * r.air / 1000 : null;
+    const E = has ? M.level + M.b * u.x : null, dev = has ? u.kwh - E : null, pct = has && E > 0 ? 100 * dev / E : null;
+    if (has) miss.push({dev, pct});
+    for (const r of u.rows) rows.push({d: r.d, kwh: r.kwh, air: r.air, rate: ok(r.rate) ? r.rate : null, exp: e(r), level: has ? M.level : null, b: has ? M.b : null, dev, pct, join: u.kind ? u.ds : null, kind: u.kind || null, step: steps.has(r.d)});
+  }
+  const sd = erScale(miss.map((m) => m.dev));
+  for (const r of rows) { r.z = ok(r.dev) && sd > 0 ? r.dev / sd : null; r.out = F.n >= LIM('er_min_days') && ok(r.z) && Math.abs(r.z) > LIM('er_outlier_sd'); }
+  return {F, rows, miss: {kwh: erMed(miss.map((m) => Math.abs(m.dev))), pct: erMed(miss.map((m) => m.pct).filter(ok).map(Math.abs)), n: miss.length}};
+}
+// Over or under expected in a window: {kwh, rs (null when a day has no ₹ a unit), n (days), of (days with a reading)}
+function cpOver(rows, from, to) {
+  const W = (rows || []).filter((r) => r.d >= from && r.d <= to), R = W.filter((r) => ok(r.dev));
+  return {kwh: R.length ? R.reduce((a, r) => a + r.dev, 0) : null, rs: R.length && R.every((r) => ok(r.rate)) ? R.reduce((a, r) => a + r.dev * r.rate, 0) : null, n: R.length, of: W.length};
+}
+// The day's kWh in one of the card's three units: the same day is the same % off in each. to: 'kwhAir' (kWh per 1,000 ft³), 'rsAir' (₹ per 1,000 ft³),
+// 'rsCfm' (₹ a day per CFM: 1.44 thousand ft³ a day)
+function cpUnit(to, kwh, air, rate) {
+  if (!ok(kwh) || !(air > 0)) return null;
+  const e = 1000 * kwh / air; return to === 'kwhAir' ? e : !ok(rate) ? null : to === 'rsAir' ? e * rate : e * rate * 1.44;
+}
+// The line at a level over the air drawn (x in 1,000 ft³): [[x, kWh], [x, kWh]]; null with no level or under 2 points
+function cpLine(level, b, xs) {
+  const v = (xs || []).filter(ok); if (!ok(level) || !ok(b) || v.length < 2) return null;
+  const lo = Math.min(...v), hi = Math.max(...v); return [[lo, level + b * lo], [hi, level + b * hi]];
+}
+// Round V: the week line, the average size of the deviation (|%|) over a week's days
 const erAbsPct = (x) => x && ok(x.pct) ? Math.abs(x.pct) : null;
 
-// ================================================================ Round F (Divyam, 18 Nov 2026): set point and target tiles
-// ---- Pressure. The set point needed = the floor (the highest main pressure of the day) + the margin from the Config
-// sheet's Settings tab (setpoint_margin_kgf, kgf/cm²; it replaced the 0.2 bar line drop). The saving, as a share of the
-// compressor's energy, is the rule's pct % per kgf/cm² of the drop from where the compressor runs (`from`) to where it
-// needs to run (`to`): 0 where it already runs at or below it, never negative; null when a figure is missing.
-function pressNeed(floor, margin) { return ok(floor) && ok(margin) ? floor + margin : null; }
+// ================================================================ CQ4 (plan section 10): the pressure, with no set point
+// Nobody can say what the compressor is set at, so the app neither asks for it nor uses it. What it can see is the looms' own main pressure.
+// A pressure saving = the rule's pct % of the compressor's energy a kgf/cm² × how far the highest main pressure comes down (`from` to `to`: the pipe
+// loss is the same on both sides, so it cancels), if the compressor is turned down by the same amount. 0 where nothing comes down; null = a gap.
 function pressFrac(from, to, pct) { return ok(from) && ok(to) && ok(pct) ? pct / 100 * Math.max(0, from - to) : null; }
-// The Pressure tab's two parts, which add up to the whole: the set point brought down to what today's floor needs
-// (fix), then the looms brought to their reference (looms), from wherever the fix leaves the compressor.
-function pressParts(sp, floorNow, floorNew, margin, pct) {
-  const now = pressNeed(floorNow, margin), after = pressNeed(floorNew, margin);
-  if (!ok(sp) || !ok(now) || !ok(after)) return {now, after, fix: null, looms: null, total: null};
-  const fix = pressFrac(sp, now, pct), looms = pressFrac(Math.min(sp, now), after, pct);
-  return {now, after, fix, looms, total: fix + looms};
+// Line pressure seen by the looms, shift by shift (L.shifts: pipeline.py shift_rows; main at index 7), looms that ran min_run_min (60) minutes or more:
+// top = the shift's highest main pressure; near = the looms within LP.near of it; none = no reading (0 on LP.zero of them or more);
+// pinned = LP.n looms or more near the top for LP.hold shifts running: the top is then what the line gives; else the line gives at least it.
+const LP = {near: 0.1, n: 3, hold: 3, move: 0.2, zero: 0.9};
+const LP_MEMO = new WeakMap();
+function linePress(L) {
+  const B = L && L.shifts; if (!B || !B.days) return {ok: false, shifts: []};
+  const T = L.latest || '9999', hit = LP_MEMO.get(B); if (hit && hit.T === T) return hit.out;
+  const MR = L.settings && ok(L.settings.min_run_min) ? L.settings.min_run_min : LIM('min_run_min'), out = [];
+  for (const day of Object.keys(B.days).sort()) for (const sh of ['A', 'B']) {
+    if (day > T || !B.days[day][sh]) continue;
+    const m = new Map(); for (const r of B.days[day][sh]) if (r[2] >= MR) m.set(r[0], Math.max(m.get(r[0]) || 0, r[7] || 0));
+    if (!m.size) continue;   // no loom ran (or the plant was shut)
+    const v = [...m.values()], good = v.filter((x) => x > 0), none = !good.length || (v.length - good.length) / v.length >= LP.zero, top = none ? null : Math.max(...good);
+    out.push({k: day + sh, day, sh, ran: v.length, zero: v.length - good.length, none, top, near: none ? null : good.filter((x) => x >= top - LP.near - 1e-6).length, pinned: false});
+  }
+  out.forEach((s, i) => { const R = out.slice(Math.max(0, i - LP.hold + 1), i + 1); s.pinned = R.length === LP.hold && R.every((x) => !x.none && x.near >= LP.n); });
+  const res = {ok: true, shifts: out}; LP_MEMO.set(B, {T, out: res}); return res;
+}
+// Its moves: the top LP.move or more from the level before (the median of up to 6 shifts), or LP.n more (fewer) looms near it, held LP.hold shifts.
+// → [{kind: 'top' | 'near', from, to (kgf/cm²), n0, n1 (looms near it), prev (the last shift before), at (the first after)}], oldest first
+function lineMoves(P) {
+  const R = ((P && P.shifts) || []).filter((s) => !s.none), out = []; let s = 0;
+  for (let i = LP.hold; i + LP.hold <= R.length; i++) {
+    if (i < s + LP.hold) continue;
+    const B = R.slice(Math.max(s, i - 6), i), A = R.slice(i, i + LP.hold), t0 = erMed(B.map((x) => x.top)), n0 = erMed(B.map((x) => x.near)), all = (f) => A.every(f);
+    const top = all((x) => x.top - t0 >= LP.move - 1e-6) || all((x) => t0 - x.top >= LP.move - 1e-6), near = !top && (all((x) => x.near - n0 >= LP.n) || all((x) => n0 - x.near >= LP.n));
+    if (top || near) { out.push({kind: top ? 'top' : 'near', from: t0, to: erMed(A.map((x) => x.top)), n0, n1: erMed(A.map((x) => x.near)), prev: B[B.length - 1], at: A[0]}); s = i; }
+  }
+  return out;
+}
+
+// A move in words: what the looms saw, and what the compressor's kWh per 1,000 ft³ did beside it (the readings of the 7 days before and the 7 from
+// it on). It never says what the compressor was set to, nor who changed it.
+function lineMoveTxt(m, series) {
+  const day = (a, b) => a.day === b.day ? `on ${dfmt(b.day)}` : `between ${dfmt(a.day)} and ${dfmt(b.day)}`, v = (x) => x.toFixed(1);
+  const w = (lo, hi) => { const R = (series || []).filter((r) => r.d >= lo && r.d <= hi && r.kwh > 0 && r.air > 0), a = R.reduce((t, r) => t + r.air, 0); return a > 0 ? 1000 * R.reduce((t, r) => t + r.kwh, 0) / a : null; };
+  const e0 = w(addDays(m.prev.day, -6), m.prev.day), e1 = w(m.at.day, addDays(m.at.day, 6));
+  return (m.kind === 'top' ? `The looms' top pressure moved from about ${v(m.from)} to ${v(m.to)} kgf/cm² ${day(m.prev, m.at)}` : `The looms near the top pressure (about ${v(m.to)} kgf/cm²) went from ${f0(m.n0)} to ${f0(m.n1)} ${day(m.prev, m.at)}`)
+    + (ok(e0) && ok(e1) ? `; the compressor used ${e0.toFixed(2)} kWh per 1,000 ft³ in the week before and ${e1.toFixed(2)} from then` : '') + '.';
 }
 
 // ---- Folding shortage (Divyam, 18 Nov 2026), month to date up to the day shown, dropped days left out (they are not in
@@ -890,9 +996,9 @@ function packRate(days, date) {
 // ---- Target cost per pick (Divyam, 18 Nov 2026). The headline cost per pick, on the day passed (Round B1: the chosen basis), for one day: (total expenses +
 // cut piece loss) ÷ production picks. Steps applied in order, so they add up:
 //   1. CFM: each loom at its target CFM (excess air only, never more air); the compressor's kWh fall by the air saved ×
-//      the energy rate for the CFM saving (Round V: comp.k, the fitted slope or the window average; else the day's own kWh
+//      the energy rate for the CFM saving (comp.k: CQ4, the fitted slope; else the day's own kWh
 //      per ft³, Power (Compressor) kWh ÷ the floor's air), at its ₹ per unit.
-//   2. Pressure: the compressor at the set point needed with every loom at its best main pressure (Round A2: the pressure target is the best) (press.frac, a share of its energy), on the kWh
+//   2. Pressure: the highest main pressure brought down to what it is with every loom at its best (CQ4: frac = pressFrac, a share of its energy), on the kWh
 //      left after step 1.
 //   3. Extra picks: each loom that ran at its target effective RPM (erpm_target_pct (93%) of target RPM); one already above adds nothing.
 //      Fixed costs spread over the larger pick count.
@@ -901,7 +1007,7 @@ function packRate(days, date) {
 //      (month-to-date ₹ per metre × extra metres). Extra metres loom by loom: extra picks ÷ its quality's PICK.
 //   5. No B grade and no cut pieces (Divyam, 18 Nov 2026): the B GRADE line and the cut piece loss to 0.
 // Every other line stays fixed. A loom with no target, or no PICK for its quality, is a gap for the step it lacks (never
-// 0) and counts in the coverage. A missing compressor reading, set point or line rate leaves that part out, named in gaps.
+// 0) and counts in the coverage. A missing compressor reading, main pressure or line rate leaves that part out, named in gaps.
 // Picks are on the costing basis (fabric picks ÷ 39.37); paise per pick; rupees for the day.
 // inp = {day: {date, picks (lakh), total, cut, lines: [{n, a, r}], hg: [{hg, root, ppi}]}, comp: {kwh, rate} | null,
 //        pack: ₹ per metre | null, frac: pressure share | null, fracWhy, looms: [{loom, width, hg, hg0, run, stop, cfm,
@@ -921,7 +1027,7 @@ function targetCost(inp) {
   const L = (inp.looms || []).filter((x) => x.run > 0);
   const comp = inp.comp && ok(inp.comp.kwh) && ok(inp.comp.rate) ? inp.comp : null;
   const F = L.reduce((a, x) => a + (ok(x.cfm) ? x.cfm * x.run : 0), 0);
-  // Round V: comp.k, the energy rate for the CFM saving (kWh per ft³: the fitted slope, else the window average), when given;
+  // Round V: comp.k, the energy rate for the CFM saving (kWh per ft³: the fitted slope), when given;
   // else the day's own kWh ÷ the floor's air, as before
   const k = comp && F > 0 ? (ok(comp.k) ? comp.k : comp.kwh / F) : null, rho = comp ? comp.rate : null;
   const f = ok(inp.frac) ? inp.frac : null;
@@ -1070,6 +1176,7 @@ const WKL = {
   'B4qt': (d) => { if (!d || !ok(d.readd) || !ok(d.ps)) return null; const v = 100 * (d.readd - d.ps);
     return wkOut(`each quality's figure used × its loom picks, added up ÷ ${wkN(d.lp)} loom picks = ${wkF(d.readd * 100, 2)}%, against the plant's ${wkF(d.ps * 100, 2)}%`, `${Math.round(v * 100) < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`, 'points', v, ': '); },
   // Round A10: the Quality bar's pooling (C6) and its week line (C7)
+  C9: (d) => { if (!d || !ok(d.now) || !(d.ld > 0)) return null; return wkOut(`${d.hg}: profit ${wkR(d.tot)} ÷ ${wkN(d.ld)} loom-day${d.ld === 1 ? '' : 's'} with a loom cost${ok(d.ref) ? `; ${wkR(d.ref)} at its ${d.name} effective RPM` : ''}`, wkR(d.now), 'a loom a day', d.now); },
   C8: (d) => { if (!d || !d.hs || !d.hs.length) return null; const s = d.hs.slice().sort((a, b) => a - b), n = s.length;
     return wkOut(`${d.name}, ${d.w} cm: ${n} changes of ${wkTerms(s, (x) => wkF(x, 1), 6)} h, ${wkF(d.tot, 1)} h in all; the middle one`, wkF(d.med, 1), 'h', d.med); },
   C6: (d) => { if (!d || !(d.run > 0)) return null; const v = d.picks / d.run;
@@ -1094,15 +1201,18 @@ const WKL = {
     return wkOut(`${wkN(d.air)} − ${wkN(d.after)} = ${wkN(d.air - d.after)} ft³ a day${d.date ? ` on ${d.date}` : ''}; ÷ 1,440 minutes`, f0(v), 'CFM', v); },
   E1p: (d) => { if (!d || !(d.air > 0)) return null; const v = 100 * (d.air - d.after) / d.air; return wkOut(`${wkN(d.air - d.after)} ft³ saved ÷ ${wkN(d.air)} ft³ now × 100`, wkF(v, 1), '%', v); },
   E2k: (d) => { if (!d || !ok(d.ft3)) return null; const v = d.ft3 * d.kwhFt3; return wkOut(`${wkN(d.ft3)} ft³ of air saved × ${wkF(d.kwhFt3 * 1000, 2)} kWh per 1,000 ft³${d.how ? ` (${d.how})` : ''}`, f0(v), 'kWh a day', v); },
-  // Round V: the energy rate for the CFM saving (erFit's figures, costing.js erWk) and each day's kWh against its fit
+  // CQ4: the energy rate for the CFM saving (cpFit's figures, costing.js erWk), the base load and a day's kWh against what was expected
   E9: (d) => { if (!d || !ok(d.rate)) return null;
-    const span = `${d.n} day${d.n === 1 ? '' : 's'}, ${d.from} – ${d.to}`;
-    const pre = d.used === 'slope' ? `fit over ${span}: kWh = ${wkN(d.a)} + ${wkF(d.b, 2)} × air in 1,000 ft³${d.useC ? ` + ${wkN(d.c)} × set point (${d.sps})` : ''}, R² ${wkF(d.r2, 2)} (at least ${wkF(d.floor, 2)}) and b between 0 and the average ${wkF(d.avg, 2)}, so the rate is the slope b`
-      : d.used === 'avg' ? `${span}: ${d.why === 'few' ? `fewer than ${d.min} days for a fit` : d.why === 'r2' ? `the fit's R² ${wkF(d.r2, 2)} is under ${wkF(d.floor, 2)}` : `the fit's slope ${wkF(d.b, 2)} is not above 0 and below the average`}, so the rate is the window average, its total kWh ÷ its total air × 1,000`
-      : `no day from 5 Nov 2026 with a compressor reading and loom data up to ${d.date}, so the rate is the day's own kWh ÷ air × 1,000`;
+    const span = `${d.n} day${d.n === 1 ? '' : 's'}, ${d.from} – ${d.to}`, held = {few: `under ${d.min} days, so the slope is an estimate`, flat: 'the air hardly moves on these days, so the slope is an estimate', low: `the line's own slope ${wkF(d.raw, 2)} is under ${wkF(CP.lo, 2)}, so it is held there, an estimate`, high: `the line's own slope ${wkF(d.raw, 2)} is over the average ${wkF(d.avg, 2)}, so it is held there, an estimate`}[d.why];
+    const pre = d.used === 'none' ? `no day from 5 Nov 2026 with a compressor reading and loom data up to ${d.date}, so the lowest slope is used, an estimate`
+      : `line over ${span}${d.steps ? `, with ${d.steps} step${d.steps === 1 ? '' : 's'} in the base load` : ''}: kWh = ${ok(d.level) ? wkN(d.level) : 'base load'} + ${wkF(d.rate, 2)} × air in 1,000 ft³${ok(d.r2) ? `, R² ${wkF(d.r2, 2)}` : ''}; ${held || 'a saving uses the slope only'}`;
     return wkOut(pre, wkF(d.rate, 2), 'kWh per 1,000 ft³', d.rate); },
-  G6: (d) => { if (!d || !ok(d.kwh) || !ok(d.fit)) return null; const v = d.kwh - d.fit, p = d.fit > 0 ? 100 * v / d.fit : null;
-    return wkOut(`${d.date}${ok(d.z) ? `, ${wkS(d.z, 1)} robust standard deviations from the fit${d.out ? ' (an outlier)' : ' (not an outlier)'}` : ''}: ${wkN(d.kwh)} kWh − ${wkN(d.fit)} kWh fitted (${d.how})`, `${wkS(v, 0)} kWh (${wkS(p, 2)}%)`, '', v); },
+  E10: (d) => { if (!d || !ok(d.level)) return null;
+    return wkOut(`the middle one of (kWh − ${wkF(d.b, 2)} × air in 1,000 ft³) over the last ${d.n} readings, ${d.from} – ${d.to}: ${d.list.map((v) => wkN(v)).join(', ')}`, f0(d.level), 'kWh a day', d.level); },
+  E11: (d) => { if (!d || !ok(d.k) || !ok(d.rate)) return null; const v = d.k * 1.44 * d.rate;
+    return wkOut(`1 CFM all day = 1.44 thousand ft³; × the slope ${wkF(d.k, 2)} kWh × ₹${wkF(d.rate, 2)} a unit`, wkR(v, 2), 'a day per CFM saved', v); },
+  G6: (d) => { if (!d || !ok(d.kwh) || !ok(d.exp)) return null; const v = d.kwh - d.exp, p = d.exp > 0 ? 100 * v / d.exp : null;
+    return wkOut(`${d.date}${ok(d.z) ? `, ${wkS(d.z, 1)} robust standard deviations from expected${d.out ? ' (an outlier)' : ' (not an outlier)'}` : ''}: ${wkN(d.kwh)} kWh − ${wkN(d.exp)} kWh expected (${wkN(d.level)} + ${wkF(d.b, 2)} × ${wkN(d.air / 1000)} thousand ft³, from the days before it)`, `${wkS(v, 0)} kWh (${wkS(p, 2)}%)`, '', v); },
   G3k: (d) => { if (!d || !ok(d.frac)) return null; const v = d.frac * d.kwh; return wkOut(`${wkF(d.frac * 100, 1)}% of the compressor's ${wkN(d.kwh)} kWh`, f0(v), 'kWh a day', v); },
   E2r: (d) => { if (!d || !ok(d.kwh)) return null; const v = d.kwh * d.rate; return wkOut(`${wkN(d.kwh, 1)} kWh × ₹${wkF(d.rate, 2)} a unit`, wkR(v), 'a day', v); },
   E2m: (d) => { if (!d || !ok(d.rs)) return null; const n = LIM('month_days'); return wkOut(`${wkR(d.rs, 2)} a day × ${wkN(n)} days`, wkR(d.rs * n), '', d.rs * n); },
@@ -1136,13 +1246,10 @@ const WKL = {
   // ---- G. Pressure
   G1n: (d) => d && ok(d.floor) ? wkOut(`the highest main pressure of any loom, both widths, on loom ${d.loom}${d.q || ''}`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': ') : null,
   G1a: (d) => d && ok(d.floor) ? wkOut(`each loom above its reference brought down to it, the rest as they ran; the highest is then${d.held ? ` on loom ${d.held}${d.hq || ''}` : ''}`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': ') : null,
-  G2: (d) => { if (!d || !ok(d.m) || !ok(d.now)) return null; const a = d.now + d.m, b = d.after + d.m;
-    return wkOut(`floor now ${wkF(d.now, 2)} + margin ${wkF(d.m, 2)} = ${wkF(a, 2)}; floor after the work ${wkF(d.after, 2)} + ${wkF(d.m, 2)} = ${wkF(b, 2)}; on the tile`, `needed ${wkF(a, 2)} → ${wkF(b, 2)}`, 'kgf/cm²', a, ': '); },
-  G3: (d) => { if (!d || !ok(d.sp) || !ok(d.m)) return null; const P = pressParts(d.sp, d.now, d.after, d.m, d.rule); if (!ok(P.total)) return null;
-    const from2 = Math.min(d.sp, P.now);
-    const p1 = d.sp > P.now ? `the set point ${wkF(d.sp, 2)} → ${wkF(P.now, 2)} needed now: ${wkF(d.sp - P.now, 2)} × ${d.rule}% = ${wkF(P.fix * 100, 1)}%` : `the set point ${wkF(d.sp, 2)} is already at or below the ${wkF(P.now, 2)} needed now: 0%`;
-    const p2 = from2 > P.after ? `${wkF(from2, 2)} → ${wkF(P.after, 2)} needed after the work: ${wkF(from2 - P.after, 2)} × ${d.rule}% = ${wkF(P.looms * 100, 1)}%` : `${wkF(from2, 2)} is already at or below the ${wkF(P.after, 2)} needed after the work: 0%`;
-    return wkOut(`part 1, ${p1}; part 2, ${p2}; together`, wkF(P.total * 100, 1), '%', P.total, ' '); },
+  G2: (d) => { if (!d || !ok(d.top)) return null;
+    return wkOut(`shift ${d.sh} of ${d.date}: ${d.near} loom${d.near === 1 ? '' : 's'} within ${LP.near} of the highest main pressure of any loom that ran${d.pinned ? `, and ${LP.n} or more in each of the last ${LP.hold} shifts, so the line gives` : `; not ${LP.n} or more for ${LP.hold} shifts running, so the line gives at least`}`, wkF(d.top, 2), 'kgf/cm²', d.top, ' '); },
+  G3: (d) => { if (!d) return null; const v = pressFrac(d.now, d.after, d.rule); if (!ok(v)) return null;
+    return wkOut(`the highest main pressure ${wkF(d.now, 2)} → ${wkF(d.after, 2)} after the work: ${wkF(Math.max(0, d.now - d.after), 2)} × ${d.rule}%`, wkF(v * 100, 1), '%', v); },
   G4: (d) => { if (!d) return null; return wkOut(`step 1: loom ${d.loom}${d.q || ''} (it sets the floor) brought from ${wkF(d.from, 2)} to its reference ${wkF(d.to, 2)}; the floor worked out again drops ${wkF(d.drop, 2)}, from ${wkF(d.before, 2)} to`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ' '); },
   G5: (d) => { if (!d) return null; return wkOut(`${d.hg}: only its looms brought down to their reference (the others as they ran); the highest main pressure is then`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ' '); },
   // ---- H, I. Stops (CQ3) and Warp breaks
@@ -1403,7 +1510,7 @@ function mtdLineBars(lines, mtdPicks, mtdCut, n = 14) {
 
 // ---- Round C2b (Divyam, 28 Nov 2026; claude/2026-11-28_data-viz-audit.md items 8, 9, 37): the pure pieces of the Actions charts.
 // #8 Where the saving is as a bridge: cost per pick now, the five steps (each its own paise, so they add up), the target cost
-// per pick. A step with no figure (left out: no compressor reading, no set point) is a gap: its slot reads "—", no bar, and
+// per pick. A step with no figure (left out: no compressor reading, no main pressure) is a gap: its slot reads "—", no bar, and
 // the running figure carries on, as the table's foot (tc.cpp) leaves it out too. names: {id: label}.
 function tcBridge(tc, names, nowLabel, endLabel) {
   if (!tc || !tc.ok || !ok(tc.c0) || !ok(tc.cpp)) return null;
@@ -1516,18 +1623,6 @@ function refGapRows(rows, hi, name) {
     out.push({...r, gap: g, worse: hi ? g < 0 : g > 0});
   }
   return {rows: out, none};
-}
-// #12 the compressor kWh against the fit as a scatter: one point a day (floor air in 1,000 ft³, kWh), and the fit's line
-// over the air drawn (x in 1,000 ft³), as the fit stands on its last day: kWh = a + b × air (+ c × set point, + p × floor
-// pressure, at that day's own). A window average (no slope) is kWh = the average × air, through 0. null with no fit or
-// under 2 points.
-function erLine(f, xs, sp, fl) {
-  const v = (xs || []).filter(ok);
-  if (!f || f.used === 'none' || v.length < 2) return null;
-  const lo = Math.min(...v), hi = Math.max(...v);
-  if (f.used !== 'slope') return ok(f.avg) ? [[lo, f.avg * lo], [hi, f.avg * hi]] : null;
-  const c0 = f.a + (f.useC && ok(f.c) && ok(sp) ? f.c * sp : 0) + (f.press && ok(f.p) && ok(fl) ? f.p * fl : 0);
-  return [[lo, c0 + f.b * lo], [hi, c0 + f.b * hi]];
 }
 // A loom-day's warp and weft stop minutes from its loom-day records (a changeover day has two): each the sum, null when the
 // day has no record or any record has none.
@@ -2393,6 +2488,24 @@ function cqRec(L, x) {
   }
   o.cq = {drop: drop.length, beam: oth + wrp};
   return o;
+}
+// ---- CQ4 (plan section 2, money split): where a loom-day's gap to a reference effective RPM lies, as shares of the picks it wove (so they are worth its own
+// realisation): f = its picks at the reference ÷ its picks; chg = what it wove in the shifts of a quality change less what the reference would have in those
+// minutes; beam = the picks not woven while it stood for a beam (its stopped minutes less warp's and weft's own share, at the RPM it ran before: the method
+// of Realisation lost to beam stops). Standing powered down is in neither side of the gap. chg and beam null = not told (no shift rows). x: a loom-day; E: the RPM.
+const GAP_RPM = new WeakMap();
+function gapParts(L, x, E) {
+  const M = (x.run || 0) + (x.stop || 0), p = pf(x.width, x.hg) / 39.37, W = (cqNo(x.fpicks) ? x.fpicks : x.picks) / 39.37;
+  if (!cqNo(E) || !(M > 0) || !(W > 0)) return null;
+  const out = {f: E * M * p / W, chg: null, beam: null}, S = cqShifts(L), I = S.ok ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null; if (!I) return out;
+  const R = beamLossRows(L); let rp = GAP_RPM.get(R); if (!rp) { rp = new Map(); for (const r of R) if (!r.why && cqNo(r.rpm)) rp.set(r.loom + '|' + r.day, r.rpm); GAP_RPM.set(R, rp); }
+  const own = rp.get(x.loom + '|' + x.date); out.chg = 0; out.beam = 0;
+  for (const s of I.slots) {
+    const t = (i) => s.rows.reduce((a, r) => a + (r[i] || 0), 0);
+    if (s.box === 'change') out.chg += (x.picks > 0 ? t(4) / x.picks : 0) - E * (t(2) + t(3)) * p / W;
+    else if (!s.box && s.beam) out.beam -= (s.parts.other + s.parts.warp) * (cqNo(own) ? own : x.rpm) * p / W;
+  }
+  return out;
 }
 const cqRecs = (L, recs) => (recs || []).map((x) => cqRec(L, x)).filter(Boolean);
 // ---- What was taken out of these loom-days, and what could not be cleaned: {n (loom-days), beam_h (standing hours of the beam stops), chg (loom-shifts

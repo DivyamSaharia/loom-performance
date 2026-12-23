@@ -880,55 +880,37 @@ function dayRulesCard(d, adj, dp, R) {
 // Power (Compressor) kWh and rupees (D.power, from 5 Nov 2026: the power register's on 5-19 Nov (Round U), else the costing sheet's). One compressor serves both widths,
 // so the day's kWh is spread over the whole floor's air (all looms, both widths).
 let POWER_PCT = 7;   // compressor energy saved per 1 kgf/cm² of pressure; set on the Targets tab
-let COMP_SP = null;  // Round F: the compressor's own set point, kgf/cm², typed on the Pressure tab (App targets row compsp__kgf)
-// Round V (Divyam, 20 Nov 2026): the set point has a history with effective-from dates (table compsp_history, migration
-// 0018: [{from, kgf, by, at}], seeded 5.0 from 1 Nov 2026 and 4.8 from 5 Nov 2026). COMP_SP is the set point in force on the
-// day shown (spSync, at every redraw); with no history (not loaded, or empty) it is the targets row as before (COMP_SP_ROW).
-let SP_HIST = null, SP_ERR = '', COMP_SP_ROW = null;
-// A day before the history's first entry has no set point (a gap with its next step), never a later one.
-function spSync() { COMP_SP = SP_HIST && SP_HIST.length ? (D && D.latest ? spAt(SP_HIST, D.latest) : null) : COMP_SP_ROW; return COMP_SP; }
-// The history entry in force on a day (for the tile's "since"), or null
-const spEntry = (d) => { let e = null; for (const h of SP_HIST || []) if (h.from <= d && (!e || h.from >= e.from)) e = h; return e; };
-// The energy rate for the CFM saving, per day (calc.js erFit): the compressor's kWh against the floor's air on every day with
-// both (D.power.days and the loom-days that ran), worked once per data load and history.
-let ER_MEMO = {key: null, ser: null, by: new Map()};
-function erSeries() {
-  const P = (D && D.power && D.power.days) || {}, air = new Map();
-  for (const x of (D && D.loomdays) || []) if (x.run > 0 && ok(x.cfm)) air.set(x.date, (air.get(x.date) || 0) + x.cfm * x.run);
-  const fl = new Map(((D && D.pressure && D.pressure.floor) || []).map((f) => [f.date, f.floor]));   // Round A2: the day's floor pressure, for the air + pressure fit
-  return Object.keys(P).sort().map((d) => ({d, kwh: P[d].kwh, air: air.get(d) || 0, fl: fl.has(d) && ok(fl.get(d)) ? fl.get(d) : null}));
+// CQ chain CQ4 (Divyam, 23 Dec 2026): the compressor's set point left the app: nobody can say what it is, at any time. The saved
+// history (table compsp_history, the targets row compsp__kgf) stays in the database, unused. What the looms see of the pressure: calc.js linePress.
+// The energy rate for the CFM saving, per day (calc.js cpFit): the slope of the compressor's kWh against the floor's air on every day with
+// both (D.power.days and the loom-days that ran), steps in the base load allowed; worked once per data load.
+let ER_MEMO = {key: null, ser: null, all: null};
+function erSer() {
+  if (ER_MEMO.key !== D) ER_MEMO = {key: D, ser: cpSeries(D), all: new Map()};
+  return ER_MEMO.ser;
 }
-function erDay(date, press) {   // press (Round A2): the air + floor pressure fit, for the owner's kWh against the fit card only
-  if (!D || !date) return null;
-  if (ER_MEMO.key !== D || ER_MEMO.hist !== SP_HIST) ER_MEMO = {key: D, hist: SP_HIST, ser: erSeries(), by: new Map()};
-  const k = (press ? 'p|' : '') + date;
-  if (!ER_MEMO.by.has(k)) ER_MEMO.by.set(k, erFit(ER_MEMO.ser, date, SP_HIST || [], {press: !!press}));
-  return ER_MEMO.by.get(k);
-}
-// The rate a CFM saving uses on a day, kWh per ft³: the fit's (slope or window average), else the day's own (no valid day yet).
-const erK = (date, own) => { const f = erDay(date); return f && f.used !== 'none' ? f.k : own; };
-// The rate a CFM saving uses on a day, in kWh per 1,000 ft³ (the day's own average where there is no fit yet), and its name.
-function erRateOf(date) { const f = erDay(date); if (f && f.used !== 'none') return f.rate; const c = compDay(date); return c && c.exact ? c.kwhFt3 * 1000 : null; }
-const erWord = (f) => !f || f.used === 'none' ? 'the day\'s own average' : f.used === 'slope' ? 'the fitted slope' : `the ${f.n}-day average`;
-// The Energy rate tile's note: which rate, over how many days, and the R² against the floor
-// Round W (20 Nov 2026): plain words for plant staff; R² glossed where it shows (1.00 = every day on the line)
-const erShort = (f) => !f || f.used === 'none' ? 'the day\'s own average: too few days for a line yet'
+const erDay = (date) => !D || !date ? null : cpFit(erSer(), date);
+// Every day against what was expected of it, up to the day shown (calc.js cpDays), for the owner's fitted line
+function erAll() { const S = erSer(); if (!ER_MEMO.all.has(D.latest)) ER_MEMO.all.set(D.latest, cpDays(S, D.latest)); return ER_MEMO.all.get(D.latest); }
+// The rate a CFM saving uses on a day: kWh per ft³, and per 1,000 ft³
+const erK = (date) => { const f = erDay(date); return f ? f.k : null; };
+const erRateOf = (date) => { const f = erDay(date); return f ? f.rate : null; };
+const erWord = (f) => f && f.used === 'slope' ? 'the fitted slope' : 'an estimated slope';
+// The Energy rate tile's note: over how many days, and the R². Round W (20 Nov 2026): plain words for plant staff; R² glossed where it shows
+const erHeld = (f) => f.why === 'few' ? `a line needs ${LIM('er_min_days')} days` : f.why === 'flat' ? 'the air hardly moves on these days' : f.why === 'low' ? `the line's own slope is under ${f2(CP.lo)}` : 'the line\'s own slope is over the average';
+const erShort = (f) => !f || f.used === 'none' ? 'an estimate: no day with both a compressor reading and loom data yet'
   : f.used === 'slope' ? `slope of a line through ${f.n} days: the extra kWh per extra 1,000 ft³ · R² ${f2(f.r2)} (1.00 = every day on the line)`
-  : `${f.n}-day average · ${f.why === 'few' ? `a line needs ${LIM('er_min_days')} days` : f.why === 'r2' ? `the days sit loosely on a line: R² ${f2(f.r2)}, under ${f2(LIM('er_r2_min'))}` : 'the line\'s slope is out of range'}`;
+  : `an estimate from ${f.n} day${f.n === 1 ? '' : 's'}: ${erHeld(f)}`;
 // Round X: the same note in a few words for a phone (below 560 px, .nm in style.css); the Working (E9) keeps the full story.
-const erPhone = (f) => !f || f.used === 'none' ? 'the day\'s own average' : f.used === 'slope' ? `line through ${f.n} days · fit ${f2(f.r2)} (1.00 = every day on it)`
-  : `${f.n}-day average · ${f.why === 'few' ? 'too few days for a line' : f.why === 'r2' ? 'days too loose for a line' : 'slope out of range'}`;
+const erPhone = (f) => !f || f.used === 'none' ? 'an estimate: no reading yet' : f.used === 'slope' ? `line through ${f.n} days · fit ${f2(f.r2)} (1.00 = every day on it)` : `an estimate: ${f.why === 'few' ? 'too few days for a line' : f.why === 'flat' ? 'the air hardly moves' : 'slope out of range'}`;
 const erNote = (f) => el('div', {class: 'note nm'}, el('span', {class: 'lgl', text: erShort(f)}), el('span', {class: 'sml', text: erPhone(f) + ' · details in the Working (the = mark)'}));
 // The figures the Working (E9) shows for the rate on a day
-const erWk = (f, date, own) => !f ? null : {date: dfmt(date), used: f.used, why: f.why, n: f.n, from: f.from ? dfmt(f.from) : '', to: f.to ? dfmt(f.to) : '', a: f.a, b: f.b, c: f.c, useC: f.useC,
-  r2: f.r2, avg: f.avg, rate: f.used === 'none' ? (ok(own) ? own * 1000 : null) : f.rate, min: LIM('er_min_days'), floor: LIM('er_r2_min'), sps: (f.sps || []).map((e) => `${f2(e[0])} kgf/cm² on ${e[1]} day${e[1] === 1 ? '' : 's'}`).join(', ')};
+const erWk = (f, date) => !f ? null : {date: dfmt(date), used: f.used, why: f.why, n: f.n, from: f.from ? dfmt(f.from) : '', to: f.to ? dfmt(f.to) : '', level: f.level, rate: f.rate, raw: f.raw, avg: f.avg, r2: f.r2, steps: Math.max(0, f.seg.length - 1), min: LIM('er_min_days')};
 // In words, for notes and the Working: which rate it is and what it rests on.
 function erHow(f) {
-  if (!f || f.used === 'none') return 'the day\'s own kWh ÷ the floor\'s air (no day from 5 Nov 2026 with a compressor reading and loom data yet, so no fit)';
+  if (!f || f.used === 'none') return `an estimated slope of ${f2(CP.lo)}: no day from 5 Nov 2026 with a compressor reading and loom data yet`;
   const span = `${f.n} day${f.n === 1 ? '' : 's'}, ${dfmt(f.from)} – ${dfmt(f.to)}`;
-  if (f.used === 'slope') return `the fitted slope b over ${span} (kWh = ${f0(f.a)} + ${f2(f.b)} × air in 1,000 ft³${f.useC ? ` + ${f0(f.c)} × set point` : ''}; R² ${f2(f.r2)})`;
-  const why = f.why === 'few' ? `fewer than ${LIM('er_min_days')} days for a fit` : f.why === 'r2' ? `the fit's R² ${f2(f.r2)} is under ${f2(LIM('er_r2_min'))}` : `the fit's slope ${f2(f.b)} is not above 0 and below the average`;
-  return `the average over ${span} (the window's total kWh ÷ its total air), because ${why}`;
+  return f.used === 'slope' ? `the fitted slope over ${span} (kWh = ${f0(f.level)} + ${f2(f.b)} × air in 1,000 ft³; R² ${f2(f.r2)})` : `an estimated slope over ${span}, because ${erHeld(f)}`;
 }
 // Cost per pick saved, in paise per pick on the costing basis: rupees saved ÷ picks of the same scope and day, where picks are
 // fabric picks ÷ 39.37 (= metres × picks per inch, the costing sheet's PROD PICK), so it compares with the Costing tab's cost per pick.
@@ -946,9 +928,9 @@ function compDay(date) {
   const L = (D.loomdays || []).filter((x) => x.date === d && x.run > 0), ft3 = L.reduce((a, x) => a + x.cfm * x.run, 0);
   if (!ft3) return null;
   const p = P[d];
-  // Round V: sFt3 / sRsFt3, the kWh and rupees per ft³ a CFM saving uses (the energy rate: fitted slope, else the window
-  // average; erDay); kwhFt3 / rsFt3 stay the day's own average (Energy per air, the cost of a loom's air)
-  const fit = erDay(d), sFt3 = fit && fit.used !== 'none' ? fit.k : p.kwh / ft3;
+  // Round V, CQ4: sFt3 / sRsFt3, the kWh and rupees per ft³ a CFM saving uses (the energy rate: the slope, never the average;
+  // erDay); kwhFt3 / rsFt3 stay the day's own average (Energy per air, the cost of a loom's air)
+  const fit = erDay(d), sFt3 = fit.k;
   return {date: d, exact: d === date, kwh: p.kwh, rate: p.rate, rupees: p.rupees, ft3, kwhFt3: p.kwh / ft3, rsFt3: p.rupees / ft3, kwhKm3: p.kwh / (ft3 * 0.0283168) * 1000,
     fit, sFt3, sRsFt3: p.kwh > 0 ? sFt3 * p.rupees / p.kwh : null};
 }
@@ -972,6 +954,12 @@ function worthTiles(c, kwh, picks, scope, date, rate, extra) {   // extra: more 
     kpiC('Compressor, that day', rs(c.rupees), '', `${f0(c.kwh)} kWh · ${ok(cp) ? `${pz(cp)} paise per pick, both widths` : `no picks on ${dfmt(c.date)}: pick another day with the date chip at the top of the page`}${c.exact ? '' : ` · from ${dfmt(c.date)}, the latest day with a reading (${dfmt(date)} has none yet)`}`),
     rate ? kpiC('Energy rate', f2(c.sFt3 * 1000), 'kWh per 1,000 ft³', erNote(c.fit)) : null].filter(Boolean);   // Round V: the rate the CFM saving uses
 }
+// The Base load tile's Working (E10): the readings its middle one is taken from
+function baseWk(f) {
+  if (!f || !ok(f.level)) return null;
+  const g = f.seg[f.seg.length - 1], U = f.units.slice(Math.max(g.i, g.e - CP.win), g.e);
+  return {level: f.level, b: f.b, n: U.length, from: dfmt(U[0].ds[0]), to: dfmt(U[U.length - 1].ds.slice(-1)[0]), list: U.map((u) => cpRes(u, f.b)).sort((a, b) => a - b)};
+}
 // The CFM saving in rupees for the combined card on the CFM tab (Round A2): its tiles, or the note saying why there are none.
 function cfmWorth(day, date) {
   const c = compDay(date);
@@ -980,7 +968,7 @@ function cfmWorth(day, date) {
   const saved = (day.now - day.after) * 1440;
   if (typeof wkPut === 'function') { const kwh = saved * c.sFt3, r = kwh * c.rate;   // Round J: the tiles' Working
     wkPut('E2:kwh', {ft3: saved, kwhFt3: c.sFt3, how: erHow(c.fit)}); wkPut('E2:rs', {kwh, rate: c.rate}); wkPut('E2', {kwh, rate: c.rate}); wkPut('A8:cfm', {rs: r, picks: day.cpk}); wkPut('E2:month', {rs: r});
-    wkPut('E3:day', {date: dfmt(c.date), kwh: c.kwh, rate: c.rate, rupees: c.rupees, src: compSrc(c.date)}); wkPut('E9', erWk(c.fit, c.date, c.kwhFt3)); }
+    wkPut('E3:day', {date: dfmt(c.date), kwh: c.kwh, rate: c.rate, rupees: c.rupees, src: compSrc(c.date)}); wkPut('E9', erWk(c.fit, c.date)); }
   return {tiles: worthTiles(c, saved * c.sFt3, day.cpk, `${wLabel()} looms on ${dfmt(date)}`, date, true), gap: null};
 }
 // Period for the air and compressor card's line: 7, 14 or 30 days, all days (default) or the shared "Dates" range.
@@ -1009,26 +997,38 @@ const rsP2 = (x) => !ok(x) ? '—' : '₹' + x.toLocaleString('en-IN', {minimumF
 function airRows() {
   const P = (D.power && D.power.days) || {};
   const ds = (D.complete_days || []).filter((d) => d <= D.latest).slice().sort();
+  const own = apOwner();
   return ds.map((d) => {
     const L = (D.loomdays || []).filter((x) => x.date === d && x.run > 0).map((x) => { const t = x.hg !== 'Unassigned' ? tgt(x.width, x.hg) : null;
       const r = x.hg !== 'Unassigned' && typeof cfmRefs === 'function' ? cfmRefs(x) : {};   // Round U: benchmark and best CFM, as the CFM tab works them
       return {cfm: x.cfm, run: x.run, fpicks: ok(x.fpicks) ? x.fpicks : x.picks, tcfm: t && ok(t.cfm) ? t.cfm : null, bm: ok(r.bm) ? r.bm : null, best: ok(r.best) ? r.best : null}; });
-    return {d, a: airDay(L, P[d] ? {...P[d], k: erK(d, null)} : null)};   // Round V: k, the energy rate for the reference line
+    const a = airDay(L, P[d] ? {...P[d], k: erK(d)} : null);   // Round V: k, the energy rate for the reference line
+    if (a && own && P[d]) { a.f = erDay(d); a.base = a.f.level; }   // CQ4: the base load as it stood on the day (owner only)
+    if (a && P[d]) a.k = erRateOf(d);
+    return {d, a};
   }).filter((r) => r.a);
 }
+// CQ4 (Divyam, 23 Dec 2026, plan section 13.4): the three per-air figures (Energy per air, Cost per air, Cost per CFM) are one fit shown in three units. The
+// base load, the expected line, the bars and the fitted line are the owner's. Day by day · Fitted line is kept with the email.
+const apOwner = () => typeof fxIsOwner === 'function' && fxIsOwner();
+const AP_FIT = ['kwhAir', 'rsAir', 'rsCfm'];
+let APFIT = 'day';
+vcOne('w2-air-fit', ['day', 'fit'], (v) => { APFIT = v; });
 function apFigs() {
   const they = (n) => n === 1 ? 'it' : 'they', s = (n) => n === 1 ? '' : 's';
   const w = apRefW(), R = (a) => a.ref[APREF];
   const noRef = () => APREF === 'tg' ? `no loom has a target CFM yet: ${typeof canEdit === 'function' && canEdit() ? 'set them on Targets' : 'tell the owner'}`
     : `no loom has a ${w} CFM on this day: pick another day with the date chip at the top of the page`;
   const noneNote = (a) => R(a).none ? ` · ${R(a).none} loom${s(R(a).none)} with no ${w} CFM as ${they(R(a).none)} ran` : '';
+  // CQ4: what a CFM taken off is worth (the slope) beside what a CFM costs (the average, base load in it)
+  const rsCfmNote = (a) => `compressor ₹ for the day ÷ floor CFM${apOwner() && ok(a.k) && ok(a.rate) ? ` · a CFM saved is worth about ${rsP2(a.k * 1.44 * a.rate)} a day` : ''}`;
   return {
     cfm: [
       {k: 'cfm', id: 'E7:cfm', label: 'Floor CFM', unit: 'CFM', fmt: f0, get: (a) => a.cfm, line: (a) => R(a).cfm, w: () => 1, wu: 'CFM', note: (a) => `24-h average draw · ${f0(a.air)} ft³ in the day`, put: (a) => ({air: a.air})},
       {k: 'over', id: 'E7:tcfm', label: `CFM over ${w}`, unit: 'CFM', fmt: f0, get: (a) => R(a).over, gap: 'cfm', w: () => 1, wu: 'CFM',
         note: (a) => !ok(R(a).over) ? noRef() : `${a.cfm > 0 ? f1(100 * R(a).over / a.cfm) : '—'}% of Floor CFM${noneNote(a)}`, put: (a) => ({air: a.air, rair: R(a).air, none: R(a).none, w})},
       {k: 'lcfm', id: 'E7:lcfm', label: 'Average CFM per loom', unit: 'CFM', fmt: f1, get: (a) => a.lcfm, line: (a) => R(a).lcfm, w: (a) => a.run, wu: 'CFM', note: (a) => `while running · ${a.looms} looms`, put: (a) => ({air: a.air, run: a.run})},
-      {k: 'rsCfm', id: 'E7:rscfm', label: 'Cost per CFM', unit: 'a day per CFM', fmt: rsP2, get: (a) => a.rsCfm, w: (a) => a.cfm, wu: 'a day per CFM', comp: true, note: () => 'compressor ₹ for the day ÷ floor CFM', put: (a) => ({rupees: a.rupees, air: a.air})}],
+      {k: 'rsCfm', id: 'E7:rscfm', label: 'Cost per CFM', unit: 'a day per CFM', fmt: rsP2, get: (a) => a.rsCfm, w: (a) => a.cfm, wu: 'a day per CFM', comp: true, note: rsCfmNote, put: (a) => ({rupees: a.rupees, air: a.air})}],
     air: [
       {k: 'apk', id: 'E8:apk', label: 'Air per 1,000 picks', unit: 'ft³', fmt: f1, get: (a) => a.apk, line: (a) => R(a).apk, w: (a) => a.fpicks, wu: 'ft³', note: (a) => `floor air ÷ fabric picks × 1,000 · ${a.looms} looms`, put: (a) => ({air: a.air, fpicks: a.fpicks})},
       {k: 'overApk', id: 'E8:tapk', label: `Air over ${w}`, unit: 'ft³ per 1,000 picks', fmt: f1, get: (a) => R(a).overApk, gap: 'apk', w: (a) => a.fpicks, wu: 'ft³ per 1,000 picks',
@@ -1038,8 +1038,11 @@ function apFigs() {
     pow: [
       {k: 'kwh', id: 'E3:kwh', label: 'Compressor energy', unit: 'kWh', fmt: f0, get: (a) => a.kwh, line: (a) => R(a).kwh, w: () => 1, wu: 'kWh', comp: true, note: (a, d) => compSrc(d).replace(/^the /, ''), put: (a, d) => ({date: d, kwh: a.kwh, src: compSrc(d)})},
       {k: 'rupees', id: 'E3:cost', label: 'Cost', unit: '', fmt: rs, get: (a) => a.rupees, line: (a) => R(a).rupees, w: () => 1, wu: '', comp: true, note: (a, d) => `₹${f2(a.rate)} a unit × ${f0(a.kwh)} kWh, ${compSrc(d).replace(/^the /, '')}`, put: (a, d) => ({date: d, kwh: a.kwh, rate: a.rate, rupees: a.rupees, src: compSrc(d)})},
+      ...(apOwner() ? [{k: 'base', id: 'E10', label: 'Base load', unit: 'kWh a day', fmt: f0, get: (a) => a.base, w: () => 1, wu: 'kWh a day', comp: true,
+        note: (a) => !ok(a.base) ? `${CP.base} days with a compressor reading are needed: check again after the next daily runs` : `${a.kwh > 0 ? f0(100 * a.base / a.kwh) : '—'}% of the day's kWh, whatever air the looms draw (leaks, dryer, unloaded running)`, put: (a) => baseWk(a.f)}] : []),
       {k: 'kwhAir', id: 'E3:air', label: 'Energy per air', unit: 'kWh per 1,000 ft³', fmt: f2, get: (a) => a.kwhAir, w: (a) => a.air, wu: 'kWh per 1,000 ft³', comp: true, note: () => 'compressor kWh ÷ floor air', put: (a) => ({kwh: a.kwh, ft3: a.air})},
-      {k: 'rsAir', id: 'E3:rsair', label: 'Cost per air', unit: 'per 1,000 ft³', fmt: rsP2, get: (a) => a.rsAir, w: (a) => a.air, wu: 'per 1,000 ft³', comp: true, note: () => 'compressor ₹ ÷ floor air', put: (a) => ({rupees: a.rupees, ft3: a.air})}]};
+      {k: 'rsAir', id: 'E3:rsair', label: 'Cost per air', unit: 'per 1,000 ft³', fmt: rsP2, get: (a) => a.rsAir, w: (a) => a.air, wu: 'per 1,000 ft³', comp: true, note: () => 'compressor ₹ ÷ floor air', put: (a) => ({rupees: a.rupees, ft3: a.air})},
+      {k: 'rsCfm', id: 'E7:rscfm', label: 'Cost per CFM', unit: 'a day per CFM', fmt: rsP2, get: (a) => a.rsCfm, w: (a) => a.cfm, wu: 'a day per CFM', comp: true, note: rsCfmNote, put: (a) => ({rupees: a.rupees, air: a.air})}]};
 }
 function airCard() {
   const all = airRows(), F = apFigs(), figs = F[APVIEW], last = all.at(-1), lastC = all.filter((r) => ok(r.a.kwh)).at(-1);
@@ -1073,6 +1076,10 @@ function airCard() {
   const lineVals = pick.line ? rows.map((r) => pick.line(r.a)) : [];
   // Round C2a (audit #29): the period average weighted as the week line weights the figure (by picks, air or minutes run)
   const series = [{name, vals: rows.map((r) => pick.get(r.a)), per: perAvg(rows, {get: (r) => pick.get(r.a), agg: 'w', w: (r) => pick.w(r.a)})}].concat(lineVals.some(ok) ? [{key: 'ref', name: `At ${refW}`, vals: lineVals, dash: true, color: refC}] : []);
+  const own = apOwner(), fitOn = own && AP_FIT.includes(pick.k), FX = fitOn && rows.length ? apFit(pick, rows, series[0], bar) : null;
+  if (typeof wkPut === 'function') { const x = own ? erAll().rows.filter((r) => ok(r.exp)).at(-1) : null;
+    wkPut('G6', x && !x.join ? {date: dfmt(x.d), kwh: x.kwh, exp: x.exp, level: x.level, b: x.b, air: x.air, z: x.z, out: x.out} : null);
+    wkPut('E11', own && lastC ? {k: lastC.a.k, rate: lastC.a.rate} : null); }
   const chart = rows.length > 1 ? lineChart({dates: rows.map((r) => r.d), aria: `${name}, day by day`, fmt: pick.fmt, series})
     : el('p', {class: 'note', text: allF.length > 1 ? 'Pick a longer period: the line needs two days with this figure.' : pick.comp ? `The line starts once a second day with a compressor reading is in (${tcNext()} if it does not come).` : 'The line starts once a second complete day is in: check again after the daily run.'});
   // the costing sheet's compressor kWh has so far been a near-fixed figure, not a daily meter reading (energy-rate analysis,
@@ -1085,89 +1092,92 @@ function airCard() {
   const refNote = pick.line ? (lineVals.some(ok) ? `Dashed line, At ${refW}: ${pick.label} with every loom above its ${refW} CFM brought down to it, the rest as they ran${lastR && lastR.none ? ` (${dfmt(rows.at(-1).d)}: ${lastR.none} loom${lastR.none === 1 ? '' : 's'} with no ${refW} CFM)` : ''}.${pick.comp ? ` The compressor's kWh fall by the air taken off × the energy rate for the CFM saving (${f2(erRateOf(rows.at(-1).d))} kWh per 1,000 ft³ on ${dfmt(rows.at(-1).d)}: ${erWord(erDay(rows.at(-1).d))}), and the rupees at the day's ₹ a unit, as in step 1 of Target cost per pick.` : ''}`
       : `No At ${refW} line: ${APREF === 'tg' ? `no loom has a target CFM yet (${typeof canEdit === 'function' && canEdit() ? 'set them on Targets' : 'tell the owner'})` : `no loom has a ${refW} CFM on these days: pick a longer period, or another day with the date chip at the top of the page`}.`)
     : gapOf ? `${pick.label} is ${gapOf.label} less its At ${refW} line; tap ${gapOf.label} to see both lines.`
-    : `${pick.label} has no reference line: the compressor's energy is taken to fall in step with the floor's air, so this figure would not change with the looms brought down to their ${refW} CFM.`;
-  return card(AP_CARD, sub, views, refs, el('div', {class: 'kpis sc sc4'}, ...figs.map(tile)),   // 2 × 2 on a phone
+    : AP_FIT.includes(pick.k) ? `${pick.label} rises on a day with less air, with nothing wrong: part of the compressor's power (its base load) stays the same whatever air the looms draw.${own && APVIEW !== 'pow' ? ' Compressor power above shows it against what was expected.' : ''}`
+    : '';
+  const hasRef = pick.line || gapOf;   // CQ4: the reference switch does nothing on a figure with no reference line, so it is not drawn there
+  return card(AP_CARD, sub, views, hasRef ? refs : null, own && APVIEW === 'pow' ? riseNote() : null, el('div', {class: 'kpis sc ' + (figs.length > 4 ? 'sc3' : 'sc4')}, ...figs.map(tile)),   // 2 across on a phone
     el('p', {class: 'note'}, el('b', {text: `Tap a tile to chart it day by day; now charting ${pick.label}.`}), `${APVIEW === 'pow' && flat ? ' Over these days the compressor\'s kWh changes by under 2%, so Energy per air and Cost per air move mostly with the floor\'s air (Cost per air also with the ₹ a unit).' : ''}`),
-    bar, chart, rows.length > 1 ? el('p', {class: 'note', text: refNote}) : null);
+    ...(FX || [bar, chart, rows.length > 1 && refNote ? el('p', {class: 'note', text: refNote}) : null]));
+}
+// ---- CQ4: the fitted line behind the three per-air figures (owner only): Day by day (the figure, what was expected at that day's air, a band of the
+// typical miss, and the % over or under as bars), Fitted line (air across, kWh up), and the fit in words under both.
+const cpPairTxt = (j) => `${j.ds.map(dfmt).join(' and ')} (${j.kind === 'same' ? 'the same kWh twice' : 'a high day, then as low a one: a late reading'})`;
+// The rise that is on, or the last one of the 30 days to the day shown; null with none
+function cpRise(F) { const R = (F && F.rises) || [], r = R[R.length - 1]; return r && (r.open || r.to >= addDays(D.latest, -29)) ? r : null; }
+const cpRiseTxt = (r) => r.open ? `The compressor has used ${f1(r.pct)}% more for the same air since ${dfmt(r.from)}: ${f0(r.extra)} kWh so far${ok(r.rs) ? `, ${rs(r.rs)}` : ''}, about ${f0(r.extra / r.days)} kWh${ok(r.rs) ? ` or ${rs(r.rs / r.days)}` : ''} a day.`
+  : `The compressor used ${f1(r.pct)}% more for the same air from ${dfmt(r.from)} to ${dfmt(r.to)}: ${f0(r.extra)} kWh${ok(r.rs) ? `, ${rs(r.rs)}` : ''} in all. It has since come back.`;
+function riseNote() {
+  const r = cpRise(erDay(D.latest)); if (!r) return null;
+  return el('p', {class: 'fxlead'}, el('span', {class: 'pill ' + (r.open ? 'bad' : 'warn'), text: r.open ? 'base load up' : 'base load was up'}), ' ', cpRiseTxt(r) + (r.open ? ' Next: ask the plant to look for leaks and for a compressor running unloaded.' : ''));
+}
+const kwS = (v) => (Math.round(v) > 0 ? '+' : Math.round(v) < 0 ? '−' : '') + f0(Math.abs(v));   // signed kWh
+function apFit(pick, rows, ser, bar) {
+  const A = erAll(), F = A.F, M = A.miss, X = new Map(A.rows.map((r) => [r.d, r])), R = rows.map((r) => X.get(r.d) || null), k = pick.k;
+  const seg = (v, t) => el('button', {type: 'button', 'aria-pressed': APFIT === v ? 'true' : 'false', text: t, onclick: () => { APFIT = v; vcSet('w2-air-fit', v); render(); }});
+  const sw = el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Day by day or fitted line'}, seg('day', 'Day by day'), seg('fit', 'Fitted line')));
+  const P = new Map(linePress(D).shifts.filter((s) => !s.none).map((s) => [s.day, s])), off = new Map();
+  for (const u of (D && D.util) || []) if (u.off > 0) off.set(u.date, (off.get(u.date) || 0) + u.off / 60);
+  const say = (x) => { const p = P.get(x.d), e = cpUnit(k, x.exp, x.air, x.rate), o = off.get(x.d);
+    return `${f0(x.kwh)} kWh against ${ok(x.exp) ? `${f0(x.exp)} expected` : 'no figure expected yet (too few days before it)'}${ok(e) ? ` (${pick.fmt(cpUnit(k, x.kwh, x.air, x.rate))} against ${pick.fmt(e)})` : ''}${ok(x.pct) ? `: ${wkS(x.pct, 1)}%${x.join ? `, read as one reading over ${x.join.map(dfmt).join(' and ')}` : `, ${kwS(x.dev)} kWh`}` : ''}`
+      + `${p ? ` · looms' top pressure ${f2(p.top)} kgf/cm²` : ''}${ok(o) ? ` · powered down ${f0(o)} loom-hours` : ''}`; };
+  const detail = (i) => { const x = R[i]; return x ? el('span', {class: 'note'}, say(x), x.out ? el('span', {class: 'pill bad', text: 'outlier'}) : null, x.join ? el('span', {class: 'pill warn', text: 'doubtful reading'}) : null) : null; };
+  const lvAt = (d) => { const j = F.seg.findIndex((g) => g.from === d), g = F.seg[j]; return j > 0 ? g.level - g.before : null; };
+  const marks = R.flatMap((x) => !x ? [] : x.step ? [{date: x.d, text: `the base load moved by ${kwS(lvAt(x.d))} kWh a day from here`, short: 'base load ' + (lvAt(x.d) > 0 ? 'up' : 'down')}] : x.out ? [{date: x.d, text: `an outlier, ${kwS(x.dev)} kWh (${wkS(x.pct, 1)}%)`, short: 'outlier'}] : x.join && x.join[0] === x.d ? [{date: x.d, text: `doubtful reading: ${cpPairTxt({ds: x.join, kind: x.kind})}`, short: 'doubtful'}] : []);
+  const dates = rows.map((r) => r.d), exp = R.map((x) => x ? cpUnit(k, x.exp, x.air, x.rate) : null), few = el('p', {class: 'note', text: 'Pick a longer period: the line needs two days with this figure.'});
+  const wid = R.map((x) => x && ok(x.exp) && ok(M.kwh) ? cpUnit(k, M.kwh, x.air, x.rate) : null);
+  let body;
+  if (APFIT === 'day') body = rows.length < 2 ? [few] : [
+    lineChart({id: 'cp-day', dates, aria: `${pick.label} and what was expected at each day's air`, fmt: pick.fmt, noOpen: true, markGap: 84, detail, marks, breaks: true, band: {lo: exp.map((v, i) => ok(v) && ok(wid[i]) ? v - wid[i] : null), hi: exp.map((v, i) => ok(v) && ok(wid[i]) ? v + wid[i] : null), of: 'exp'},
+      series: [ser, {key: 'exp', name: 'Expected at that day\'s air', vals: exp, dash: true, color: 'var(--ink)'}]}),
+    R.some((x) => x && ok(x.pct)) ? el('h4', {class: 'trh', text: 'Over (red) or under (green) what was expected, %'}) : null,
+    R.some((x) => x && ok(x.pct)) ? lineChart({id: 'cp-off', dates, aria: 'kWh over or under expected, % of expected, day by day', fmt: (v) => wkS(v, 1) + '%', axisUnit: '%', noOpen: true, markGap: 84, detail, barPad: true, refs: [{v: 0, label: 'As expected'}], marks,
+      series: [{name: 'Over or under expected, %', vals: R.map((x) => x ? x.pct : null), bars: true, upBad: true}]}) : null,
+    el('p', {class: 'note', text: `Expected = the base load and the slope as the days before that day had them, at that day's own air; the shaded band is the typical miss either side. The % off is the same in all three figures. Point at or tap a day for its kWh, the looms' top pressure and the hours powered down.`})];
+  else {
+    const T7 = new Set(F.units.slice(-7).flatMap((u) => u.ds)), seen = new Set(), pts = [];
+    for (const x of R) { if (!x) continue; const id = x.join ? x.join.join() : x.d; if (seen.has(id)) continue; seen.add(id);
+      const u = F.units.find((y) => y.ds.includes(x.d)); if (!u) continue;
+      pts.push({x: u.x, y: u.kwh, out: x.out, dim: !T7.has(x.d), label: `outlier ${dfmt(x.d)}`, title: `${u.ds.map(dfmt).join(' and ')}: ${f0(u.x)} thousand ft³ of floor air, ${u.ds.length > 1 ? 'a mean of ' : ''}${f0(u.kwh)} kWh${ok(x.pct) ? `, ${wkS(x.pct, 1)}% against expected` : ''}${x.out ? ', an outlier' : ''}${u.kind ? ', a doubtful reading' : ''}`}); }
+    const g = F.seg[F.seg.length - 1], xs = pts.map((q) => q.x), old = F.seg.length > 1 ? cpLine(g.before, F.b, xs) : null;
+    body = [scatterChart(pts, {aria: 'Compressor kWh against the floor\'s air, one point a day, with the fitted line', xAxis: 'Floor air, thousand ft³ a day', yAxis: 'Compressor kWh', line: cpLine(F.level, F.b, xs), lineName: `The line at the base load now, ${f0(F.level)} kWh a day`,
+      line2: old, line2Name: old ? `The line at the base load before ${dfmt(g.from)}, ${f0(g.before)} kWh a day` : null, empty: 'Fewer than two days in this period: pick a longer period.'}),
+      el('p', {class: 'note', text: `Each point is one day: the floor's air across, the compressor's kWh up, the same for all three figures; the last 7 readings are darker${pts.some((q) => q.out) ? ', a ringed point is an outlier' : ''}. The dashed line is the fit at the base load now${old ? `; the grey one is at the base load before ${dfmt(g.from)}` : ''}.`})];
+  }
+  const good = F.used === 'slope' ? (ok(F.r2) && F.r2 >= LIM('er_r2_min') ? ['good', 'the line explains most of the days, so the worth of a CFM saved can be used'] : ['loose', 'the days sit loosely on the line, so read the worth of a CFM saved as rough']) : ['estimated', `${erHeld(F)}, so the worth of a CFM saved is an estimate`];
+  const kwT = (v) => `${f0(v)} kWh`, inF = new Set(F.days.map((x) => x.d)), miss = (D.complete_days || []).filter((d) => d >= ER_START && d <= D.latest && !inF.has(d)), O = cpOver(A.rows, dates[0], dates[dates.length - 1]), r = cpRise(F);
+  const rowsT = [
+    ['The line', ok(F.level) ? `kWh a day = ${f0(F.level)} (base load) + ${f2(F.b)} × the floor's air in thousand ft³` : `slope ${f2(F.b)}; the base load needs ${CP.base} days`],
+    ['Verdict', el('span', {}, el('span', {class: 'pill ' + (good[0] === 'good' ? 'good' : 'warn'), text: good[0]}), ` ${good[1]}`)],
+    ['R²', ok(F.r2) ? `${f2(F.r2)} on the day's kWh (1.00 = every day on the line), base load steps allowed` : '—, too few days'],
+    ['Typical miss, a day ahead', ok(M.kwh) ? `${kwT(M.kwh)}, ${f1(M.pct)}% (half the days are closer than this)` : '—, too few days'],
+    ['Days', `${F.n} used, ${dfmt(F.from)} – ${dfmt(F.to)}${miss.length ? `; ${miss.length} left out with no compressor reading (${miss.slice(0, 6).map(dfmt).join(', ')}${miss.length > 6 ? ', …' : ''})` : ''}${F.joins.length ? `; read as one reading over 2 days: ${F.joins.map(cpPairTxt).join('; ')}` : ''}`],
+    ['Base load', ok(F.level) ? `${kwT(F.level)} a day, ${F.seg.length > 1 ? `since ${dfmt(F.since)} (${f0(F.seg[F.seg.length - 1].before)} before)` : `no step since ${dfmt(F.from)}`}` : '—'],
+    ['Over or under so far', `${O.n ? `${kwS(O.kwh)} kWh${ok(O.rs) ? ` (${O.rs < 0 ? '−' : '+'}${rs(Math.abs(O.rs))})` : ''} against expected on the ${O.n} day${O.n === 1 ? '' : 's'} charted` : 'no day charted has an expected figure'}${r ? `. ${cpRiseTxt(r)}` : ''}`]];
+  return [sw, bar, ...body, el('h4', {class: 'trh', text: 'The fit'}), el('div', {class: 'nosort cpfit'}, table(['', ''], rowsT))];
 }
 // Round A2 (Divyam, 24 Nov 2026): the pressure saving's money tiles go into "If every loom ran at its reference pressure" (no
 // separate card): Cost per pick saved (its note: the rupees and kWh a day and the share of the compressor's energy, the old
 // Compressor energy saved, Energy saved and Money saved tiles), In a month and Compressor, that day. No notes under them,
-// except the one that says why there are none (no set point, no margin, no compressor reading, or nothing to save).
-function pressWorth(pp) {
+// except the one that says why there are none (no compressor reading, no pressure reading, or nothing to save).
+// CQ4: frac = the looms' part only (saving, pages-looms.js), if the compressor is turned down by as much as the highest pressure drops.
+function pressWorth(frac) {
   const c = compDay(D.latest);
-  if (c && ok(pp.total) && pp.total > 0) {
-    if (typeof wkPut === 'function') { const kwh = pp.total * c.kwh, r = kwh * c.rate;   // Round J
-      wkPut('G3:kwh', {frac: pp.total, kwh: c.kwh}); wkPut('G3:rs', {kwh, rate: c.rate}); wkPut('A8:press', {rs: r, picks: floorPicks(c.date)}); wkPut('G3:month', {rs: r});
+  if (c && ok(frac) && frac > 0) {
+    if (typeof wkPut === 'function') { const kwh = frac * c.kwh, r = kwh * c.rate;   // Round J
+      wkPut('G3:kwh', {frac, kwh: c.kwh}); wkPut('G3:rs', {kwh, rate: c.rate}); wkPut('A8:press', {rs: r, picks: floorPicks(c.date)}); wkPut('G3:month', {rs: r});
       wkPut('G3:day', {date: dfmt(c.date), kwh: c.kwh, rate: c.rate, rupees: c.rupees, src: compSrc(c.date)}); }
-    return {tiles: worthTiles(c, pp.total * c.kwh, floorPicks(c.date), `all looms, both widths, on ${dfmt(c.date)}`, D.latest, false, `${f1(pp.total * 100)}% of the compressor's energy`), gap: null};
+    return {tiles: worthTiles(c, frac * c.kwh, floorPicks(c.date), `all looms, both widths, on ${dfmt(c.date)}, if the compressor is turned down by the same amount`, D.latest, false, `${f1(frac * 100)}% of the compressor's energy`), gap: null};
   }
-  const own = typeof fxIsOwner === 'function' && fxIsOwner();
   const t = !c ? compNote(c, D.latest)
-    : ok(pp.total) ? `The compressor already runs at or below the set point needed, and no loom sits above its reference pressure, so there is nothing to save (${f1(pp.total * 100)}% of the compressor's energy).`
-    : !ok(COMP_SP) ? (canEdit() ? 'Type the compressor set point on the tile above to see the saving.' : 'The compressor set point is not typed in yet: tell the owner.')
-    : !ok(pMargin()) ? (own ? 'The margin is missing: add setpoint_margin_kgf (kgf/cm²) to the Config sheet Settings tab.' : 'The margin is not set yet: tell the owner.')
+    : ok(frac) ? 'With every loom at its reference the highest main pressure would be the same, so there is nothing to save. The Floor ladder below says which loom holds it.'
     : `The saving cannot be worked out for this day: no loom has a main pressure reading. Next: ${tcNext()}.`;
   return {tiles: [], gap: el('p', {class: 'note', text: t})};
 }
-// Round V (Divyam, 20 Nov 2026): the Pressure tab's owner-only card, each day's compressor kWh against the energy rate's
-// fit (calc.js erFit): the deviation in kWh and %, labelled as an outlier more than the Settings tab's er_outlier_sd robust standard deviations from
-// it. One point a day; pointing at or tapping the chart shows that day's figures. Its own period (MTD to begin with) and
-// a week line on the average size of the deviation. Never drawn for any other role (so neither searched nor listed).
-const ER_CARD = 'Compressor kWh against the fit';
-let ERPER = 'mtd';
-vcOne('w2-erdev-period', ['7', '14', '30', 'mtd', 'range'], (v) => { ERPER = v; });
-function erDevRows(press) {
-  return erSeries().filter((r) => r.d <= D.latest).map((r) => { const f = erDay(r.d, press); return f && f.day ? {d: r.d, f, x: f.day} : null; }).filter(Boolean);
-}
-// Round A2 (Divyam, 24 Nov 2026): which fit the card draws, Current fit (the energy rate's) or Air + floor pressure; Current
-// fit on every load (not kept). The fit's name in words, and its formula, for the card's notes and the Working (G6).
-let ERFIT = 'cur';
-const erFitName = (f) => !f || f.used === 'none' ? 'no fit yet' : !f.press ? erWord(f) : f.used === 'slope' ? 'the air + floor pressure fit' : `the ${f.n}-day average (the air + floor pressure fit is not good enough yet)`;
-function erHowP(f) {
-  if (!f || f.used === 'none') return 'no day from 5 Nov 2026 has a compressor reading, loom data and a floor pressure yet';
-  const span = `${f.n} day${f.n === 1 ? '' : 's'}, ${dfmt(f.from)} – ${dfmt(f.to)}`;
-  if (f.used === 'slope') return `kWh = ${f0(f.a)} + ${f2(f.b)} × air in 1,000 ft³ + ${f0(f.p)} × floor pressure (kgf/cm²) over ${span}; R² ${f2(f.r2)}`;
-  return `the average over ${span}, because ${f.why === 'few' ? `fewer than ${LIM('er_min_days')} days have a floor pressure` : f.why === 'r2' ? `the fit's R² ${f2(f.r2)} is under ${f2(LIM('er_r2_min'))}` : `the fit's slope ${f2(f.b)} is not above 0 and below the average`}`;
-}
-function erDevCard() {
-  if (!(typeof fxIsOwner === 'function' && fxIsOwner())) return null;
-  const P = ERFIT === 'ap', all = erDevRows(P), sub = P ? 'Owner only · each day\'s kWh − the kWh the air + floor pressure fit gives for its air and floor' : 'Owner only · each day\'s kWh − the kWh the energy rate\'s fit gives for its air';
-  const allC = P ? erDevRows(false) : all, allP = P ? all : erDevRows(true);   // both, for their R² side by side
-  const fb = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': ERFIT === v ? 'true' : 'false', 'aria-label': `Fit: ${t}`, onclick: () => { ERFIT = v; render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
-  const fsw = el('div', {class: 'toolbar'}, el('span', {class: 'note', text: 'Fit'}), el('div', {class: 'seg', role: 'group', 'aria-label': 'Fit'}, fb('cur', 'Current fit'), fb('ap', 'Air + floor pressure', 'Air + pressure')));
-  const last = all.at(-1);
-  if (typeof wkPut === 'function') wkPut('G6', last ? {date: dfmt(last.d), kwh: last.x.kwh, fit: last.x.fit, z: last.x.z, out: last.x.out, how: erFitName(last.f)} : null);
-  if (!all.length) return card(ER_CARD, sub, fsw, el('p', {class: 'note', text: P ? 'No day from 5 Nov 2026 has a compressor reading, loom data and a floor pressure yet: pick Current fit, or check again after the daily run (it updates the app every hour, 10:40 to 16:40 IST).' : 'No day from 5 Nov 2026 has both a compressor reading and loom data yet. It fills in with the daily run (it updates the app every hour, 10:40 to 16:40 IST); if it stays empty, see Files per day on Data health.'}));
-  const ds = all.map((r) => r.d), inR = ERPER === 'range' ? new Set(rngDays(ds)) : null, ym = D.latest.slice(0, 7);
-  const rows = ERPER === 'mtd' ? all.filter((r) => r.d.slice(0, 7) === ym) : inR ? all.filter((r) => inR.has(r.d)) : all.slice(-(+ERPER));
-  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': ERPER === v ? 'true' : 'false', 'aria-label': t, onclick: () => { ERPER = v; vcSet('w2-erdev-period', v); render(); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
-  const bar = el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
-    ERPER === 'range' ? rngCtl(ds, render) : null, rows.length ? el('span', {class: 'note', text: `${ERPER === 'mtd' ? 'Month to date: ' : ''}${dfmt(rows[0].d)} – ${dfmt(rows.at(-1).d)} · ${rows.length} day${rows.length === 1 ? '' : 's'}`}) : null,
-    wkPill(wkMean(all.map((r) => ({date: r.d, x: r.x})), D.latest, (r) => erAbsPct(r.x), null, 'down'), {what: 'Average deviation from the fit, either side', fmt: (v) => v.toFixed(2), unit: '%', dunit: ' points'}));
-  const outs = rows.filter((r) => r.x.out);
-  const detail = (i) => { const r = rows[i]; if (!r) return null; const x = r.x;
-    return el('span', {class: 'note'}, `${f0(x.kwh)} kWh against ${f0(x.fit)} fitted (${erFitName(r.f)}${r.f.used === 'slope' ? `, b ${f2(r.f.b)}${r.f.press ? `, p ${f0(r.f.p)}` : ''}, R² ${f2(r.f.r2)}` : ''}, ${r.f.n} day${r.f.n === 1 ? '' : 's'}): ${sg(x.dev, 0)} kWh`
-      + (ok(x.z) ? ` · ${sg(x.z, 1)} robust standard deviations` : ''), x.out ? el('span', {class: 'pill bad', text: 'outlier'}) : null); };
-  // Round C3 (Divyam, 28 Nov 2026, audit #12): the deviation as bars either side of 0 (red over the fit, green under it), and
-  // above it the scatter itself, floor air against kWh with the fit's line, the outliers ringed; a day with no kWh is named
-  const chart = rows.length ? lineChart({dates: rows.map((r) => r.d), aria: 'Deviation from the fit, % of the fitted kWh, day by day', fmt: (v) => sg(v, 2) + '%', axisUnit: '%', noOpen: true, detail, barPad: true,
-    refs: [{v: 0, label: 'On the fit'}], marks: outs.map((r) => ({date: r.d, text: `outlier, ${sg(r.x.dev, 0)} kWh (${sg(r.x.pct, 2)}%)`, short: 'outlier'})),
-    series: [{name: 'Deviation from the fit, %', vals: rows.map((r) => r.x.pct), bars: true, upBad: true}]}) : el('p', {class: 'note', text: 'No day in this period: pick a longer period.'});
-  const lr = rows.at(-1), ln = lr ? erLine(lr.f, rows.map((r) => r.x.air / 1000), lr.x.sp, lr.x.fl) : null;
-  const scat = rows.length ? scatterChart(rows.map((r) => ({x: r.x.air / 1000, y: r.x.kwh, out: r.x.out, label: `outlier ${dfmt(r.d)}`,
-    title: `${dfmt(r.d)}: ${f0(r.x.air / 1000)} thousand ft³ of floor air, ${f0(r.x.kwh)} kWh against ${f0(r.x.fit)} fitted (${sg(r.x.dev, 0)} kWh, ${sg(r.x.pct, 2)}%)${r.x.out ? ', an outlier' : ''}`})),
-    {aria: 'Compressor kWh against the floor\'s air, one point a day, with the fit\'s line', xAxis: 'Floor air, thousand ft³ a day', yAxis: 'Compressor kWh', line: ln, lineName: lr ? `The fit as on ${dfmt(lr.d)} (${erFitName(lr.f)})` : null, empty: 'Fewer than two days in this period: pick a longer period.'}) : null;
-  const from = ERPER === 'mtd' ? [ym + '-01', ER_START].sort()[1] : rows.length ? rows[0].d : D.latest, to = ERPER === 'range' && rows.length ? rows.at(-1).d : D.latest, inRows = new Set(rows.map((r) => r.d));
-  const noK = (D.complete_days || []).filter((d) => d >= from && d <= to && d >= ER_START && !inRows.has(d));
-  const scatNote = rows.length ? el('p', {class: 'note', text: `Each point is one day: the floor's air (across) and the compressor's kWh (up)${outs.length ? '; a ringed point is an outlier' : ''}. The dashed line is ${lr ? `the last day's fit (${dfmt(lr.d)}${lr.f.used === 'slope' ? (lr.f.useC ? `, at its set point ${f2(lr.x.sp)}` : lr.f.press ? `, at its floor ${f2(lr.x.fl)} kgf/cm²` : '') : ', the window average: kWh in step with the air'})` : 'the fit'}; each day is judged against its own day's fit, which the bars under it show.${noK.length ? ` Left out, no kWh${P ? ' or no floor pressure' : ''}: ${noK.map(dfmt).join(', ')}. Next: check that day's compressor reading (Files per day on Data health).` : ''}`}) : null;
-  const fr = P ? allC.at(-1) : last, f = fr ? fr.f : null;   // the energy rate's own fit, whichever fit is drawn (none yet: no note)
-  const lx = last.x, lastLine = el('p', {class: 'note', text: `${dfmt(last.d)}${last.d === D.latest ? '' : ' (the latest day with a compressor reading)'}: ${f0(lx.kwh)} kWh against ${f0(lx.fit)} kWh fitted, ${wkS(lx.dev, 0)} kWh (${wkS(lx.pct, 2)}%)${ok(lx.z) ? `, ${wkS(lx.z, 1)} robust standard deviations${lx.out ? ': an outlier' : ''}` : ''}.`});
-  const lc = allC.find((r) => r.d === last.d), lp = allP.find((r) => r.d === last.d), r2 = (r) => r && r.f.used !== 'none' && ok(r.f.r2) ? f2(r.f.r2) : '—';
-  const both = el('p', {class: 'note'}, el('b', {text: `R² on ${dfmt(last.d)}: Current fit ${r2(lc)} · Air + floor pressure ${r2(lp)}`}), ` (1.00 = every day on the line). The energy rate for the CFM saving uses the Current fit.${lp && lp.f.used === 'slope' ? ` The air + floor pressure fit: ${erHowP(lp.f)}; its p is ${f0(lp.f.p)} kWh per kgf/cm² of floor pressure, ${lp.x.fit > 0 ? f1(100 * lp.f.p / lp.x.fit) : '—'}% of the day's fitted kWh, beside the ${f1(POWER_PCT)}% rule the pressure saving uses.` : lp ? ` The air + floor pressure fit: ${erHowP(lp.f)}.` : ''}`);
-  return card(ER_CARD, sub, fsw, lastLine, bar, scat, scatNote, chart, both,
-    el('p', {class: 'note', text: `${outs.length ? `${outs.length} outlier${outs.length === 1 ? '' : 's'} in this period (${outs.map((r) => dfmt(r.d)).join(', ')}): a day more than ${LIM('er_outlier_sd')} robust standard deviations from its fit. Check that day's compressor kWh: the power register's WEAVING COMPRESSOR up to 19 Nov 2026, the costing sheet's Power (Compressor) kWh from 20 Nov.` : `No outlier in this period (more than ${LIM('er_outlier_sd')} robust standard deviations from the fit).`} Each day is set against the fit used for that day, over its own last ${LIM('er_window_days')} days, so a past day does not move. The first days have few days to set against, so they sit near 0; outliers are labelled from the ${LIM('er_min_days')}th day.`}),
-    !fr ? null : el('p', {class: 'note', text: `On ${dfmt(fr.d)} the energy rate is ${erHow(f)}.${f.useC ? ` The set point term c is ${f0(f.c)} kWh per kgf/cm², ${f.a + f.b * fr.x.air / 1000 + f.c * fr.x.sp > 0 ? f1(100 * f.c / (f.a + f.b * fr.x.air / 1000 + f.c * fr.x.sp)) : '—'}% of the day's fitted kWh: a measured check beside the Pressure tab's ${f1(POWER_PCT)}% rule, which the pressure saving still uses.` : ` The set point term c needs two set points with ${ER_SPDAYS} days or more each in the window (now: ${(f.sps || []).map((e) => `${f2(e[0])} kgf/cm² on ${e[1]} day${e[1] === 1 ? '' : 's'}`).join(', ') || 'no set point history'}), so it is not fitted yet; the pressure saving uses the ${f1(POWER_PCT)}% rule.`}`}));
+// CQ4: the Compressor kWh against the fit card moved to CFM, Air and compressor (its three per-air figures): this line on Pressure links to it
+function pressFitLink() {
+  if (!apOwner()) return null;
+  const r = cpRise(erDay(D.latest));
+  return el('p', {class: 'note'}, r ? cpRiseTxt(r) + ' ' : 'The compressor\'s kWh against what the day\'s air explains is on CFM. ', el('button', {class: 'link', type: 'button', text: 'Open Air and compressor, Compressor power', onclick: () => { APVIEW = 'pow'; if (!AP_FIT.includes(APPICK.pow)) APPICK.pow = 'kwhAir'; navGoCard('cfm', AP_CARD); }}));
 }
 // A share of the compressor's energy, in rupees a day on the day shown, with its paise per pick under it (Round F: one
 // figure, the rule only).
@@ -1225,13 +1235,12 @@ function tcRun(date) {
   const PL = date === D.latest ? pressLooms() : tcPressAt(date);
   // Round A2 (Divyam, 24 Nov 2026): every loom at its best main pressure (the pressure target is the best), else where it ran
   const floorT = PL.length ? Math.max(...PL.map((l) => ok(l.best) ? Math.min(l.main, l.best) : l.main)) : null;
-  // Round A6: an earlier day uses the set point in force that day (the set point history), never today's
-  const sp = date === D.latest ? COMP_SP : SP_HIST && SP_HIST.length ? spAt(SP_HIST, date) : COMP_SP_ROW;
-  const need = pressNeed(floorT, pMargin()), frac = pressFrac(sp, need, POWER_PCT);
+  // CQ4: the saving is the highest main pressure now less the highest with every loom at its best; no set point, no margin
+  const floorN = PL.length ? Math.max(...PL.map((l) => l.main)) : null, frac = pressFrac(floorN, floorT, POWER_PCT);
   const c = compDay(date), comp = c && c.exact ? {kwh: c.kwh, rate: c.rate, k: c.sFt3} : null;   // Round V: k, the energy rate for the CFM saving
   const looms = tcLooms(date);
   const tc = targetCost({day, comp, pack: packRate(days, date), frac, looms});
-  return Object.assign(tc, {date, looms, floorT, need, frac, noTgtP: PL.filter((l) => !ok(l.best)).length, nPress: PL.length, comp: !!comp});
+  return Object.assign(tc, {date, looms, floorN, floorT, frac, noTgtP: PL.filter((l) => !ok(l.best)).length, nPress: PL.length, comp: !!comp});
 }
 // CQ chain CQ3: the plant's cost per pick on the latest costing day with every graded loom at its weft benchmark (calc.js wfCost; the grades are the 14 days to the day
 // shown). days: the costing days on the basis asked (Stops: the basis picked; the ask bot: Actual). null with no costing day the loom data holds.
@@ -1258,7 +1267,7 @@ const tcPp = (x) => !ok(x) ? '—' : (x < 0 ? '−' : x > 0 ? '+' : '') + Math.a
 function tcGapText(tc) {
   const g = tc.gaps || [], out = [];
   if (g.includes('compressor')) out.push(`CFM, pressure and the extra picks' compressor power left out: no compressor reading for ${dfmt(tc.date)} (${tcNext()})`);
-  if (g.includes('pressure')) out.push(!ok(COMP_SP) ? (canEdit() ? 'pressure left out: type the compressor set point on the Pressure tab' : 'pressure left out: the compressor set point is not typed in yet (tell the owner)') : !ok(pMargin()) ? (tcOwner() ? 'pressure left out: add setpoint_margin_kgf to the Config sheet Settings tab' : 'pressure left out: no set point margin yet (tell the owner)') : `pressure left out: no main pressure readings for ${dfmt(tc.date)}`);
+  if (g.includes('pressure')) out.push(`pressure left out: no main pressure readings for ${dfmt(tc.date)}`);
   const r = g.filter((x) => x.startsWith('rate:') && x !== 'rate:PACKING').map((x) => x.slice(5));
   if (r.length) out.push(`${r.map((x) => x.charAt(0) + x.slice(1).toLowerCase()).join(', ')} left out: no rate on the day's costing file (${tcNext()})`);
   if (g.includes('rate:PACKING')) out.push(`Packing left out: no packing amount on this month's costing days up to ${dfmt(tc.date)} yet, so there is no month-to-date rupees per metre (${tcNext()})`);
@@ -1269,7 +1278,7 @@ function tcActionTiles(kpi) {
     return [kpi('Target cost per pick', '—', '', null, why), kpi('Folding shortage', '—', '', null, why)]; }
   const date = D.latest, tc = tcRun(date), out = [];
   if (typeof wkPut === 'function') {   // Round J: the five steps, for the Working of the tile and the card
-    const NM = {cfm: 'every loom at its target CFM', press: 'the compressor at the set point needed', picks: 'every loom at its target effective RPM', added: 'costs that grow with the extra picks', quality: 'no B grade and no cut pieces'};
+    const NM = {cfm: 'every loom at its target CFM', press: 'every loom at its best pressure', picks: 'every loom at its target effective RPM', added: 'costs that grow with the extra picks', quality: 'no B grade and no cut pieces'};
     wkPut('B3', tc.ok ? {c0: tc.c0, steps: tc.steps.map((x) => ({pp: x.pp, name: NM[x.id] || x.id})), left: tc.steps.filter((x) => !ok(x.pp)).map((x) => NM[x.id] || x.id).join(', ')} : null);
   }
   const t = tc.ok
@@ -1295,7 +1304,7 @@ function tcActionTiles(kpi) {
 // Round C2b (audit #28): the Target cost per pick tile's note in full, at the top of Where the saving is
 const tcFull = (tc) => `The Target cost per pick tile in full: ${bName() ? bName() + ', ' : ''}${tc.cover.full} of ${tc.cover.looms} looms with every target${tcGapText(tc).length ? `; left out: ${tcGapText(tc).join('; ')}` : ''}. Folding, beams and dispatch lag the looms: this assumes they catch up within the month.`;
 // Round C2b (audit #8): the five steps as a bridge, the short names under the bars (the table names them in full)
-const TC_BR = {cfm: '1. Target CFM', press: '2. Set point', picks: '3. Effective RPM', added: '4. Growing costs', quality: '5. No B grade or cut'};
+const TC_BR = {cfm: '1. Target CFM', press: '2. Pressure', picks: '3. Effective RPM', added: '4. Growing costs', quality: '5. No B grade or cut'};
 function tcBridgeChart(tc) {
   const W = tcBridge(tc, TC_BR, 'Cost per pick now', 'Target cost per pick');
   if (!W) return null;
@@ -1315,7 +1324,7 @@ function tcCard() {
   const left = tcGapText(tc);
   // a step left out says why, with the same next step as tcGapText
   const noComp = `left out: no compressor reading for ${dfmt(date)}. Next: ${tcNext()}`;
-  const why = (id) => id === 'cfm' && !tc.comp ? noComp : id === 'press' && st.press.pp == null ? (tc.comp ? (!ok(COMP_SP) ? (canEdit() ? 'left out: type the compressor set point on the Pressure tab' : 'left out: the compressor set point is not typed in yet. Next: tell the owner') : !ok(pMargin()) ? (tcOwner() ? 'left out: no set point margin. Next: add setpoint_margin_kgf to the Config sheet Settings tab' : 'left out: no set point margin yet. Next: tell the owner') : `left out: no main pressure readings for ${dfmt(date)}. Next: ${tcNext()}`) : noComp) : null;
+  const why = (id) => id === 'cfm' && !tc.comp ? noComp : id === 'press' && st.press.pp == null ? (tc.comp ? `left out: no main pressure readings for ${dfmt(date)}. Next: ${tcNext()}` : noComp) : null;
   const lk = (p) => pn(p / 1e5, 2);
   const A = tc.add;
   const at = (v, r, dec, miss) => ok(r) ? `${rsC(v)} at ₹${pn(r, dec)}/m${dec === 3 ? ' (month to date)' : ''}` : `left out (${miss})`;
@@ -1325,7 +1334,7 @@ function tcCard() {
   const steps = el('div', {class: 'nosort tcsteps'}, table(['Step', ['Per pick', 'paise'], ['The day', '₹']], [
     [el('b', {text: 'Cost per pick now'}), pn(tc.c0, 2), rsC(tc.c0 / 100 * tc.P)],
     stepRow('1. Every loom at its target CFM', why('cfm') || `${ok(tc.Sc) ? f0(tc.Sc / tc.rate) : '—'} kWh less at ₹${f2(tc.rate)} a unit (Power (Compressor) for the day)`, st.cfm, go('cfm', 'Current vs benchmark, best and target, by loom')),
-    stepRow('2. Compressor at the set point needed with every loom at its best pressure', why('press') || (COMP_SP > tc.need ? `${f2(COMP_SP)} → ${f2(tc.need)} kgf/cm² (the floor with every loom at its best main pressure, ${f2(tc.floorT)}, + margin; for pressure the target is the best, whatever the Pressure tab's Reference switch shows), on the air left after step 1` : `the compressor runs at ${f2(COMP_SP)} kgf/cm², already at or below the ${f2(tc.need)} needed with every loom at its best main pressure (floor ${f2(tc.floorT)} + margin): nothing to save`) + (tc.noTgtP ? ` · ${tc.noTgtP} of ${tc.nPress} looms have no best pressure yet and stay where they run` : ''), st.press, go('pressure')),
+    stepRow('2. Every loom at its best main pressure, the compressor turned down by the same amount', why('press') || (tc.floorN > tc.floorT + 1e-9 ? `the highest main pressure ${f2(tc.floorN)} → ${f2(tc.floorT)} kgf/cm² (for pressure the target is the best, whatever the Pressure tab's Reference switch shows), on the air left after step 1` : `the highest main pressure stays at ${f2(tc.floorT)} kgf/cm² with every loom at its best: nothing to save`) + (tc.noTgtP ? ` · ${tc.noTgtP} of ${tc.nPress} looms have no best pressure yet and stay where they run` : ''), st.press, go('pressure')),
     stepRow('3. Every loom at its target effective RPM', `+${lk(tc.E)} lakh picks, looms that ran only; a loom already above its target adds nothing; the same fixed costs are shared over ${lk(tc.P + tc.E)} lakh picks`, st.picks, go('erpm'), SAME_RS),
     stepRow('4. Costs that grow with the extra picks', `+${f0(tc.dM)} m: compressor power ${rsC(A.power)} · warping ${at(A.warping, tc.rates.warping, 2, 'no rate on the day\'s file')} · transport ${at(A.transport, tc.rates.transport, 2, 'no rate on the day\'s file')} · packing ${at(A.packing, tc.rates.packing, 3, 'no packing amount this month yet')}. Every other expense line stays the same.`, st.added, toCosting('Power')),
     stepRow('5. No B grade and no cut pieces', `the B grade expense line ${rs(st.quality.bgrade)} and the cut piece loss ${rs(st.quality.cut)} both taken as 0`, st.quality, toCosting('B grade and cut pieces')),

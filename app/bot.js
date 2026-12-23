@@ -78,7 +78,7 @@ const botSig = () => [LATEST, COST, typeof FX !== 'undefined' ? FX : null, ISSUE
 const botFresh0 = () => !!BOTC.base && !!BOTC.sig && botSig().every((v, i) => v === BOTC.sig[i]);
 // The brief's input (pipeline/brief_pack.py gather) from what the page holds: the latest loom data (panna applied, as the
 // screens), the costing (Actual is COST.days), the masters as read, the saved targets (with their saved time, for target
-// changes), the set point history, the rate approvals (dates only), the corrections' days and the data issues with the
+// changes), the rate approvals (dates only), the corrections' days and the data issues with the
 // last good sweep. tgs: the targets rows.
 function botInp(tgs) {
   const L = LATEST || D;
@@ -88,7 +88,6 @@ function botInp(tgs) {
   const cor = typeof FXCOR !== 'undefined' && Array.isArray(FXCOR) ? FXCOR : [];
   return {
     loom: L, costing: COST || {}, masters: raw, targets: tgs || [], tg: TG, single: [...SINGLE],
-    compsp: (SP_HIST || []).map((x) => ({eff_from: x.from, kgf: x.kgf})),
     rates: raw ? (raw.sale_rates || []).map((r) => ({fabric_uid: r.fabric_uid, field: r.field, eff_from: r.eff_from, created_at: r.created_at, mode: r.mode})) : [],
     corrections: cor.map((c) => ({id: c.id, created_at: c.created_at, days: (c.days || []).filter((d) => d && typeof d === 'object').map((d) => ({date: d.date}))})),
     issues: ISSUES && Array.isArray(ISSUES.rows) ? {

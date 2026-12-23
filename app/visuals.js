@@ -66,7 +66,8 @@ function heatTable(cols, rows, o = {}) {
       const col = c.tone === 'good' ? 'var(--good)' : c.tone === 'bad' ? 'var(--bad)' : 'var(--muted)';
       const tip = c.tip || c.title || null;
       const inner = c.onClick ? el('button', {type: 'button', class: 'hcb', 'data-htip': tip, 'aria-label': tip ? `${c.text}. ${tip.replace(/\n/g, '. ')}` : null, onclick: c.onClick, text: c.text}) : el('span', {'data-htip': tip, text: c.text});
-      return el('td', {class: 'hc', style: `background:color-mix(in srgb, ${col} ${a}%, transparent)`}, inner, c.tag || null);   // Round GL2: c.tag, the "guessed" tag
+      // CQ4: c.sub, a second line (the figure at the reference under the actual one); the cell then sorts on c.v
+      return el('td', {class: 'hc', 'data-sort': c.sub && ok(c.v) ? String(c.v) : null, style: `background:color-mix(in srgb, ${col} ${a}%, transparent)`}, inner, c.sub ? el('div', {class: 'hcs', text: c.sub}) : null, c.tag || null);   // Round GL2: c.tag, the "guessed" tag
     })));
   }
   t.append(tb);
@@ -358,7 +359,7 @@ function scatterChart(pts, o = {}) {
   if (P.length < 2) return el('p', {class: 'empty', text: o.empty || 'Fewer than two days to draw.'});
   return fitted((W) => {
     const H = Math.round(Math.min(300, Math.max(220, W * 0.5))), L = 54, R = 14, T = 14, B = 42, svg = svgRoot(W, H, o.aria);
-    const xs = P.map((p) => p.x).concat(o.line ? o.line.map((q) => q[0]) : []), ys = P.map((p) => p.y).concat(o.line ? o.line.map((q) => q[1]) : []);
+    const xs = P.map((p) => p.x).concat(o.line ? o.line.map((q) => q[0]) : []), ys = P.map((p) => p.y).concat(o.line ? o.line.map((q) => q[1]) : [], o.line2 ? o.line2.map((q) => q[1]) : []);
     const [xa, xb, xt] = niceRange(Math.min(...xs), Math.max(...xs)), [ya, yb, yt] = niceRange(Math.min(...ys), Math.max(...ys));
     const X = (v) => L + (W - L - R) * (v - xa) / ((xb - xa) || 1), Y = (v) => T + (H - T - B) * (1 - (v - ya) / ((yb - ya) || 1));
     const ytl = axisLabels(yt), xtl = axisLabels(xt);
@@ -367,9 +368,11 @@ function scatterChart(pts, o = {}) {
     xt.forEach((t, i) => { svg.append(svgEl('line', {x1: X(t), x2: X(t), y1: T, y2: H - B, style: 'stroke:var(--line);stroke-width:1;opacity:.6'})); if (!(i % every)) svg.append(tx({x: X(t), y: H - B + 14, 'text-anchor': 'middle', class: 'xtick'}, xtl[i])); });
     if (o.xAxis) svg.append(tx({x: L + (W - L - R) / 2, y: H - 4, 'text-anchor': 'middle'}, o.xAxis));
     if (o.yAxis) { const t = tx({x: 12, y: T + (H - T - B) / 2, 'text-anchor': 'middle', transform: `rotate(-90 12 ${T + (H - T - B) / 2})`}, o.yAxis); svg.append(t); }
+    // CQ4: a second line in grey (the line at the level before a step); p.dim draws a point paler
+    if (o.line2) { const l2 = svgEl('line', {x1: X(o.line2[0][0]), y1: Y(o.line2[0][1]), x2: X(o.line2[1][0]), y2: Y(o.line2[1][1]), class: 'fitline2', style: 'stroke:var(--muted);stroke-width:1.4;stroke-dasharray:3 4'}); tip(l2, o.line2Name || 'The line before'); svg.append(l2); }
     if (o.line) { const ln = svgEl('line', {x1: X(o.line[0][0]), y1: Y(o.line[0][1]), x2: X(o.line[1][0]), y2: Y(o.line[1][1]), class: 'fitline', style: 'stroke:var(--ink);stroke-width:1.6;stroke-dasharray:6 4'}); tip(ln, o.lineName || 'The fit'); svg.append(ln); }
     for (const p of P) {
-      const c = svgEl('circle', {cx: X(p.x), cy: Y(p.y), r: 4.5, class: p.out ? 'scpt out' : 'scpt', style: `fill:${CC[0]};fill-opacity:.8;stroke:${p.out ? 'var(--bad)' : 'var(--panel)'};stroke-width:${p.out ? 2.5 : 1}${p.onClick ? ';cursor:pointer' : ''}`});
+      const c = svgEl('circle', {cx: X(p.x), cy: Y(p.y), r: 4.5, class: p.out ? 'scpt out' : 'scpt', style: `fill:${CC[0]};fill-opacity:${p.dim ? .32 : .85};stroke:${p.out ? 'var(--bad)' : 'var(--panel)'};stroke-width:${p.out ? 2.5 : 1}${p.onClick ? ';cursor:pointer' : ''}`});
       tip(c, p.title || `${(o.fmtX || pn)(p.x)} · ${(o.fmtY || pn)(p.y)}`); if (p.onClick) c.addEventListener('click', p.onClick); svg.append(c);
       if (p.out) { const lb = p.label || 'outlier', ax = X(p.x) > W - 70 ? 'end' : 'start'; svg.append(tx({x: X(p.x) + (ax === 'end' ? -8 : 8), y: Y(p.y) - 7, 'text-anchor': ax}, lb, 'fill:var(--bad);font-size:11px;font-weight:600')); }
     }

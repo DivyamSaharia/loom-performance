@@ -99,11 +99,11 @@ function priorityList(n = 5) {
   for (const [i, st] of (F.steps || []).entries()) {
     const before = done.slice(); done.push(st.loom);
     if (!(st.drop > 1e-9)) continue;
-    // Round F: the rule only; no set point or margin = the pressure money is a gap (null, shown "—" with its next step), never ₹0
+    // Round F: the rule only; CQ4: what the highest pressure drops by, no set point
     const s0 = saving(F.now, st.floor), cur = s0 || 0, part = cur - prev; prev = cur;
     const x = latestRecs().find((r) => r.loom === st.loom) || {loom: st.loom, hg: st.hg, width: st.width};
     const o = get(x); o.press += st.drop; o.rsPress = s0 == null || o.rsPress == null ? null : o.rsPress + (cc ? part * cc.kwh * cc.rate : 0);
-    o.why.push({k: 'Main pressure', t: `${f2(st.from)} kgf/cm²; bring it to ${f2(st.to)} and the compressor set point drops ${f2(st.drop)} kgf/cm² more`, sub: `step ${i + 1} of the floor ladder${before.length ? `, after loom${before.length === 1 ? '' : 's'} ${before.join(', ')}` : ''}`});
+    o.why.push({k: 'Main pressure', t: `${f2(st.from)} kgf/cm²; bring it to ${f2(st.to)} and the highest main pressure drops ${f2(st.drop)} kgf/cm²`, sub: `step ${i + 1} of the floor ladder${before.length ? `, after loom${before.length === 1 ? '' : 's'} ${before.join(', ')}` : ''}`});
   }
   // R2 (11 Nov 2026): the same lost picks valued in rupees of realisation (that loom-day's realisation per pick, As sold),
   // beside the cost figure; the ranking is unchanged. null = that loom-day is not priced (a gap, never ₹0).
@@ -149,7 +149,7 @@ function priorityCard() {
     const imp = [];   // [what, how worked out, ₹ or null]
     if (o.lakh > 0.0005) imp.push(['Lost picks', `${Math.round(o.lakh * 1e5).toLocaleString('en-IN')} picks × ${o.pickBy === 'realisation' ? `${f2(100 * o.rsPicks / (o.lakh * 1e5))} paise per pick of realisation on ${o.x.hg}` : o.pickBy === 'cost' ? `${f2(P.ppPick)} paise fixed + attendance cost per pick${pricedOff ? ' (this loom-day is not priced)' : ''}` : 'not valued: no costing for the day'}`, o.pickBy ? o.rsPicks : null]);
     if (o.ft3 > 0) imp.push(['Extra air', `${f0(o.ft3)} ft³ at the compressor's ₹ per ft³`, P.cc ? o.rsAir : null]);
-    if (o.press > 0) imp.push(['Floor pressure', `set point down ${f2(o.press)} kgf/cm²${o.rsPress == null ? ` · no ₹ yet: ${!ok(COMP_SP) ? (canEdit() ? 'type the compressor set point on the Pressure tab' : 'the compressor set point is not typed in, tell the owner') : (typeof fxIsOwner === 'function' && fxIsOwner() ? 'add setpoint_margin_kgf to the Config sheet Settings tab' : 'no set point margin yet, tell the owner')}` : ''}`, P.cc ? o.rsPress : null]);
+    if (o.press > 0) imp.push(['Floor pressure', `down ${f2(o.press)} kgf/cm², if the compressor is turned down by the same amount`, P.cc ? o.rsPress : null]);
     const any = imp.some((r) => ok(r[2]));
     const tb = el('table', {class: 'impt nosort'}, el('tbody', {}, ...imp.map((r) => el('tr', {}, el('td', {text: r[0]}), el('td', {class: 'note', text: r[1]}), el('td', {class: 'num', text: ok(r[2]) ? rs(r[2]) : '—'}))),
       any && imp.length > 1 ? el('tr', {class: 'tot'}, el('td', {}, el('b', {text: 'Total'})), el('td', {class: 'note', text: 'a day'}), el('td', {class: 'num'}, el('b', {text: rs(o.rs)}))) : null));
@@ -706,7 +706,7 @@ function pageQuality() {
     .sort((a, b) => (a.hg === 'Unassigned') - (b.hg === 'Unassigned') || a.w.localeCompare(b.w) || b.A0.picks - a.A0.picks);
   // CQ2: A = the figures compared (the basis picked; null with under CQ_MIN_H running hours), A0 = As run (looms, picks, money), recs0 / recs = the loom-days of each
   for (const g of groups) { const G = cqAgg(D, g.recs, cqBasis()); Object.assign(g, {A: G.A, h: G.h, low: G.low, out: G.out, recs0: g.recs, recs: G.recs}); }
-  if (typeof wkPut === 'function') { wkPut('C2', null); wkPut('C3', null); wkPut('C4', null); wkPut('C5', null); }   // Round J: filled by the first head group drawn
+  if (typeof wkPut === 'function') { wkPut('C2', null); wkPut('C3', null); wkPut('C4', null); wkPut('C5', null); wkPut('C9', null); }   // Round J: filled by the first head group drawn
   const wrap = el('div', {class: 'qper'}, qBar(P));   // Round A8: one bar, sticky over both cards
   s.append(el('div', {class: 'toolbar cqrow'}, cqSeg()), wrap);   // CQ2: above the sticky bar, so the bar keeps its height on a phone
   wrap.append(cardFn(() => qualityHeat(groups.filter((g) => g.hg !== 'Unassigned'), P)));   // K chain R3: its reference and phone column redraw it alone
@@ -736,7 +736,7 @@ function pageQuality() {
       tb.append(el('tr', {},
         el('td', {}, hgLink(g.hg, g.w, P.to), el('div', {class: 'note', text: g.w + ' cm · ' + [...new Set(g.recs.map((x) => x.type))].join(', ')}), String(g.w) === '280' && g.hg !== 'Unassigned' ? el('div', {class: 'note', text: pf(g.w, g.hg) === 2 ? 'double panna' : 'single panna'}) : null, qOutLine(g, beamRs)),
         el('td', {class: 'num', 'data-sort': String(g.A0.looms)}, String(g.A0.looms), one ? null : el('div', {class: 'note', text: `${g.ld} loom-day${g.ld === 1 ? '' : 's'}`})),
-        ...(money ? (() => { const c = fxHgCells(P, g.w, g.hg, QREF) || []; return [c[0], fxHgTotalCell(P, g.w, g.hg, one ? g.A0.looms : g.ld), c[1]]; })() : []),
+        ...(money ? (() => { const c = fxHgCells(P, g.w, g.hg, QREF) || []; return [c[0], fxHgTotalCell(P, g.w, g.hg, one ? g.A0.looms : g.ld, QREF), c[1]]; })() : []),
         cell(() => mcell(A.rpm, b.rpm, tg.rpm, f0, true, tolRpm, tolRpm, {w: g.w, hg: g.hg, m: 'rpm'})),
         cell(() => effCell(A.eff)),
         cell(() => mcell(A.erpm, b.erpm, tgtE(g.w, g.hg), f0, true, tolRpm, tolRpm, {w: g.w, hg: g.hg, m: 'erpm'})),
@@ -775,7 +775,7 @@ function qBeamRs(P) {
 function qOutLine(g, rsBy) {
   const o = cqOut(D, g.recs0), t = cqOutTxt(o), n = cqNcTxt(o); if (!cqReady() || !(t || n)) return null;
   const v = rsBy && rsBy.get(g.k);
-  return el('div', {class: 'note cqout', text: [t ? `${cqBasis() === 'run' ? 'Taken out' : 'In it'}: ${t}` : '', ok(v) && v > 0 ? `${rs(v)} of realisation lost to beam stops` : '', n].filter(Boolean).join(' · ')});
+  return el('div', {class: 'note cqout', text: [t ? `${cqBasis() === 'run' ? 'Taken out' : 'In it'}: ${t}` : '', ok(v) && v > 0 ? `${rs(v)} of realisation lost to beam stops (powered down included)` : '',n].filter(Boolean).join(' · ')});
 }
 // ---- CQ2: Changeovers by pair (calc.js cqPairs), its own period; hours and counts, every role
 function changeoverCard() {
@@ -828,7 +828,7 @@ function qualityHeat(groups, P) {
   const nowOf = (A, m) => m === 'main' ? (A.main_max > 0 ? A.main_max : null) : m === 'warp' ? A.warpRate : m === 'weft' ? A.weftRate : A[m];
   const money = typeof fxOn === 'function' && fxOn();   // 12 Nov 2026: loom realisation per loom and in total, first (owner)
   const rows = groups.map((g) => ({hg: g.hg, label: el('div', {}, hgLink(g.hg, g.w, P.to), el('div', {class: 'note', text: `${g.w} cm · ${g.A0.looms} loom${g.A0.looms === 1 ? '' : 's'}${one ? '' : ` · ${g.ld} loom-days`}`})),
-    cells: [...(money ? fxHeatReal(P, g.w, g.hg, QHM === 'tgt' ? 'tg' : QHM) : []), ...(money ? [fxHeatFold(P, g.w, g.hg, QHM === 'tgt' ? 'tg' : QHM)] : []), ...HEAT_M.map(([m, label, unit, hi, fmt]) => {
+    cells: [...(money ? fxHeatReal(P, g.w, g.hg, QHM === 'tgt' ? 'tg' : QHM) : []), ...(money ? [fxHeatProfit(P, g.w, g.hg, QHM === 'tgt' ? 'tg' : QHM)] : []), ...(money ? [fxHeatFold(P, g.w, g.hg, QHM === 'tgt' ? 'tg' : QHM)] : []), ...HEAT_M.map(([m, label, unit, hi, fmt]) => {
       if (!g.A) return {none: `under ${CQ_MIN_H} h`, tip: `${g.hg}, ${g.w} cm · ${label}\n${cqLowTxt(g.h)}: no figure on Running only.\nNext: pick a longer period, or As run above.`};
       const now = nowOf(g.A, m), R = heatRef(g, m, QHM);
       // Round A2 (Divyam, 24 Nov 2026): pointing at any cell shows the head group's figure and the reference's
@@ -847,7 +847,7 @@ function qualityHeat(groups, P) {
     wkPut('C1', c1);
   }
   const nT = groups.filter((g) => { const t = tgt(g.w, g.hg); return t && (ok(t.rpm) || ok(t.cfm)); }).length;
-  const hCols = [...(money ? [{label: 'Loom realisation gap', unit: '₹ per loom per day', k: 'rld', hi: true}, {label: 'Loom realisation gap', unit: one ? '₹ total in the day' : '₹ total in the period', k: 'rtot', hi: true}, {label: 'Folded cost per pick', unit: '% of the reference', sm: 'Folded cost', k: 'fold', hi: false}] : []),
+  const hCols = [...(money ? [{label: 'Loom realisation gap', unit: '₹ per loom per day', k: 'rld', hi: true}, {label: 'Loom realisation gap', unit: one ? '₹ total in the day' : '₹ total in the period', k: 'rtot', hi: true}, {label: 'Profit (loom cost)', unit: `₹ per loom per day · at the ${HEAT_REF[QHM]}`, sm: 'Profit', k: 'prof', hi: true}, {label: 'Folded cost per pick', unit: '% of the reference', sm: 'Folded cost', k: 'fold', hi: false}] : []),
     ...HEAT_M.map(([k, label, unit, hi]) => ({label, unit, k, hi}))];
   const b = (v, text) => el('button', {type: 'button', 'aria-pressed': QHM === v ? 'true' : 'false', text, onclick: (e) => { QHM = v; vcSet('w2-heat-ref', v); redrawCard(e.currentTarget); }});
   return card('Gap to the reference, by head group', `% of the ${HEAT_REF[QHM]} · ${P.label} · ${wLabel()} · ${cqName()}${qMoneyB()}`,
@@ -855,7 +855,7 @@ function qualityHeat(groups, P) {
     rows.length ? el('div', {class: 'offph'}, heatTable(hCols, rows, {first: 'Head group'})) : el('div', {class: 'empty', text: one ? 'No head group ran on this width on this day.' : 'No head group ran on this width in this period. Pick a longer period or another width.'}),
     rows.length ? qPhoneBars(hCols, rows, groups, P) : null,
     heatKey(null, false, null, true),
-    ...notePh(`Each cell is the head group's figure ${one ? `for the day (looms that ran at least ${MIN_RUN()} min)` : `over the period (its loom-days that ran at least ${MIN_RUN()} min, run-weighted: picks ÷ minutes, air ÷ minutes run)`} against its ${HEAT_REF[QHM]}, as a % of it: + above, − below. Efficiency is always against the ${f0(EFF_BAD())}% line, warp breaks against the head group's median rate (it has no best or target), and weft breaks against the month's weft benchmark (Stops, Weft by quality; no best or target). CFM is compared at the RPM the head group ran. Point at a cell for the head group's figure and the reference's; click it to open the head group.${money ? ` Loom realisation gap (As sold) is the rupees above (+, green) or below (−, red) the same loom-days re-worked at the ${HEAT_REF[QHM]} effective RPM; point at it for both figures. Folded cost per pick (loom cost method, the Actions view Folded cost per pick by quality) is the head group's paise against the same loom-days at the ${HEAT_REF[QHM]} effective RPM, their loom cost held and B grade scaled with the picks${one ? '' : '; over a period Σ the days\' cost ÷ Σ their A-grade folded picks, each day at that day\'s own quality figures, so it can differ a little from the Realisation tab, which uses one figure per quality for the period'}: − below (green, cheaper now), + above (red); point at it for both figures.${one ? '' : ' Loom realisation gap over a period: ₹ per loom per day is its priced loom-days\' average, ₹ total is that × the priced loom-days, at each quality\'s own folding % for the period.'} A grey word in a Folded cost per pick cell ("no shortage", "no figure" and so on) has its next step in the Guide, under Quality; a phone cannot point.` : ''}`, `Each cell: the head group's figure ${one ? 'for the day' : 'over the period, run-weighted'} against its ${HEAT_REF[QHM]}, as a % of it, + above, − below. Tap a cell to open the head group. A grey word has its next step in the Guide, under Quality, with the money columns' detail.`));
+    ...notePh(`Each cell is the head group's figure ${one ? `for the day (looms that ran at least ${MIN_RUN()} min)` : `over the period (its loom-days that ran at least ${MIN_RUN()} min, run-weighted: picks ÷ minutes, air ÷ minutes run)`} against its ${HEAT_REF[QHM]}, as a % of it: + above, − below. Efficiency is always against the ${f0(EFF_BAD())}% line, warp breaks against the head group's median rate (it has no best or target), and weft breaks against the month's weft benchmark (Stops, Weft by quality; no best or target). CFM is compared at the RPM the head group ran. Point at a cell for the head group's figure and the reference's; click it to open the head group.${money ? ` Loom realisation gap (As sold) is the rupees above (+, green) or below (−, red) the same loom-days re-worked at the ${HEAT_REF[QHM]} effective RPM; point at it for both figures, and at the total for its split into running, beam stops and changeover shifts. Profit (loom cost) is the figure itself, a loom a day, with the profit at the ${HEAT_REF[QHM]} under it; red below 0. Folded cost per pick (loom cost method, the Actions view Folded cost per pick by quality) is the head group's paise against the same loom-days at the ${HEAT_REF[QHM]} effective RPM, their loom cost held and B grade scaled with the picks${one ? '' : '; over a period Σ the days\' cost ÷ Σ their A-grade folded picks, each day at that day\'s own quality figures, so it can differ a little from the Realisation tab, which uses one figure per quality for the period'}: − below (green, cheaper now), + above (red); point at it for both figures.${one ? '' : ' Loom realisation gap over a period: ₹ per loom per day is its priced loom-days\' average, ₹ total is that × the priced loom-days, at each quality\'s own folding % for the period.'} A grey word in a Folded cost per pick cell ("no shortage", "no figure" and so on) has its next step in the Guide, under Quality; a phone cannot point.` : ''}`, `Each cell: the head group's figure ${one ? 'for the day' : 'over the period, run-weighted'} against its ${HEAT_REF[QHM]}, as a % of it, + above, − below. Tap a cell to open the head group. A grey word has its next step in the Guide, under Quality, with the money columns' detail.`));
 }
 
 // Round C3 (Divyam, 28 Nov 2026, audit #21): below 560 px the grid is one column at a time: a metric picker (kept with the
@@ -875,17 +875,15 @@ function qPhoneBars(cols, rows, groups, P) {
     R.push({label: nm, v: x.v, text: x.text, color: x.tone === 'bad' ? 'var(--bad)' : x.tone === 'good' ? 'var(--good)' : 'var(--muted-2)', onClick: x.onClick || (() => openHg(g.hg, g.w, P.to)), title: x.tip || nm});
   });
   return el('div', {class: 'onph qphone'}, el('div', {class: 'toolbar'}, el('label', {for: 'q-phone-m', text: 'Column'}), sel),
-    R.length ? signedBars(R, {aria: `${c.label}, gap to the ${HEAT_REF[QHM]} by head group`, fmt: (v) => pn(v, 1), axis: c.k === 'rld' || c.k === 'rtot' ? `Gap to the ${HEAT_REF[QHM]}, ₹` : `Gap to the ${HEAT_REF[QHM]}, % of it`, labelW: 150,
-      sortId: 'q-phone:' + c.k, nameLabel: 'Head group', sortLabel: 'Gap', sortDir: c.hi ? 'a' : 'd'}) : el('p', {class: 'empty', text: 'No head group has a figure in this column. Next: pick another column, or another reference above.'}),
+    R.length ? signedBars(R, {aria: c.k === 'prof' ? `${c.label} by head group` : `${c.label}, gap to the ${HEAT_REF[QHM]} by head group`, fmt: (v) => pn(v, 1), axis: c.k === 'prof' ? 'Profit (loom cost), ₹ a loom a day' : c.k === 'rld' || c.k === 'rtot' ? `Gap to the ${HEAT_REF[QHM]}, ₹` : `Gap to the ${HEAT_REF[QHM]}, % of it`, labelW: 150,
+      sortId: 'q-phone:' + c.k, nameLabel: 'Head group', sortLabel: c.k === 'prof' ? 'Profit' : 'Gap', sortDir: c.hi ? 'a' : 'd'}) : el('p', {class: 'empty', text: 'No head group has a figure in this column. Next: pick another column, or another reference above.'}),
     none.length ? el('p', {class: 'note', text: `No bar: ${none.slice(0, 8).join(', ')}${none.length > 8 ? ` and ${none.length - 8} more` : ''}. Next: pick another column, or another reference above (the reason is in the brackets).`}) : null);
 }
 
 // ---------------------------------------------------------------- Pressure
-// Round F (Divyam, 18 Nov 2026): set point needed = floor + the margin (Config sheet Settings tab, setpoint_margin_kgf,
-// kgf/cm²; it replaced the line drop); the compressor's own set point is typed on this tab (COMP_SP); the saving is the
-// rule's POWER_PCT % per kgf/cm² only (the adiabatic range is gone). saving(fNow, fNew) = the share of the compressor's
-// energy the looms' work saves when the floor drops from fNow to fNew, from wherever the set point fix leaves the
-// compressor (pressParts in calc.js); null without a set point or margin, 0 when nothing comes down, never negative.
+// CQ chain CQ4 (Divyam, 23 Dec 2026): no set point is asked for or used. A pressure saving is the rule's POWER_PCT % per kgf/cm² of how far the
+// highest main pressure comes down, if the compressor is turned down by the same amount (pressFrac in calc.js): saving(fNow, fNew) is that share of
+// the compressor's energy; null when a floor is missing, 0 when nothing comes down.
 // Round C3 (Divyam, 28 Nov 2026; audit #35, #36): a day card's own period on the loom tabs (Pressure's Floor by day, Effective
 // RPM's Picks by day): 7, 14 (as before), 30 days, Month to date or Dates, kept with the email; the chart and the table under
 // it follow it. all: the card's days, oldest first.
@@ -956,63 +954,32 @@ function floorDayChart(F, floorNew) {
     refs: ok(floorNew) ? [{v: floorNew, label: `After the work ${f2(floorNew)}`}] : [],
     series: [{key: 'f', name: 'Floor', vals: F.map((f) => v(f, 'floor')), color: CC[0]}, {key: 'a', name: 'Shift A', vals: F.map((f) => v(f, 'A')), color: CC[1]}, {key: 'b', name: 'Shift B', vals: F.map((f) => v(f, 'B')), color: CC[2]}]});
 }
-const pMargin = () => { const v = S().setpoint_margin_kgf; return ok(v) ? v : null; };
-const pParts = (fNow, fNew) => pressParts(COMP_SP, fNow, fNew, pMargin(), POWER_PCT);
-function saving(fNow, fNew) { return ok(fNow) && ok(fNew) ? pParts(fNow, fNew).looms : null; }
-let PSP_EDIT = false;
-// Round F: why the Pressure tab's Energy saved and Worth columns show "—", with the next step (null when nothing is missing).
-// Owner: Files per day on Data health for a missing compressor reading; everyone else: tell the owner.
-// Round F: the tables' Energy saved and Worth count the looms' part only; the tile at the top adds the set point fix.
-const pLoomsNote = () => el('p', {class: 'note', text: 'Energy saved and Worth here count the looms\' part only (the floor coming down as looms reach their reference). The Cost per pick saved tile at the top of this tab also counts bringing the compressor down from its set point to what today\'s floor needs, so its saving can be higher.'});
+const saving = (fNow, fNew) => pressFrac(fNow, fNew, POWER_PCT);
+const pLoomsNote = () => el('p', {class: 'note', text: 'Energy saved and Worth: what the highest main pressure drops by, if the compressor is turned down by the same amount.'});
+// Why the Pressure tab's Worth columns show "—", with the next step (null when nothing is missing)
 function pGapNote() {
-  const own = typeof fxIsOwner === 'function' && fxIsOwner(), tell = own ? null : 'tell the owner';
-  if (!ok(COMP_SP)) return el('p', {class: 'note', text: `Energy saved and Worth show "—" until the compressor set point is typed in: ${canEdit() ? 'tap the Compressor set point tile at the top of this tab and type it' : tell}.`});
-  if (!ok(pMargin())) return el('p', {class: 'note', text: `Energy saved and Worth show "—" until the set point margin is set: ${own ? 'add setpoint_margin_kgf to the Config sheet Settings tab' : tell}.`});
-  if (!compDay(D.latest)) return el('p', {class: 'note', text: `Worth shows "—" until the day's Power (Compressor) reading is in the costing: ${own ? 'see Files per day on Data health' : tell}.`});
+  const own = typeof fxIsOwner === 'function' && fxIsOwner();
+  if (!compDay(D.latest)) return el('p', {class: 'note', text: `Worth shows "—" until the day's Power (Compressor) reading is in the costing: ${own ? 'see Files per day on Data health' : 'tell the owner'}.`});
   return null;
 }
-// The compressor set point tile: tap to type the set point (edit targets and admin); everyone else reads it.
-function spTile(pp, M, noM) {
-  const ed = canEdit() && !!db, has = ok(COMP_SP);
-  const need = ok(pp.now) ? `needed ${f2(pp.now)} → ${f2(pp.after)} after the work (floor + ${f2(M)} margin)` : noM;
-  const e = typeof spEntry === 'function' ? spEntry(D.latest) : null, since = has && e ? `since ${dfmt(e.from)} · ` : '';   // Round V: the history entry in force
-  const unset = SP_HIST && SP_HIST.length && !e ? `none in the set point history on ${dfmt(D.latest)}: ` : 'not set yet: ';
-  // Round W (20 Nov 2026): every role is told when the history could not be read (the tile then shows the last set point saved)
-  const noHist = db && SP_HIST == null ? `the set point history could not be read, so this is the last set point saved: press Refresh (the round arrow); if it stays, ${typeof fxIsOwner === 'function' && fxIsOwner() ? 'see Backup age on Data health: if it cannot be read either, the database is not answering' : 'tell the owner'} · ` : '';
-  const note = noHist + since + (has ? '' : (ed ? unset + 'tap to type it · ' : unset + 'tell the owner · ')) + need + (has && ed ? ' · tap to change' : '');
-  const k = el('div', {class: 'kpi' + (ed ? ' tap' : ''), role: ed ? 'button' : null, tabindex: ed ? '0' : null, 'aria-label': ed ? 'Compressor set point: tap to change' : null},
-    el('div', {class: 'label', text: 'Compressor set point'}), el('div', {class: 'big'}, has ? f2(COMP_SP) : '—', el('small', {text: 'kgf/cm²'})), el('div', {class: 'note', text: note}));
-  if (ed) tapTip(k, PSP_EDIT ? 'Tap again to close the set point box' : 'Tap to type the compressor set point and the day it took effect', false);   // Round A1: the hover note
-  if (ed) { const go = () => { PSP_EDIT = !PSP_EDIT; render(); }; k.addEventListener('click', go); k.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }); }
-  return el('div', {}, k);
+// CQ4 (plan section 10): the line pressure the looms saw in the day's last shift with a reading (calc.js linePress), and its last move. Before the data
+// holds each shift's rows: the day's highest, as "at least".
+function linePressDay(date) {
+  const S = linePress(D), T = S.shifts.filter((x) => x.day === date), x = T.filter((y) => !y.none).at(-1) || null;
+  if (x) return {v: x.top, pinned: x.pinned, x};
+  if (T.length) return {v: null, none: true};
+  const f = ((D.pressure || {}).floor || []).find((y) => y.date === date); return f && f.floor > 0 ? {v: f.floor, pinned: false, x: null} : {v: null, none: !!f};
 }
-function spEditor() {
-  if (!PSP_EDIT || !canEdit() || !db) return null;
-  const inp = el('input', {type: 'number', step: '0.05', min: '1', max: '15', value: ok(COMP_SP) ? String(COMP_SP) : '', 'aria-label': 'Compressor set point, kgf/cm²', style: 'width:100px'});
-  // Round V (Divyam, 20 Nov 2026): each set point carries the day it took effect (the day shown to begin with, never after today)
-  const today = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
-  const dt = el('input', {type: 'date', class: 'rngin', max: today, value: D.latest <= today ? D.latest : today, 'aria-label': 'Set point effective from'});
-  const msg = el('span', {class: 'meta'});
-  const btn = el('button', {class: 'primary', type: 'button', text: 'Save', onclick: async () => {
-    const v = parseFloat(inp.value); if (!(v >= 1 && v <= 15)) { msg.className = 'err'; msg.textContent = 'Enter the set point in kgf/cm², from 1 to 15.'; return; }
-    const f = dt.value; if (!/^\d{4}-\d{2}-\d{2}$/.test(f) || f > today) { msg.className = 'err'; msg.textContent = 'Pick the day the set point took effect: today or earlier.'; return; }
-    btn.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
-    // the targets row keeps the latest set point (the Config sheet's copy); the history keeps every change with its date
-    const latest = !(SP_HIST || []).some((h) => h.from > f);
-    // one reload after both writes; a failed write reloads nothing, so its message stays on the box
-    try { STATE_HOLD += 1;
-      try { if (latest) await db.collection('targets').doc('compsp__kgf').set({width: 'all', hg: 'all', main: v}); await saveSpHist(f, v); } finally { STATE_HOLD -= 1; }
-      await loadState(); PSP_EDIT = false; render(); }
-    catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save'); btn.disabled = false; }
-  }});
-  const H = (SP_HIST || []).slice().sort((a, b) => a.from.localeCompare(b.from));
-  const hist = SP_HIST == null ? `The set point history could not be read, so the tile shows the last set point saved. Press Refresh (the round arrow) to try again; if it stays, ${typeof fxIsOwner === 'function' && fxIsOwner() ? 'see Backup age on Data health: if it cannot be read either, the database is not answering' : 'tell the owner'}.`
-    : H.length ? 'Set point history: ' + H.map((h) => `${f2(h.kgf)} kgf/cm² from ${dfmt(h.from)}`).join(' · ') + '.' : 'No set point history yet: the first set point you save starts it.';
-  return el('div', {class: 'toolbar'}, el('label', {text: 'Compressor set point, as set on the compressor'}), inp, el('span', {text: 'kgf/cm²'}),
-    el('label', {text: 'Effective from'}), dt, btn,
-    el('button', {class: 'ghost', type: 'button', text: 'Cancel', onclick: () => { PSP_EDIT = false; render(); }}), msg,
-    el('p', {class: 'note', text: `Saved for everyone at once, from the day picked: a day uses the set point in force on it. The Pressure tab and the Target cost per pick tile on Actions use it straight away, and the energy rate on the CFM tab is worked out again from that day. To correct a set point, type the right one for the same day. ${hist}`}));
+function linePressTile() {
+  const p = linePressDay(D.latest), M = lineMoves(linePress(D)).filter((m) => m.at.day >= addDays(D.latest, -29)).at(-1), x = p.x;
+  const note = !ok(p.v) ? `no main pressure reading on ${dfmt(D.latest)}. Next: ${tcNext()}.`
+    : (x ? `shift ${x.sh}: ${x.near} loom${x.near === 1 ? '' : 's'} within ${LP.near} of the highest${p.pinned ? `, ${LP.n} or more for ${LP.hold} shifts, so this is what the line gives` : ', too few to say what the line gives'}` : 'the highest of any loom; what the line gives is told once each shift\'s rows are in (the next daily run)')
+      + (M ? ` · last move ${dfmt(M.at.day)}: see Floor by day` : '');
+  if (typeof wkPut === 'function') wkPut('G2', x ? {date: dfmt(x.day), sh: x.sh, top: x.top, near: x.near, pinned: p.pinned} : null);
+  return el('div', {}, el('div', {class: 'kpi'}, el('div', {class: 'label', text: 'Line pressure seen by the looms'}), el('div', {class: 'big'}, ok(p.v) && !p.pinned ? el('small', {text: 'at least '}) : null, ok(p.v) ? f2(p.v) : '—', ok(p.v) ? el('small', {text: 'kgf/cm²'}) : null), el('div', {class: 'note', text: note})));
 }
+// Its cell and its moves on Floor by day
+function lineCell(date) { const p = linePressDay(date), t = !ok(p.v) ? 'no reading' : p.x ? `${p.pinned ? '' : 'at least '}${f2(p.v)} · ${p.x.near} loom${p.x.near === 1 ? '' : 's'}` : `at least ${f2(p.v)}`; return el('span', {style: 'white-space:nowrap', text: t}); }
 // Round A2 (Divyam, 24 Nov 2026): for pressure the target is really the best. A head group's best main pressure (its best
 // loom-day's highest main pressure, the Best reference) stands wherever a pressure target was used (Target cost per pick
 // step 2, Work on these first, the Quality grid on Target); typed pressure targets stay saved but are not used or shown.
@@ -1091,36 +1058,30 @@ function pressWidthSeg() {
 function pagePressure() {
   const s = el('section', {class: 'page', id: 'pressure'});
   const P = D.pressure; const fl = (P.floor || []).slice(-1)[0];
-  const M = pMargin();
   // Round A2 (Divyam, 24 Nov 2026): no lead note; no pressure target (Benchmark / Best); the reference and what it is worth in one card
   s.append(el('div', {}, el('h2', {text: `Main pressure, all 72 looms, ${dfmt(D.latest)}`})));
   const looms = pressLooms();
   const floorNow = looms.length ? Math.max(...looms.map((l) => l.main)) : null;
   const floorNew = looms.length ? Math.max(...looms.map(lowered)) : null;
-  const pp = looms.length ? pParts(floorNow, floorNew) : {now: null, after: null, fix: null, looms: null, total: null};
   const holders = looms.filter((l) => Math.abs(lowered(l) - floorNew) < 1e-9);
   const why = (l) => !ok(l.ref) ? 'has no benchmark yet' : l.main <= l.ref + 1e-9 ? 'is already at or below its reference' : 'is at its reference';
   const holdNote = holders.length ? 'Held by ' + holders.slice(0, 3).map((l) => `loom ${l.loom} (${l.hg}), which ${why(l)}`).join('; ') + (holders.length > 3 ? ` and ${holders.length - 3} more` : '') : '';
   if (PMODE === 'tgt') PMODE = 'best';
   const mode = modeSeg(PMODE, (v) => { PMODE = v; vcSet('w2-press-ref', v); }, 0, 'Reference pressure', false, true);
-  const owner = typeof fxIsOwner === 'function' && fxIsOwner();
-  const noM = owner ? 'no margin row: add setpoint_margin_kgf to the Config sheet Settings tab' : 'no margin set: tell the owner';
   if (typeof wkPut === 'function') {   // Round J: the four tiles, for their Working
     { const l0 = fl ? fl.loom : (looms.find((l) => l.main === floorNow) || {}).loom; wkPut('G1:now', looms.length ? {floor: floorNow, loom: l0, q: loomQTxt(l0)} : null); }
     wkPut('G1:after', looms.length ? {floor: floorNew, held: holders.length ? holders[0].loom : null, hq: holders.length ? loomQTxt(holders[0].loom) : ''} : null);
-    wkPut('G2', looms.length ? {now: floorNow, after: floorNew, m: M} : null);
-    wkPut('G3', looms.length ? {sp: COMP_SP, now: floorNow, after: floorNew, m: M, rule: POWER_PCT} : null);
+    wkPut('G3', looms.length ? {now: floorNow, after: floorNew, rule: POWER_PCT} : null);
   }
-  const worth = pressWorth(pp);
+  const worth = pressWorth(looms.length ? saving(floorNow, floorNew) : null);
   const kp = (label, big, unit, note) => el('div', {}, el('div', {class: 'kpi'}, el('div', {class: 'label', text: label}), el('div', {class: 'big'}, ...big, el('small', {text: unit})), note ? el('div', {class: 'note', text: note}) : null));
   const sumBox = el('div', {class: 'kpis'},
     kp('Floor now', [f2(floorNow)], 'kgf/cm²', fl && fl.loom ? `loom ${fl.loom}, ${fl.hg}` : ''),
     kp('Floor after the work', [f2(floorNew)], 'kgf/cm²', holdNote),
-    spTile(pp, M, noM),
+    linePressTile(),
     ...worth.tiles);
-  s.append(card('If every loom ran at its reference pressure', (PMODE === 'bm' ? 'Head group benchmark (10th percentile)' : REF_NOTE.best) + ' · what lowering the pressure is worth', el('div', {class: 'toolbar'}, mode), pNoReadNote(looms, P), sumBox, spEditor(), worth.gap));
+  s.append(card('If every loom ran at its reference pressure', (PMODE === 'bm' ? 'Head group benchmark (10th percentile)' : REF_NOTE.best) + ' · what lowering the pressure is worth', el('div', {class: 'toolbar'}, mode), pNoReadNote(looms, P), sumBox, worth.gap, pressFitLink()));
   s.append(floorLadderCard(looms, floorNew));
-  const erc = erDevCard(); if (erc) s.append(erc);   // Round V: the owner's kWh against the energy rate's fit
 
   // chart: current vs benchmark and target, looms sorted by current pressure
   const inPW = (w) => PW === 'all' || String(w) === PW, pwNote = PW === 'all' ? '' : ` · ${PW} cm only, floor lines still cover all ${looms.length}`;
@@ -1182,10 +1143,11 @@ function pagePressure() {
   const ps = looms.slice().sort((a, b) => b.main - a.main || a.loom - b.loom)[0];
   s.append(cardFn(() => trendCard('pressure', ps ? (PVIEW === 'loom' ? {kind: 'loom', loom: ps.loom} : {kind: 'hg', w: String(ps.width), hg: ps.hg}) : null)));   // K chain R3: its period and line boxes redraw this card alone
   s.append(el('div', {class: 'split'},
-    cardFn(() => { const all = (P.floor || []).map((f) => f.date).sort(), inP = new Set(lDays('pfloor', all))   /* K chain R3: its period redraws it alone */, F = (P.floor || []).filter((f) => inP.has(f.date)).sort((a, b) => a.date.localeCompare(b.date));
+    cardFn(() => { const all = (P.floor || []).map((f) => f.date).sort(), inP = new Set(lDays('pfloor', all))   /* K chain R3: its period redraws it alone */, F = (P.floor || []).filter((f) => inP.has(f.date)).sort((a, b) => a.date.localeCompare(b.date)), mv = lineMoves(linePress(D)).filter((m) => inP.has(m.at.day));
       return card('Floor by day', 'Highest main pressure per day and shift, kgf/cm²', lPerBar('pfloor', all), floorDayChart(F, floorNew),
         el('p', {class: 'note', text: `The floor is the day's highest main pressure on any loom, the compressor has to reach it; Shift A and Shift B are each shift's highest. The dashed line is today's floor after the work (each loom at its ${REF_NAME[PMODE]}, as the first card): a day above it had a loom running higher than its reference needs. Point at or tap a day for its figures. Next: see which loom set it in the table.`}),
-        table(['Date', ['Floor', 'kgf/cm²'], ['Shift A', 'kgf/cm²'], ['Shift B', 'kgf/cm²'], 'Set by'], F.slice().reverse().map((f) => [dfmt(f.date), f2(f.floor), f2(f.A), f2(f.B), f.loom ? el('span', {}, loomLink(f.loom, f.date, 'Loom ' + f.loom), ' · ', hgLink(f.hg, (D.machine[f.loom] || {}).width, f.date)) : 'no reading']), [1, 2, 3])); }),   // K4: a day with no reading names no loom
+        table(['Date', ['Floor', 'kgf/cm²'], ['Shift A', 'kgf/cm²'], ['Shift B', 'kgf/cm²'], ['The line gives', 'kgf/cm² · looms near the highest'], 'Set by'], F.slice().reverse().map((f) => [dfmt(f.date), f2(f.floor), f2(f.A), f2(f.B), lineCell(f.date), f.loom ? el('span', {style: 'display:inline-block;min-width:130px'}, loomLink(f.loom, f.date, 'Loom ' + f.loom), ' · ', hgLink(f.hg, (D.machine[f.loom] || {}).width, f.date)) : 'no reading']), [1, 2, 3, 4]),
+        el('p', {class: 'note', text: `The line gives: the highest pressure any loom saw in the day's last shift. With ${LP.n} looms or more within ${LP.near} of it for ${LP.hold} shifts running it is what the line gives; with fewer the line gives at least that.${mv.length ? ` Moves in these days: ${mv.map((m) => lineMoveTxt(m, erSer())).join(' ')}` : linePress(D).ok ? ' No move to a new level in these days.' : ''}`})); }),   // K4: a day with no reading names no loom
     card('Head groups holding the floor up', 'At the top on at least half of the last 14 days. Drop decisions are yours.',
       (P.setters || []).length ? table(['Head group', 'Days at top', ['Floor → without it', 'kgf/cm²'], ['Saving', '% of compressor, from the looms'], ['Worth', '₹ a day · paise per pick, from the looms'], ['Share of picks', '%'], 'Recommendation'],
         P.setters.map((x) => [el('span', {}, hgLink(x.hg, null, D.latest), el('div', {class: 'note'}, 'Looms ', (x.looms || []).flatMap((l, i) => [i ? ', ' : '', loomLink(l.loom, D.latest)]))), `${x.days}/${x.of}`, `${f2(x.floor)} → ${f2(x.without)}`, setPct(x), setRs(x), f1(x.share),
@@ -1195,7 +1157,7 @@ function pagePressure() {
 }
 
 // The floor ladder: the loom setting the floor is brought down to its reference, then the next one, five times over,
-// showing how far the floor (and so the compressor set point) drops at each step. Uses the reference switched above.
+// showing how far the floor (the highest main pressure) drops at each step. Uses the reference switched above.
 function floorLadderCard(looms, floorNew) {
   const F = floorLadder(looms.map((l) => ({loom: l.loom, hg: l.hg, width: l.width, main: l.main, ref: l.ref})), 5);
   if (typeof wkPut === 'function') { const st = F.steps && F.steps[0]; wkPut('G4', st ? {loom: st.loom, q: loomQTxt(st.loom), from: st.from, to: st.to, before: st.before, floor: st.floor, drop: st.drop} : null); }   // Round J

@@ -85,7 +85,7 @@ function lineChart(o) {
     const ser = o.series.map((x, i) => ({...x, key: x.key || String(i), color: x.color || ccAt(i)}));
     return toggleChart(o.id || 'lc:' + (o.aria || ''), {...o, series: ser}, o.defaults || ser.filter((x) => !x.avgOf).map((x) => x.key));
   }
-  const n = o.dates.length, vals = axVals(o).concat((o.refs || []).map((r) => r.v).filter(ok), perVals(o));
+  const n = o.dates.length, vals = axVals(o).concat((o.refs || []).map((r) => r.v).filter(ok), perVals(o), bandVals(o));
   if (!n || !vals.length) return el('div', {class: 'empty', text: o.empty || 'Not available for this period.'});
   if ((o.pan && n > o.pan) || (o.px && n > 1)) return panChart(o);
   const f = frame(o, Math.min(...vals), Math.max(...vals), n), {svg, X, Y} = f, light = n > LIGHT;
@@ -95,6 +95,7 @@ function lineChart(o) {
     refLab(svg, t, f.W - f.R, Y(r.v) - 4, r.label, f.L + 4);
   }
   plotMarks(svg, o, X, f.T, f.H - f.B, f.W);
+  plotBand(svg, o, X, Y);
   plotShade(svg, o, X, Y);
   plotSeries(svg, inAxis(o, f.a, f.b), X, Y, light, f.W);
   plotEdge(svg, o, X, f.a, f.b, f.T, f.H - f.B);
@@ -168,6 +169,16 @@ function plotSeries(svg, o, X, Y, light, wMax) {
 function mark0(pts, j) { let hi = 0, lo = 0; pts.forEach((p, i) => { if (p[2] > pts[hi][2]) hi = i; if (p[2] < pts[lo][2]) lo = i; }); return j === hi || j === lo; }
 // Round C2a (audit #3): o.shade = [a, b] (two series keys): the gap between those two lines is shaded, green where a is above b,
 // red where it is below; split where the lines cross; nothing over a day either line has no figure (the lines break there too).
+// CQ4: o.band = {lo, hi}, one value a day each (null = a gap): a pale band behind the lines, the usual spread either side of one of them; it breaks at a gap.
+// Gone with the line it belongs to (o.band.of, a series key) when that line's box is off.
+const bandOn = (o) => o.band && (!o.band.of || o.series.some((s) => s.key === o.band.of));
+const bandVals = (o) => bandOn(o) ? o.band.lo.concat(o.band.hi).filter(ok) : [];
+function plotBand(svg, o, X, Y) {
+  if (!bandOn(o)) return;
+  const {lo, hi} = o.band; let run = [];
+  const draw = () => { if (run.length > 1) svg.append(svgEl('polygon', {points: run.map((i) => `${X(i).toFixed(1)},${Y(hi[i]).toFixed(1)}`).concat(run.slice().reverse().map((i) => `${X(i).toFixed(1)},${Y(lo[i]).toFixed(1)}`)).join(' '), class: 'cpband', style: 'fill:var(--muted);opacity:.16;pointer-events:none'})); run = []; };
+  o.dates.forEach((d, i) => { if (ok(lo[i]) && ok(hi[i])) run.push(i); else draw(); }); draw();
+}
 function plotShade(svg, o, X, Y) {
   if (!o.shade) return;
   const A = o.series.find((s) => s.key === o.shade[0]), B = o.series.find((s) => s.key === o.shade[1]);
@@ -219,7 +230,7 @@ function plotMarks(svg, o, X, top, bottom, wMax) {
     svg.append(svgEl('line', {x1: x, x2: x, y1: top - 4, y2: bottom, class: 'mkline', 'data-i': i, style: 'stroke:var(--muted);stroke-width:1.2;stroke-dasharray:4 4;display:none'}));
     const tt = svgEl('title'); tt.textContent = `${dfmt(m.date)}: ${m.text}`;
     const t = svgEl('text', {x: x > (wMax || 680) - 60 ? x - 3 : x + 3, y: top - 6, 'text-anchor': x > (wMax || 680) - 60 ? 'end' : 'start', style: 'fill:var(--muted);font-size:10px;font-weight:600'});
-    t.textContent = x - last < 40 ? '' : (m.short || '▾'); t.append(tt); svg.append(t);   // the label stays out of the way; hover reads the approval
+    t.textContent = x - last < (o.markGap || 40) ? '' : (m.short || '▾'); t.append(tt); svg.append(t);   // the label stays out of the way; hover reads the approval
     last = x;
   }
 }

@@ -89,7 +89,6 @@ function render() {
   if (!D) return;
   if (typeof VISIT !== 'undefined' && VISIT && TAB !== VISIT.tab) brVisitEnd(false);   // Round D1: leaving the tab ends a visit from the brief
   document.body.classList.toggle('botok', typeof fxIsAdmin === 'function' && fxIsAdmin());   // B chain BOT-2: Ask shows for the Admin only (style.css)
-  if (typeof spSync === 'function') spSync();   // Round V: the compressor set point in force on the day shown
   if (typeof bSync === 'function') bSync();   // Round B1: the costing basis, per email (user_prefs 'basis')
   for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.setAttribute('aria-pressed', b.dataset.w === W ? 'true' : 'false');
   for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === TAB) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }

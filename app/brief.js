@@ -111,12 +111,13 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, GPDAY, BHV, BHLEN});
+const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, GPDAY, BHV, BHLEN});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
   STLOOM = x.STLOOM; WFVIEW = x.WFVIEW; WFALL = x.WFALL; GPDAY = x.GPDAY;   // BM2; CQ3: Stops' own switches
   BHV = x.BHV; BHLEN = x.BHLEN;   // BM3
+  if (x.AP) [APVIEW, CPWPER, APFIT, APPICK.pow] = x.AP;   // CQ4: Air and compressor
   WPER = x.WPER; WTL = x.WTL; WTF = x.WTF;   // B chain WT: Warp's period, By warp type's level and the Warp type box
   brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(BREF, x.BREF); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
 }
@@ -156,7 +157,7 @@ function brOpen(k, from) {
   if (k.from && k.to && (pl.period || pl.qperiod)) {
     const one = k.from === k.to, last = one && k.to === D.latest;
     if (!last || pl.id !== 'q-grid' && pl.id !== 'q-cur') { RNG.from = k.from; RNG.to = k.to; }
-    const per = {'act-fold': () => { TCFPER = 'range'; }, 'act-be': () => { FXBEPER = 'range'; }, cpp: () => { CPG.cpp = 'range'; }, 'press-floor': () => { LPG.pfloor = 'range'; }, 'erpm-picks': () => { LPG.erpmday = 'range'; },
+    const per = {'act-fold': () => { TCFPER = 'range'; }, 'act-be': () => { FXBEPER = 'range'; }, cpp: () => { CPG.cpp = 'range'; }, 'press-floor': () => { LPG.pfloor = 'range'; }, 'cfm-air': () => { CPWPER = 'range'; }, 'erpm-picks': () => { LPG.erpmday = 'range'; },
       'real-trend': () => { FXSP.trend = 'range'; }, 'real-by': () => { FXSP.by = last ? 'day' : 'range'; }, 'real-width': () => { FXSP.width = 'range'; }, 'beam-loss': () => { FXSP.bst = last ? 'day' : 'range'; },   // BM4
       'warp-type': () => { WPER = last ? 'day' : 'range'; }, 'beam-rate': () => { WPER = last ? 'day' : 'range'; },
       // BM2: the cards that gained a period bar; Other lost time has no Last day, so one day is Dates on that day
@@ -173,6 +174,8 @@ function brOpen(k, from) {
   // CQ3: Looms to fix first opens whole when a loom is to be outlined; Other lost time opens that loom's days; the view of What is behind it
   if (pl.id === 'weft-fix' && hl) WFALL = true; if (pl.id === 'util') STLOOM = hl && hl.kind === 'loom' ? +hl.key : null;
   if (pl.id === 'weft-why' && k.view) { WFVIEW = WF_VIEWS.find((x) => x[1] === k.view)[0]; bits.push(k.view); }
+  // CQ4: Compressor power opens on Energy per air, day by day, against what was expected
+  if (pl.id === 'cfm-air' && k.view) { APVIEW = AP_VIEWS.find((x) => x[1] === k.view)[0]; if (APVIEW === 'pow') { APPICK.pow = 'kwhAir'; APFIT = 'day'; } bits.push(k.view); }
   if (pl.id === 'gating' && hl && hl.kind === 'day') GPDAY = String(hl.key);
   if (pl.id === 'beam-rate') BVIEW.warp = 'loom';   // BM3: the card is the Loom-wise one
   if (pl.id === 'beam-hist') { const v = BH_VIEWS.find((x) => x[1] === (k.view || 'Ranking')); BHV = v[0]; if (k.view) bits.push(v[1]); }
