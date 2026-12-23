@@ -1429,13 +1429,12 @@ function tcFoldByQ() {
   const fb = R.filter(({e}) => ok(e.s)), fo = R.filter(({e}) => !ok(e.s));
   const qchart = fb.length ? [signedBars(fb.map(({q, e}) => ({label: name(q, e), v: 100 * e.s, own: ok(e.own) ? 100 * e.own : null, lp: e.picks, color: e.src === 'own' ? 'var(--bar)' : 'var(--muted-2)', text: pc2(e.s),
       title: `${name(q, e)}: figure used ${pc2(e.s)} (${src(e)}); its own ${pc2(e.own)} month to date over ${e.n} of ${Q.mdays} days; ${lk(e.picks)} lakh loom picks`})),
-    {aria: `Folding % used for each quality, month to date as at ${dfmt(D.latest)}`, fmt: (v) => pn(v, 2) + '%', axis: 'Folding % used, month to date', labelW: 150, limit: 15, nameLabel: 'Quality', sortLabel: 'Figure used', sortId: 'act-foldq-bars',
+    {aria: `Folding % used for each quality, month to date as at ${dfmt(D.latest)}`, fmt: (v) => pn(v, 2) + '%', axis: 'Folding % used, month to date', labelW: 150, limit: 15, more: 'qualities', nameLabel: 'Quality', sortLabel: 'Figure used', sortId: 'act-foldq-bars',
       sortBases: [{v: 'own', label: 'Its own % month to date', get: (r) => ok(r.own) ? r.own : null}, {v: 'lp', label: 'Loom picks', get: (r) => ok(r.lp) ? r.lp : null}],
       ref: ok(Q.ps) ? {v: 100 * Q.ps, label: `Plant ${pc2(Q.ps)}`} : null}),
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), 'its own figure'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--muted-2)'}), 'a fallback: its own last month\'s, or the plant\'s'),
       el('span', {class: 'lg'}, legendShape('dash'), 'the plant\'s month to date')),
-    fo.length ? el('p', {class: 'note', text: `No folding figure yet (not drawn, never 0): ${fo.map(({q, e}) => name(q, e)).join('; ')}. Next: ${tcNext()}.`}) : null,
-    typeof actCut === 'function' ? actCut(fb.length, 15, 'qualities') : null] : [];
+    fo.length ? el('p', {class: 'note', text: `No folding figure yet (not drawn, never 0): ${fo.map(({q, e}) => name(q, e)).join('; ')}. Next: ${tcNext()}.`}) : null] : [];
   return [h, intro, ...qchart, tb, el('p', {class: 'note', text: chk})];
 }
 // ================================================================ END COSTING TAB

@@ -335,7 +335,6 @@ function actView0() {
 const actDayL = () => (D.loomdays || []).filter((x) => x.date === D.latest && inW(x.width) && x.run > 0);
 const actPct = (x) => ok(x) ? (100 * x).toFixed(1) + '%' : '—';
 const actHgCell = (o) => hgLink(o.hg, o.width, D.latest, `${o.hg} · ${o.width}`);
-const actCut = (n, lim, what) => n > lim ? el('p', {class: 'note', text: `The chart shows the first ${lim} of these ${n} ${what} in the Sorting basis order; the table below lists all ${n}.`}) : null;
 const actSub = () => `${dfmt(D.latest)} · ${wLabel()}`;
 // A view's table; on a phone (560 px and narrower) one block per row, each figure named, sortable on the same columns, the
 // Total under them (a wide table would scroll sideways inside the card). rows: [[cells], [sort values]]; tot: the Total's cells.
@@ -355,7 +354,7 @@ function actTable(id, heads, rows, num, tot) {
 }
 function actQBars(R, o) {
   return hbars(R.map((q) => ({label: `${q.hg} · ${q.width}`, v: o.v(q), text: o.text(q), color: o.color ? o.color(q) : null, onClick: () => openHg(q.hg, q.width, D.latest),
-    title: `${q.hg}, ${q.width} cm: ${o.title(q)} · ${q.n} loom${q.n === 1 ? '' : 's'}`})), {aria: o.aria, axis: o.axis, labelW: 150, limit: 15, nameLabel: 'Head group', sortLabel: o.sortLabel, ref: o.ref || null});
+    title: `${q.hg}, ${q.width} cm: ${o.title(q)} · ${q.n} loom${q.n === 1 ? '' : 's'}`})), {aria: o.aria, axis: o.axis, labelW: 150, limit: 15, more: 'qualities', nameLabel: 'Head group', sortLabel: o.sortLabel, ref: o.ref || null});
 }
 // BM chain BM2: the three quality views follow one period bar (LPG.act; Last day to begin with, when every word and figure is the
 // tile's day's). Over a period: Σ ÷ Σ over its loom-days; picks are the period's total with the average a day beside it.
@@ -368,7 +367,6 @@ function actPicksCard() {
   const av = (q) => P.one ? [] : [f2(lk(q) / P.n)];
   return card(ACTV.picks[0], `${actPerSub(P)} · each quality's picks and its share of the ${wd}'s`, actPerBar(P),
     actQBars(R, {v: lk, text: (q) => `${f2(lk(q))} · ${actPct(q.share)}`, title: (q) => `${f2(lk(q))} lakh picks${P.one ? '' : ` (${f2(lk(q) / P.n)} a day)`}, ${actPct(q.share)} of the ${wd}'s picks`, aria: 'Picks by quality', axis: P.one ? 'Picks, lakh' : 'Picks in the period, lakh', sortLabel: 'Picks'}),
-    actCut(R.length, 15, 'qualities'),
     actTable('picks', ['Head group', ['Looms', 'ran'], ['Picks', P.one ? 'lakh' : 'lakh in the period'], ...(P.one ? [] : [['Average', 'lakh a day']]), ['Share', `of the ${wd}'s picks`]],
       R.map((q) => [[actHgCell(q), q.n, f2(lk(q)), ...av(q), actPct(q.share)], [q.hg, q.n, q.fpicks, ...(P.one ? [] : [q.fpicks / P.n]), q.share]]), P.one ? [1, 2, 3] : [1, 2, 3, 4], [el('b', {text: 'Total'}), T.n, el('b', {text: f2(lk(T))}), ...av(T), '100.0%']),
     el('p', {class: 'note', text: P.one ? 'Picks = fabric picks ÷ 39.37, in lakh, as on the tile; a loom that changed quality that day counts once in each quality it ran, so the Looms column can add up to more than the Total. Shown as bars rather than a pie: with this many qualities the slices of a pie would be too thin to compare.'
@@ -381,7 +379,6 @@ function actEffCard() {
     actQBars(R, {v: (q) => q.eff, text: (q) => f1(q.eff) + '%', color: (q) => ok(q.eff) && q.eff < line ? 'var(--bad)' : 'var(--bar)', title: (q) => `${f1(q.eff)}% efficiency (${f1(q.run / 60)} h run, ${f1(q.stop / 60)} h stopped)`,
       aria: 'Efficiency by quality', axis: 'Efficiency, %', sortLabel: 'Efficiency', ref: {v: line, label: `${f0(line)}% line`}}),
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), `below the ${f0(line)}% line`), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), 'at or above it'), el('span', {class: 'lg'}, legendShape('dash'), `the ${f0(line)}% line`)),
-    actCut(R.length, 15, 'qualities'),
     actTable('eff', ['Head group', ['Looms', 'ran'], ['Efficiency', '%'], ['Run', P.one ? 'h' : 'h in the period'], ['Stopped', P.one ? 'h' : 'h in the period']],
       R.map((q) => [[actHgCell(q), q.n, effCell(q.eff), f1(q.run / 60), f1(q.stop / 60)], [q.hg, q.n, q.eff, q.run, q.stop]]), [1, 2, 3, 4], [el('b', {text: 'Total'}), T.n, el('b', {text: f1(T.eff)}), f1(T.run / 60), f1(T.stop / 60)]),
     el('p', {class: 'note', text: P.one ? `Efficiency = minutes run ÷ (minutes run + minutes stopped), as on the tile; the line is the ${f0(line)}% below which a loom counts as bad, whatever the quality. Run and stopped are added over the looms, in h.`
@@ -394,7 +391,6 @@ function actCfmCard() {
     actQBars(R, {v: (q) => q.cfm, text: (q) => f1(q.cfm), title: (q) => `${f1(q.cfm)} CFM per loom while running, ${f0(fl(q))} CFM over 24 h, ${actPct(q.airShare)} of the floor's air`,
       aria: 'Average CFM per loom by quality', axis: 'Average CFM per loom while running', sortLabel: 'Average CFM per loom', ref: {v: T.cfm, label: `Floor ${f1(T.cfm)}`}}),
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), 'the quality'), el('span', {class: 'lg'}, legendShape('dash'), 'the floor\'s average CFM per loom')),
-    actCut(R.length, 15, 'qualities'),
     actTable('cfm', ['Head group', ['Looms', 'ran'], ['Average CFM per loom', 'CFM while running'], ['Total CFM', 'CFM, 24-h average'], ['Share of air', '%']],
       R.map((q) => [[actHgCell(q), q.n, f1(q.cfm), f0(fl(q)), actPct(q.airShare)], [q.hg, q.n, q.cfm, q.floor_cfm, q.airShare]]), [1, 2, 3, 4], [el('b', {text: 'Total'}), T.n, el('b', {text: f1(T.cfm)}), el('b', {text: f0(fl(T))}), '100.0%']),
     el('p', {class: 'note', text: P.one ? 'Average CFM per loom = the quality\'s air (ft³) ÷ the minutes its looms ran: the average weighted by run time, as the Average CFM per loom tile. Total CFM = its air ÷ 1,440 minutes; the rows add up to the Total CFM consumption tile.'
@@ -411,8 +407,7 @@ function actOffCard() {
   if (!hg && !R.length) body = [hgfEmpty()];
   else if (!hg) {
     body = [hbars(R.map((r) => ({label: 'Loom ' + r.loom, loom: r.loom, v: r.off / 60, text: f1(r.off / 60), color: 'var(--bad)', onClick: () => openLoom(r.loom, D.latest),
-      title: `Loom ${r.loom} (${qText(r)}): powered down ${f1(r.off / 60)} h, ran ${f1(r.run / 60)} h, stopped ${f1(r.stop / 60)} h`})), {aria: 'Powered down by loom', axis: 'Powered down, h', labelW: 90, limit: 15, nameLabel: 'Loom', sortLabel: 'Powered down'}),
-      actCut(R.length, 15, 'looms'),
+      title: `Loom ${r.loom} (${qText(r)}): powered down ${f1(r.off / 60)} h, ran ${f1(r.run / 60)} h, stopped ${f1(r.stop / 60)} h`})), {aria: 'Powered down by loom', axis: 'Powered down, h', labelW: 90, limit: 15, more: 'looms', nameLabel: 'Loom', sortLabel: 'Powered down'}),
       actTable('off', ['Loom', 'Quality', ['Powered down', 'h'], ['Ran', 'h'], ['Stopped', 'h']],
         R.map((r) => [[loomLink(r.loom, D.latest, 'Loom ' + r.loom), el('span', {class: 'note', text: qText(r)}), f1(r.off / 60), f1(r.run / 60), f1(r.stop / 60)], [r.loom, r.hgs.join(', '), r.off, r.run, r.stop]]), [2, 3, 4],
         [el('b', {text: hgfTot()}), `${R.length} loom${R.length === 1 ? '' : 's'}`, el('b', {text: f1(R.reduce((a, r) => a + r.off, 0) / 60)}), f1(R.reduce((a, r) => a + r.run, 0) / 60), f1(R.reduce((a, r) => a + r.stop, 0) / 60)])];
@@ -421,7 +416,7 @@ function actOffCard() {
     for (const r of R) { const k = (r.hgs.join(', ') || 'no quality in the loom data') + '|' + r.width; if (!by.has(k)) by.set(k, {k, hg: r.hgs.join(', ') || 'no quality in the loom data', width: r.width, off: 0, looms: []}); const g = by.get(k); g.off += r.off; g.looms.push(r.loom); }
     const G = [...by.values()].sort((a, b) => b.off - a.off);
     body = [hbars(G.map((g) => ({label: `${g.hg} · ${g.width}`, v: g.off / 60, text: f1(g.off / 60), color: 'var(--bad)', title: `${g.hg}, ${g.width} cm: ${f1(g.off / 60)} h powered down over loom${g.looms.length === 1 ? '' : 's'} ${g.looms.join(', ')}`})),
-      {aria: 'Powered down by head group', axis: 'Powered down, h', labelW: 150, limit: 15, nameLabel: 'Head group', sortLabel: 'Powered down'}), actCut(G.length, 15, 'head groups'),
+      {aria: 'Powered down by head group', axis: 'Powered down, h', labelW: 150, limit: 15, more: 'head groups', nameLabel: 'Head group', sortLabel: 'Powered down'}),
       actTable('off-hg', ['Head group', ['Looms', 'which'], ['Powered down', 'h']], G.map((g) => [[`${g.hg} · ${g.width}`, g.looms.join(', '), f1(g.off / 60)], [g.hg, g.looms.length, g.off]]), [2], [el('b', {text: 'Total'}), `${R.length} loom${R.length === 1 ? '' : 's'}`, el('b', {text: f1(O.total / 60)})])];
   }
   return card(ACTV.off[0], `${actSub()} · ${R.length} loom${R.length === 1 ? '' : 's'} powered down for part or all of the day`, el('div', {class: 'toolbar'}, bvSeg('a-off'), hgfBar(hx, {hgView: hg})), ...body,
@@ -1834,7 +1829,7 @@ function bhRank(V, keep) {
   const T = beamRankWt(D, R);
   return [el('p', {class: 'note bhlead', text: `${R.rows.length} beam${R.rows.length === 1 ? '' : 's'} compared · median ${f2(R.med)} breaks per 100k picks · one in ten over ${f2(R.p90)}${R.worst != null ? ` · the worst fifth (${R.k}) carr${R.k === 1 ? 'ies' : 'y'} ${f0(R.worst)}% of their breaks` : ''}`}),
     top.length ? hbars(top.map((r) => ({label: `${beamNo(r.b)} · loom ${r.b.loom}`, loom: r.b.loom, v: r.x, tol: mult, notol: true, past: 'var(--bad)', text: `${f1(r.x)}× · ${f2(r.b.rate)}`, onClick: () => openLoom(r.b.loom, r.b.off ? r.b.off.day : D.latest), title: tip(r)})),
-      {aria: 'Beams against the median of their own quality', axis: '× the median rate of its own quality\'s beams', fmt: f1, labelW: 170, limit: 15, wideText: true, ref: {v: 1, label: 'the median'}, nameLabel: 'Beam', sortLabel: '× its quality\'s median', sortId: 'beam-rank'})
+      {aria: 'Beams against the median of their own quality', axis: '× the median rate of its own quality\'s beams', fmt: f1, labelW: 170, limit: 15, more: 'beams', wideText: true, ref: {v: 1, label: 'the median'}, nameLabel: 'Beam', sortLabel: '× its quality\'s median', sortId: 'beam-rank'})
       : el('p', {class: 'empty', text: `No quality has ${BEAM_MIN_N} beams or more to compare yet, so no beam is ranked. Next: the ranking fills as beams run; the rates so far are below.`}),
     top.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), `past ${mult}× the median`)) : null,
     actTable('beamrank', ['Beam', 'Quality', ...(WLok ? ['Warp type'] : []), ['Woven', 'm'], ['Rate', 'per 100k picks'], ['Quality median', 'per 100k picks'], ['Times', 'the median'], 'Rank'],

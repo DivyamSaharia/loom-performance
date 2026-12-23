@@ -385,5 +385,27 @@ function barBases(o, valLabel) {
   return [{v: 'name', label: o.nameLabel || 'Name', get: (r) => r.label, d: 'a'}, {v: 'val', label: valLabel || o.sortLabel || 'Value', get: (r) => ok(r.v) ? r.v : null}, ...(o.sortBases || [])];
 }
 const barCut = (R, o) => o.limit ? R.slice(0, o.limit) : R;
-function hbars(rows, o = {}) { return o.nosort || rows.length < 3 ? hbars0(barCut(rows, o), o) : sortableChart(o.sortId || o.aria || 'hbars', rows, barBases(o), (R) => hbars0(barCut(R, o), o), {b: 'val', d: o.sortDir || 'd'}); }
-function signedBars(rows, o = {}) { return o.nosort || rows.length < 3 ? signedBars0(barCut(rows, o), o) : sortableChart(o.sortId || o.aria || 'sbars', rows, barBases(o), (R) => signedBars0(barCut(R, o), o), {b: 'val', d: o.sortDir || 'd'}); }
+// Round SA (Divyam, 23 Dec 2026): a chart that draws only its first o.limit bars says so above them ("Showing the first 15 of 19 qualities") and
+// draws them all from its Show all button. o.more: what the bars are ("qualities", "looms"); a chart without it has its own Show all, or no
+// limit. Open while the page is open, by chart, as a long table's Show all rows (TOPEN); every redraw and every sort keeps it.
+const BARALL = new Set();
+function barMore(R, o, draw) {
+  if (!o.more || !o.limit || R.length <= o.limit) return draw(barCut(R, o));
+  const id = o.sortId || o.aria, box = el('div', {class: 'barmore'});
+  const paint = () => {
+    const all = BARALL.has(id);
+    const btn = el('button', {type: 'button', class: 'link', 'aria-expanded': all ? 'true' : 'false', text: all ? `Show the first ${o.limit}` : `Show all ${R.length} ${o.more}`, onclick: () => {
+      const y0 = btn.getBoundingClientRect().top;
+      if (all) BARALL.delete(id); else BARALL.add(id);
+      const b = paint(), d = b.getBoundingClientRect().top - y0, sc = b.closest('dialog');
+      b.focus({preventScroll: true});
+      if (d < 0) { if (sc) sc.scrollTop += d; else window.scrollBy(0, d); }   // closing: the button stays where it was on screen
+    }});
+    box.replaceChildren(el('p', {class: 'note barn', text: all ? `Showing all ${R.length} ${o.more}` : `Showing the first ${o.limit} of ${R.length} ${o.more}, in this order`}), draw(all ? R : barCut(R, o)), btn);
+    return btn;
+  };
+  paint();
+  return box;
+}
+function hbars(rows, o = {}) { return o.nosort || rows.length < 3 ? hbars0(barCut(rows, o), o) : sortableChart(o.sortId || o.aria || 'hbars', rows, barBases(o), (R) => barMore(R, o, (X) => hbars0(X, o)), {b: 'val', d: o.sortDir || 'd'}); }
+function signedBars(rows, o = {}) { return o.nosort || rows.length < 3 ? signedBars0(barCut(rows, o), o) : sortableChart(o.sortId || o.aria || 'sbars', rows, barBases(o), (R) => barMore(R, o, (X) => signedBars0(X, o)), {b: 'val', d: o.sortDir || 'd'}); }
