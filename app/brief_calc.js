@@ -110,7 +110,11 @@ const BC_FIGS = {
   bgrade_rs: {name: 'B grade loss', unit: '₹ a day', dp: 0, side: 'cost', agg: 'mean', good: -1, lv: ['floor']},
   cut_rs: {name: 'Cut piece loss', unit: '₹ a day', dp: 0, side: 'cost', agg: 'mean', good: -1, lv: ['floor']},
   prod_m: {name: 'Production', unit: 'metres a day', dp: 0, side: 'cost', agg: 'mean', good: 1, lv: ['floor']},
-  fold_s: {name: 'Folding shortage (the day\'s own)', unit: '%', dp: 1, side: 'cost', agg: 'ratio', good: -1, lv: ['floor']},
+  // CQF (Divyam, 23 Dec 2026, spec 13.1): one day's own shortage is timing (folding lags the looms): kept for the bot and the screens,
+  // never a finding or a cause (noscan; bcCheck refuses it)
+  fold_s: {name: 'Folding shortage (the day\'s own)', unit: '%', dp: 1, side: 'cost', agg: 'ratio', good: -1, noscan: true, lv: ['floor']},
+  // CQF: how far folding is behind, in days of production (foldBehind, calc.js: its 30 costing days end on the window's last day): its own rule in bcScan
+  fold_behind: {name: 'Folding behind', unit: 'days of production', dp: 1, side: 'cost', agg: 'last', good: -1, noscan: true, lv: ['floor']},
   fold_mtd: {name: 'Folding shortage, month to date', unit: '%', dp: 1, side: 'cost', agg: 'last', good: -1, lv: ['floor']},
   sale: {name: 'Sale value at prevailing rate', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: 1, add: true, lv: BC_ALL},
   real: {name: 'Realisation', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: 1, add: true, lv: BC_ALL},
@@ -329,11 +333,13 @@ function bcCostDays(P, C, L) {
   const FB = bcFoldBase(fsrc.filter((d) => !P.day || d.date <= P.day), C.bq);
   const fdOf = new Map(FB.fd.map((x) => [x.date, x]));
   const cost = {}, lines = new Set();
+  // CQF (spec 13.1): the folded cost's rupees and its picks (production after the normal folding shortage), and folding behind as at each day
+  const FNm = foldNorm(days), upto = [...days].sort((a, b) => a.date.localeCompare(b.date));
   for (const d of days) {
     if (!(d.picks > 0)) continue;
-    const pk = d.picks * 1e5, f = fdOf.get(d.date), B = bcBeDay(d, L.loomdays, d.date), ln = {};
+    const pk = d.picks * 1e5, f = fdOf.get(d.date), B = bcBeDay(d, L.loomdays, d.date), ln = {}, fnx = FNm.get(d.date) || {}, fbh = foldBehind(upto, d.date, FNm);
     for (const x of d.lines || []) if (x && x.n && bcOk(x.a)) { ln[x.n] = x.a; lines.add(x.n); }
-    cost[d.date] = {pk, cost: bcOk(d.cpp) ? d.cpp * pk / 100 : null, af: bcOk(d.afold) && d.afold > 0 ? d.afold * 1e5 : null, fcost: bcOk(d.fcpp) && d.afold > 0 ? d.fcpp * d.afold * 1e5 / 100 : null,
+    cost[d.date] = {pk, cost: bcOk(d.cpp) ? d.cpp * pk / 100 : null, af: bcOk(fnx.v) ? fnx.nf : null, fcost: bcOk(fnx.v) ? fnx.rs : null, fbd: fbh.days, fbm: fbh.m,
       bl: d.bgrade && bcOk(d.bgrade.loss) ? d.bgrade.loss : null, cut: bcOk(d.cut) ? d.cut : null, m: bcOk(d.metres) ? d.metres : null, lines: ln,
       fA: f && !f.why ? f.A + f.B + f.C : null, fP: f && !f.why ? f.P : null, fmtd: f && bcOk(f.mtd) ? f.mtd : null, fwhy: f && f.why ? f.why : null,
       bec: B.cost, bel: B.running};
@@ -463,6 +469,7 @@ function bcCostFig(P, F, fig, from, to) {
     case 'cut_rs': return mean((c) => c.cut);
     case 'prod_m': return mean((c) => c.m);
     case 'fold_s': return x100(ratio((c) => bcOk(c.fA) && bcOk(c.fP) ? c.fP - c.fA : null, (c) => c.fP));
+    case 'fold_behind': { const last = [...ds].reverse().find((d) => bcOk(P.cost[d].fbd)); return {v: last ? P.cost[last].fbd : null, n: last ? 1 : 0, of: ds.length, w: 1, at: last || null, m: last ? P.cost[last].fbm : null}; }
     case 'fold_mtd': { const last = [...ds].reverse().find((d) => bcOk(P.cost[d].fmtd)); return {v: last ? P.cost[last].fmtd * 100 : null, n: last ? 1 : 0, of: ds.length, w: 1, at: last || null}; }
   }
   return {v: null, n: 0, of: ds.length};
@@ -681,6 +688,17 @@ function bcNear(P, lv, d) {
 // Every series is scanned for a day move, a value far from its own history, a streak, a drift, a record, a level shift and
 // a crossing of a line; each candidate carries its size in rupees a day where it converts, how long it has held, whether a
 // recent brief said it and whether a data check touches it. The candidates are a start, not a script.
+// CQF (spec 13.1): folding behind counts from half a day's production; the month to date folding shortage from the month's 10th costing day
+const BC_BEHIND = 0.5, BC_MTD_DAYS = 10;
+const bcMtdReady = (P, d) => Object.keys(P.cost || {}).filter((x) => x.slice(0, 7) === String(d).slice(0, 7) && x <= d).length >= BC_MTD_DAYS;
+// Why a claim on a folding figure cannot stand (null: it can)
+function bcFoldWhy(P, c) {
+  if (c.fig === 'fold_s') return 'one day\'s own folding shortage is timing, never a finding or a cause; use Folding behind (fold_behind) or leave it out';
+  if (c.fig === 'fold_mtd' && !bcMtdReady(P, c.to)) return `the month to date folding shortage is no finding before the month's ${BC_MTD_DAYS}th costing day`;
+  if (c.fig === 'fold_behind') { const v = bcFig(P, 'fold_behind', 'floor', c.to, c.to).v, pr = Object.keys(P.cost).filter((d) => d < c.to && bcOk(P.cost[d].fbd)).sort().slice(-1)[0];
+    if (!(v >= BC_BEHIND) && !(pr && P.cost[pr].fbd >= BC_BEHIND)) return 'folding is under half a day\'s production behind, and was the day before: no finding'; }
+  return null;
+}
 function bcScan(P) {
   const T = P.day, out = [];
   if (!T) return out;
@@ -688,6 +706,7 @@ function bcScan(P) {
   for (const b of P.last || []) for (const f of b.findings || []) for (const c of f.claims || []) said.add(c.fig + '|' + c.lv);
   for (const [fig, by] of Object.entries(P.series)) {
     const F = bcFigDef(P, fig);
+    if (fig === 'fold_mtd' && !bcMtdReady(P, T)) continue;   // CQF: a month's first costing days move with the timing of folding
     if (F.noscan) continue;   // BM1: a target or benchmark moving is a setting, not a finding
     for (const [lv, s] of Object.entries(by)) {
       // BM2: a loom's own beam change is an event and the beams list, not a finding: the scan compares the floor's and the widths' beam figures
@@ -726,6 +745,10 @@ function bcScan(P) {
       if (prev && ['over_be', 'erpm_gap_t', 'erpm_gap_b', 'profit', 'profit_fp'].includes(fig) && Math.sign(v) !== Math.sign(prev[1]) && v !== 0) add({kind: 'cross', from: prev[0], to: T, line: 0, up: v > 0, rs: bcRs(P, fig, lv, v - prev[1])});
     }
   }
+  // CQF (spec 13.1): folding behind is a finding only at half a day's production or more, or on the day it clears; no rupees, it is timing
+  const fbs = ((P.series.fold_behind || {}).floor || []).filter((x) => bcOk(x[1])), fbl = fbs[fbs.length - 1], fbp = fbs[fbs.length - 2];
+  if (fbl && fbl[0] === T && (fbl[1] >= BC_BEHIND || (fbp && fbp[1] >= BC_BEHIND))) out.push({fig: 'fold_behind', lv: 'floor', day: T, said: said.has('fold_behind|floor'), doubt: bcDoubtOf(P, 'fold_behind', 'floor', T, T).length > 0,
+    kind: 'behind', clears: fbl[1] < BC_BEHIND, from: T, to: T, value: fbl[1], metres: P.cost[T] ? P.cost[T].fbm : null, rs: null, z: 4});   // z: its place among the candidates with no rupees
   // biggest first: rupees a day where they convert (100 kept), then the rest by robust distance or length (50 kept)
   const rs = out.filter((c) => bcOk(c.rs)).sort((a, b) => b.rs - a.rs).slice(0, 100);
   const other = out.filter((c) => !bcOk(c.rs)).sort((a, b) => (Math.abs(b.z || 0) + (b.n || 0) / 3) - (Math.abs(a.z || 0) + (a.n || 0) / 3)).slice(0, BC_CANDS - rs.length);
@@ -777,7 +800,7 @@ function bcEvents(P, inp, L, C) {
 // A finding whose claim rests on a figure, level and day a check names carries "data doubt".
 const BC_LOOMF = ['picks', 'eff', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'looms', 'beam_h', 'eff_nb'];
 const BC_MONEYF = Object.keys(BC_FIGS).filter((k) => BC_FIGS[k].side === 'money');
-const BC_FOLDF = ['fold_s', 'fold_mtd', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp'];
+const BC_FOLDF = ['fold_s', 'fold_mtd', 'fold_behind', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp'];
 function bcChecks(P, inp, L, C) {
   const out = [], T = P.day, d31 = T ? bcAdd(T, -30) : null;
   // Round D3 (Divyam, 29 Nov 2026; data issues design section 10): with the stored issue list (0021), the doubt follows it and
@@ -797,7 +820,9 @@ function bcChecks(P, inp, L, C) {
   if (T) {
     const nocfm = (L.loomdays || []).filter((x) => x.date === T && x.run > 0 && !(bcOk(x.cfm) && x.cfm > 0));
     if (nocfm.length) out.push({kind: 'no CFM reading', what: `${nocfm.length} loom${nocfm.length === 1 ? '' : 's'} ran with no CFM reading`, days: [T], figs: ['cfm', 'air_cfm', 'apk', 'profit', 'profit_fp', 'cost_fp', 'profit_ld'], lvs: nocfm.map((x) => 'l|' + x.loom).concat(['floor', 'w|190', 'w|280']), next: 'see Files per day on Data health'});
-    if ((L.unassigned || []).length) out.push({kind: 'needs a head group', what: `${L.unassigned.length} style${L.unassigned.length === 1 ? '' : 's'} waiting for a head group`, days: [T], figs: BC_LOOMF.concat(BC_MONEYF), lvs: [], next: 'see Needs a head group on Actions'});
+    // CQF (spec 13.2): one list, the loom names and the costing file's names still not sure (costNameOld left out), each once
+    const un = [...new Set([...(L.unassigned || []), ...(C.unassigned || []).filter((u) => !costNameOld(u, C.as_of || T))].map((u) => String(u.style || u)))];
+    if (un.length) out.push({kind: 'needs a head group', what: `${un.length} style${un.length === 1 ? '' : 's'} waiting for a head group`, days: [T], figs: BC_LOOMF.concat(BC_MONEYF), lvs: [], next: 'see Needs a head group on Actions'});
   }
   for (const [d, ck] of Object.entries(C.checks_failed || {})) if (!d31 || d >= d31) out.push({kind: 'costing check failed', what: Array.isArray(ck) ? ck.join(', ').slice(0, 200) : String(ck).slice(0, 200), days: [d], figs: Object.keys(BC_FIGS).filter((k) => BC_FIGS[k].side !== 'loom').concat(P.lines.map((n) => 'line:' + n)), lvs: null, next: 'see Sheet checks on Costing'});
   for (const [d, c] of Object.entries(P.cost)) if (c.fwhy && (!d31 || d >= d31)) out.push({kind: 'folding figure missing', what: c.fwhy, days: [d], figs: BC_FOLDF, lvs: null, next: 'see Folding shortage by day on Actions'});
@@ -994,7 +1019,6 @@ const BRIEF_COVER = {
   'c:costing|plant file vs recomputed': BCV_FILE,
   'c:costing|month to date: file vs correct': BCV_FILE,
   'c:costing|why cost per pick moved': 'cpp-why',
-  'c:costing|folded cost per pick': BCV_YET,
   'c:costing|fixed against variable cost': BCV_YET,
   'c:costing|cost per pick': 'cpp',
   'c:costing|realisation against cost per pick': BCV_YET,
@@ -1066,6 +1090,8 @@ function bcDigitsLeft(P, text) {
 }
 const BC_NUMWORDS = /\b(zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|halved|third|thirds|double|doubled|twice|triple|tripled|quarter|dozen|percent|per cent)\b/i;
 const bcQNames = (P) => [...new Set(bcLvOf(P, 'quality').map((q) => q.split('|').slice(2).join('|')))].sort((a, b) => b.length - a.length);
+// CQF (spec 13.1): a sentence that puts a cost, realisation or profit down to what was folded that day
+const bcFoldCause = (s) => /\b(costs?|profits?|realisation|paise|rupees?|₹)/i.test(s) && /\b(because|due to|since|as|after|from|with|caused by|driven by)\b[^.;]*(\b(metres?|picks?|cloth|fabric)\s+(was\s+|were\s+|got\s+)?folded\b(?!\s+pick)|\b(late|early|less|more|slow|little|behind-hand)\s+folding\b|\bfolding\s+(ran|lagged|was|fell|caught)\b)/i.test(s);
 function bcTextWhy(P, text, claims, where) {
   const out = [];
   const refs = [...String(text).matchAll(/\{(c\w+|e\d+)\}/g)].map((m) => m[1]);
@@ -1078,6 +1104,7 @@ function bcTextWhy(P, text, claims, where) {
   for (const s of parts) {
     const cs = [...s.matchAll(/\{(c\w+)\}/g)].map((m) => m[1]).filter((r) => claims[r]);
     if (BC_CAUSE.test(s) && !(/\{e\d+\}/.test(s) || cs.some((r) => ['share', 'mix', 'rate'].includes(claims[r].stat) || claims[r].who))) out.push(`${where}: "because" needs an event ({e…}) or a share, mix or rate claim in the same sentence; else say "at the same time as"`);
+    if (bcFoldCause(s)) out.push(`${where}: says a cost, realisation or profit moved with the metres folded: folding lags the looms, so that is timing, never a cause; leave it out, or say how far folding is behind on its own`);   // CQF
     for (const r of cs) {
       const c = claims[r]; if (!['change', 'pct_change', 'slope', 'mix', 'rate'].includes(c.stat) || !bcOk(c.value) || c.value === 0) continue;
       const near = s.slice(Math.max(0, s.indexOf('{' + r + '}') - 60), s.indexOf('{' + r + '}') + r.length + 40);
@@ -1100,6 +1127,7 @@ function bcCheck(P, B) {
   for (const [id, c] of Object.entries(claims)) {
     if (!/^c\w{1,12}$/.test(id)) { why.push(`claim id "${id}" must look like c1`); continue; }
     if (!BC_STATS.includes(c.stat)) { why.push(`{${id}}: no statistic "${c.stat}"; use one of ${BC_STATS.join(', ')}`); continue; }
+    const fy = bcFoldWhy(P, c); if (fy) { why.push(`{${id}}: ${fy}`); continue; }   // CQF
     const r = bcStat(P, c);
     got[id] = {want: c.value, got: r.v};
     if (r.v == null) { why.push(`{${id}}: ${r.why || `${(bcFigDef(P, c.fig) || {}).name || c.fig} on ${bcLvName(c.lv)} has no figure for ${c.from}${c.to !== c.from ? ' to ' + c.to : ''}`}`); continue; }
@@ -1204,7 +1232,7 @@ function bcPlaceOf(fig) {
   if (String(fig).startsWith('line:')) return 'cpp-mtd';
   return {picks: 'act-picks', eff: 'act-eff', rpm: 'erpm-cmp', erpm: 'erpm-cmp', erpm_gap_t: 'q-grid', erpm_gap_b: 'q-grid', erpm_t: 'erpm-cmp', erpm_b: 'erpm-cmp', cfm: 'act-cfm', air_cfm: 'act-cfm', apk: 'cfm-cmp', main: 'press-floor', floor_p: 'press-floor',
     warp: 'warp-q', warp_rate: 'warp-q', off_h: 'act-off', lost_h: 'util', beam_h: 'beams', beam_chg: 'beams', beam_open: 'beams', beam_due: 'gating', beam_rs: 'beam-loss', eff_nb: 'act-eff', looms: 'act-picks', cpp: 'cpp', fcpp: 'act-fq', cost_rs: 'cpp', bgrade_rs: 'cpp-mtd', cut_rs: 'cpp-mtd', prod_m: 'prodchk',
-    fold_s: 'act-fold', fold_mtd: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', real_ld: 'real-by', profit_ld: 'real-by',
+    fold_s: 'act-fold', fold_behind: 'act-fold', fold_mtd: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', real_ld: 'real-by', profit_ld: 'real-by',
     unrec: 'real-trend', coverage: 'real-trend', be: 'act-be', over_be: 'act-be'}[fig] || (F.side === 'money' ? 'real-trend' : 'act-picks');
 }
 // What Brief load stores with a brief that passed: the check, the scoreboard, the evidence and Not covered

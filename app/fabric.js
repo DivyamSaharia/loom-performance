@@ -558,7 +558,7 @@ const fxHgNow = (root, w, fallback) => { const n = ((D && D.hg_names) || []).fin
 const fxHgNext = (v) => v && v.greige != null ? fxName(v.greige) : v && v.rfd != null ? fxName(v.rfd).replace(/\s*\(RFD\)\s*/i, ' ').replace(/\s+/g, ' ').trim() : null;
 
 // ================================================================ Round LNK (B chain, 21 Dec 2026): one-step linking
-// Design claude/2026-12-21_one-step-linking-design.md (docs branch). On Needs a head group (Actions, Costing) and Names waiting
+// Design claude/2026-12-21_one-step-linking-design.md (docs branch). On Needs a head group (Actions) and Names waiting
 // for a fabric (Head-group links), the Admin picks a new name's fabric as the fabric app shows it, for each loom width it ran
 // on, and presses Save once. fcOneStep (fabric_calc.js) picks the head group and the writes: the head-group answer
 // (assignments, as the picker writes it) and, only where that group has no link on the width, its link (fm_link_style 'hg:').
@@ -2006,13 +2006,14 @@ function fxActionTiles(kpi, last7, spk) {
   }
   if (COST && typeof cDays === 'function') {
     const C = cDays(), byD = new Map(C.map((d) => [d.date, d])), cd = byD.get(D.latest), last = C.filter((d) => d.date <= D.latest).slice(-1)[0];
-    // folded cost per pick (Divyam, 12 Nov 2026): the prior-days figure is weighted by A-grade folded picks, as on Costing
-    const P = C.filter((d) => pr.includes(d.date) && ok(d.fcpp) && d.afold > 0), pw = P.reduce((a, d) => a + d.afold, 0);
-    const prev = pw ? P.reduce((a, d) => a + d.fcpp * d.afold, 0) / pw : null, has = cd && ok(cd.fcpp);
-    if (typeof wkPut === 'function') wkPut('B2:fold', has ? {fcpp: cd.fcpp, afold: cd.afold, cut: cd.cut, bl: cd.bgrade && cd.bgrade.loss, brev: cd.bgrade && cd.bgrade.rev} : null);   // Round J
-    const ft = kpi('Folded cost per pick', has ? pn(cd.fcpp, 2) : '—', has ? 'paise' : '', has ? delta(cd.fcpp, prev, false, (x) => x.toFixed(2), ' paise') : null,
-      has ? `whole plant, per A-grade folded pick, as on Costing${typeof bName === 'function' && bName() ? ', ' + bName() : ''} · normal ${pn(cd.cpp, 2)}` : `no costing day for ${dfmt(D.latest)} yet${last && ok(last.fcpp) ? ` · ${dfmt(last.date)}: ${pn(last.fcpp, 2)} paise` : ''}`,
-      spk(last7.map((d) => byD.has(d) ? byD.get(d).fcpp : null), f2, 'Folded cost per pick, paise'));
+    // folded cost per pick on the picks made, after the normal folding shortage (CQF, 23 Dec 2026; fnMap, costing.js), as on Costing; the
+    // prior days' figure is Σ their rupees ÷ Σ those picks
+    const N = fnMap(), nv = (d) => { const x = N.get(d); return x ? x.v : null; }, cn = cd ? N.get(cd.date) : null;
+    const prev = foldNormPer(N, pr), has = cn && ok(cn.v);
+    if (typeof wkPut === 'function') wkPut('B2:fold', has ? fnWk(cd) : null);   // Round J
+    const ft = kpi('Folded cost per pick', has ? pn(cn.v, 2) : '—', has ? 'paise' : '', has ? delta(cn.v, prev, false, (x) => x.toFixed(2), ' paise') : null,
+      has ? `whole plant, ${fnTxt(cn)}${typeof bName === 'function' && bName() ? ', ' + bName() : ''} · cost per pick ${pn(cd.cpp, 2)}` : cd ? `the costing for ${dfmt(D.latest)} has no folded cost or OPEX figure. Next: ${tcNext()}` : `no costing day for ${dfmt(D.latest)} yet${last && ok(nv(last.date)) ? ` · ${dfmt(last.date)}: ${pn(nv(last.date), 2)} paise` : ''}`,
+      spk(last7.map(nv), f2, 'Folded cost per pick, paise'));
     out.push(fxOn() ? actTap(ft, 'fq') : ft);   // Round A3 (item 8): the owner's tile opens Folded cost per pick by quality
   }
   return out;

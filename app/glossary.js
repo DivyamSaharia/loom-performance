@@ -84,7 +84,7 @@ const GLOSS = [
   {t: 'costing day', also: ['costing days'], src: 'conventions', d: 'A day with the plant\'s costing file uploaded and read. A day left out of costing, or with no costing file, is not one; a month-to-date average a day divides by the costing days.'},
   // costing
   {t: 'cost per pick', src: 'working', to: ['g-costing', 'Cost per pick'], d: '(Total expenses + cut piece loss) ÷ picks, in paise; picks = fabric picks ÷ 39.37, as the costing sheet counts them. The B grade loss is shown apart, not added.'},
-  {t: 'folded cost per pick', src: 'guide', to: ['g-costing', 'Folded cost per pick'], d: 'A cost per pick over the A-grade folded picks instead of every pick woven, so it moves the other way on a day folding runs ahead of or behind production.'},
+  {t: 'folded cost per pick', src: 'guide', to: ['g-costing', 'Folded cost per pick'], d: 'The day\'s OPEX, net B grade and cut piece loss ÷ the picks made that day after the normal folding shortage (the last 30 costing days\'), so late or early folding does not move it. A quality\'s own figure uses its own folding %.'},
   {t: 'A-grade folded pick', also: ['A-grade folded picks', 'folded pick', 'folded picks'], src: 'conventions', d: 'Picks that come out as A grade cloth: picks × (1 − the quality\'s folding %) − B grade picks − cut piece picks. Folded figures per pick divide by these.'},
   {t: 'folded metres', also: ['folded metre'], src: 'working', d: 'Woven metres × (1 − the quality\'s own folding %): the cloth that comes out of folding, A grade, B grade and cut pieces together. Sale value and realisation are worked on folded metres.',
     dp: 'Woven metres × (1 − the quality\'s own folding %): the cloth that comes out of folding, A grade, B grade and cut pieces together.'},

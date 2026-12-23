@@ -243,7 +243,8 @@ function pageActions() {
   const gcard = typeof fxGuessCard === 'function' ? fxGuessCard() : null;
   if (gcard) s.append(gcard);
   // Round A1 (Divyam, 24 Nov 2026): Needs a head group at the top of the tab, folded unless a style is waiting for one
-  s.append(assignCard(D.unassigned || [], {pending: true}));
+  // CQF (spec 13.2): the costing file's names still not sure sit on it too, under the loom names
+  s.append(assignCard([...(D.unassigned || []), ...(typeof costNames === 'function' ? costNames() : [])], {pending: true}));
   const kp = el('div', {class: 'kpis act'});
   // each tile ends with a 7-day trend line (the last 7 complete days up to the day shown; the last point is that day)
   const kpi = (label, val, unit, d, sub, sp) => el('div', {class: 'card kpi'}, el('div', {class: 'label', text: label}), el('div', {class: 'val'}, val, unit ? el('small', {text: unit}) : null), sub ? el('div', {class: 'note', text: sub}) : null, d, sp || null);
@@ -436,7 +437,7 @@ function actFloorCard() {
     el('div', {}, toLadder));
 }
 function assignCard(un, o) {
-  if (!un.length) return el('details', {class: 'card collapsible'}, el('summary', {}, el('h3', {text: 'Needs a head group'}), el('span', {class: 'note', text: 'Nothing to assign: every style on the looms has a head group'})),
+  if (!un.length) return el('details', {class: 'card collapsible'}, el('summary', {}, el('h3', {text: 'Needs a head group'}), el('span', {class: 'note', text: 'Nothing to assign: every style on the looms and in the costing file has a head group'})),
     el('p', {class: 'note', style: 'margin:0', text: `A style found on the looms or the costing sheet without a head group shows here, and the card opens by itself until ${canEdit() ? 'you assign it' : 'the owner assigns it'}.`}));
   const box = el('div', {class: 'assign'});
   const savers = [];
@@ -446,10 +447,14 @@ function assignCard(un, o) {
   const redraw = () => { if (c && c.isConnected) c.replaceWith(assignCard(un, o)); };
   const admin = db && typeof fxIsAdmin === 'function' && fxIsAdmin() && typeof fxOneStepRow === 'function';
   if (admin && !fxOneStepReady()) fxOneStepLoad().then(redraw, () => {});
-  for (const u of un) {
-    const R = assignRow(u, {redraw});
-    savers.push(R.save);
-    box.append(R.node);
+  // CQF (spec 13.2): the loom names, then "From the costing file"; a costing name not seen for a month, or on one day only, is folded
+  const cost = un.filter((u) => u.costing), fresh = (u) => !(u.costing && u.old), old = cost.filter((u) => u.old), nn = (n) => `${n} name${n === 1 ? '' : 's'}`;
+  const addRow = (to) => (u) => { const R = assignRow(u, {redraw}); savers.push(R.save); to.append(R.node); };
+  un.filter((u) => !u.costing).forEach(addRow(box));
+  if (cost.length) {
+    box.append(el('h4', {class: 'trh', text: 'From the costing file'}), el('p', {class: 'note', style: 'margin:0', text: 'Names the plant types in its costing file. The app matches most to a head group itself; these it could not be sure of. Their metres count in the totals and wait under Unassigned on Costing.'}));
+    cost.filter(fresh).forEach(addRow(box));
+    if (old.length) { const o1 = el('div', {class: 'assign'}); old.forEach(addRow(o1)); box.append(el('details', {class: 'oldnames'}, el('summary', {text: `${nn(old.length)} not in the file for ${COST_OLD} days, or on one day only`}), o1)); }
   }
   // Save all (17 Nov 2026): saves every style with a pick that differs from what is saved, then reloads and redraws once.
   const allMsg = flashShow('as-all', el('span', {class: 'meta'}));
@@ -463,13 +468,13 @@ function assignCard(un, o) {
       allBtn.disabled = !db; flashShow('as-all', allMsg);
     });
   }});
-  const saved = un.filter((u) => assigned[u.style]).length, left = un.length - saved;
+  const now = un.filter(fresh), saved = now.filter((u) => assigned[u.style]).length, left = now.length - saved;   // CQF: the folded old names are not counted as waiting
   const ak = un.some((u) => !u.costing) ? 'loom' : 'cost';
   const open = ASSIGN_OPEN[ak] == null ? left > 0 && (ak === 'loom' || !!(o && o.pending)) : ASSIGN_OPEN[ak];   // Round A1: on Actions, open while anything is pending
   c = el('details', {class: 'card collapsible' + (left ? ' attn' : ''), open: open ? true : null},
     el('summary', {}, el('h3', {text: 'Needs a head group'}),
-      el('span', {class: 'note', text: left ? `${left} of ${un.length} to assign${saved ? ` · ${saved} saved` : ''}${open ? '' : canEdit() ? ' · open to assign' : ' · open to see them'}` : `All ${un.length} saved · applied on the next daily run`})),
-    el('p', {class: 'note', style: 'margin:0 0 6px', text: 'Until assigned, these style names count in totals and pressure but not in benchmarks or actions.'}),
+      el('span', {class: 'note', text: !now.length ? `Nothing new to assign · ${nn(old.length)} from the costing file, old or seen once` : left ? `${left} of ${now.length} to assign${saved ? ` · ${saved} saved` : ''}${open ? '' : canEdit() ? ' · open to assign' : ' · open to see them'}` : `All ${now.length} saved · applied on the next daily run`})),
+    el('p', {class: 'note', style: 'margin:0 0 6px', text: 'Until assigned, a loom\'s style name counts in totals and pressure but not in benchmarks or actions.'}),
     db ? el('div', {class: 'toolbar'}, allBtn, allMsg) : null, box,
     admin && fxOneStepReady() && !FX.imp ? el('p', {class: 'note', text: 'Link to a fabric opens once the first import is accepted on Fabric masters.'}) : null, db ? reloadBox() : null);
   c.addEventListener('toggle', () => { ASSIGN_OPEN[ak] = c.open; });
@@ -483,11 +488,25 @@ function assignCard(un, o) {
 // with 'saved' | 'same' | 'none' | 'bad' | 'err'.
 function assignRow(u, o) {
   const head = el('div', {}, el('div', {class: 'name', text: u.style || '(blank)'}),
-    el('div', {class: 'meta'}, u.costing ? `Costing sheet only, ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''}, not on a loom yet` : ['Loom ', ...(u.looms || []).flatMap((l, i) => i ? [', ', loomLink(l, u.last)] : [loomLink(l, u.last)]), ` · ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''} · ${f1(u.run_h)} h run`]));
+    el('div', {class: 'meta'}, u.costing ? `Costing file, ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''}${u.days ? ` · ${u.days} costing day${u.days === 1 ? '' : 's'}` : ''}${ok(u.m) ? ` · ${f0(u.m)} m` : ''}${u.why ? ` · not sure: ${u.why}` : ''}` : ['Loom ', ...(u.looms || []).flatMap((l, i) => i ? [', ', loomLink(l, u.last)] : [loomLink(l, u.last)]), ` · ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''} · ${f1(u.run_h)} h run`]));
   const one = db && typeof fxOneStepOn === 'function' && fxOneStepOn();
   // Round GL2 (design 3.4): a name priced on an open sure guess says so ("<fabric> (guessed)"), with where to approve it
   const gs = one && typeof fxGuessOfSlot === 'function' && !u.costing ? [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))].map((w) => fxGuessOfSlot(FC_NM + fcStyleKey(u.style), w)).filter(Boolean) : [];
   if (gs.length) head.append(el('div', {class: 'note'}, `Valued for now as ${gs.map((g) => `${fxGuessFab(g)} on ${g.width} cm`).join(', ')} `, el('span', {class: 'gtag', text: 'guessed'}), '. Next: approve or fix it in Guessed links above, or pick its fabric here.'));
+  // CQF (spec 13.2): a costing name's likely head groups, the best first; one tap saves it as the picker does
+  if (u.costing && (u.guess || []).length && !assigned[u.style] && db && canEdit()) {
+    const gm = el('span', {class: 'meta'}), gb = u.guess.map((g, i) => el('button', {type: 'button', class: i ? 'ghost' : 'primary', text: `${i ? '' : 'Approve '}${g.hg}`, 'aria-label': `Approve ${g.hg} for ${u.style}`, onclick: async () => {
+      gb.forEach((b) => { b.disabled = true; }); gm.className = 'meta'; gm.textContent = 'Saving…';
+      try {
+        const A = {style: u.style, head_group: g.root, is_new: false, status: 'pending', at: new Date().toISOString()};
+        await db.collection('assignments').doc(u.style.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120) || 'blank').set(A);
+        assigned[u.style] = A; gm.className = 'saved'; gm.textContent = `Saved as ${g.hg}. Applies on the next daily run, or press Reload data.`;
+        flashSet('as:' + u.style, 'saved', gm.textContent);
+        if (o && o.redraw) o.redraw();
+      } catch (e) { gm.className = 'err'; gm.textContent = saveFail(e, 'save', 'a head group button'); gb.forEach((b) => { b.disabled = false; }); }
+    }}));
+    head.append(el('div', {class: 'toolbar cnguess'}, el('span', {class: 'note', text: gb.length > 1 ? 'Best guess first:' : 'Best guess:'}), ...gb, gm));
+  }
   if (one && !FXOS_OLD.has(u.style)) {
     const R = fxOneStepRow(u, {redraw: o && o.redraw, toOld: () => { FXOS_OLD.add(u.style); if (o && o.redraw) o.redraw(); }});
     return {node: el('div', {class: 'row os'}, head, R.ctl, R.act, R.msg), save: R.save};
@@ -1940,10 +1959,22 @@ function warpTypeCard(L, dates, pick) {
   // Round GL2 (guessed links design 3.5): a row whose type rests partly on an open guessed link carries the tag (every role)
   const gTag = (r) => typeof fxGuessTag === 'function' ? fxGuessTag(r, {warp: true}) : null;
   const nameEl = (r, open, sub) => el('span', {}, wtSq(r.type), ' ', open != null ? el('button', {type: 'button', class: 'link', 'aria-expanded': open ? 'true' : 'false', text: `${open ? '▾' : '▸'} ${r.name}`}) : r.name, gTag(r), sub ? el('div', {class: 'note', text: sub}) : null);
-  const qRows = (r) => { const by = new Map(); for (const x of r.recs) { const k = key(x.width, x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
-    return [...by.entries()].map(([k, recs]) => ({k, hg: recs[0].hg, w: recs[0].width, A: agg(recs)})).filter((q) => q.A).sort((a, b) => b.A.warp - a.A.warp); };
-  const qTr = (q) => el('tr', {class: 'sub2'}, el('td', {colspan: String(cols.length)}, el('span', {class: 'note', text: `${q.hg === 'Unassigned' ? 'no head group' : q.hg} · ${q.w} cm: ${f0(q.A.warp)} breaks, ${f2(q.A.warpRate)} per 100k picks `}),
-    q.hg !== 'Unassigned' ? el('button', {type: 'button', class: 'link', text: 'Open ›', 'aria-label': `Open ${q.hg}, ${q.w} cm on the Loom-wise card`, onclick: (e) => { e.stopPropagation(); pick(q.k); }}) : null));
+  // CQF (Divyam, 23 Dec 2026, spec 13.3): each quality is a row of the same columns (wtQRows, calc.js); its share is of the row it sits under
+  const lastD = dates.length > 1 ? dates[dates.length - 1] : null;
+  const qRows = (r) => wtQRows(r.recs, lastD), looms = (n) => `${n} loom${n === 1 ? '' : 's'}`;
+  const qNow = (q) => lastD ? `${q.now || 'none'} on ${dfmt(lastD)}` : null;
+  const qTr = (q) => {
+    const nm = q.hg === 'Unassigned' ? 'no head group' : q.hg;
+    const name = el('div', {class: 'wtq'}, el('span', {text: `${nm} · ${q.w} cm `}),
+      q.hg !== 'Unassigned' ? el('button', {type: 'button', class: 'link', text: 'Open ›', 'aria-label': `Open ${q.hg}, ${q.w} cm on the Loom-wise card`, onclick: (e) => { e.stopPropagation(); pick(q.k); }}) : null,
+      ph ? el('div', {class: 'note', text: looms(q.looms.size) + (lastD ? `, ${qNow(q)}` : '')}) : null);
+    const lm = lastD ? el('div', {}, String(q.looms.size), el('div', {class: 'note', text: qNow(q)})) : q.looms.size;
+    const row = ph ? [name, f0(q.warp), f2(q.rate)]
+      : [name, ...(WTL === 'yarn' ? [''] : []), '', lm, f2(q.picks / 1e5), f0(q.warp), ok(q.share) ? f1(100 * q.share) + '%' : '—', f2(q.rate), ...(own ? [lossC(q)] : [])];
+    const t = el('tr', {class: 'sub2', 'data-wtq': q.k});
+    row.forEach((c, i) => t.append(el('td', {class: numC.includes(i) ? 'num' : null}, c)));
+    return t;
+  };
   const tb = el('tbody');
   for (const r of G.rows) {
     if (WTL === 'yarn' || r.type === 'unknown') {
@@ -1965,7 +1996,7 @@ function warpTypeCard(L, dates, pick) {
   t.append(el('thead', {}, el('tr', {}, cols.map((h, i) => Array.isArray(h) ? th(h[0], h[1], numC.includes(i)) : th(h, null, numC.includes(i))))), tb);
   const stale = D.warp_links_at && D.latest && D.warp_links_at < D.latest ? `Warp types as of ${dfmt(D.warp_links_at)} (the masters could not be read since; Next: the next daily run reads them again). ` : '';
   return card('By warp type', `${span} · ${f0(G.tot.warp)} breaks · rate = breaks ÷ machine picks × 100k`, bar, chart, legend,
-    el('p', {class: 'note', text: `${stale}Warp type and warp yarn come from each quality's fabric in the fabric masters. Not known = loom-days with no fabric link (Next: Head-group links), a trial, or a fabric whose warp is unclear (Next: Data issues).${unk && ok(unk.pshare) ? ` Not known: ${f0(100 * unk.pshare)}% of the period's picks.` : ''}${gone.length ? ` No loom-day on ${gone.map(wtName).join(', ')} in this period.` : ''} The tick on each bar is the floor's rate for the same period and width. Click a ${WTL === 'yarn' ? 'warp yarn' : 'warp type'} in the table to open ${WTL === 'yarn' ? 'its qualities' : 'its warp yarns'}.`}),
+    el('p', {class: 'note', text: `${stale}Warp type and warp yarn come from each quality's fabric in the fabric masters. Not known = loom-days with no fabric link (Next: Head-group links), a trial, or a fabric whose warp is unclear (Next: Data issues).${unk && ok(unk.pshare) ? ` Not known: ${f0(100 * unk.pshare)}% of the period's picks.` : ''}${gone.length ? ` No loom-day on ${gone.map(wtName).join(', ')} in this period.` : ''} The tick on each bar is the floor's rate for the same period and width. Click a ${WTL === 'yarn' ? 'warp yarn' : 'warp type'} in the table to open ${WTL === 'yarn' ? 'its qualities' : 'its warp yarns'}. Under a warp yarn, each quality's looms are the ones that ran it in the period (a loom that changed quality counts in both, so they can add up to more than the yarn's)${ph ? '' : ' and its share is of that yarn\'s breaks'}.`}),
     el('div', {class: 'tablebox'}, t));
 }
 const wtUnkNote = (r) => Object.entries(r.why || {}).sort((a, b) => b[1] - a[1]).map(([w, p]) => `${wtWhy(w)}${ok(r.picks) && r.picks > 0 ? ` (${f0(100 * p / r.picks)}%)` : ''}`).join('; ');

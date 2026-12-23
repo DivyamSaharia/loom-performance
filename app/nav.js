@@ -94,7 +94,7 @@ function render() {
   for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.setAttribute('aria-pressed', b.dataset.w === W ? 'true' : 'false');
   for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === TAB) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const mb = $('#morebtn'); if (mb) { if (!MOB.includes(TAB)) mb.setAttribute('aria-current', 'page'); else mb.removeAttribute('aria-current'); }
-  const pendingNames = (D.unassigned || []).filter((u) => !assigned[u.style]).length;
+  const pendingNames = [...(D.unassigned || []), ...(typeof costNames === 'function' ? costNames().filter((u) => !u.old) : [])].filter((u) => !assigned[u.style]).length;   // CQF: the costing file's names not sure too
   for (const bd of document.querySelectorAll('[data-badge="actions"]')) { bd.hidden = !pendingNames; bd.textContent = pendingNames; }
   const nb = (D.benchmarks || []).filter((b) => inW(b.width)).length;
   for (const c of document.querySelectorAll('[data-count="benchmarks"]')) c.textContent = nb || '';
@@ -249,7 +249,7 @@ function fixPlurals(root) {
 // Section bar (every tab with 3+ sections, laptop and phone): one sticky row that never needs scrolling. It names the
 // section on screen, shows as many chips as fit (Costing: its groups; other tabs: the sections), and "All sections" opens
 // every section at once, grouped. Costing groups follow the page order; JMOVE puts a section into another group.
-const JGROUPS = [['Needs a head group', 'To do'], ['Why cost per pick moved', 'Today'], ['Fixed against variable cost', 'Today'], ['Cost per pick', 'Trends'], ['Any single expense line', 'Expenses'],
+const JGROUPS = [['Why cost per pick moved', 'Today'], ['Fixed against variable cost', 'Today'], ['Cost per pick', 'Trends'], ['Any single expense line', 'Expenses'],
   ['Production by quality head group', 'Production'], ['B grade and cut pieces', 'B grade'], ['Month to date', 'Month'], ['File health', 'Files']];
 const JMOVE = {'Stock and dispatch': 'Production'};
 const jshort = (t) => t.replace(/\s·\s\d[\d,]*\s\w+$/, '').replace(/^Current vs benchmark(, best and target| and best), by loom$/, 'By loom')
@@ -517,6 +517,10 @@ function navGuide(gid) {
 function navResolve(r) {
   if (!r || typeof r.id !== 'string' || !D) return null;
   const p = r.id.slice(0, r.id.indexOf(':') + 1), v = r.id.slice(p.length), plant = isPlant();
+  // CQF (23 Dec 2026): the step-by-step Folded cost per pick card left Costing; a kept place opens the figure by quality (the owner) or its tile
+  if (r.id === 'c:costing|folded cost per pick' || r.id === 'w:J8') return !plant && typeof fxOn === 'function' && fxOn()
+    ? {id: r.id, k: 'Card', label: 'Folded cost per pick by quality', sub: 'Actions tab', go: () => { ACTOPEN = 'fq'; setTab('actions'); }}
+    : tabAllowed('costing') ? {id: r.id, k: 'Tab', label: 'Folded cost per pick', sub: 'Costing tab', go: () => setTab('costing')} : null;
   if (plant && NAV_MONEY.test(String(r.label || ''))) return null;
   if (p === 't:') return tabAllowed(v) ? {id: r.id, k: 'Tab', label: TITLES[v], sub: navTabSub(v)} : null;
   if (p === 'c:' || p === 'g:' || p === 'w:') { const it = NIDX && NIDX.by.get(r.id); return it || null; }   // w: a Working entry (Round J)

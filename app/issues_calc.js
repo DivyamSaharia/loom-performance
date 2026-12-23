@@ -104,7 +104,7 @@ function isWarpRows(X, pred, what) {
     what: what(e.r, {ld: e.ld, n: `${e.ld} loom-day${e.ld === 1 ? '' : 's'} (${(e.p / 1e5).toFixed(2)} lakh picks) in Not known in the last 7 days`})}));
 }
 const IS_COSTF = ['cpp', 'fcpp', 'cost_rs', 'profit', 'profit_fp', 'cost_fp', 'be', 'over_be'];
-const IS_FOLDF = ['fold_s', 'fold_mtd', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp', 'real', 'profit'];
+const IS_FOLDF = ['fold_s', 'fold_mtd', 'fold_behind', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp', 'real', 'profit'];
 const IS_AIRF = ['cfm', 'air_cfm', 'apk'];
 const isF = (id, src, label, path, o) => Object.assign({id, src, label, path, kind: 'amount', unit: '', zero: true, lo: null, hi: null, steady: false, occ: false, rate: false, figs: [], per: 'day', band: true, minMove: 0}, o);
 const ISSUE_FIELDS = [
@@ -178,9 +178,9 @@ const ISSUE_FIELDS = [
 // label): the coverage test accepts these keys without a field of their own.
 const ISSUE_NOT_ENTRIES = {
   loomdays: ['date', 'loom', 'hg', 'hg0', 'width', 'type', 'erpm', 'apk', 'fpicks', 'panna', 'air', 'warp_rate', 'eligible', 'weft'],   // weft: the loom-day's sum of store.shifts[].weft (Round U-V)
-  day: ['date', 'total', 'prog_total', 'cut', 'cpp', 'cpp_ex', 'fcpp', 'cpp_month', 'fcpp_month', 'ppl', 'eff', 'pfix', 'lines', 'fixed_share', 'fixed_amt', 'cpp_smooth', 'bridge', 'bridge_mtd', 'hg', 'prod', 'power', 'labour', 'bgrade', 'stock', 'mtd', 'health'],
+  day: ['date', 'total', 'prog_total', 'cut', 'cpp', 'cpp_ex', 'fcpp', 'opex', 'cpp_month', 'fcpp_month', 'ppl', 'eff', 'pfix', 'lines', 'fixed_share', 'fixed_amt', 'cpp_smooth', 'bridge', 'bridge_mtd', 'hg', 'prod', 'power', 'labour', 'bgrade', 'stock', 'mtd', 'health'],
   line: ['n', 'pp', 't', 'g', 'avg', 'mt', 'prog', 'spike', 'new'],
-  prod: ['root'],
+  prod: ['root', 'auto'],
   bgrade: ['pct', 'cut_loss'],
   power: ['rate', 'amount', 'per_lakh', 'rs_lakh'],
   labour: ['cost', 'per_pick', 'per_loom', 'salary_lines'],
@@ -704,12 +704,14 @@ const ISSUE_CHECKS = [
      return isGroupRuns(g, c, (q, r) => `"${isTxt(q)}", ${isDays(r)}: metres with no PICK`, 'quality ');
    }},
   {id: 'C25', src: 'costing', title: 'A quality name with no Style map row, or one quality under two spellings on different roots', sure: 'likely', who: 'admin', route: 'config', figs: ['prod_m', 'fold_s', 'real'], lvl: 'quality', needs: ['costing', 'loom', 'cfg'],
-   next: 'Give the name its head group in the Style map (Needs a head group on Actions), the same root as its other spelling',
+   next: 'Approve its best guess, or give it its head group, under Needs a head group on Actions, the same one as its other spelling',
    run(X) {
      const out = [], by = new Map();
-     for (const u of X.C.unassigned || []) { const n = u.style || u.name || u; out.push({entry: `name ${isTxt(n)}`, days: (u.dates || [X.C.as_of]).filter(Boolean), what: `"${isTxt(n)}" in the costing file has no head group`}); }
+     // CQF (spec 13.2): the names still not sure; one also on the looms is listed once, as L13; a name the app matched is no second spelling
+     const onLoom = new Set((X.L.unassigned || []).map((u) => String(u.style || u.name || u)));
+     for (const u of X.C.unassigned || []) { const n = u.style || u.name || u; if (onLoom.has(String(n)) || costNameOld(u, X.C.as_of)) continue; out.push({entry: `name ${isTxt(n)}`, days: (u.dates || [X.C.as_of]).filter(Boolean), what: `"${isTxt(n)}" in the costing file has no head group`}); }
      const add = (name, root, d) => { if (!name || !root) return; const b = isBase(name); if (!by.has(b)) by.set(b, new Map()); const m = by.get(b); if (!m.has(root)) m.set(root, {names: new Set(), days: new Set()}); m.get(root).names.add(name); if (d) m.get(root).days.add(d); };
-     for (const d of X.C.days || []) for (const p of d.prod || []) add(p.q, p.root, d.date);
+     for (const d of X.C.days || []) for (const p of d.prod || []) if (!p.auto) add(p.q, p.root, d.date);
      for (const x of X.L.loomdays || []) for (const s of x.styles || []) add(s, x.hg0, x.date);
      for (const [s, root] of Object.entries((X.cfg && X.cfg.style_map) || {})) add(s, root, null);
      for (const [b, m] of by) if (m.size > 1) out.push({entry: `spelling ${b}`, days: [...new Set([...m.values()].flatMap((v) => [...v.days]))].sort(), what: `One quality under ${m.size} roots: ${[...m.entries()].map(([r, v]) => `${[...v.names].map((n) => '"' + isTxt(n) + '"').join(', ')} → ${r}`).join('; ')}`});

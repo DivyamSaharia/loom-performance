@@ -166,6 +166,13 @@ tbody tr:last-child>td{border-bottom:0}
 th.hl,td.hl{background:var(--accent-soft);color:var(--accent-ink)}
 td.hl{font-weight:700}
 tr.sub td{color:var(--muted);font-size:12.5px}
+/* CQF: a quality under a warp yarn (By warp type), a row of the same columns; the costing file's names on Needs a head group */
+tr.sub2 td{color:var(--muted);font-size:12.5px;cursor:default}
+.wtq{padding-left:36px}
+@media (max-width:560px){.wtq{padding-left:10px}.wtq,.wtq .note{white-space:normal;max-width:150px}}
+.pill.autohg{margin-left:6px;font-weight:400}
+.cnguess{margin-top:6px}
+.oldnames>summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}
 .pill{display:inline-block;padding:1px 9px;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap}
 .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.warn{background:var(--warn-soft);color:var(--warn)}
 .pill.good{background:var(--good-soft);color:var(--good)} .pill.info{background:var(--info-soft);color:var(--info)} .pill.muted{background:var(--soft);color:var(--muted)}

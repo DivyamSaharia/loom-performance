@@ -838,6 +838,59 @@ function foldDays(days, reg, regDays, date) {
   return out;
 }
 
+// ---- CQF (Divyam, 23 Dec 2026, spec 13.1): the folded cost per pick that late folding cannot swing. A day's figure = its
+// rupees (OPEX + net B grade + cut piece loss) ÷ (its production picks × (1 − s)), s = the plant's normal folding shortage: over the last FN_DAYS
+// costing days to that day, 1 − Σ A-grade folded picks ÷ Σ production picks (B grade and cut pieces come out, as in the A-grade
+// folded picks the plant's own figure divides by). A dropped day is no costing day; a day with no folding figure stays out of
+// s and still has a figure of its own. Under FN_MIN days with a figure in those FN_DAYS: the last FN_DAYS there are, marked (thin).
+// The same s on both bases (picks and A-grade folded picks are equal in both sets). A period = Σ rupees ÷ Σ those picks.
+const FN_DAYS = 30, FN_MIN = 10;
+// The day's rupees: the plant's own folded cost × its folded picks (its file's OPEX row, on either basis); on a day with
+// nothing folded, the OPEX row with both B grade figures. null when the file has neither (a gap, never 0).
+function foldRs(d) {
+  if (ok(d.fcpp) && d.afold > 0) return d.fcpp / 100 * d.afold * 1e5;
+  const b = d.bgrade || {};
+  return ok(d.opex) && ok(b.loss) && ok(b.rev) ? d.opex + b.loss - b.rev + (ok(d.cut) ? d.cut : 0) : null;
+}
+// → Map(date → {date, s, n (days behind s), thin, rs, picks (production picks), nf (picks made after the normal shortage), v (paise)})
+function foldNorm(days) {
+  const L = (days || []).slice().sort((a, b) => a.date.localeCompare(b.date)), has = (d) => d.picks > 0 && ok(d.afold), out = new Map();
+  L.forEach((d, i) => {
+    let W = L.slice(Math.max(0, i + 1 - FN_DAYS), i + 1).filter(has);
+    const thin = W.length < FN_MIN;
+    if (thin) W = L.slice(0, i + 1).filter(has).slice(-FN_DAYS);
+    const P = W.reduce((a, x) => a + x.picks, 0), s = P > 0 ? 1 - W.reduce((a, x) => a + x.afold, 0) / P : null;
+    const picks = d.picks > 0 ? d.picks * 1e5 : null, nf = picks != null && s != null && s < 1 ? picks * (1 - s) : null, rs = foldRs(d);
+    out.set(d.date, {date: d.date, s, n: W.length, thin, rs, picks, nf, v: nf > 0 && rs != null ? 100 * rs / nf : null});
+  });
+  return out;
+}
+// A period's figure, paise: Σ rupees ÷ Σ picks made after the normal shortage, over the dates that have one; null with none
+function foldNormPer(N, dates) {
+  let r = 0, p = 0;
+  for (const d of dates || []) { const x = N.get(d); if (x && x.v != null) { r += x.rs; p += x.nf; } }
+  return p > 0 ? 100 * r / p : null;
+}
+// Folding behind (spec 13.1): over the last FN_DAYS costing days to `date`, Σ (each day's production less its normal shortage (its
+// own s above) less what was folded that day), in metres (picks at the day's own picks per metre) and in days of the same
+// days' average production. Above 0: folding is behind; below 0: it caught up on older cloth. Never a loss. A day with no
+// folding or metres figure is left out; under FN_MIN days with one: no figure (v null, with the reason).
+function foldBehind(days, date, N) {
+  const L = (days || []).filter((d) => d.date <= date).sort((a, b) => a.date.localeCompare(b.date)).slice(-FN_DAYS), M = N || foldNorm(days);
+  let m = 0, prod = 0, n = 0;
+  for (const d of L) {
+    const x = M.get(d.date);
+    if (!(d.metres > 0) || !(d.picks > 0) || !ok(d.afold) || !x || x.nf == null) continue;
+    m += (x.nf - d.afold * 1e5) * d.metres / (d.picks * 1e5); prod += d.metres; n++;
+  }
+  return n < FN_MIN ? {m: null, days: null, n, of: L.length, why: `under ${FN_MIN} costing days with a folding figure`} : {m, days: m / (prod / n), n, of: L.length, why: null};
+}
+
+// CQF (spec 13.2): a costing file name still with no head group that nobody waits for: last in the file over COST_OLD days before the
+// file's latest day (at), or on one costing day only. One rule for the card, the badge, Data issues and the brief's checks.
+const COST_OLD = 31;
+const costNameOld = (u, at) => !!u && ((!!u.last && !!at && u.last < addDays(at, -COST_OLD)) || u.days === 1);
+
 // ---- PACKING grows at the month-to-date rupees per metre: Σ PACKING ÷ Σ metres over the month's costing days up to the
 // day shown (dropped days are not costing days). A day without a PACKING amount or metres is left out (never ₹0); null
 // when no day has both.
@@ -1124,11 +1177,11 @@ const WKL = {
 Object.assign(WKL, {
   J1: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * (d.total + (d.cut || 0)) / (d.picks * 1e5);
     return wkOut(`(total expenses ${wkR(d.total)} + cut piece loss ${wkR(d.cut || 0)}) ÷ ${wkN(d.picks * 1e5)} production picks × 100`, wkF(v, 2), 'paise', v); },
-  // OPEX is not carried on the app's costing day: it is the costing's OPEX row (on either basis), recovered here from that file's own
-  // folded cost per pick, so the line shows each part of the folded cost.
-  J2: (d) => { if (!d || !ok(d.fcpp) || !(d.afold > 0)) return null; const P = d.afold * 1e5, bl = ok(d.bl) ? d.bl : 0, br = ok(d.brev) ? d.brev : 0, cut = d.cut || 0;
-    const opex = d.fcpp / 100 * P - (bl + cut - br), v = 100 * (opex + bl + cut - br) / P;
-    return wkOut(`(OPEX ${wkR(opex)}, the costing sheet's operating expenses row, + B grade loss ${wkR(bl)} + cut piece loss ${wkR(cut)} − B grade revenue ${wkR(br)}) ÷ ${wkN(P)} A-grade folded picks × 100`, wkF(v, 2), 'paise', v); },
+  // CQF (spec 13.1): the day's rupees over the picks made after the normal folding shortage. OPEX is recovered from the day's rupees
+  // (foldRs), so the line shows each part.
+  J2: (d) => { if (!d || !ok(d.rs) || !(d.picks > 0) || !ok(d.s) || !(d.s < 1)) return null; const bl = ok(d.bl) ? d.bl : 0, br = ok(d.brev) ? d.brev : 0, cut = d.cut || 0;
+    const opex = d.rs - (bl + cut - br), nf = d.picks * (1 - d.s), v = 100 * d.rs / nf;
+    return wkOut(`(OPEX ${wkR(opex)}, the costing sheet's operating expenses row, + B grade loss ${wkR(bl)} + cut piece loss ${wkR(cut)} − B grade revenue ${wkR(br)}) ÷ (${wkN(d.picks)} production picks × (1 − ${wkF(d.s * 100, 2)}% normal folding shortage, from ${d.n} costing day${d.n === 1 ? '' : 's'}) = ${wkN(nf)}) × 100`, wkF(v, 2), 'paise', v); },
   J3p: (d) => { if (!d || !ok(d.picks)) return null; const pk = ok(d.prev) && d.prev > 0 ? (d.picks / d.prev - 1) * 100 : null;
     return wkOut(`${ok(pk) ? `${wkS(pk, 1)}% against ${wkF(d.prev, 2)} lakh on ${d.prevDate} ((${wkF(d.picks, 2)} ÷ ${wkF(d.prev, 2)} − 1) × 100); ` : ''}the costing file's production picks (metres × picks per inch)`, wkF(d.picks, 2), 'lakh', d.picks, ': '); },
   J3t: (d) => d && ok(d.total) ? wkOut(`the costing file's total expenses (its total row, TOTAL AMOUNT), without the cut piece loss`, wkR(d.total), '', d.total, ': ') : null,
@@ -1140,8 +1193,6 @@ Object.assign(WKL, {
   J7: (d) => { if (!d || !ok(d.prev)) return null; const v = wkSum(d.parts, (p) => p.e);
     const sg = (x) => (x > 0 ? '+' : x < 0 ? '−' : '±') + Math.abs(x).toFixed(2);   // as the card's Total row
     return wkOut(`${d.ref}: ${wkF(d.prev, 2)} paise; ${d.date}: ${wkF(d.prev + v, 2)} paise. The parts, in paise: ${d.parts.map((p, i) => `${p.e < 0 ? '−' : i ? '+' : ''} ${Math.abs(p.e).toFixed(2)} (${p.n})`.trim()).join(' ')}`, sg(v), 'paise', v); },
-  J8: (d) => { if (!d || !ok(d.prev) || !ok(d.bgrade)) return null; const v = d.prev + d.folding + d.opex + d.bgrade + d.cut;   // Round A9: the net B grade step (missing: a gap, never 0)
-    return wkOut(`${d.date}: ${d.prevDate}'s ${wkF(d.prev, 2)} paise ${wkS(d.folding, 2)} (picks folded) ${wkS(d.opex, 2)} (OPEX) ${wkS(d.bgrade, 2)} (net B grade) ${wkS(d.cut, 2)} (cut-piece loss)`, wkF(v, 2), 'paise', v); },
   J9: (d) => { if (!d || !(d.picks > 0)) return null; const P = d.picks * 1e5, v = 100 * (wkSum(d.types, (t) => t.a) + (d.cut || 0)) / P;
     return wkOut(`${d.types.map((t) => `${t.name.toLowerCase()} ${wkR(t.a)}`).join(' + ')} + cut piece loss ${wkR(d.cut || 0)}, each ÷ ${wkN(P)} picks × 100: ${d.types.map((t) => wkF(100 * t.a / P, 2)).join(' + ')} + ${wkF(100 * (d.cut || 0) / P, 2)}`, wkF(v, 2), 'paise', v); },
   J10: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * d.fixed / (d.picks * 1e5); return wkOut(`${d.date}: fixed lines ${wkR(d.fixed)} ÷ ${wkN(d.picks * 1e5)} picks × 100`, wkF(v, 2), 'paise', v); },
@@ -1352,13 +1403,6 @@ function prodBars(rows) {
 function bgHgBars(rows) {
   const R = rows || [];
   return {bars: R.filter((r) => ok(r.pct)), out: R.filter((r) => !ok(r.pct)).map((r) => r.hg)};
-}
-// #41 Folded cost per pick (Working J8) as a bridge: the previous day's figure, the four steps, today's figure. A step with no
-// figure (net B grade on a day the file has none) is a gap: no bar, "—".
-function foldBridge(fb, prevLabel, nowLabel) {
-  if (!fb || !ok(fb.prev) || !ok(fb.now)) return null;
-  const st = (label, v) => ok(v) ? {label, v} : {label, v: null, gap: true};
-  return [{label: prevLabel, v: fb.prev, total: true}, st('Picks folded', fb.folding), st('OPEX', fb.opex), st('Net B grade', fb.bgrade), st('Cut-piece loss', fb.cut), {label: nowLabel, v: fb.now, total: true}];
 }
 // #42 Month to date by expense line: the table's rows (the top n lines by month total, "Other lines (k)" for the rest, then the
 // cut piece loss), each with its paise per pick for the month (month ₹ ÷ (month lakh picks × 1e5) × 100) and its share of the
@@ -1837,6 +1881,23 @@ function wtGroups(L, level, WL) {
   rows.sort(level === 'yarn' ? (a, b) => (a.type === 'unknown') - (b.type === 'unknown') || b.warp - a.warp || String(a.name).localeCompare(String(b.name)) : (a, b) => ix(a.type) - ix(b.type));
   tot.rate = tot.picks > 0 ? tot.warp / tot.picks * 1e5 : null;
   return {rows, tot};
+}
+// CQF (Divyam, 23 Dec 2026, spec 13.3): the qualities under one warp yarn (or Not known) as rows of the same columns: recs = that row's
+// own loom-days; each quality (width|head group) with its looms, machine picks, breaks, rate and its share of the row's
+// breaks. now = its looms on the period's latest day (last; null when the period is one day). A loom that changed quality
+// counts in both, so the looms can add up to more than the row's; the picks and breaks add up to it. Most breaks first.
+function wtQRows(recs, last) {
+  const by = new Map();
+  let W = 0;
+  for (const x of recs || []) {
+    const k = String(x.width) + '|' + x.hg;
+    let o = by.get(k);
+    if (!o) by.set(k, o = {k, hg: x.hg, w: String(x.width), warp: 0, picks: 0, looms: new Set(), on: new Set(), recs: []});
+    o.warp += x.warp || 0; o.picks += x.picks || 0; o.looms.add(x.loom); o.recs.push(x); W += x.warp || 0;
+    if (last && x.date === last) o.on.add(x.loom);
+  }
+  return [...by.values()].map((o) => Object.assign(o, {rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, share: W > 0 ? o.warp / W : null, now: last ? o.on.size : null}))
+    .sort((a, b) => b.warp - a.warp || b.picks - a.picks || a.k.localeCompare(b.k));
 }
 // A quality's warp type over loom-days (the By quality column and box): one type when its loom-days agree, else 'mixed'
 // (a merged head group whose members differ, or a link change inside the period: design 3.7), with each type's loom-days
