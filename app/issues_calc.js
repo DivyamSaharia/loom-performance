@@ -198,7 +198,9 @@ function isCalendar(X, lv) {
   for (const x of L.loomdays || []) if (x.run > 0) (ran[x.date] = ran[x.date] || new Set()).add(x.loom);
   const dropped = new Set([...(C.excluded || [])]);
   const loomDays = [...new Set((L.loomdays || []).map((x) => x.date))].sort();
-  const work = loomDays.filter((d) => !dropped.has(d) && (ran[d] ? ran[d].size : 0) >= lv.work_share * act);
+  // CQ2: nor a day the plant was shut for a shift: half a day is not judged against whole ones
+  const shut = new Set((L.shut_shifts || []).map((x) => x.date));
+  const work = loomDays.filter((d) => !dropped.has(d) && !shut.has(d) && (ran[d] ? ran[d].size : 0) >= lv.work_share * act);
   const cdays = (C.days || []).map((d) => d.date).filter((d) => !dropped.has(d)).sort();
   return {act, ran, dropped, loomDays, work: new Set(work), workList: work, cdays, complete: new Set(L.complete_days || [])};
 }
@@ -525,7 +527,7 @@ const ISSUE_CHECKS = [
   {id: 'L22', src: 'loom', title: 'Every loom in a shift file short by about the same minutes', sure: 'likely', who: 'plant', route: 'plant', figs: IS_LOOMF, lvl: 'floor', needs: ['shifts'],
    next: 'The file was likely taken before the shift ended: ask the plant for the full shift file',
    run(X, c) {
-     const g = new Map(); for (const r of X.store.shifts) { const k = r.date + '|' + r.shift; if (!g.has(k)) g.set(k, []); g.get(k).push((+r.run || 0) + (+r.stop || 0)); }
+     const g = new Map(), off = new Set((X.L.shut_shifts || []).map((x) => x.date + '|' + x.shift)); for (const r of X.store.shifts) { const k = r.date + '|' + r.shift; if (off.has(k)) continue; if (!g.has(k)) g.set(k, []); g.get(k).push((+r.run || 0) + (+r.stop || 0)); }
      const out = [];
      for (const [k, ms] of g) { if (ms.length < 10) continue; const m = isMed(ms), sd = isRsd(ms); if (m > 0 && m < c.lv.l22_short && sd <= c.lv.l22_spread) { const [d, s] = k.split('|'); out.push({entry: `day ${d} shift ${s}`, days: [d], what: `${isDm(d)}, shift ${s}: the file's ${ms.length} looms show about ${Math.round(m)} minutes each (run + stopped)`}); } }
      return out;

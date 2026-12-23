@@ -135,6 +135,7 @@ function show(data) {
   } else {
     $('#asof').replaceChildren('Latest complete day ', el('b', {text: dfmt(D.latest)}), ` · ${done} day${done === 1 ? '' : 's'} of history · updated ${D.generated_at} IST`);
     const age = D.latest ? ageDays(D.latest) : 0;
+    if (cqShutOn(D, D.latest).length) $('#asof').append(` · plant shut in shift ${cqShutOn(D, D.latest).join(' and ')}, a half day`);   // CQ2
     if (age > 2) $('#asof').append(el('span', {class: 'err', text: ` · Latest loom day is ${age} days old: the plant's files may be missing or the daily run may have stopped.`}));
   }
   $('#sync1').textContent = VIEW ? `Viewing ${dfmt(D.latest)}` : `Latest ${dfmt(D.latest)}`;

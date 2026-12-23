@@ -1088,6 +1088,8 @@ const WKL = {
   'B4qt': (d) => { if (!d || !ok(d.readd) || !ok(d.ps)) return null; const v = 100 * (d.readd - d.ps);
     return wkOut(`each quality's figure used × its loom picks, added up ÷ ${wkN(d.lp)} loom picks = ${wkF(d.readd * 100, 2)}%, against the plant's ${wkF(d.ps * 100, 2)}%`, `${Math.round(v * 100) < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`, 'points', v, ': '); },
   // Round A10: the Quality bar's pooling (C6) and its week line (C7)
+  C8: (d) => { if (!d || !d.hs || !d.hs.length) return null; const s = d.hs.slice().sort((a, b) => a - b), n = s.length;
+    return wkOut(`${d.name}, ${d.w} cm: ${n} changes of ${wkTerms(s, (x) => wkF(x, 1), 6)} h, ${wkF(d.tot, 1)} h in all; the middle one`, wkF(d.med, 1), 'h', d.med); },
   C6: (d) => { if (!d || !(d.run > 0)) return null; const v = d.picks / d.run;
     return wkOut(`${d.hg}, ${d.w} cm: ${wkN(d.picks)} picks ÷ ${wkN(d.run)} minutes run over ${d.ld} loom-day${d.ld === 1 ? '' : 's'} of ${MIN_RUN()} minutes or more (Looms ran: ${d.ld})`, f0(v), 'RPM', v); },
   C7: (d) => { if (!d || !ok(d.now) || !(d.ref > 0)) return null; const v = (d.now - d.ref) / d.ref * 100;
@@ -1969,7 +1971,7 @@ const BEAM_MEMO = new WeakMap();
 function beamEvents(L) {
   const B = L && L.beams;
   if (!B || !B.snap || !Object.keys(B.snap).length) return {ok: false, day: (L && L.latest) || null, looms: {}, lines: []};
-  const lim = (k) => beamLim(L, k), sig = Object.keys(BEAM_DEF).map(lim).join('|'), hit = BEAM_MEMO.get(B);
+  const lim = (k) => beamLim(L, k), shut = cqShut(L), sig = Object.keys(BEAM_DEF).map(lim).join('|') + '#' + [...shut].sort().join(), hit = BEAM_MEMO.get(B);
   if (hit && hit.sig === sig) return hit.out;
   const LONG = lim('beam_stop_min'), LOW = lim('beam_low_m'), FAR = lim('beam_far_m'), FARH = lim('beam_far_h'), JUMP = lim('beam_jump_m'), LINE = lim('beam_line_looms');
   const days = (B.days || []).slice().sort(), sd = Object.keys(B.snap).sort(), SH = [];
@@ -1980,6 +1982,7 @@ function beamEvents(L) {
   // a line stop: LINE looms or more of one 18-loom line standing 700 minutes or more of the shift
   const lines = [], isLine = new Set();
   for (const [d, s] of SH) for (let k = 0; k * BEAM_LINE < top; k++) {
+    if (shut.has(d + s)) continue;   // CQ2: the plant was shut in the shift, so no loom stood for a beam or a line
     const z = looms.filter((n) => n > k * BEAM_LINE && n <= (k + 1) * BEAM_LINE && beamStand(at(d, s, n)) >= BEAM_LINE_MIN);
     if (z.length >= LINE) { isLine.add(d + s + k); lines.push({day: d, sh: s, line: k + 1, looms: z}); }
   }
@@ -1988,7 +1991,7 @@ function beamEvents(L) {
     // the closes with a balance for this loom, moved by the file's lag
     const snaps = sd.filter((d) => B.snap[d][n] && ok(B.snap[d][n][0])).map((d) => ({day: d, bal: B.snap[d][n][0] - ((B.lag || {})[d] || 0), beam: B.snap[d][n][1], style: B.snap[d][n][2]}));
     // m: the metres woven; not in the shift's file = powered down, 0 m; in the file with no metres = null, a gap
-    const sh = SH.map(([d, s]) => { const x = at(d, s, n); return {day: d, sh: s, stand: beamStand(x), parts: beamStandParts(x), m: !x ? 0 : ok(x[5]) ? x[5] : null, run: x ? x[0] : 0}; });
+    const sh = SH.map(([d, s]) => { const x = at(d, s, n), off = shut.has(d + s); return {day: d, sh: s, shut: off, stand: off ? 0 : beamStand(x), parts: off ? {off: 0, other: 0, warp: 0} : beamStandParts(x), m: !x ? 0 : ok(x[5]) ? x[5] : null, run: x ? x[0] : 0}; });
     const add = (t, m) => t == null || m == null ? null : t + m;
     const woven = (a, b) => sh.reduce((t, x) => x.day > a && x.day <= b ? add(t, x.m) : t, 0);
     let si = -1, since = 0, cur = null;
@@ -1998,7 +2001,7 @@ function beamEvents(L) {
       x.e0 = si < 0 || since == null ? null : snaps[si].bal - since; since = add(since, x.m); x.e1 = si < 0 || since == null ? null : snaps[si].bal - since;
       x.line = isLine.has(x.day + x.sh + Math.floor((n - 1) / BEAM_LINE)) && x.stand >= BEAM_LINE_MIN;
       x.long = x.stand >= LONG && !x.line;
-      if (x.long) { if (!cur) { cur = {x: []}; stops.push(cur); } cur.x.push(x); } else if (!(x.line && cur)) cur = null;
+      if (x.long) { if (!cur) { cur = {x: []}; stops.push(cur); } cur.x.push(x); } else if (!((x.line || x.shut) && cur)) cur = null;
     }
     for (const s of stops) { const a = s.x[0], z = s.x[s.x.length - 1]; Object.assign(s, {loom: n, start: {day: a.day, sh: a.sh}, end: {day: z.day, sh: z.sh}, fin: a.e1, h: s.x.reduce((t, x) => t + x.stand, 0) / 60, J: null, how: null}); }
     // is a stop a beam fall by its balance? Already past zero: a stop under FARH hours is none until a new beam shows
@@ -2028,7 +2031,7 @@ function beamEvents(L) {
       else if (back.length) { s = back[back.length - 1]; s.how = 'late'; }
       if (s) s.J = j; else free.push({day: j.day, up: j.up, b: j.b});
     }
-    const last = SH.length ? SH[SH.length - 1] : null;
+    const last = SH.filter(([d, s]) => !shut.has(d + s)).pop() || null;
     stops.forEach((s, i) => {
       const nxt = stops[i + 1], till = nxt ? nxt.start.day : '9', fall = isFall(s);
       s.open = !!last && s.end.day === last[0] && s.end.sh === last[1];
@@ -2381,4 +2384,228 @@ function beamRankWt(L, R) {
   if (!Array.isArray(L.warp_links)) return [];
   const by = new Map(); for (const x of R.rows) { const t = beamWt(L, x.b); if (!by.has(t)) by.set(t, []); by.get(t).push(x.b); }
   return WT_ORDER.filter((t) => by.has(t)).map((t) => { const B = by.get(t), p = B.reduce((a, b) => a + b.picks, 0); return {type: t, n: B.length, med: B.length >= BEAM_MIN_N ? beamMed(B.map((b) => b.rate)) : null, rate: p > 0 ? B.reduce((a, b) => a + b.warp, 0) / p * 1e5 : null}; });
+}
+
+// ================================================================ CQ chain CQ2 (Divyam, 23 Dec 2026): clean quality figures
+// Design claude/2026-12-23_clean-quality-and-weft-plan.md sections 2 and 3 (docs branch). A quality is judged on the hours it was
+// really running. Every loom-shift goes in one box, worked here once for every screen, the brief and the ask bot:
+//   shut (Settings plant_shut_shifts) · change (the quality changed: no quality owns the shift) · beam (the standing minutes of a
+//   beam fall, change or early change are taken out, the rest of the shift stays) · start-up (the first CQ_START shifts the loom ran
+//   after a new beam: kept in the figure and marked, left out of benchmarks) · running.
+// Two figures, both named: "As run" (every shift, as before) and "Running only" (shut, change and beam taken out). Plant totals
+// and money are As run always. What cannot be told (no beam data, a stop whose balance is not known) stays As run, tagged "not
+// cleaned", never guessed. Minutes, breaks and counts: every role, no money.
+// L.shifts (pipeline.py shift_rows): each row [loom, quality index, run, stop, picks, air ft³, CFM, main, warp, weft, warp min, weft min].
+const CQ_START = 3;     // start-up: this many shifts the loom ran after a new beam
+const CQ_MIN_H = 6;     // under this many running hours in a window: no figure
+const CQ_IDLE = 4;      // a loom that stood more whole shifts than this before the new quality: the hours are not the change's
+const CQ_PAIR_N = 3;    // a median needs this many changes of a pair
+const cqNo = (v) => typeof v === 'number' && isFinite(v);
+// The shifts the plant was shut, as 'YYYY-MM-DDA' keys, and by day
+const cqShut = (L) => new Set(((L && L.shut_shifts) || []).map((x) => x.date + x.shift));
+const cqShutOn = (L, day) => ((L && L.shut_shifts) || []).filter((x) => x.date === day).map((x) => x.shift).sort();
+// A day as part of a whole day: 1, or 0.5 with one shift shut (an average a day counts it as a half)
+const cqDayWt = (L, day) => 1 - 0.5 * Math.min(1, cqShutOn(L, day).length);
+const cqMain = (r) => ({run: r[2], stop: r[3], warp: r[8], wm: r[10], fm: r[11]});
+// Standing minutes of a loom's shift, from its own rows (none: the whole shift)
+function cqStand(R) {
+  if (!R.length) return {off: BEAM_SHIFT, other: 0, warp: 0};
+  const s = (f) => R.reduce((a, r) => a == null || !cqNo(f(r)) ? null : a + f(r), 0), m = R.map(cqMain);
+  const stop = m.reduce((a, r) => a + r.stop, 0), p = beamStandParts([m.reduce((a, r) => a + r.run, 0), stop, s((r) => r[10]), s((r) => r[11]), m.reduce((a, r) => a + (r.warp || 0), 0)]);
+  p.warp = Math.min(p.warp, Math.max(0, stop - p.other));   // a file whose warp minutes are over its stopped minutes takes out no more than it stopped
+  return p;
+}
+const cqSum = (p) => p.off + p.other + p.warp;
+const CQ_MEMO = new WeakMap();
+// → {ok, by: Map 'date|loom|quality' → {slots: [{k, rows, box: 'shut' | 'change' | '', beam (kind), parts, su}], nc}, changes}
+// changes: [{loom, width, from, to, day, sh, day0, sh0, h (standing hours; null = not told), why, n (shifts)}], oldest first.
+// The shift of a change is booked whole to one quality, sometimes the wrong one, so the change is where the loom stood: the whole
+// shifts between the two qualities, and of the last shift on the old and the first on the new, the one (or both) with a long stop
+// (beam_stop_min); with none, the first shift on the new quality.
+function cqShifts(L) {
+  const B = L && L.shifts, none = {ok: false, by: new Map(), changes: []};
+  if (!B || !B.days || !Array.isArray(B.q)) return none;
+  const recs = L.loomdays || [], E = beamEvents(L), hit = CQ_MEMO.get(B);
+  const Ek = E.ok ? E : null; if (hit && hit.recs === recs && hit.E === Ek) return hit.out;
+  const shut = cqShut(L), LONG = beamLim(L, 'beam_stop_min'), slots = [], at = new Map(), looms = new Set();
+  for (const d of Object.keys(B.days).sort()) for (const s of ['A', 'B']) if (B.days[d][s]) {
+    const m = new Map(); for (const r of B.days[d][s]) { if (!m.has(r[0])) m.set(r[0], []); m.get(r[0]).push(r); looms.add(r[0]); }
+    slots.push({k: d + s, day: d, sh: s}); at.set(d + s, m);
+  }
+  const name = (q) => B.q[q][0] !== 'Unassigned' ? B.q[q][0] : `style ${B.q[q][1] || 'not named'}`, by = new Map(), changes = [];
+  const H = beamHours(L), hd = new Set(H.ok ? H.days : []), runOf = (R) => R.filter((r) => r[2] > 0);
+  for (const n of [...looms].sort((a, b) => a - b)) {
+    const R = slots.map((s) => at.get(s.k).get(n) || []), box = slots.map((s) => shut.has(s.k) ? 'shut' : ''), std = R.map(cqStand);
+    let p = -1, pq = null, idle = [];
+    slots.forEach((s, i) => {
+      if (box[i]) return;
+      const A = runOf(R[i]); if (!A.length) { idle.push(i); return; }
+      const mins = new Map(); for (const r of A) mins.set(r[1], (mins.get(r[1]) || 0) + r[2]);
+      const qs = [...mins.keys()].sort((a, b) => mins.get(b) - mins.get(a) || a - b), mid = qs.length > 1, to = mid ? qs.find((q) => q !== pq) : qs[0];
+      if (mid || (pq != null && to !== pq)) {
+        const from = pq != null ? pq : qs.find((q) => q !== to), C = pq != null && !qs.includes(pq) ? idle.slice() : [];
+        if (mid) C.push(i);
+        else { const a = p >= 0 && cqSum(std[p]) >= LONG, b = cqSum(std[i]) >= LONG; if (a) C.unshift(p); if (b || (!a && !C.length)) C.push(i); }
+        for (const j of C) box[j] = 'change';
+        const long = C.filter((j) => !runOf(R[j]).length).length > CQ_IDLE, a = slots[C[0]], z = slots[C[C.length - 1]], w = ((L.machine || {})[n] || {}).width;
+        changes.push({loom: n, width: w != null ? String(w) : '', from: name(from), to: name(to), day: z.day, sh: z.sh, day0: a.day, sh0: a.sh, n: C.length,
+          h: long ? null : C.reduce((t, j) => t + cqSum(std[j]), 0) / 60, why: long ? `the loom stood over ${CQ_IDLE / 2} days before the new quality` : null});
+      }
+      p = i; pq = to; idle = [];
+    });
+    // the beam stops (the app's own rules, beamEvents) and the start-up shifts after each new beam
+    const beam = {}, unk = {}, su = {}, o = E.ok ? E.looms[n] : null;
+    for (const s of o ? o.stops : []) {
+      const kind = BEAM_KINDS.includes(s.kind) ? s.kind : s.kind === 'unknown' ? 'unknown' : null; if (!kind) continue;
+      const a = s.start.day + s.start.sh, z = s.end.day + s.end.sh;
+      for (const x of o.rows) { const k = x.day + x.sh; if (x.long && k >= a && k <= z) (kind === 'unknown' ? unk : beam)[k] = kind; }
+      if (s.kind === 'changed' || s.kind === 'early') { let c = 0; for (let i = 0; i < slots.length && c < CQ_START; i++) if (slots[i].k > z && box[i] !== 'shut' && runOf(R[i]).length) su[slots[i].k] = ++c; }
+    }
+    slots.forEach((s, i) => { for (const q of new Set(R[i].map((r) => r[1]))) {
+      const k = `${s.day}|${n}|${B.q[q][0]}`; if (!by.has(k)) by.set(k, {slots: [], nc: !hd.has(s.day) ? 'beam' : null});
+      // a shift with a second style's row: each takes its own stopped minutes, and the powered-down part goes to the one that ran longest
+      const o2 = by.get(k), rows = R[i].filter((r) => r[1] === q), one = rows.length === R[i].length, P1 = one ? std[i] : {...cqStand(rows), off: R[i].reduce((a, r) => r[2] > a[2] ? r : a)[1] === q ? std[i].off : 0};
+      o2.slots.push({k: s.k, rows, box: box[i], beam: beam[s.k] || null, parts: P1, su: su[s.k] || 0});
+      if (unk[s.k] && !o2.nc && !box[i]) o2.nc = 'unknown';
+    } });
+  }
+  // two styles with no head group on one loom-day are two records and one key: neither is touched
+  const seen = new Map(); for (const x of recs) { const k = `${x.date}|${x.loom}|${x.hg}`; seen.set(k, (seen.get(k) || 0) + 1); }
+  for (const [k, v] of seen) if (v > 1) by.delete(k);
+  // a loom-day whose shift rows do not add up to it is not touched either (it stays As run and says so)
+  for (const x of recs) { const k = `${x.date}|${x.loom}|${x.hg}`, I = by.get(k); if (I && Math.abs(I.slots.reduce((a, s) => a + s.rows.reduce((b, r) => b + r[2], 0), 0) - (x.run || 0)) > 1) by.delete(k); }
+  changes.sort((a, b) => (a.day + a.sh).localeCompare(b.day + b.sh) || a.loom - b.loom);
+  const out = {ok: true, by, changes};
+  CQ_MEMO.set(B, {recs, E: Ek, out});
+  return out;
+}
+// ---- One loom-day on Running only: the record itself when nothing is taken out, a copy with its own figures worked again when
+// something is (cq: what was), null when nothing is left. The page's data without shift rows: every loom-day as it is.
+function cqRec(L, x) {
+  const S = cqShifts(L), I = S.ok ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null; if (!I) return x;
+  const drop = I.slots.filter((s) => s.box), keep = I.slots.filter((s) => !s.box), cut = keep.filter((s) => s.beam && s.parts.other + s.parts.warp > 0);
+  if (!drop.length && !cut.length) return x;
+  const R = keep.flatMap((s) => s.rows), sum = (i) => R.reduce((a, r) => a + (r[i] || 0), 0), gap = (i) => R.some((r) => !cqNo(r[i])) ? null : sum(i), whole = !drop.length;
+  const run = whole ? x.run : sum(2); if (!(run > 0)) return null;
+  const oth = cut.reduce((a, s) => a + s.parts.other, 0), wrp = cut.reduce((a, s) => a + s.parts.warp, 0), stop0 = whole ? x.stop : sum(3), stop = Math.max(0, stop0 - oth - wrp);
+  const picks = whole ? x.picks : sum(4), air = whole ? x.air : sum(5), warp = whole ? x.warp : sum(8), wm = whole ? x.warp_min : gap(10);
+  const o = Object.assign({}, x, {run, stop, picks, air, warp, warp_min: wm == null ? null : Math.max(0, wm - wrp), eff: 100 * run / (run + stop), rpm: run ? picks / run : 0, erpm: picks / (run + stop), warp_rate: picks > 0 ? warp / picks * 1e5 : null});
+  o.fpicks = cqNo(x.fpicks) && x.picks > 0 ? x.fpicks * picks / x.picks : picks; o.apk = o.fpicks > 0 && cqNo(air) ? 1000 * air / o.fpicks : null;
+  if (!whole) {
+    const am = R.reduce((a, r) => a + (r[6] > 0 ? r[5] / r[6] : 0), 0); o.cfm = am > 0 ? air / am : 0;   // air over the minutes with a reading, as the loom-day's own
+    o.main = R.reduce((a, r) => a + r[7] * r[2], 0) / run; o.main_max = Math.max(0, ...R.filter((r) => r[2] >= (cqNo((L.settings || {}).min_run_min) ? L.settings.min_run_min : 60)).map((r) => r[7]));
+    o.weft = sum(9); o.weft_min = gap(11);
+  }
+  o.cq = {drop: drop.length, beam: oth + wrp};
+  return o;
+}
+const cqRecs = (L, recs) => (recs || []).map((x) => cqRec(L, x)).filter(Boolean);
+// ---- What was taken out of these loom-days, and what could not be cleaned: {n (loom-days), beam_h (standing hours of the beam stops), chg (loom-shifts
+// of a change), chg_h (their hours, run + stopped), shut (loom-shifts), su (start-up loom-shifts, kept), nobeam (loom-days with no beam data), unk (loom-days
+// with a stop whose balance is not known), odd (loom-days with no shift rows that add up to them), run / stop / picks / warp (taken out, so Running only + these = As run)}
+function cqOut(L, recs) {
+  const S = cqShifts(L), o = {n: 0, beam_h: 0, chg: 0, chg_h: 0, shut: 0, su: 0, nobeam: 0, unk: 0, odd: 0, run: 0, stop: 0, picks: 0, warp: 0};
+  for (const x of recs || []) {
+    o.n++; const I = S.ok ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null; if (!I) { o.odd++; continue; }
+    for (const s of I.slots) {
+      const m = (i) => s.rows.reduce((a, r) => a + (r[i] || 0), 0);
+      if (s.box) { if (s.box === 'change') { o.chg++; o.chg_h += (m(2) + m(3)) / 60; } else o.shut++; }
+      else { if (s.beam) o.beam_h += cqSum(s.parts) / 60; if (s.su) o.su++; }
+    }
+    const c = cqRec(L, x); for (const k of ['run', 'stop', 'picks', 'warp']) o[k] += (x[k] || 0) - (c ? c[k] || 0 : 0);
+    if (I.nc === 'beam') o.nobeam++; else if (I.nc) o.unk++;
+  }
+  return o;
+}
+// ---- A quality's (or a loom's) figures over loom-days on one basis: {A (agg, model.js; null = no figure), h (running hours), low (under CQ_MIN_H running
+// hours: no figure), out (cqOut), recs}. basis 'run' = Running only, else As run.
+function cqAgg(L, recs, basis) {
+  if (basis !== 'run' || !cqShifts(L).ok) return {A: agg(recs), h: (recs || []).reduce((a, x) => a + (x.run || 0), 0) / 60, low: false, out: null, recs};
+  const R = cqRecs(L, recs), h = R.reduce((a, x) => a + (x.run || 0), 0) / 60, low = h < CQ_MIN_H;
+  return {A: low ? null : agg(R), h, low, out: cqOut(L, recs), recs: R};
+}
+// What was taken out, in words ('' when nothing was), and what could not be cleaned
+function cqOutTxt(o) {
+  if (!o) return '';
+  const p = [], n = (x, w) => `${x} ${w}${x === 1 ? '' : 's'}`;
+  if (o.beam_h > 0) p.push(`${o.beam_h.toFixed(1)} h of beam stops`);
+  if (o.chg) p.push(n(o.chg, 'changeover shift'));
+  if (o.shut) p.push(`${n(o.shut, 'loom-shift')} with the plant shut`);
+  return p.join(', ');
+}
+function cqNcTxt(o) {
+  if (!o || !(o.nobeam || o.unk || o.odd)) return '';
+  return 'not cleaned: ' + [o.nobeam ? `${o.nobeam} loom-day${o.nobeam === 1 ? '' : 's'} with no beam data` : '', o.unk ? `${o.unk} with a stop whose balance is not known` : '', o.odd ? `${o.odd} whose shift rows do not add up to the day` : ''].filter(Boolean).join(', ');
+}
+// ---- Changeovers by pair (from → to on a width) over the days asked (the day the change ended), most hours first. med: with CQ_PAIR_N changes or
+// more whose hours are told. → {rows: [{from, to, width, n, nh, med, tot, list}], n, tot, untold}
+function cqPairs(L, inDay, inWidth = () => true) {
+  const by = new Map(), C = cqShifts(L).changes.filter((c) => inDay(c.day) && inWidth(c.width));
+  for (const c of C) { const k = [c.from, c.to, c.width].join('|'); if (!by.has(k)) by.set(k, {from: c.from, to: c.to, width: c.width, list: []}); by.get(k).list.push(c); }
+  const rows = [...by.values()].map((r) => { const h = r.list.map((c) => c.h).filter(cqNo); return Object.assign(r, {n: r.list.length, nh: h.length, med: h.length >= CQ_PAIR_N ? beamMed(h) : null, tot: h.length ? h.reduce((a, b) => a + b, 0) : null}); })
+    .sort((a, b) => (b.tot ?? -1) - (a.tot ?? -1) || b.n - a.n || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
+  return {rows, n: C.length, tot: rows.reduce((a, r) => a + (r.tot || 0), 0), untold: C.filter((c) => c.h == null).length};
+}
+// ---- Benchmarks, bests, medians and drift alerts on Running only, worked in place once on a day's data, right after addErpm (which calls
+// this), so the page, the brief pack and the bot read the same references. The rules of pipeline.py (bench, bench_runs, the day on day and week on
+// week alerts) on the cleaned loom-days: a loom-day with a changeover, shut or start-up shift is left out whole, a beam stop's minutes are taken out.
+// Over the loom-days the data holds (60 days). b.cq = {n, left (loom-days left out), cut (with a beam stop taken out), clean (days with beam
+// data), days}; a quality with no loom-day left keeps its As run benchmark (cq.none).
+const CQ_RUNF = ['date', 'loom', 'type', 'beam', 'run', 'stop', 'rpm', 'eff', 'erpm', 'cfm', 'apk', 'main', 'main_max', 'picks', 'fpicks', 'panna', 'air', 'warp', 'warp_rate', 'styles', 'cq'];
+const cqR4 = (v) => cqNo(v) ? Math.round(v * 1e4) / 1e4 : v;
+const cqPct = (v, p) => { const s = v.filter(cqNo).sort((a, b) => a - b); return s.length ? qtl(s, p / 100) : null; };
+function cqBenchRun(P, m, p, high) {
+  if (!P.length) return null;
+  const s = P.slice().sort((a, b) => a[m] - b[m] || a.date.localeCompare(b.date) || a.loom - b.loom), k = (s.length - 1) * p / 100, f = Math.floor(k), c = Math.ceil(k), fr = k - f;
+  const rec = (x) => { const o = {}; for (const z of CQ_RUNF) if (x[z] !== undefined) o[z] = x[z]; return o; }, val = f === c ? s[f][m] : s[f][m] + (s[c][m] - s[f][m]) * fr;
+  const better = s.filter((x) => high ? x[m] >= val - 1e-9 : x[m] <= val + 1e-9).sort((a, b) => (high ? b[m] - a[m] : a[m] - b[m]) || a.date.localeCompare(b.date) || a.loom - b.loom);
+  const o = {pct: p, value: cqR4(val), pos: k, of: s.length, lo: rec(s[f]), lo_w: f === c ? 1 : 1 - fr, dropped: [], best: rec(high ? s[s.length - 1] : s[0]), n_better: better.length};
+  if (f !== c) Object.assign(o, {hi: rec(s[c]), hi_w: fr});
+  if (p !== 50) o.top = better.slice(0, 40).map(rec);
+  return o;
+}
+function cqApply(L) {
+  if (!L || L._cq || !L.shifts) return; L._cq = true;
+  const S = cqShifts(L); if (!S.ok) return;
+  const st = L.settings || {}, num = (k, d) => cqNo(st[k]) ? st[k] : d, HI = num('benchmark_pct_high', 90), LO = num('benchmark_pct_low', 10), H = beamHours(L), hd = new Set(H.ok ? H.days : []);
+  const d30 = new Set((L.complete_days || []).filter((d) => !L.latest || d <= L.latest).slice(-30)), pool = new Map();
+  for (const x of L.loomdays || []) { if (!x.eligible || (L.latest && x.date > L.latest)) continue; const k = x.width + '|' + x.hg; if (!pool.has(k)) pool.set(k, []); pool.get(k).push(x); }
+  for (const b of L.benchmarks || []) {
+    const all = pool.get(b.width + '|' + b.hg) || [], I = (x) => S.by.get(`${x.date}|${x.loom}|${x.hg}`), R = all.filter((x) => { const i = I(x); return !i || !i.slots.some((s) => s.box || s.su); }).map((x) => cqRec(L, x)).filter(Boolean);
+    const days = [...new Set(R.map((x) => x.date))];
+    b.cq = {n: R.length, left: all.length - R.length, cut: R.filter((x) => x.cq).length, clean: days.filter((d) => hd.has(d)).length, days: days.length};
+    if (!R.length) { b.cq.none = true; continue; }
+    const get = (m, f = () => true) => R.filter((x) => cqNo(x[m]) && f(x)), v = (m, f) => get(m, f).map((x) => x[m]), pos = (m) => (x) => x[m] > 0, rec = R.filter((x) => d30.has(x.date)), med = (m) => rec.length ? cqR4(cqPct(rec.map((x) => x[m]), 50)) : null;
+    const lo = (m) => cqR4(cqPct(v(m, pos(m)), LO)), mn = (m) => { const a = v(m, pos(m)); return a.length ? Math.min(...a) : null; }, mx = (m) => Math.max(...v(m));
+    Object.assign(b, {n: R.length, dates: days.length, looms: new Set(R.map((x) => x.loom)).size, rpm: cqR4(cqPct(v('rpm'), HI)), eff: cqR4(cqPct(v('eff'), HI)), erpm: cqR4(cqPct(v('erpm'), HI)), apk: lo('apk'), main: lo('main') || 0, main_max: lo('main_max') || 0,
+      warp_med: cqR4(cqPct(v('warp_rate'), 50)) || 0, best_rpm: mx('rpm'), best_eff: mx('eff'), best_erpm: mx('erpm'), best_apk: mn('apk'), best_main_max: mn('main_max'), best_main: mn('main') || 0, cur_rpm: med('rpm'), cur_eff: med('eff'), cur_apk: med('apk'),
+      panna: pf(b.width, b.hg), runs: {}});
+    for (const [m, p, high, f] of [['rpm', HI, true], ['erpm', HI, true], ['apk', LO, false, pos('apk')], ['main_max', LO, false, pos('main_max')], ['main', LO, false, pos('main')], ['warp_rate', 50, false]]) { const r = cqBenchRun(get(m, f), m, p, high); if (r) b.runs[m] = r; }
+    b.status = b.n >= num('benchmark_min_loom_days', 15) && b.dates >= num('benchmark_min_dates', 5) ? (b.looms >= num('benchmark_min_looms', 2) ? 'published' : 'single-loom') : 'provisional';
+    delete b._o;   // applyPanna (model.js) starts again from these, at this panna
+  }
+  if (Array.isArray(L.alerts)) {
+    const ord = {Critical: 0, Warning: 1, Info: 2};
+    L.alerts = L.alerts.filter((a) => a.scope !== 'Quality').concat(cqDrift(L)).map((a, i) => ({a, i})).sort((x, y) => ord[x.a.level] - ord[y.a.level] || x.i - y.i).map((x) => x.a);
+  }
+}
+function cqDrift(L) {
+  const st = L.settings || {}, num = (k, d) => cqNo(st[k]) ? st[k] : d, MR = num('min_run_min', 60), T = L.latest, C = (L.complete_days || []).filter((d) => d <= T), out = [];
+  const say = (msg) => out.push({level: 'Warning', scope: 'Quality', msg}), f0_ = (x) => x.toFixed(0), f1_ = (x) => x.toFixed(1), by = new Map();
+  for (const x of L.loomdays || []) if (x.run >= MR) { const k = x.width + '|' + x.hg; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  const side = (R, days) => { const s = new Set(days), Q = R.filter((x) => s.has(x.date)), G = cqAgg(L, Q, 'run'); return G.A ? Object.assign(G.A, {days: new Set(G.recs.map((x) => x.date)).size}) : null; };
+  const B = (L.benchmarks || []).map((b) => ({b, R: by.get(b.width + '|' + b.hg) || []}));
+  for (const {b, R} of B) {
+    const A1 = side(R, [T]), A0 = side(R, C.slice(-8, -1)), n = `${b.hg} ${b.width} cm`; if (!A1 || !A0 || A0.days < 3) continue;
+    if (A1.rpm < A0.rpm * (1 - num('tol_rpm_pct', 3) / 100)) say(`${n}: RPM ${f0_(A1.rpm)} vs ${f0_(A0.rpm)} 7-day mean`);
+    if (A1.eff < A0.eff - num('tol_eff_pts', 5)) say(`${n}: efficiency ${f1_(A1.eff)}% vs ${f1_(A0.eff)}% 7-day mean`);
+    if (A1.apk > A0.apk * (1 + num('tol_air_pct', 5) / 100)) say(`${n}: air ${f1_(A1.apk)} vs ${f1_(A0.apk)} ft³/1000 picks 7-day mean`);
+  }
+  if (C.length >= 14) for (const {b, R} of B) {
+    const A1 = side(R, C.slice(-7)), A0 = side(R, C.slice(-14, -7)), n = `${b.hg} ${b.width} cm`; if (!A1 || !A0) continue;
+    if (A1.rpm < A0.rpm * num('wow_rpm_ratio', 0.98)) say(`${n}: RPM down week on week (${f0_(A0.rpm)} → ${f0_(A1.rpm)})`);
+    if (A1.eff < A0.eff - num('wow_eff_pts', 3)) say(`${n}: efficiency down week on week (${f1_(A0.eff)}% → ${f1_(A1.eff)}%)`);
+    if (A1.apk > A0.apk * num('wow_apk_ratio', 1.03)) say(`${n}: air up week on week (${f1_(A0.apk)} → ${f1_(A1.apk)})`);
+  }
+  return out;
 }

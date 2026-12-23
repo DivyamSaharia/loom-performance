@@ -313,6 +313,7 @@ function pageBrief() {
     vs.length > 1 ? el('button', {type: 'button', class: 'link', onclick: () => { BR_EARLIER = BR_EARLIER === day ? '' : day; render(); }, text: r === vs[0] ? 'Earlier version of this brief ›' : 'Latest version of this brief ›'}) : null));
   if (!cv.costing) s.append(el('p', {class: 'note brwait', text: 'Costing is not in yet, so the money findings are missing. Next: nothing to do; this brief is written again once the costing lands, so check back after the next hour.'}));
   if (r.withdrawn) { s.append(el('div', {class: 'card attn'}, el('p', {text: `This brief was withdrawn: ${r.withdrawn}`}), el('p', {class: 'note', text: vs[1] ? 'Next: see the earlier version, or pick another day with the date chip.' : 'Next: pick another day with the date chip.'}))); return s; }
+  if (shutTxt([day])) s.append(el('p', {class: 'note shutnote', text: `${shutTxt([day])}. Lower picks and a higher cost per pick on this day are the closed shift, not the looms.`}));   // CQ2
   s.append(el('div', {class: 'card brbottom'}, ...(B.bottom || []).map((t) => el('p', {}, brText(t, B, E)))));
   s.append(brBoard(r.board));
   for (const S of B.sections || []) {

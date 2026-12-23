@@ -921,3 +921,5 @@ body:not(.botok) [data-tab="bot"]{display:none!important}
 .gcand{display:grid;gap:2px;margin:0 0 6px}
 .gcand button{justify-self:start;text-align:left;white-space:normal}
 .brguess ul{margin:6px 0}
+/* CQ2: what was taken out of a quality, under its name: wraps, so the column stays narrow */
+td .cqout{white-space:normal;max-width:230px}

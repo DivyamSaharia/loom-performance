@@ -422,7 +422,7 @@ const BMET_LIST = [['rpm', 'RPM'], ['erpm', 'Effective RPM'], ['apk', 'Air & CFM
 function pageBench() {
   const s = el('section', {class: 'page', id: 'benchmarks'});
   s.append(el('div', {}, el('h2', {text: `Benchmarks, ${wLabel()}`}),
-    el('p', {class: 'lead', text: 'Pick a quality to see its benchmark (90th percentile for RPM and effective RPM, 10th for air and pressure, all history) and its single best loom-day, with the loom-days behind each. Click a loom number to open that loom.'})));
+    el('p', {class: 'lead', text: 'Pick a quality to see its benchmark (90th percentile for RPM and effective RPM, 10th for air and pressure, over the days the app holds, Running only) and its single best loom-day, with the loom-days behind each. Click a loom number to open that loom.'})));
   const list = (D.benchmarks || []).filter((b) => inW(b.width)).slice().sort((a, b) => a.hg.localeCompare(b.hg) || String(a.width).localeCompare(String(b.width)));
   if (!list.length) { s.append(card('No benchmarks yet', null, el('div', {class: 'empty', text: 'Benchmarks appear once head groups have complete days of running.'}))); return s; }
   if (!BQ || !list.some((b) => key(b.width, b.hg) === BQ)) BQ = key(list[0].width, list[0].hg);
@@ -451,7 +451,7 @@ function pageBench() {
   // picked on the left changes the list too: render())
   const right = cardFn(() => {
     const [w, hg] = BQ.split('|'); const b = bench(w, hg);
-    const day = agg((D.loomdays || []).filter((x) => x.date === D.latest && String(x.width) === w && x.hg === hg && x.run >= MIN_RUN()));
+    const L0 = (D.loomdays || []).filter((x) => x.date === D.latest && String(x.width) === w && x.hg === hg && x.run >= MIN_RUN()), A0 = agg(L0), day = cqAgg(D, L0, cqBasis()).A, q = b.cq;   // CQ2: the latest day on the basis picked on Quality; money As run
     const met = el('div', {class: 'chips', role: 'group', 'aria-label': 'Metric'}, BMET_LIST.map(([k, l]) => el('button', {type: 'button', class: 'chip', 'aria-pressed': BMET === k ? 'true' : 'false', text: l, onclick: (e) => { BMET = k; redrawCard(e.currentTarget); }})));
     const view = BMET === 'apk' ? {view: 'cfm', rpm: day && day.rpm} : {};
     const R = b.runs && b.runs[BMET];
@@ -466,7 +466,9 @@ function pageBench() {
       el('div', {class: 'card'},
         el('div', {class: 'cardhead'}, el('div', {}, el('h2', {}, hgLink(hg, w, D.latest)), el('div', {class: 'note', text: `${w} cm · ${b.n} loom-days on ${b.dates} dates from ${b.looms} looms · click the name for every loom that ran it on ${dfmt(D.latest)}`})),
           el('div', {class: 'sw'}, el('span', {class: 'pill ' + ({published: 'good', 'single-loom': 'info', provisional: 'warn'}[b.status] || 'muted'), text: b.status === 'published' ? 'benchmark' : b.status}))),
-        benchSummary(w, hg, day, day ? `Latest day, ${dfmt(D.latest)}` : `Latest day (did not run)`)),
+        benchSummary(w, hg, day, day ? `Latest day, ${dfmt(D.latest)}` : A0 ? `Latest day (under ${CQ_MIN_H} h)` : `Latest day (did not run)`, {A0}),
+        q ? el('p', {class: 'note cqbench', text: q.none ? 'As run: no loom-day of this quality is left on Running only, so its benchmark is worked on every shift. Next: it cleans itself as whole running days come in.'
+          : `Running only: ${q.left} loom-day${q.left === 1 ? '' : 's'} with a changeover, a shut shift or a new beam's first ${CQ_START} shifts left out; beam stops taken out of ${q.cut}. ${q.clean === q.days ? 'Every day has beam data.' : `${q.clean} of its ${q.days} days have beam data (they start ${dfmt(beamHours(D).days[0] || D.latest)}); on the others a beam stop could not be seen.`}`}) : null),
       el('div', {class: 'toolbar', style: 'margin:0'}, kindSeg, met),
       kind === 'best'
         ? el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: best loom-day`})), ...bmDetail(w, hg, BMET, 'best', view))

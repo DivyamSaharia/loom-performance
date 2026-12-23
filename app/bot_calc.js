@@ -100,6 +100,7 @@ function botRec(P, fig, lv, from, to) {
     return o;
   }
   if (!bcOk(r.v) && F.beam && r.of) return Object.assign(o, botBeamWhy(P, fig, to, from));   // BM2
+  if (!bcOk(r.v) && (F.ro || fig === 'chg_h') && r.why && r.of) return Object.assign(o, {why: `${botLvName(P, lv, from, to)}: ${r.why}.`, next: r.low != null ? 'Ask over more days, or for the As run figure.' : 'Ask for the As run figure.'});   // CQ2
   if (!bcOk(r.v)) Object.assign(o, r.of ? {why: `No figure on these days: ${botLvName(P, lv)} has no ${F.side === 'loom' ? 'loom reading' : F.side === 'money' ? 'priced day' : 'costing figure'} for ${F.name} in the window.`, next: 'Ask about days it ran, or about another level.'}
     : {why: `There is no ${F.side === 'loom' ? 'loom' : 'costing'} day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
   return o;
@@ -259,6 +260,10 @@ function botDaily(P, a) {
     botGuessed(P, a.fig, a.lv, a.from, a.to));   // Round GL1: over the whole window
 }
 // compare (72 rows at most: every loom of the plant, CQ1; it was 30): every level of a kind on one figure (or each cost line), notable and the largest moves first
+// CQ2: the figure to compare a quality or a loom on: its Running only twin (BC_RO), or its As run one when asked
+const botRoFig = (P, fig, k, basis) => !P.ro || !['quality', 'loom'].includes(k) ? fig : basis === 'as_run' ? BC_ASRUN[fig] || fig : BC_RO[fig] || fig;
+const BOT_RO_NOTE = 'Running only: changeover shifts, the minutes stood for a beam and shifts the plant was shut are taken out. basis as_run gives every shift. Picks and money are always As run.';
+const BOT_AR_NOTE = 'As run: every shift counts, changeovers and beam stops too.';
 function botCompare(P, a) {
   a = a || {};
   const kind = {'warp type': 'warptype', 'warp yarn': 'warpyarn'}[a.kind] || a.kind, vs = a.vs || (botIsDay(a.from) && botIsDay(a.to) ? botVsOf(a.from, a.to) : null);
@@ -267,6 +272,9 @@ function botCompare(P, a) {
   let pairs;
   if (kind === 'line') pairs = (P.lines || []).map((n) => ['line:' + n, 'floor']);
   else {
+    // CQ2: qualities and looms are compared on Running only unless As run is asked
+    if (a.basis != null && !['running_only', 'as_run'].includes(a.basis)) return {rows: [], why: 'basis is running_only or as_run.', next: 'Ask again with one of those, or leave it out.'};
+    if (['quality', 'loom'].includes(kind) && P.ro) { const r = botRoFig(P, a.fig, kind, a.basis); if (r !== a.fig) a = Object.assign({}, a, {fig: r}); }
     const F = botFigDef(P, a.fig);
     if (!F || a.fig === 'cpicks' || !F.lv.includes(kind)) return {rows: [], why: F ? `${F.name} is not worked on each ${kind}.` : `There is no figure "${a.fig}".`, next: 'Use find (kind figure) for a figure of that level.'};
     if (a.quality != null && kind !== 'loom') return {rows: [], why: 'quality keeps the looms that ran one quality: it goes with kind loom only.', next: 'Ask with kind loom, or leave quality out.'};
@@ -293,11 +301,11 @@ function botCompare(P, a) {
   rows.sort((x, y) => (y.notable ? 1 : 0) - (x.notable ? 1 : 0) || (bcOk(y.pct_change) ? Math.abs(y.pct_change) : -1) - (bcOk(x.pct_change) ? Math.abs(x.pct_change) : -1));
   const kept = rows.slice(0, BOT_LIM.rows);
   const F0 = kind === 'line' ? {name: 'each cost line, paise per pick', unit: 'paise per pick'} : botFigDef(P, a.fig);
-  return {kind, fig: kind === 'line' ? null : a.fig, name: F0.name, unit: F0.unit, from: a.from, to: a.to, vs, width: a.width || null, ...(only ? {quality: a.quality, quality_note: `Only the looms that ran ${only.hg} on ${only.width} cm in the window. A figure is the loom's whole window; also_ran names the other qualities it ran.`} : {}), rows: kept.map((r) => botSlim(r, kind === 'line', kind === 'loom')), checks: botChecksOf(kept), levels: rows.length, more: rows.length > kept.length,
+  return {kind, fig: kind === 'line' ? null : a.fig, name: F0.name, unit: F0.unit, from: a.from, to: a.to, vs, width: a.width || null, ...(BC_ASRUN[a.fig] ? {basis_note: BOT_RO_NOTE} : BC_RO[a.fig] && ['quality', 'loom'].includes(kind) ? {basis_note: BOT_AR_NOTE} : {}), ...(only ? {quality: a.quality, quality_note: `Only the looms that ran ${only.hg} on ${only.width} cm in the window. A figure is the loom's whole window; also_ran names the other qualities it ran.`} : {}), rows: kept.map((r) => botSlim(r, kind === 'line', kind === 'loom')), checks: botChecksOf(kept), levels: rows.length, more: rows.length > kept.length,
     notable_count: rows.filter((x) => x.notable).length, rule: BOT_RULE};
 }
 // review: one level's whole bundle
-const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'beam_h', 'beam_chg'];
+const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'chg_h'];
 const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'beam_rs', 'coverage'];
 function botReview(P, a) {
   a = a || {};
@@ -312,11 +320,12 @@ function botReview(P, a) {
     if (peers && bcOk(r.v)) { const F = botFigDef(P, fig), all = peers.map((x) => ({lv: x, v: bcFig(P, fig, x, a.from, a.to).v})); botRanks(all, F.good); const me = all.find((x) => x.lv === lv); r.rank = me.rank; r.rank_of = me.rank_of; }
     return r;
   };
-  const loom = BOT_REV_LOOM.filter((f) => BC_FIGS[f].lv.includes(k)).map(row);
+  const ro = P.ro && ['quality', 'loom'].includes(k);   // CQ2: a quality or a loom on Running only, unless As run is asked
+  const loom = BOT_REV_LOOM.filter((f) => BC_FIGS[f].lv.includes(k)).map((f) => botRoFig(P, f, k, a.basis)).map(row);
   const money = P.money ? BOT_REV_MONEY.filter((f) => BC_FIGS[f].lv.includes(k)).map(row) : [];
   const cd = bcWinDays(P, 'money', a.from, a.to), ev = botEventsOf(P, lv, a.from, a.to);
   const checks = botChecksOf(loom.concat(money));
-  return {lv, level: botLvName(P, lv, a.from, a.to), from: a.from, to: a.to, vs, rank_among: peers ? `${k === 'width' ? 'the widths' : k === 'warptype' ? 'the warp types' : k === 'warpyarn' ? 'the warp yarns' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
+  return {lv, level: botLvName(P, lv, a.from, a.to), from: a.from, to: a.to, vs, ...(ro ? {basis_note: a.basis === 'as_run' ? BOT_AR_NOTE : BOT_RO_NOTE} : {}), rank_among: peers ? `${k === 'width' ? 'the widths' : k === 'warptype' ? 'the warp types' : k === 'warpyarn' ? 'the warp yarns' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
     loom: loom.map((r) => botSlim(r, true)), money: money.map((r) => botSlim(r, true)), money_days: cd.length ? {from: cd[0], to: cd[cd.length - 1], n: cd.length} : null,
     money_note: !P.money ? 'No money figures: the fabric masters are not loaded on this page. Next: open Realisation once, then ask again.' : cd.length ? 'Money on the costing days inside the window, costs on Actual.' : 'No costing day in the window, so no money figure. Next: ask about days with costing.',
     events: ev, checks, rule: BOT_RULE};
@@ -331,7 +340,7 @@ function botEventsOf(P, lv, from, to) {
   return (P.events || []).filter((e) => e.date >= from && e.date <= to && mine(e) && bm(e)).slice(0, BOT_LIM.events).map((e) => {
     const o = {id: e.id, kind: e.kind, date: e.date};
     if (e.kind === 'beam change' || e.kind === 'beam fall') { o.stood_shown = botH(e.h); o.left_shown = botM(e.left_m); }   // BM2
-    for (const f of ['loom', 'from', 'to', 'kgf', 'fabric', 'width', 'hg', 'why', 'name']) if (e[f] != null) o[f] = e[f];
+    for (const f of ['loom', 'from', 'to', 'shift', 'kgf', 'fabric', 'width', 'hg', 'why', 'name']) if (e[f] != null) o[f] = e[f];
     if (e.lv) o.level = botLvName(P, e.lv, e.date, e.date);
     return o;
   });
@@ -341,7 +350,10 @@ function botEvents(P, a) {
   if (!botIsDay(a.from) || !botIsDay(a.to) || a.from > a.to) return {events: [], why: 'The window needs from ≤ to, as YYYY-MM-DD.', next: 'Ask with dates.'};
   if (a.lv && a.lv !== 'floor' && !(P.levels || {})[a.lv]) return {events: [], why: `There is no level "${a.lv}" in the data.`, next: 'Use find to get the id.'};
   const ev = botEventsOf(P, a.lv || null, a.from, a.to);
-  return {lv: a.lv || null, from: a.from, to: a.to, events: ev, count: ev.length};
+  // CQ2: the changeovers of the window by pair of qualities, most hours first
+  const pr = P.chgs ? bcPairs(P, a.lv && !/^w[ty]\|/.test(a.lv) ? a.lv : 'floor', a.from, a.to) : [];
+  return {lv: a.lv || null, from: a.from, to: a.to, events: ev, count: ev.length, ...(pr.length ? {changeover_pairs: pr.slice(0, 15).map((r) => ({from: r.from, to: r.to, width: r.width, changes_shown: `${r.n} change${r.n === 1 ? '' : 's'}`, total_shown: botH(r.tot),
+    median_shown: r.med != null ? `${fwN(r.med, 1)} h` : `no median under ${CQ_PAIR_N} changes`, ...(r.untold ? {untold_shown: `${r.untold} with no hours: the loom stood over ${CQ_IDLE / 2} days before`} : {})})), pairs_of: pr.length} : {})};
 }
 
 // ---------------------------------------------------------------- beams (BM chain BM2, 22 Dec 2026; beam balance design section 8)

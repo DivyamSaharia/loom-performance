@@ -168,7 +168,7 @@ function benchSummary(w, hg, A, nowLabel, opts = {}) {
   const b = bench(w, hg) || {}, t = tgt(w, hg) || {};
   if (typeof wkPut === 'function') wkPut('A4', wkBench(w, hg, 'rpm'));   // Round J: the RPM benchmark, for its Working
   // R2 (11 Nov 2026): a "Gap worth" column for the owner with the analysis on (fxGapWorth); absent for everyone else
-  const G = typeof fxGapWorth === 'function' ? fxGapWorth(w, hg, A, opts.date || D.latest, opts.loom) : null;
+  const G = typeof fxGapWorth === 'function' ? fxGapWorth(w, hg, opts.A0 || A, opts.date || D.latest, opts.loom) : null;
   const gw = (k) => !G ? null : G.loading ? el('span', {class: 'note', text: '…'}) : (G[k] != null ? G[k] : '—');
   const rpm = A && A.rpm;
   const pk = pkey(b);
@@ -197,7 +197,7 @@ function benchSummary(w, hg, A, nowLabel, opts = {}) {
   t2.append(tb);
   // Round C3 (#23): the Range column's key
   const rkey = typeof legendShape === 'function' ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'now'), el('span', {class: 'lg'}, legendShape('tick'), 'benchmark (efficiency: the line)'), el('span', {class: 'lg'}, legendShape('circle'), 'best'), el('span', {class: 'lg'}, legendShape('diamond'), 'target')) : null;
-  return el('div', {}, el('div', {class: 'tablebox'}, t2), rkey, G && !G.loading && A ? el('p', {class: 'note', text: G.note}) : null);
+  return el('div', {}, el('div', {class: 'tablebox'}, t2), rkey, G && !G.loading && A ? el('p', {class: 'note', text: G.note + (opts.A0 && cqBasis() === 'run' ? ' Rupees are As run: they come from every shift\'s gap, not from the Running only figures beside them.' : '')}) : null);
 }
 
 // Panna switch for a 280 cm head group (default double panna).
@@ -394,7 +394,8 @@ function openHg(hg, w, date) {
 function hgView(hg, w, date) {
   const L = (D.loomdays || []).filter((x) => x.date === date && String(x.width) === w && x.hg === hg && x.run > 0);
   const L60 = L.filter((x) => x.run >= MIN_RUN());
-  const A = agg(L60);
+  // CQ2: the panel's day on the basis picked on Quality (Running only by default); its rupees stay As run
+  const G = cqAgg(D, L60, cqBasis()), A = G.A, A0 = agg(L60), LB = cqBasis() === 'run' ? L.map((x) => cqRec(D, x) || x) : L, ot = G.out ? [cqOutTxt(G.out) ? `Taken out: ${cqOutTxt(G.out)}.` : '', cqNcTxt(G.out) ? cqNcTxt(G.out).replace(/^n/, 'N') + '.' : ''].filter(Boolean).join(' ') : '';
   const other = (D.benchmarks || []).filter((b) => b.hg === hg && String(b.width) !== w).map((b) => String(b.width));
   // B chain WT: the warp over the panel's 7 days (its trend's), so a link change inside them shows with its date
   const d7 = (D.complete_days || []).filter((d) => d <= date).slice(-7), wl = wtLine((D.loomdays || []).filter((x) => d7.includes(x.date) && String(x.width) === w && x.hg === hg && x.run > 0));
@@ -407,10 +408,11 @@ function hgView(hg, w, date) {
       el('button', {class: 'link', type: 'button', text: 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); setTab('benchmarks'); }}),
       // Round L1 (rule 10): set the tab's head group filter to this head group, on a tab with loom-wise cards
       HGF_TABS.includes(TAB) ? el('button', {class: 'link', type: 'button', text: `Show only this head group on ${TITLES[TAB] || TAB} ›`, onclick: () => { closePanel(); hgfSet(hg, w); }}) : null),
-    card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date})),
+    card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)} · ${cqName()}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date, A0}),
+      G.low && L60.length ? el('p', {class: 'note', text: `${cqLowTxt(G.h)}, so no figure for the day on Running only. Next: pick As run on Quality, or another day.`}) : null, ot ? el('p', {class: 'note', text: ot}) : null),
     typeof fxHgFoldBlock === 'function' ? fxHgFoldBlock(hg, w, date) : null,   // Round A8 (scope item 2): owner only
-    card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, 'Each loom against the head group benchmark, best and target',
-      L.length ? loomTable(L, {range: true, ctx: {hg, w}}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),
+    card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, `Each loom against the head group benchmark, best and target · ${cqName()}${cqBasis() === 'run' ? ' (a loom that ran only in a changeover shift: As run)' : ''}`,
+      L.length ? loomTable(LB, {range: true, ctx: {hg, w}}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),
       L.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'this loom'), el('span', {class: 'lg'}, legendShape('tick'), 'benchmark'), el('span', {class: 'lg'}, legendShape('circle'), 'best'), el('span', {class: 'lg'}, legendShape('diamond'), 'target'),
         el('span', {text: 'Point at a bar for the figures; ▼ / ▲ = short of or over the benchmark or target. Next: open a loom for its readings.'})) : null),
     hg !== 'Unassigned' ? panelTrend({kind: 'hg', w, hg}) : null]};

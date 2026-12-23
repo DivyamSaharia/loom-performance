@@ -483,6 +483,8 @@ function pageCosting() {
   s.append(el('div', {class: 'toolbar cdayrow'}, el('label', {for: 'cday', text: 'Day'}), sel,   // Round C1 (#20): on a phone the Day list and the switch share the first row
     el('span', {class: 'pill lime', text: `Costing: up to ${dfmt(last.date)}`}), D && !isPlant() ? el('span', {class: 'pill muted', text: `Looms: up to ${dfmt(D.latest)}`}) : null,
     cur.date !== last.date ? el('button', {class: 'ghost', type: 'button', text: 'Back to latest', onclick: () => { CDATE = ''; render(); }}) : null, basisSeg()));
+  // CQ2: a day the plant was shut for a shift is costed whole (its fixed cost was real) and says so
+  if (D && cqShutOn(D, cur.date).length) s.append(el('p', {class: 'note shutnote', text: `Plant shut on ${dfmt(cur.date)}, shift ${cqShutOn(D, cur.date).join(' and ')}: a half day's production carries the whole day's fixed cost, so cost per pick is high for that reason. The day is kept in costing.`}));
   // Round B1: no Power units switch here any more; the app-wide basis switch sits in the Day row above
   if (!isPlant() && !bPlant() && COST.pfix && COST.pfix.below && COST.pfix.below.length) s.append(el('p', {class: 'note', text: `On ${COST.pfix.below.length} day${COST.pfix.below.length === 1 ? '' : 's'} the Actual POWER units fall below the compressor's own units: check the plant's entry (${COST.pfix.below.slice(-3).map(dfmt).join(', ')}).`}));
 

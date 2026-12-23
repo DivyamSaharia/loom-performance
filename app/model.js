@@ -51,6 +51,8 @@ function addErpm(data) {
     if (f !== c) Object.assign(R, {hi: s[c], hi_w: fr});
     b.runs = b.runs || {}; b.runs.erpm = R; b.erpm = val; b.best_erpm = s[s.length - 1].erpm;
   }
+  // CQ chain CQ2: the benchmarks, bests, medians and drift alerts on Running only (calc.js cqApply), wherever the data is made ready
+  if (typeof cqApply === 'function') cqApply(data);
 }
 
 function agg(L) {
