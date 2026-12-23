@@ -24,7 +24,8 @@ const bcAdd = (d, k) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.g
 // powered-down minutes of the same days and the number of days: the picks and Total CFM a day, the rest run-weighted (agg).
 function bcKpi(L, offMin, n) {
   const A = agg(L); if (!A) return null;
-  return {picks_l: A.fpicks / PICK_LAKH / n, eff: A.eff, rpm: A.rpm, apk: A.apk, cfm: A.cfm, floor_cfm: A.air / 1440 / n, air: A.air / n, off_h: offMin / 60 / n};
+  return {picks_l: A.fpicks / PICK_LAKH / n, eff: A.eff, rpm: A.rpm, apk: A.apk, cfm: A.cfm, floor_cfm: A.air / 1440 / n, air: A.air / n, off_h: offMin / 60 / n,
+    weft_rate: A.weftRate, weft: ok(A.weft) ? A.weft / n : null, weft_h: L.some((x) => ok(x.weft_min)) ? L.reduce((a, x) => a + (ok(x.weft_min) ? x.weft_min : 0), 0) / 60 / n : null};   // CQ3
 }
 // The looms that ran each day for the loom cost basis (run minutes > 0, both widths): each loom's air (CFM × run minutes,
 // ft³; null with no CFM reading) and picks (fabric picks ÷ 39.37). A day the loom data holds with no loom running is [].
@@ -98,6 +99,14 @@ const BC_FIGS = {
   cfm_ro: {name: 'Average CFM per loom, Running only', unit: 'CFM', dp: 1, side: 'loom', agg: 'ratio', good: -1, ro: true, lv: ['quality', 'loom']},
   apk_ro: {name: 'Air per 1,000 picks, Running only', unit: 'ft³', dp: 1, side: 'loom', agg: 'ratio', good: -1, ro: true, lv: ['quality', 'loom']},
   warp_ro: {name: 'Warp break rate, Running only', unit: 'per 100k picks', dp: 2, side: 'loom', agg: 'ratio', good: -1, ro: true, lv: ['quality', 'loom']},
+  weft_ro: {name: 'Weft break rate, Running only', unit: 'per 100k picks', dp: 2, side: 'loom', agg: 'ratio', good: -1, ro: true, lv: ['quality', 'loom']},
+  // CQ chain CQ3 (23 Dec 2026; clean quality plan section 4): weft breaks, as warp's; the hours looms stood on them; and the grades (calc.js wfGrades) over the 14 days
+  // to the window's last day: times the month's benchmark, and what every loom over it would gain at it. noscan: they have their own rule in bcScan
+  weft: {name: 'Weft breaks', unit: 'a day', dp: 0, side: 'loom', agg: 'mean', good: -1, add: true, noscan: true, lv: BC_ALL},
+  weft_rate: {name: 'Weft break rate', unit: 'per 100k picks', dp: 2, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL},
+  weft_h: {name: 'Hours stopped on weft breaks', unit: 'loom-h a day', dp: 1, side: 'loom', agg: 'mean', good: -1, add: true, lv: BC_ALL},
+  weft_x: {name: 'Weft breaks against the benchmark', unit: 'times the benchmark', dp: 2, side: 'loom', agg: 'last', good: -1, noscan: true, wf: true, lv: ['quality', 'loom']},
+  weft_gain: {name: 'Picks to gain at the weft benchmark', unit: 'lakh a day', dp: 3, side: 'loom', agg: 'last', good: -1, add: true, notot: true, noscan: true, wf: true, lv: BC_ALL},
   // CQ2: the hours looms stood in the shifts of a quality change (calc.js cqShifts), on the day the change ended; 0 is a true zero
   chg_h: {name: 'Hours standing for changeovers', unit: 'loom-h a day', dp: 1, side: 'loom', agg: 'mean', good: -1, add: true, lv: ['floor', 'width', 'loom']},
   off_h: {name: 'Powered down', unit: 'loom-h a day', dp: 1, side: 'loom', agg: 'mean', good: -1, add: true, lv: ['floor', 'width', 'loom']},
@@ -113,6 +122,7 @@ const BC_FIGS = {
   // BM chain BM4 (22 Dec 2026; beam balance design 5.7 and 8): the rupees of it, by the Realisation tab's own rule (beamLossRows, fcStandLoss); 0 is a true
   // zero, a day whose stops are not priced has none
   beam_rs: {name: 'Realisation lost to beam stops', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: -1, add: true, beam: true, lv: BC_ALL},
+  weft_rs: {name: 'Realisation to gain at the weft benchmark', unit: '₹ a day', dp: 0, side: 'money', agg: 'last', good: -1, add: true, notot: true, noscan: true, wf: true, lv: BC_ALL},   // CQ3
   looms: {name: 'Looms running', unit: 'looms', dp: 0, side: 'loom', agg: 'mean', good: 0, add: true, lv: BC_FW.concat(['quality'], BC_WT)},
   cpp: {name: 'Cost per pick', unit: 'paise', dp: 2, side: 'cost', agg: 'ratio', good: -1, lv: ['floor']},
   fcpp: {name: 'Folded cost per pick', unit: 'paise', dp: 2, side: 'cost', agg: 'ratio', good: -1, lv: ['floor']},
@@ -140,7 +150,7 @@ const BC_FIGS = {
   over_be: {name: 'Over break-even', unit: '₹ a loom a day', dp: 0, side: 'money', agg: 'ratio', good: 1, lv: ['floor']}
 };
 // CQ2: each As run figure's Running only twin at the quality and loom levels, and back
-const BC_RO = {eff: 'eff_ro', rpm: 'rpm_ro', erpm: 'erpm_ro', cfm: 'cfm_ro', apk: 'apk_ro', warp_rate: 'warp_ro'};
+const BC_RO = {eff: 'eff_ro', rpm: 'rpm_ro', erpm: 'erpm_ro', cfm: 'cfm_ro', apk: 'apk_ro', warp_rate: 'warp_ro', weft_rate: 'weft_ro'};
 const BC_ASRUN = Object.fromEntries(Object.entries(BC_RO).map(([a, b]) => [b, a]));
 // A cost line in paise per pick (the costing's own line names): 'line:POWER'
 const bcLineFig = (n) => ({name: n + ', paise per pick', unit: 'paise per pick', dp: 2, side: 'cost', agg: 'ratio', good: -1, lv: ['floor'], line: n});
@@ -192,6 +202,7 @@ function bcBase(inp) {
   P.shut = ((L.shut_shifts) || []).filter((x) => days.includes(x.date)).map((x) => ({day: x.date, shift: x.shift}));   // CQ2: the shifts the plant was shut
   bcLoomParts(P, L, inp.tg || {});
   bcChangeovers(P, L);
+  bcWeft(P, L);   // CQ3
   bcLoomNames(P, L);   // K chain R3
   bcCostDays(P, C, L);
   bcMoneyBase(P, inp, L, C);
@@ -309,9 +320,40 @@ function bcPairs(P, lv, from, to) {
   return [...by.values()].map(({h, ...o}) => ({...o, med: h.length >= CQ_PAIR_N ? beamMed(h) : null, tot: h.length ? h.reduce((a, b) => a + b, 0) : null, untold: o.n - h.length}))
     .sort((a, b) => (b.tot ?? -1) - (a.tot ?? -1) || b.n - a.n || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
 }
+// ---- CQ3: the weft grades of the 14 days to each of the last 30 days (calc.js wfGrades), with the shift rows only: wfg {day: [{l, w, hg, p (machine picks), r (rate), b (benchmark),
+// e (1 = estimated), g (grade), x, fd (fabric picks a day to gain), e0, e1 (effective RPM now, at the benchmark), o, of (days over 2 times the benchmark, of its last), c (1 =
+// consistent), n (days), z (its last day on it)}]}; a loom with too little running has no g. wfb: the benchmark's days on the pack's day
+const BC_WFDAYS = 30;
+function bcWeft(P, L) {
+  if (!P.ro || !P.day) return;
+  P.wfg = {}; const f = (v, d) => bcOk(v) ? +v.toFixed(d) : undefined;
+  for (const d of P.days.slice(-BC_WFDAYS)) P.wfg[d] = wfGrades(L, d).rows.map((r) => ({l: r.l, w: r.w, hg: r.hg, p: r.A.p, r: f(r.A.rate, 6), b: f(r.b, 6), e: r.est ? 1 : undefined, n: r.A.days, z: r.last, m: f(r.A.mpb, 4),
+    ...(r.ok ? {g: r.g, x: f(r.x, 6), fd: r.gain == null ? undefined : f(r.gain * PICK_LAKH, 2), e0: r.W ? f(r.W.erpm0, 3) : undefined, e1: r.W ? f(r.W.erpm1, 3) : undefined, o: r.over, of: r.of, c: r.cons ? 1 : undefined} : {})}));
+  const G = wfGrades(L, P.day); P.wfb = {from: G.bench.from, to: G.bench.to, prov: G.bench.prov || undefined, win: [G.from, G.to]};
+}
+const bcWfRows = (P, lv, d) => ((P.wfg || {})[d] || []).filter((r) => { const k = bcLvKind(lv), p = String(lv).split('|'); return k === 'floor' || (k === 'width' ? r.w === p[1] : k === 'loom' ? String(r.l) === p[1] : r.w === p[1] && r.hg === p.slice(2).join('|')); });
+// Each graded loom's realisation per woven pick over the 14 days to d, paise: Map 'loom|width|quality' (Σ ÷ Σ of its priced loom-days, at the window's own folding figures)
+function bcWfPp(P, d) {
+  const c = bcC(P); if (!c.wp) c.wp = new Map(); if (!c.wp.has(d)) c.wp.set(d, P.money ? wfPp(bcMoneyAt(P, bcAdd(d, 1 - WF.win), d)) : new Map()); return c.wp.get(d);
+}
+function bcWeftFig(P, fig, lv, from, to) {
+  const ds = bcWinDays(P, BC_FIGS[fig].side, from, to), d = ds[ds.length - 1], none = (why) => ({v: null, n: 0, of: ds.length, w: 0, why}), G = d && (P.wfg || {})[d];
+  if (!G) return none(P.ro ? `weft grades are kept for the last ${BC_WFDAYS} days` : 'the data does not hold each shift\'s rows');
+  let R = bcWfRows(P, lv, d); const at = {n: 1, of: ds.length, at: d}, low = `under ${WF.days} days or ${WF.lakh} lakh picks in the 14 days, so no grade`;
+  if (!R.length) return none('it did not run in the 14 days');
+  if (fig === 'weft_x') {
+    if (bcLvKind(lv) === 'loom') { const r = R.slice().sort((a, b) => b.z.localeCompare(a.z) || b.p - a.p)[0]; return bcOk(r.x) ? {v: r.x, w: r.p, ...at} : none(low); }
+    const p = R.reduce((a, r) => a + r.p, 0), b = R[0].b; return bcOk(b) && R.some((r) => r.g) ? {v: R.reduce((a, r) => a + r.r * r.p, 0) / p / b, w: p, ...at} : none(low);
+  }
+  R = R.filter((r) => bcOk(r.fd)); if (!R.length) return none(low);
+  if (fig === 'weft_gain') { const v = R.reduce((a, r) => a + r.fd, 0) / PICK_LAKH; return {v, w: v, ...at}; }
+  const pp = bcWfPp(P, d), K = R.filter((r) => pp.has(`${r.l}|${r.w}|${r.hg}`)); if (!K.length) return none('its loom-days are not priced');
+  const v = K.reduce((a, r) => a + r.fd / FC_PICKS_PER_INCH * pp.get(`${r.l}|${r.w}|${r.hg}`).pp / 100, 0), gp = K.reduce((a, r) => a + pp.get(`${r.l}|${r.w}|${r.hg}`).gp, 0), tp = K.reduce((a, r) => a + pp.get(`${r.l}|${r.w}|${r.hg}`).picks, 0);
+  return {v, w: v, ...at, ...(gp > 0 ? {guessed: gp / tp} : {})};
+}
 // CQ2: half a day. A figure that falls (or a cost that rises) only because one shift was shut: the day's amounts, and every figure that spreads a day's fixed
 // cost over its picks. Never compared on such a day by the scan, and never told as a move (bcShutWhy).
-const BC_HALF_OK = ['real_fp', 'coverage', 'fold_mtd', 'fold_behind', 'floor_p', 'main'];
+const BC_HALF_OK = ['real_fp', 'coverage', 'fold_mtd', 'fold_behind', 'floor_p', 'main', 'weft_x', 'weft_gain', 'weft_rs'];
 const bcIsShut = (P, d) => (P.shut || []).some((x) => x.day === d);
 const bcHalf = (P, fig) => { const F = bcFigDef(P, fig); return !!F && !BC_HALF_OK.includes(fig) && (F.side !== 'loom' || F.agg !== 'ratio'); };
 function bcShutWhy(P, c) {
@@ -324,7 +366,7 @@ function bcShutWhy(P, c) {
 // grid's rule): er_* against each loom-day's target effective RPM (erpm_target_pct (93%) of its target RPM), bm_* against its benchmark (P90).
 function bcLoomParts(P, L, TG) {
   const parts = {}, levels = {floor: {kind: 'floor'}}, BM = new Map((L.benchmarks || []).map((b) => [String(b.width) + '|' + b.hg, b]));
-  const rec = (lv, d) => { const a = parts[lv] || (parts[lv] = {}); return a[d] || (a[d] = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, ld: 0, looms: [], gm: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0, xr: 0, xs: 0, xp: 0, xf: 0, xa: 0, xw: 0}); };
+  const rec = (lv, d) => { const a = parts[lv] || (parts[lv] = {}); return a[d] || (a[d] = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, ld: 0, looms: [], gm: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0, xr: 0, xs: 0, xp: 0, xf: 0, xa: 0, xw: 0, fb: 0, fq: 0, fm: 0, fk: 0, xb: 0, xq: 0}); };
   const inDays = new Set(P.days), WL = Array.isArray(L.warp_links) ? L.warp_links : null;
   for (const x of L.loomdays || []) {
     if (!inDays.has(x.date) || !(x.run > 0)) continue;
@@ -347,6 +389,8 @@ function bcLoomParts(P, L, TG) {
       const o = rec(lv, x.date);
       o.fp += bcOk(x.fpicks) ? x.fpicks : (x.picks || 0); o.p += x.picks || 0; o.r += x.run || 0; o.s += x.stop || 0; o.a += x.air || 0; o.wb += x.warp || 0;
       if (x.main > 0) { o.mw += x.main * x.run; o.mr += x.run; }   // K4: a main pressure of 0 is not a reading (no pressure data)
+      // CQ3: weft breaks, the picks of the loom-days that have them, the minutes on weft and the loom-days that have those; and the breaks on Running only
+      if (bcOk(x.weft)) { o.fb += x.weft; o.fq += x.picks || 0; } if (bcOk(x.weft_min)) { o.fm += x.weft_min; o.fk++; } if (xc && bcOk(xc.weft)) { o.xb += xc.weft; o.xq += xc.picks || 0; }
       if (xc) { o.xr += xc.run || 0; o.xs += xc.stop || 0; o.xp += xc.picks || 0; o.xf += bcOk(xc.fpicks) ? xc.fpicks : (xc.picks || 0); o.xa += xc.air || 0; o.xw += xc.warp || 0; }
       o.ld += 1; if (!o.looms.includes(x.loom)) o.looms.push(x.loom);
       if (x.run >= MIN_RUN() && x.hg !== 'Unassigned' && mm > 0) {
@@ -470,11 +514,16 @@ function bcLoomFig(P, fig, lv, from, to) {
     const t = (P.chgs || []).reduce((a, c) => a + (c.d >= from && c.d <= to && bcOk(c.h) && (k === 'floor' || (k === 'width' ? c.w === p[1] : String(c.l) === p[1])) ? c.h : 0), 0);
     return {v: t / C.length, n: C.length, of: ds.length, w: t};
   }
+  if (BC_FIGS[fig].wf) return bcWeftFig(P, fig, lv, from, to);   // CQ3
+  if (fig === 'weft' || fig === 'weft_rate' || fig === 'weft_h') {
+    const k = fig === 'weft_h' ? 'fk' : 'fq', R = ds.filter((d) => D[d] && D[d][k] > 0).map((d) => D[d]), t = (z) => R.reduce((a, o) => a + o[z], 0), n = R.length; if (!n) return {v: null, n: 0, of: ds.length, w: 0};
+    return fig === 'weft' ? {v: t('fb') / n, n, of: ds.length, w: t('fb')} : fig === 'weft_h' ? {v: t('fm') / 60 / n, n, of: ds.length, w: t('fm')} : {v: t('fb') / t('fq') * 1e5, n, of: ds.length, w: t('fq')};
+  }
   if (BC_ASRUN[fig]) {
     if (!P.ro) return {v: null, n: 0, of: ds.length, w: 0, why: 'the data does not hold each shift\'s rows'};
-    const X = {xr: 0, xs: 0, xp: 0, xf: 0, xa: 0, xw: 0}; let n = 0; for (const d of ds) { const o = D[d]; if (!o || !(o.xr > 0)) continue; n++; for (const k of Object.keys(X)) X[k] += o[k]; }
+    const X = {xr: 0, xs: 0, xp: 0, xf: 0, xa: 0, xw: 0, xb: 0, xq: 0}; let n = 0; for (const d of ds) { const o = D[d]; if (!o || !(o.xr > 0)) continue; n++; for (const k of Object.keys(X)) X[k] += o[k]; }
     if (!(X.xr > 0) || X.xr < CQ_MIN_H * 60) return {v: null, n: 0, of: ds.length, w: 0, low: X.xr / 60, why: `under ${CQ_MIN_H} running hours left in the window (${(X.xr / 60).toFixed(1)} h) once changeovers, beam stops and shut shifts are taken out`};
-    const [v, w] = {eff_ro: [100 * X.xr / (X.xr + X.xs), X.xr + X.xs], rpm_ro: [X.xp / X.xr, X.xr], erpm_ro: [X.xp / (X.xr + X.xs), X.xr + X.xs], cfm_ro: [X.xa / X.xr, X.xr], apk_ro: [X.xf > 0 ? 1000 * X.xa / X.xf : null, X.xf], warp_ro: [X.xp > 0 ? X.xw / X.xp * 1e5 : null, X.xp]}[fig];
+    const [v, w] = {eff_ro: [100 * X.xr / (X.xr + X.xs), X.xr + X.xs], rpm_ro: [X.xp / X.xr, X.xr], erpm_ro: [X.xp / (X.xr + X.xs), X.xr + X.xs], cfm_ro: [X.xa / X.xr, X.xr], apk_ro: [X.xf > 0 ? 1000 * X.xa / X.xf : null, X.xf], warp_ro: [X.xp > 0 ? X.xw / X.xp * 1e5 : null, X.xp], weft_ro: [X.xq > 0 ? X.xb / X.xq * 1e5 : null, X.xq]}[fig];
     return {v: bcOk(v) ? v : null, n, of: ds.length, w};
   }
   const S = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, looms: 0, gm: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0};
@@ -535,6 +584,7 @@ function bcMoneyFig(P, fig, lv, from, to) {
   const ds = bcWinDays(P, 'money', from, to);
   if (!P.money) return {v: null, n: 0, of: ds.length, why: 'no fabric masters'};
   if (fig === 'beam_rs') return bcBeamRs(P, lv, from, to);   // BM4
+  if (fig === 'weft_rs') return bcWeftFig(P, fig, lv, from, to);   // CQ3
   const k = bcLvKind(lv), withU = k === 'floor' || k === 'width';
   if (fig === 'be' || fig === 'over_be') {
     let c = 0, l = 0, n = 0; const R = bcMoneyAt(P, from, to);
@@ -582,7 +632,7 @@ function bcDaily(P, fig, lv, from, to) {
 function bcFigList(P) {
   const o = {};
   // CQ2: data made before the shift rows: the figures that need them are not in the pack at all, never listed empty
-  for (const [k, f] of Object.entries(BC_FIGS)) if (P.ro || !(f.ro || k === 'chg_h')) o[k] = {name: f.name, unit: f.unit, dp: f.dp, side: f.side, agg: f.agg, good: f.good, add: !!f.add, lv: f.lv};
+  for (const [k, f] of Object.entries(BC_FIGS)) if (P.ro || !(f.ro || f.wf || k === 'chg_h')) o[k] = {name: f.name, unit: f.unit, dp: f.dp, side: f.side, agg: f.agg, good: f.good, add: !!f.add, lv: f.lv};
   for (const n of P.lines) { const f = bcLineFig(n); o['line:' + n] = {name: f.name, unit: f.unit, dp: f.dp, side: f.side, agg: f.agg, good: f.good, add: false, lv: f.lv}; }
   return o;
 }
@@ -747,7 +797,7 @@ function bcNear(P, lv, d) {
 // a crossing of a line; each candidate carries its size in rupees a day where it converts, how long it has held, whether a
 // recent brief said it and whether a data check touches it. The candidates are a start, not a script.
 // CQF (spec 13.1): folding behind counts from half a day's production; the month to date folding shortage from the month's 10th costing day
-const BC_BEHIND = 0.5, BC_MTD_DAYS = 10;
+const BC_BEHIND = 0.5, BC_MTD_DAYS = 10, BC_WFTOP = 8;   // CQ3: BC_WFTOP looms graded D or E are candidates
 const bcMtdReady = (P, d) => Object.keys(P.cost || {}).filter((x) => x.slice(0, 7) === String(d).slice(0, 7) && x <= d).length >= BC_MTD_DAYS;
 // Why a claim on a folding figure cannot stand (null: it can)
 function bcFoldWhy(P, c) {
@@ -771,6 +821,7 @@ function bcScan(P) {
       if (F.beam && /^[lq]\|/.test(lv)) continue;   // BM4: nor a quality's (beam_rs)
       if (P.ro && BC_RO[fig] && /^[lq]\|/.test(lv)) continue;   // CQ2: a quality or a loom is read on Running only (its twin)
       if (fig === 'chg_h' && lv.startsWith('l|')) continue;   // a loom's own change is an event
+      if (fig === 'weft_h' && /^[lq]\|/.test(lv)) continue;   // CQ3: a quality's or a loom's weft is read by its rate, and by its grade below
       // CQ2: a half day (a shift the plant was shut) is no point of a series of amounts, so the scan never compares it with whole days
       const pts = s.filter((x) => bcOk(x[1]) && !(bcIsShut(P, x[0]) && bcHalf(P, fig)));
       if (!pts.length || pts[pts.length - 1][0] !== T || pts.length < BC_MIN_PTS) continue;
@@ -810,6 +861,10 @@ function bcScan(P) {
   const fbs = ((P.series.fold_behind || {}).floor || []).filter((x) => bcOk(x[1])), fbl = fbs[fbs.length - 1], fbp = fbs[fbs.length - 2];
   if (fbl && fbl[0] === T && (fbl[1] >= BC_BEHIND || (fbp && fbp[1] >= BC_BEHIND))) out.push({fig: 'fold_behind', lv: 'floor', day: T, said: said.has('fold_behind|floor'), doubt: bcDoubtOf(P, 'fold_behind', 'floor', T, T).length > 0,
     kind: 'behind', clears: fbl[1] < BC_BEHIND, from: T, to: T, value: fbl[1], metres: P.cost[T] ? P.cost[T].fbm : null, rs: null, z: 4});   // z: its place among the candidates with no rupees
+  // CQ3 (plan section 4): the looms graded D or E on weft breaks, most to gain first: the grade, how many of its last days it was over 2 times the benchmark, and the gain
+  const wr = bcWfRows(P, 'floor', T).filter((r) => 'DE'.includes(r.g || '-') && r.fd > 0).map((r) => { const q = bcWfPp(P, T).get(`${r.l}|${r.w}|${r.hg}`); return {r, rs: q ? r.fd / FC_PICKS_PER_INCH * q.pp / 100 : null}; }).sort((a, b) => (b.rs ?? -1) - (a.rs ?? -1) || b.r.fd - a.r.fd).slice(0, BC_WFTOP);
+  for (const {r, rs} of wr) out.push({fig: 'weft_x', lv: 'l|' + r.l, day: T, said: said.has('weft_x|l|' + r.l), doubt: bcDoubtOf(P, 'weft_x', 'l|' + r.l, T, T).length > 0, kind: 'grade', from: T, to: T, grade: r.g, quality: `${r.hg} · ${r.w}`, value: r.x,
+    over: r.o, of: r.of, consistent: r.c === 1, gain_lakh: +(r.fd / PICK_LAKH).toFixed(3), estimated: r.e === 1 || undefined, rs, z: r.x});
   // biggest first: rupees a day where they convert (100 kept), then the rest by robust distance or length (50 kept)
   const rs = out.filter((c) => bcOk(c.rs)).sort((a, b) => b.rs - a.rs).slice(0, 100);
   const other = out.filter((c) => !bcOk(c.rs)).sort((a, b) => (Math.abs(b.z || 0) + (b.n || 0) / 3) - (Math.abs(a.z || 0) + (a.n || 0) / 3)).slice(0, BC_CANDS - rs.length);
@@ -860,7 +915,7 @@ function bcEvents(P, inp, L, C) {
 }
 // The checks the app already runs, gathered for the brief: each {id, kind, what, days, figs, lvs (null = every level), next}.
 // A finding whose claim rests on a figure, level and day a check names carries "data doubt".
-const BC_LOOMF = ['picks', 'eff', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'looms', 'beam_h', 'eff_nb'];
+const BC_LOOMF = ['picks', 'eff', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'off_h', 'lost_h', 'looms', 'beam_h', 'eff_nb'];
 const BC_MONEYF = Object.keys(BC_FIGS).filter((k) => BC_FIGS[k].side === 'money');
 const BC_FOLDF = ['fold_s', 'fold_mtd', 'fold_behind', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp'];
 function bcChecks(P, inp, L, C) {
@@ -932,7 +987,7 @@ function bcGuessPack(P, inp) {
 function bcGuessedOf(P, fig, lv, from, to) { const F = bcFigDef(P, fig); if (!F || F.side !== 'money') return 0; const r = bcFig(P, fig, lv, from, to); return r && r.guessed > 0 ? r.guessed : 0; }
 // The checks that touch a figure on a level over a window
 function bcDoubtOf(P, fig, lv, from, to) {
-  const f0 = BC_ASRUN[fig] || (fig === 'chg_h' ? 'lost_h' : fig);   // CQ2: a doubt on a figure is one on its Running only twin
+  const f0 = BC_ASRUN[fig] || (fig === 'chg_h' ? 'lost_h' : ['weft_x', 'weft_gain', 'weft_rs'].includes(fig) ? 'weft_rate' : fig);   // CQ2: a doubt on a figure is one on its Running only twin
   return (P.checks || []).filter((c) => c.figs.includes(f0) && (!c.lvs || c.lvs.includes(lv)) && c.days.some((d) => d >= from && d <= to));
 }
 
@@ -966,7 +1021,12 @@ const BRIEF_PLACES = [
   {id: 'cfm-cmp', tab: 'cfm', card: 'Current vs benchmark, best and target', period: true, width: true, ref: BP_REF, view: ['Bars', 'Gap'], hl: ['loom', 'hg']},
   {id: 'erpm-cmp', tab: 'erpm', card: 'Current vs benchmark, best and target', period: true, width: true, ref: BP_REF, hl: ['loom', 'hg']},
   {id: 'press-floor', tab: 'pressure', card: 'Floor by day', period: true, hl: ['day']},
-  {id: 'util', tab: 'utilisation', card: 'Run, stopped and powered down', period: true, width: true, view: ['Hours lost', 'Beam change'], hl: ['loom']},
+  // CQ chain CQ3 (23 Dec 2026): the Stops tab; util kept its id when the calendar left (Other lost time by loom took its place)
+  {id: 'stops-24', tab: 'utilisation', card: 'Where the 24 hours went', period: true, width: true, hl: []},
+  {id: 'weft-q', tab: 'utilisation', card: 'Weft by quality', width: true, hl: ['hg']},
+  {id: 'weft-fix', tab: 'utilisation', card: 'Looms to fix first', width: true, hl: ['loom']},
+  {id: 'weft-why', tab: 'utilisation', card: 'What is behind it', width: true, view: ['Weft yarn', 'Days since beam change', 'Line and shift', 'Restart time'], hl: []},
+  {id: 'util', tab: 'utilisation', card: 'Other lost time', period: true, width: true, hl: ['loom']},
   {id: 'warp-q', tab: 'warp', card: 'By quality', width: true, view: ['Breaks', 'Rate'], wt: true, hl: ['hg']},
   // B chain WT (design section 6): Warp breaks → By warp type, its period, width and level; wt on warp-q = the Warp type box
   {id: 'warp-type', tab: 'warp', card: 'By warp type', period: true, width: true, view: ['Warp type', 'Warp yarn'], hl: ['warptype', 'warpyarn']},
@@ -1066,10 +1126,9 @@ const BRIEF_COVER = {
   'c:pressure|trend': BCV_YET,
   'c:pressure|floor by day': 'press-floor',
   'c:pressure|head groups holding the floor up': BCV_YET,
-  // Utilisation (the powered-down card is named after the latest day: # is its day's digits)
-  'c:utilisation|run, stopped and powered down · hours lost': 'util',
-  'c:utilisation|powered down on # nov': BCV_YET,
-  'c:utilisation|consistently low efficiency': BCV_YET,
+  // Stops (CQ chain CQ3; its tab id is still utilisation, so kept links and saved places hold)
+  'c:utilisation|where the # hours went': 'stops-24', 'c:utilisation|weft by quality': 'weft-q', 'c:utilisation|looms to fix first': 'weft-fix',
+  'c:utilisation|what is behind it': 'weft-why', 'c:utilisation|other lost time': 'util',
   'c:utilisation|trend': BCV_YET,
   // Warp breaks (the loom-wise card is named after the quality picked)
   'c:warp|by quality': 'warp-q',
@@ -1256,8 +1315,8 @@ function bcCheck(P, B) {
 }
 
 // ================================================================ 11. What is stored with a brief
-// The scoreboard (ten tiles drawn by code, the same every day): the day, the day before with a figure, and the month's days.
-const BC_BOARD = [['picks', 'floor', 'act-picks'], ['eff', 'floor', 'act-eff'], ['erpm_gap_t', 'floor', 'q-grid'], ['cfm', 'floor', 'act-cfm'], ['cpp', 'floor', 'cpp'],
+// The scoreboard (eleven tiles drawn by code, the same every day): the day, the day before with a figure, and the month's days.
+const BC_BOARD = [['picks', 'floor', 'act-picks'], ['eff', 'floor', 'act-eff'], ['erpm_gap_t', 'floor', 'q-grid'], ['weft_rate', 'floor', 'weft-q'], ['cfm', 'floor', 'act-cfm'], ['cpp', 'floor', 'cpp'],
   ['fcpp', 'floor', 'act-fq'], ['real_fp', 'floor', 'act-real'], ['profit', 'floor', 'real-trend'], ['over_be', 'floor', 'act-be'], ['fold_mtd', 'floor', 'act-fold']];
 function bcBoard(P) {
   const T = P.day, m0 = T ? T.slice(0, 8) + '01' : null;
@@ -1298,7 +1357,7 @@ function bcPlaceOf(fig) {
   const F = bcFigDef(null, fig) || {};
   if (String(fig).startsWith('line:')) return 'cpp-mtd';
   return {picks: 'act-picks', eff: 'act-eff', rpm: 'erpm-cmp', erpm: 'erpm-cmp', erpm_gap_t: 'q-grid', erpm_gap_b: 'q-grid', erpm_t: 'erpm-cmp', erpm_b: 'erpm-cmp', eff_ro: 'q-cur', rpm_ro: 'q-cur', erpm_ro: 'q-cur', cfm_ro: 'q-cur', apk_ro: 'q-cur', warp_ro: 'q-cur', chg_h: 'chg-pairs', cfm: 'act-cfm', air_cfm: 'act-cfm', apk: 'cfm-cmp', main: 'press-floor', floor_p: 'press-floor',
-    warp: 'warp-q', warp_rate: 'warp-q', off_h: 'act-off', lost_h: 'util', beam_h: 'beams', beam_chg: 'beams', beam_open: 'beams', beam_due: 'gating', beam_rs: 'beam-loss', eff_nb: 'act-eff', looms: 'act-picks', cpp: 'cpp', fcpp: 'act-fq', cost_rs: 'cpp', bgrade_rs: 'cpp-mtd', cut_rs: 'cpp-mtd', prod_m: 'prodchk',
+    warp: 'warp-q', warp_rate: 'warp-q', weft: 'weft-q', weft_rate: 'weft-q', weft_h: 'stops-24', weft_x: 'weft-fix', weft_gain: 'weft-fix', weft_rs: 'weft-fix', off_h: 'act-off', lost_h: 'util', beam_h: 'beams', beam_chg: 'beams', beam_open: 'beams', beam_due: 'gating', beam_rs: 'beam-loss', eff_nb: 'act-eff', looms: 'act-picks', cpp: 'cpp', fcpp: 'act-fq', cost_rs: 'cpp', bgrade_rs: 'cpp-mtd', cut_rs: 'cpp-mtd', prod_m: 'prodchk',
     fold_s: 'act-fold', fold_behind: 'act-fold', fold_mtd: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', real_ld: 'real-by', profit_ld: 'real-by',
     unrec: 'real-trend', coverage: 'real-trend', be: 'act-be', over_be: 'act-be'}[fig] || (F.side === 'money' ? 'real-trend' : 'act-picks');
 }

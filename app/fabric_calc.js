@@ -1448,6 +1448,14 @@ function fcPrioValue(o) {
   const rsPicks = by === 'realisation' ? picks * o.realPp / 100 : by === 'cost' ? picks * o.costPp / 100 : 0;
   return {by, rsPicks, rs: rsPicks + (o.rsAir || 0) + (o.rsPress || 0)};
 }
+// CQ chain CQ3 (23 Dec 2026): each loom's realisation per woven pick on a quality over priced rows [{loom, width, hg, picks (costing picks), real (₹), gap, guess}]:
+// Map 'loom|width|quality' → {pp (paise), picks, gp (the picks priced on a guessed link)}; Σ ÷ Σ; one with no priced pick has no entry (a gap, never ₹0)
+function wfPp(rows) {
+  const t = new Map();
+  for (const r of rows || []) { if (r.gap || !(r.picks > 0) || !(typeof r.real === 'number' && isFinite(r.real))) continue; const k = `${r.loom}|${r.width}|${r.hg}`, o = t.get(k) || {picks: 0, real: 0, gp: 0}; o.picks += r.picks; o.real += r.real; if (r.guess) o.gp += r.picks; t.set(k, o); }
+  for (const o of t.values()) o.pp = 100 * o.real / o.picks;
+  return t;
+}
 // The quality mix behind a weighted realisation per pick: each head group's priced picks, its own realisation per pick and
 // its share of the priced picks; pp = Σ (share × its paise per pick) = Σ realisation ÷ Σ priced picks. Gap rows are left out.
 function fcQualityMix(rows, key) {

@@ -17,7 +17,7 @@ const ASK_STOP = new Set(('a an and are as at be been but by can could did do do
 const ASK_SYN = {
   cpp: ['cost', 'pick'], expense: ['cost'], expens: ['cost'], spend: ['cost'], costly: ['cost'],
   air: ['cfm'], cfm: ['air'], compressor: ['power', 'kwh', 'pressure'], electricity: ['power', 'kwh'], bijli: ['power'], unit: ['kwh'],
-  speed: ['rpm'], fast: ['rpm'], slow: ['rpm'], stop: ['efficiency', 'stopped'], stoppage: ['efficiency', 'stopped'], idle: ['powered', 'utilisation'],
+  speed: ['rpm'], fast: ['rpm'], slow: ['rpm'], stop: ['stops', 'efficiency'], stoppage: ['stops', 'efficiency'], idle: ['lost', 'stops'], utilisation: ['stops'], calendar: ['lost', 'stops'], stopped: ['stops', 'hours'], powered: ['lost', 'powered'], weft: ['weft'],
   break: ['warp'], breakage: ['warp', 'break'],
   money: ['realisation', 'profit'], earn: ['profit', 'realisation'], margin: ['profit'], loss: ['profit', 'covered'], lose: ['profit'],
   income: ['realisation'], revenue: ['realisation', 'sale'], sale: ['realisation'], sell: ['sale', 'realisation'], price: ['rate', 'sale'], rate: ['sale'],

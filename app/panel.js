@@ -352,6 +352,7 @@ function loomView(loom, date, ctx) {
       wtLine(L),
       x0.hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No benchmark.'}) : benchSummary(x0.width, x0.hg, A, `Loom ${loom}, ${dfmt(x0.date)}`, {date: x0.date, loom})));
   }
+  const wfc = typeof loomWeft === 'function' ? loomWeft(loom, date) : null; if (wfc) body.push(wfc);   // CQ3: its weft grade on each quality of the 14 days
   body.push(panelTrend({kind: 'loom', loom}));
   body.push(loomBeams(loom));
   const m = (TR[TAB] && TR[TAB].metric) || (TRTABS[TAB] ? TRTABS[TAB].metrics[0] : 'erpm');   // the panel's 7-day trend's metric

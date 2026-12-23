@@ -746,7 +746,7 @@ dialog.wks::backdrop{background:rgba(0,0,0,.38)}
 @media (hover:none){.kpi.tap[data-tip]:hover::after{display:none}.kpi .taphint{display:block}}
 .kpis.act .actbe{grid-column:1/-1}
 /* Round C1 (audit #18): the full-width Break-even tile keeps the other tiles' sparkline shape */
-.kpis.act .actbe .spark,.kpis.act .actbe .spk{max-width:280px}
+.kpis.act .actbe .spark,.kpis.act .actbe .spk,.kpis.act [data-gapfill] .spark,.kpis.act [data-gapfill] .spk{max-width:280px}
 .actview{scroll-margin-top:70px}.actview .cardhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}.actview .actclose{margin-left:auto}
 .prio-co{margin:2px 0 4px}
 .actblk{padding:8px 0;border-top:1px solid var(--line)}.actblk.tot{font-weight:600}.actblk-h{margin-bottom:2px}
@@ -801,7 +801,7 @@ dialog.wks::backdrop{background:rgba(0,0,0,.38)}
 .brbottom p:first-child{font-weight:600}
 .brbottom p:last-child{margin-bottom:0}
 .kpis.brboard{margin:12px 0}
-@media (min-width:1100px){.kpis.brboard{grid-template-columns:repeat(5,minmax(0,1fr))}}
+@media (min-width:1100px){.kpis.brboard{grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media (max-width:560px){.kpis.brboard{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .brtile{cursor:pointer}
 .brtile:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -923,3 +923,14 @@ body:not(.botok) [data-tab="bot"]{display:none!important}
 .brguess ul{margin:6px 0}
 /* CQ2: what was taken out of a quality, under its name: wraps, so the column stays narrow */
 td .cqout{white-space:normal;max-width:230px}
+/* CQ chain CQ3 (23 Dec 2026): Stops. One colour for weft (--u-weft), greys for every other part; a weft grade is a letter with its colour */
+:root{--st-run:#e3e3e8;--st-warp:#5a5a62;--st-beam:#8b8b94;--st-other:#b3b3bb;--st-off:#34343a;--st-ns:#cdcdd4}
+:root[data-theme="dark"]{--st-run:#38383e;--st-warp:#b4b4bd;--st-beam:#85858e;--st-other:#5f5f68;--st-off:#e4e4ea;--st-ns:#4a4a52}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--st-run:#38383e;--st-warp:#b4b4bd;--st-beam:#85858e;--st-other:#5f5f68;--st-off:#e4e4ea;--st-ns:#4a4a52}}
+.gr{display:inline-block;min-width:20px;padding:0 6px;border-radius:5px;font-size:12px;font-weight:700;line-height:19px;text-align:center;white-space:nowrap}
+.gr.gA{background:var(--good-soft);color:var(--good)}.gr.gB{background:var(--soft);color:var(--ink)}.gr.gC{background:var(--warn-soft);color:var(--warn)}.gr.gD{background:var(--bad-soft);color:var(--bad)}.gr.gE{background:var(--bad);color:var(--panel)}.gr.gn{background:transparent;color:var(--muted);outline:1px dashed var(--line);outline-offset:-1px}
+.grbar{display:flex;gap:2px;min-width:170px;max-width:300px}.grbar .gr{min-width:28px;padding:0 3px;font-size:11px}
+.stw{margin:6px 0 10px}.stpick .sq,td .sq{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px}.stpick[aria-pressed="true"]{font-weight:700;text-decoration:underline}
+.stby{border-left:3px solid var(--line);padding-left:10px;margin:10px 0}
+.wflist{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:4px 18px}.wfl{display:flex;gap:8px;align-items:center}
+.wfcols{display:block}.wfp{margin:8px 0 12px}.wfmini{color:var(--muted);font-size:12px}.nowrap{white-space:nowrap}.nowrap .pill{margin-left:6px}

@@ -1,6 +1,6 @@
 // W2 Looms · app/brief.js — The Daily Brief tab (Round D1, Divyam 29 Nov 2026; design 2026-11-29_daily-brief-design.md,
 // section 2). Admin and Owner (fxIsOwner(), and the database: 0020 daily_briefs, read through may_see_money(), 0023). It draws the brief the
-// Brief load Action stored for the day on the date chip: the bottom line, the scoreboard (ten tiles worked by code), the
+// Brief load Action stored for the day on the date chip: the bottom line, the scoreboard (eleven tiles worked by code), the
 // sections and findings the brief chose (no fixed list, no cap), Also noted and Not covered in this brief (folded), each
 // finding's evidence as it was when the brief was written. Every figure in a sentence is a claim printed here in its own
 // format: the brief's text holds no typed number. Costs on Actual (no Plant file · Actual switch on this tab).
@@ -111,11 +111,11 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, UVIEW, GPDAY, BHV, BHLEN});
+const brSnap = () => ({W, HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, GPDAY, BHV, BHLEN});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
-  UVIEW = x.UVIEW; GPDAY = x.GPDAY;   // BM2
+  STLOOM = x.STLOOM; WFVIEW = x.WFVIEW; WFALL = x.WFALL; GPDAY = x.GPDAY;   // BM2; CQ3: Stops' own switches
   BHV = x.BHV; BHLEN = x.BHLEN;   // BM3
   WPER = x.WPER; WTL = x.WTL; WTF = x.WTF;   // B chain WT: Warp's period, By warp type's level and the Warp type box
   brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(BREF, x.BREF); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
@@ -159,8 +159,8 @@ function brOpen(k, from) {
     const per = {'act-fold': () => { TCFPER = 'range'; }, 'act-be': () => { FXBEPER = 'range'; }, cpp: () => { CPG.cpp = 'range'; }, 'press-floor': () => { LPG.pfloor = 'range'; }, 'erpm-picks': () => { LPG.erpmday = 'range'; },
       'real-trend': () => { FXSP.trend = 'range'; }, 'real-by': () => { FXSP.by = last ? 'day' : 'range'; }, 'real-width': () => { FXSP.width = 'range'; }, 'beam-loss': () => { FXSP.bst = last ? 'day' : 'range'; },   // BM4
       'warp-type': () => { WPER = last ? 'day' : 'range'; }, 'beam-rate': () => { WPER = last ? 'day' : 'range'; },
-      // BM2: the cards that gained a period bar; the calendar is day by day, so one day is Dates on that day
-      ...Object.fromEntries([['act-picks', 'act'], ['act-eff', 'act'], ['act-cfm', 'act'], ['act-real', 'act'], ['act-fq', 'act'], ['cfm-cmp', 'cfmcmp'], ['erpm-cmp', 'erpmcmp']].map(([p, g]) => [p, () => { LPG[g] = last ? '1' : 'range'; }])), util: () => { LPG.ucal = 'range'; },
+      // BM2: the cards that gained a period bar; Other lost time has no Last day, so one day is Dates on that day
+      ...Object.fromEntries([['act-picks', 'act'], ['act-eff', 'act'], ['act-cfm', 'act'], ['act-real', 'act'], ['act-fq', 'act'], ['cfm-cmp', 'cfmcmp'], ['erpm-cmp', 'erpmcmp']].map(([p, g]) => [p, () => { LPG[g] = last ? '1' : 'range'; }])), util: () => { LPG.ucal = 'range'; }, 'stops-24': () => { LPG.st24 = last ? '1' : 'range'; },
       'q-grid': () => { o.qp = last ? 'day' : 'range'; }, 'q-cur': () => { o.qp = last ? 'day' : 'range'; }}[pl.id];
     if (per) { per(); bits.push(one ? dfmt(k.from) : `${dfmt(k.from)} – ${dfmt(k.to)}`); }
   }
@@ -170,7 +170,9 @@ function brOpen(k, from) {
   }
   // the outline needs its row on the card: a head group on the loom-or-head-group charts and By loom
   const hl = k.hl && k.hl.key != null ? k.hl : null, byHg = (id) => { BVIEW[id] = hl && hl.kind === 'hg' ? 'hg' : 'loom'; };
-  if (pl.id === 'util') UVIEW = k.view === 'Beam change' ? 'beam' : 'lost';   // BM2: the calendar opens on Hours lost unless the link asks for Beam change
+  // CQ3: Looms to fix first opens whole when a loom is to be outlined; Other lost time opens that loom's days; the view of What is behind it
+  if (pl.id === 'weft-fix' && hl) WFALL = true; if (pl.id === 'util') STLOOM = hl && hl.kind === 'loom' ? +hl.key : null;
+  if (pl.id === 'weft-why' && k.view) { WFVIEW = WF_VIEWS.find((x) => x[1] === k.view)[0]; bits.push(k.view); }
   if (pl.id === 'gating' && hl && hl.kind === 'day') GPDAY = String(hl.key);
   if (pl.id === 'beam-rate') BVIEW.warp = 'loom';   // BM3: the card is the Loom-wise one
   if (pl.id === 'beam-hist') { const v = BH_VIEWS.find((x) => x[1] === (k.view || 'Ranking')); BHV = v[0]; if (k.view) bits.push(v[1]); }
@@ -179,7 +181,7 @@ function brOpen(k, from) {
     const v = k.view, set = {'act-real': () => { FXRQV = v === 'Pie' ? 'pie' : 'bars'; }, 'warp-q': () => { WQV = v === 'Rate' ? 'rate' : 'n'; }, 'real-by': () => { BVIEW['fx-by'] = v === 'By head group' ? 'hg' : 'loom'; },
       'warp-type': () => { WTL = v === 'Warp yarn' ? 'yarn' : 'type'; },
       'cfm-cmp': () => { GAPV['cfm-' + (bv('cfm') === 'hg' ? 'hg' : 'loom')] = v === 'Gap' ? 'gap' : 'bars'; }}[pl.id];
-    if (set) { set(); bits.push(v); } else if (pl.id === 'util') bits.push(v);
+    if (set) { set(); bits.push(v); }
   }
   if (k.sort && pl.sort) { o.sort = {basis: String(k.sort.basis), d: k.sort.desc === false ? 'a' : 'd'}; bits.push(`sorted by ${k.sort.basis}`); }
   if (k.wt && pl.wt && typeof wtName === 'function') { WTF = {tab: pl.tab, t: k.wt}; bits.push(`only ${wtName(k.wt)}`); }   // B chain WT: warp-q's Warp type box
@@ -250,7 +252,7 @@ document.addEventListener('change', brVisitGuard, true);
 const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (pl ? pl.card + (pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
 const brLink = (k) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k, 'brief')}, 'Open ', brLinkText(k), ' ›');
 
-// ---- The scoreboard: ten tiles, the same every day, drawn from what was stored with the brief
+// ---- The scoreboard: eleven tiles, the same every day, drawn from what was stored with the brief
 function brBoard(board) {
   const box = el('div', {class: 'kpis brboard'});
   for (const t of board || []) {

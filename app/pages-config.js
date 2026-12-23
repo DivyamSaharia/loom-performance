@@ -112,7 +112,7 @@ function pageData() {
     table(['Setting', 'Value'], [
       ['Bad efficiency', `below ${f0(EFF_BAD())}%, any quality`], ['Benchmark percentile, RPM', st.benchmark_pct_high + 'th'], ['Benchmark percentile, air and pressure', st.benchmark_pct_low + 'th'],
       ['Loom-day counts toward benchmark from', st.benchmark_min_run_min + ' min run'], ['RPM tolerance', st.tol_rpm_pct + '%'],       ['Air and CFM tolerance', st.tol_air_pct + '%'], ['Pressure tolerance', LIM('pressure_tol_kgf') + ' kgf/cm²'], ['Set point margin over the floor', ok(st.setpoint_margin_kgf) ? st.setpoint_margin_kgf + ' kgf/cm²' : 'not set (setpoint_margin_kgf)'],
-      ['Long power-down', LIM('off_long_min') / 60 + ' h'], ['Consistently low efficiency', `below ${f0(EFF_BAD())}% on ${LIM('low_eff_days')} of last ${LIM('low_eff_window')} running days`]]),
+      ['Long power-down', LIM('off_long_min') / 60 + ' h'], ['Low on efficiency (Stops)', `below ${f0(EFF_BAD())}% on ${LIM('low_eff_days')} of last ${LIM('low_eff_window')} running days`]]),
     limTable(), beamLimTable(), appSetTable()));
   s.append(el('p', {class: 'note', text: `Data generated ${D.generated_at} IST. Head groups, machine master and thresholds are edited in the W2 Loom Performance Config sheet; targets on the Targets tab.`}));
   return s;
@@ -124,7 +124,7 @@ function pageData() {
 // next step, never silently. The money limits (LIM_OWNER) only for the owner; never for the plant view.
 const LIM_WHAT = {erpm_target_pct: ['Target effective RPM', '% of the target RPM'], pressure_tol_kgf: ['Pressure tolerance', 'kgf/cm²'],
   min_run_min: ['A loom-day counts from', 'minutes run'], off_long_min: ['Long power-down', 'minutes'], off_ignore_min: ['Powered down counts as 0 under', 'minutes'],
-  low_eff_days: ['Consistently low efficiency: days low', 'days'], low_eff_window: ['Consistently low efficiency: window', 'running days'],
+  low_eff_days: ['Low on efficiency: days low', 'days'], low_eff_window: ['Low on efficiency: window', 'running days'],
   gap_bands_pct: ['Gap to the reference: colour steps', '%'], gap_none_pct: ['Gap to the reference: no colour under', '%'], month_days: ['A month', 'days'],
   er_window_days: ['Energy rate: window', 'days'], er_min_days: ['Energy rate: days a fit needs', 'days'], er_r2_min: ['Energy rate: how closely the days sit on the fitted line (R², at least)', ''],
   er_outlier_sd: ['kWh against the fit: outlier at', 'robust standard deviations'], fold_own_min_days: ['Own folding %: used from', 'days in the month'],
@@ -386,7 +386,7 @@ function beamFileNotes() {
   for (const x of B.moved || []) if (on(x.day)) L.push(`The beam balance file in the folder of ${dfmt(x.folder)} is the close of ${dfmt(x.day)} by its title, and is used for that day. Next: ask the plant to move it to its own day's folder.`);
   if (lag.length) L.push(`Behind the looms: ${lag.map(([d, v]) => `${dfmt(d)} by about ${f0(Math.abs(v))} m`).join(', ')}; the balances are moved by that much. Next: ask the plant to refresh the monitor before saving.`);
   if (B.waiting) L.push(`${B.waiting} day${B.waiting === 1 ? '\'s' : 's\''} shift files are still to be read again for their metres. Next: nothing to do; each hourly run reads up to 40.`);
-  return el('div', {class: 'beamfile'}, el('p', {class: 'note', text: `Beam balance file: read for ${have.filter(on).length} of the last 30 days${have.includes(T) ? `, the latest day (${dfmt(T)}) included` : `; not in yet for the latest day (${dfmt(T)})`}. Used by the Beams and Gating plan cards on Actions, the Beam change view on Utilisation and Work on these first.`}),
+  return el('div', {class: 'beamfile'}, el('p', {class: 'note', text: `Beam balance file: read for ${have.filter(on).length} of the last 30 days${have.includes(T) ? `, the latest day (${dfmt(T)}) included` : `; not in yet for the latest day (${dfmt(T)})`}. Used by the Beams and Gating plan cards on Actions, Where the 24 hours went and Other lost time on Stops, and Work on these first.`}),
     L.length ? el('ul', {class: 'note'}, L.map((t) => el('li', {text: t}))) : null);
 }
 

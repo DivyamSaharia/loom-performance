@@ -1735,8 +1735,8 @@ function fxBeamLossCard(redraw) {
     fxGuessLine(B.src, 'Some stops\' figures'),   // Round GL2: priced on a guessed link
     bad.length ? el('p', {class: 'note', text: `${h(T.gap)} of the ${h(T.min)} loom-hours have no rupees (left out, never ₹0): ${[...new Set(bad.map((x) => x.why || 'not priced'))].join('; ')}. Next: see Coverage on this tab.`}) : null,
     B.out.length ? el('p', {class: 'note', text: `No beam data, so not in these figures: ${B.out.length > 6 ? `${B.out.length} days, ${dfmt(B.out[0])} to ${dfmt(B.out.at(-1))}` : B.out.map(dfmt).join(', ')}. Next: ${B.out.every((d) => d < B.days[0]) ? 'nothing to do; the beam files start after them' : 'see Files per day on Data health'}.`}) : null,
-    ...notePh(`Standing = the minutes of a beam fall, a beam change or an early change, as on Actions → Beams and the calendar's Beam change view: from the stop until the new beam weaves, waiting and gating together. Realisation lost = those minutes × the RPM of the loom's last running shift × its panna factor ÷ 39.37 = the picks not woven, × the realisation per woven pick of the loom-day it last ran (As sold, ${fxSTxt(fxSPer(R.from, R.to), true)}). The warp minutes inside a stop are counted here and taken off Realisation lost on each beam and By warp type (Warp breaks), so the two can be added. A loom powered down for its beam is also in Utilisation's Powered down, so do not add that one. The yarn left on a finished beam is not in it (the warp shortage counts that).`,
-      'Standing minutes of each beam stop × the loom\'s RPM before it stopped × its realisation per woven pick. Its warp minutes are taken off Realisation lost on each beam, so the two can be added; Powered down on Utilisation overlaps, so do not add that. More in the Guide, under Realisation.'));
+    ...notePh(`Standing = the minutes of a beam fall, a beam change or an early change, as on Actions → Beams and Beam stops on Stops: from the stop until the new beam weaves, waiting and gating together. Realisation lost = those minutes × the RPM of the loom's last running shift × its panna factor ÷ 39.37 = the picks not woven, × the realisation per woven pick of the loom-day it last ran (As sold, ${fxSTxt(fxSPer(R.from, R.to), true)}). The warp minutes inside a stop are counted here and taken off Realisation lost on each beam and By warp type (Warp breaks), so the two can be added. Beam stops on the Stops tab are the same hours at the loom's own rate, so do not add that one. The yarn left on a finished beam is not in it (the warp shortage counts that).`,
+      'Standing minutes of each beam stop × the loom\'s RPM before it stopped × its realisation per woven pick. Its warp minutes are taken off Realisation lost on each beam, so the two can be added; Beam stops on Stops counts the same hours, so do not add that. More in the Guide, under Realisation.'));
 }
 // Realisation tab (12 Nov 2026): By loom and By head group in one card, with a Loom-wise / Head-group-wise switch, its own
 // period, a Profit / Realisation switch and a Running / Benchmark / Best / Target switch (second round). The bars and the
@@ -2787,26 +2787,14 @@ function fxBestBars(rows) {
       fxGuessLine(rows.filter((r) => String(r.width) === String(w)), 'Some products\' figures'));   // Round GL2
   }));
 }
-// Utilisation tab (R2): idle hours valued as realisation forgone at the loom's current quality: the powered-down minutes
-// × the RPM the loom runs on that quality × that quality's realisation per pick on the loom (the day's own priced loom-day,
-// else the loom's latest priced day on the same quality).
-function fxIdleRs(loom, date, offMin) {
+// Stops tab (CQ chain CQ3; it was Utilisation's idle hours, R2): what a woven pick of a loom makes on a quality on a day, paise (As sold, after the folding
+// shortage): the loom-day's own, else the loom's latest priced day on that quality before it. (loom, quality, day) → paise, or null (not priced: a gap, never ₹0);
+// null altogether with the analysis off or while the masters load. The rupees of a stop = its minutes × the loom's picks a minute × this.
+function fxPace() {
   if (!fxOn()) return null;
-  const A = fxAll(); if (!A) return {loading: true};
-  const recs = (D.loomdays || []).filter((x) => x.loom === loom && x.date <= date && x.run > 0).sort((a, b) => b.date.localeCompare(a.date) || b.run - a.run);
-  const cur = recs[0]; if (!cur) return {rs: null, why: 'no run on record'};
-  let o = A.byKey.get(date + '|' + loom + '|' + cur.hg), when = date;
-  if (!o || o.real_pp == null) { for (const r of recs) { const k = A.byKey.get(r.date + '|' + loom + '|' + r.hg); if (k && k.real_pp != null && r.hg === cur.hg) { o = k; when = r.date; break; } } }
-  if (!o || o.real_pp == null) return {rs: null, why: 'not priced', hg: cur.hg};
-  const picks = offMin * cur.rpm * pf(cur.width, cur.hg) / FC_PICKS_PER_INCH;
-  return {rs: picks * o.real_pp / 100, picks, hg: cur.hg, rpm: cur.rpm, when, pp: o.real_pp, pf: pf(cur.width, cur.hg)};
-}
-function fxIdleCell(loom, date, offMin) {
-  const r = fxIdleRs(loom, date, offMin);
-  if (!r) return null;
-  if (r.loading) return fxRsCell(null);
-  if (r.rs == null) return el('span', {class: 'pill muted', text: r.why, title: r.hg ? `${r.hg}: no priced loom-day for this loom on it` : null});
-  return el('span', {}, fxMoney(r.rs), el('div', {class: 'note', text: `${fxLakh(r.picks)} lakh picks on ${r.hg}${r.when !== date ? ` · rate of ${dfmt(r.when)}` : ''}`}));
+  const A = fxAll(); if (!A) return null;
+  if (!A.pace) { A.pace = new Map(); for (const [k, o] of A.byKey) { if (o.real_pp == null) continue; const [d, l, ...h] = k.split('|'), q = l + '|' + h.join('|'); if (!A.pace.has(q)) A.pace.set(q, []); A.pace.get(q).push([d, o.real_pp]); } for (const v of A.pace.values()) v.sort((a, b) => b[0].localeCompare(a[0])); }
+  return (loom, hg, date) => { const x = (A.pace.get(loom + '|' + hg) || []).find((r) => r[0] <= date); return x ? x[1] : null; };
 }
 // Warp breaks tab (R2; Round W, 17 Nov 2026): a bad beam has a price. Since Round W it is the warp-stop minutes of each
 // beam's loom-days (the report's "Warp (min)"), not every stop: × the loom's RPM = picks lost to warp stops, valued at that

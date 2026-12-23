@@ -23,25 +23,6 @@ const heatLevel = (p) => !ok(p) ? 0 : HEAT_LV[heatBand(p)];
 // Round E1 (audit H1): a gap smaller than the Settings tab's gap_none_pct either side (0.05%) has no colour and reads ±
 const gapNone = (p) => Math.abs(p) < LIM('gap_none_pct');
 
-// ---- Round E1 (audit U3, Divyam 29 Nov 2026): Consistently low efficiency, graded. The efficiency line stays (Settings
-// eff_bad_below, 90%); each listed loom goes in a band by the average efficiency of its last running days (the window):
-// 85% to the line, 80–85%, 70–80%, below 70% (a loom whose average is at or above the line sits in the top band, named).
-// Within a band, and so over the list, lowest average first (worst first); a tie by loom number.
-const LOW_EFF_BANDS = [85, 80, 70];
-const lowEffShort = (i, line) => { const [a, b, c] = LOW_EFF_BANDS, L = ok(line) ? line : 90; return [L > a ? `${a}–${f0(L)}%` : `${a}% or more`, `${b}–${a}%`, `${c}–${b}%`, `below ${c}%`][i]; };
-function lowEffBand(avg, line) {
-  if (!ok(avg)) return null;
-  const [a, b, c] = LOW_EFF_BANDS, i = avg >= a ? 0 : avg >= b ? 1 : avg >= c ? 2 : 3, L = ok(line) ? line : 90;
-  return {i, short: lowEffShort(i, L), above: i === 0 && avg >= L};
-}
-const lowEffRank = (rows) => rows.slice().sort((x, y) => x.avg - y.avg || x.loom - y.loom);
-// Looms in each band, worst band first: [{i, short, n}]
-function lowEffCounts(rows, line) {
-  const n = [0, 0, 0, 0];
-  for (const r of rows) { const b = lowEffBand(r.avg, line); if (b) n[b.i]++; }
-  return [3, 2, 1, 0].map((i) => ({i, short: lowEffShort(i, line), n: n[i]}));
-}
-
 // ---- Round E1 (audit W1/Q8, Divyam 29 Nov 2026): the Month to date card's daily averages (every line, the cut piece loss,
 // the total, Average looms) divide by the month's costing days up to the day shown, on both bases: a day left out of costing
 // (a day rule) or with no costing file is not one. days: the costing days' dates (any order); d: the day shown.
@@ -1076,6 +1057,7 @@ const WKL = {
   B1c: (d) => { if (!d || !(d.run > 0)) return null; const v = d.air / d.run; return wkOut(`${wkN(d.air)} ft³ of air ÷ ${wkN(d.run)} minutes run`, wkF(v, 1), 'CFM', v); },
   B1t: (d) => { if (!d || !ok(d.air)) return null; const v = d.air / 1440; return wkOut(`${wkN(d.air)} ft³ of air in the day ÷ 1,440 minutes`, f0(v), 'CFM', v); },
   B1o: (d) => { if (!d || !ok(d.min)) return null; const v = d.min / 60; return wkOut(`${wkN(d.min)} loom-minutes powered down (24 h less run and stopped, loom by loom) ÷ 60`, wkF(v, 1), 'loom-h', v); },
+  B1w: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.wb / d.picks * 1e5; return wkOut(`${wkN(d.wb)} weft breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
   B1f: (d) => { if (!d || !ok(d.floor)) return null; return wkOut(`the highest main pressure of any loom that day, on loom ${d.loom} (${d.hg})`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': '); },
   B3: (d) => { if (!d || !ok(d.c0)) return null; const S = d.steps.filter((s) => ok(s.pp)), v = d.c0 + wkSum(S, (s) => s.pp);
     return wkOut(`${wkF(d.c0, 2)} paise now ${S.map((s) => `${s.pp < 0 ? '−' : '+'} ${Math.abs(s.pp).toFixed(Math.abs(s.pp) < 0.1 && s.pp !== 0 ? 3 : 2)} (${s.name})`).join(' ')}${d.left ? ` (left out: ${d.left})` : ''}`, wkF(v, 2), 'paise', v); },
@@ -1163,13 +1145,14 @@ const WKL = {
     return wkOut(`part 1, ${p1}; part 2, ${p2}; together`, wkF(P.total * 100, 1), '%', P.total, ' '); },
   G4: (d) => { if (!d) return null; return wkOut(`step 1: loom ${d.loom}${d.q || ''} (it sets the floor) brought from ${wkF(d.from, 2)} to its reference ${wkF(d.to, 2)}; the floor worked out again drops ${wkF(d.drop, 2)}, from ${wkF(d.before, 2)} to`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ' '); },
   G5: (d) => { if (!d) return null; return wkOut(`${d.hg}: only its looms brought down to their reference (the others as they ran); the highest main pressure is then`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ' '); },
-  // ---- H, I. Utilisation and Warp breaks
-  H1: (d) => { if (!d) return null; const same = Math.abs(1440 - d.run - d.stop - d.off) < 0.5;   // the daily run counts under 10 minutes as 0 and a missing shift as powered down
-    return wkOut(same ? `Loom ${d.loom}${d.q || ''}: 1,440 − ${wkN(d.run)} minutes run − ${wkN(d.stop)} stopped = ${wkN(d.off)} minutes; ÷ 60`
-      : `Loom ${d.loom}${d.q || ''}: it ran ${wkN(d.run)} and stood ${wkN(d.stop)} minutes; ${wkN(d.off)} minutes powered down as counted for the day (a shift missing from the files counts as powered down; under ${wkN(LIM('off_ignore_min'))} minutes counts as 0) ÷ 60`, wkF(d.off / 60, 1), 'h', d.off / 60); },
-  H3: (d) => { if (!d || !d.effs.length) return null; const v = wkSum(d.effs, (e) => e) / d.effs.length;
-    const bd = lowEffBand(v, +d.line);
-    return wkOut(`Loom ${d.loom}${d.q || ''}: ${d.low} of its last ${d.effs.length} running days under ${d.line}%; Below line = ${d.line} − the average = ${wkF(d.line - v, 1)} points; the average: (${d.effs.map((e) => wkF(e, 1)).join(' + ')}) ÷ ${d.effs.length}; band ${bd ? bd.short : '—'} (85% to the line, 80–85%, 70–80%, below 70%), the list lowest average first`, wkF(v, 1), '%', v); },
+  // ---- H, I. Stops (CQ3) and Warp breaks
+  H1: (d) => { if (!d || !(d.tot > 0)) return null; const v = wkSum(d.parts, (p) => p.m) / 60; return wkOut(`${d.span}: ${d.parts.map((p) => `${p.n.toLowerCase()} ${wkN(p.m / 60, 1)}`).join(' + ')} loom-hours`, wkN(v, 1), 'loom-h, every loom\'s 24 hours', v); },
+  H3: (d) => { if (!d || !(d.p > 0) || !(d.b > 0)) return null; const v = d.wb / d.p * 1e5, x = v / d.b;
+    return wkOut(`${d.name || `Loom ${d.loom}`}: ${wkN(d.wb)} weft breaks ÷ ${wkN(d.p)} machine picks × 1,00,000 = ${wkF(v, 2)} per 100k picks; ÷ its ${d.est ? 'estimated ' : ''}benchmark ${wkF(d.b, 2)}`, wkF(x, 2), 'times the benchmark', x); },
+  H4: (d) => { if (!d) return null; const A = {run: d.run, stop: d.stop, p: d.p, rate: d.rate, mpb: d.mpb, fp: d.p * d.pf}, W = wfGain(A, d.b); if (!W) return null; const v = W.fp / PICK_LAKH / d.nd;
+    return wkOut(`Loom ${d.loom}${d.q || ''}: on for ${wkN(d.run + d.stop)} minutes, ran ${wkN(d.run)}; (${wkF(d.rate, 2)} − ${wkF(d.b, 2)}) ÷ 1,00,000 × ${wkN(d.p)} picks × ${wkF(d.mpb, 2)} minutes a stop = ${wkN((d.rate - d.b) / 1e5 * d.p * d.mpb)} minutes saved; run at the benchmark ${wkN(d.run + W.min)}, ${wkF((W.k - 1) * 100, 1)}% more; effective RPM ${wkN(W.erpm0)} → ${wkN(W.erpm1)}; ${wkN(W.fp)} fabric picks ÷ 39.37 ÷ ${wkN(d.nd, d.nd % 1 ? 1 : 0)} days`, wkF(v / 1, 3), 'lakh picks a day', v); },
+  H5: (d) => { if (!d || !(d.P > 0)) return null; const N = d.now * d.P / 100, v = 100 * (N + d.add + d.cut) / (d.P + d.E);
+    return wkOut(`${d.date}: (${wkR(N)} + ${wkR(d.add)} of the lines that grow + ${wkR(d.cut)} of cut pieces) ÷ (${wkN(d.P)} + ${wkN(d.E)} picks) × 100, against ${wkF(d.now, 2)} now`, wkF(v, 2), 'paise', v); },
   I1: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
     return wkOut(`${d.what}${ok(d.med) && d.med > 0 ? ` (${wkF(v / d.med, 1)}× its head group's median rate of ${wkF(d.med, 2)})` : ''}: ${wkN(d.warp)} warp breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
   I2: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
@@ -1546,100 +1529,12 @@ function erLine(f, xs, sp, fl) {
   const c0 = f.a + (f.useC && ok(f.c) && ok(sp) ? f.c * sp : 0) + (f.press && ok(f.p) && ok(fl) ? f.p * fl : 0);
   return [[lo, c0 + f.b * lo], [hi, c0 + f.b * hi]];
 }
-// ---- Round U-V (Divyam 5 Dec 2026; design 2026-12-05_utilisation-views-design.md section 2): the Run, stopped and powered
-// down calendar's six views (it was hours lost alone, Round C3 #14 `lostBand`). Each view: what a loom-day's cell holds, its
-// hue (a CSS variable) and its colour steps, set from 2,304 loom-days (2 Nov–4 Dec), one set for both widths, the lightest
-// the typical day. A step's lower edge belongs to it. Powered down: 0 h is blank (step −1), then four steps.
-const UTIL_VIEWS = [
-  {v: 'lost', label: 'Hours lost', what: 'hours lost, stopped + powered down', hue: '--u-lost', cuts: [3, 6, 12]},
-  {v: 'off', label: 'Powered down', what: 'hours powered down, 24 h − run − stopped', hue: '--u-off', cuts: [1, 4, 12], blank0: true},
-  {v: 'stop', label: 'Stopped', what: 'hours stopped while powered on', hue: '--u-stop', cuts: [2.5, 4, 7]},
-  {v: 'warp', label: 'Stopped (Warp)', what: 'hours stopped on warp breaks', hue: '--u-warp', cuts: [0.5, 1.5, 3], split: true},
-  {v: 'weft', label: 'Stopped (Weft)', what: 'hours stopped on weft breaks', hue: '--u-weft', cuts: [1.25, 1.75, 2.5], split: true},   // set 5 Dec from 2,231 back-filled loom-days: 55 / 22 / 14 / 9%
-  {v: 'other', label: 'Stopped (Other)', what: 'hours stopped on anything else, stopped − warp − weft', hue: '--u-other', cuts: [0.25, 0.5, 1.5], split: true},   // 51 / 26 / 13 / 9%
-  // BM2 (beam balance design 5.4): the seventh view; its cells come from beamHours, not utilCell. Most loom-days have none (blank)
-  {v: 'beam', label: 'Beam change', what: 'hours standing for a beam change (a beam fall or a change)', hue: '--u-beam', cuts: [4, 8, 16], blank0: true, beam: true}];
-const UTIL_LV = [0.12, 0.32, 0.56, 0.85];
-const utilView = (v) => UTIL_VIEWS.find((x) => x.v === v) || UTIL_VIEWS[0];
-const utilHTxt = (x) => String(+x.toFixed(2));
-// the steps' words, lightest first; Powered down starts with '0 h' (blank)
-function utilBandTxt(v) {
-  const V = utilView(v), [a, b, c] = V.cuts.map(utilHTxt);
-  return [...(V.blank0 ? ['0 h'] : []), `under ${a} h`, `${a}–${b} h`, `${b}–${c} h`, `${c} h or more`];
-}
-// the step of h hours in view v: 0–3, −1 for Powered down's 0 h, null for no figure
-function utilBand(v, h) {
-  if (!ok(h)) return null; const V = utilView(v);
-  if (V.blank0 && h <= 0) return -1;
-  let i = 0; while (i < V.cuts.length && h >= V.cuts[i]) i++; return i;
-}
-// One loom-day's cell in view v. u: its run/stopped/powered down minutes {run, stop, off}; m: its warp and weft stop minutes
-// {warp, weft} (null = not in the loom file: a gap, never 0). → {h} hours, or {gap: 'none'} (no minutes for a split view) or
-// {gap: 'data'} (warp + weft minutes past the stopped minutes by more than 1 minute: never a negative cell).
-function utilCell(v, u, m) {
-  if (!u) return {gap: 'none'};
-  const st = u.stop || 0, wp = m && ok(m.warp) ? m.warp : null, wf = m && ok(m.weft) ? m.weft : null;
-  if (v === 'lost') return {h: (st + (u.off || 0)) / 60};
-  if (v === 'off') return {h: (u.off || 0) / 60};
-  if (v === 'stop') return {h: st / 60};
-  const own = v === 'warp' ? wp : v === 'weft' ? wf : null;
-  if (v === 'other' ? wp == null || wf == null : own == null) return {gap: 'none'};
-  if ((wp || 0) + (wf || 0) > st + 1) return {gap: 'data'};
-  return {h: v === 'other' ? Math.max(0, st - wp - wf) / 60 : own / 60};
-}
 // A loom-day's warp and weft stop minutes from its loom-day records (a changeover day has two): each the sum, null when the
 // day has no record or any record has none.
 function utilMins(recs) {
   if (!recs || !recs.length) return {warp: null, weft: null};
   const add = (k) => recs.every((x) => ok(x[k])) ? recs.reduce((a, x) => a + x[k], 0) : null;
   return {warp: add('warp_min'), weft: add('weft_min')};
-}
-// The calendar's rows, most hours first (the view's total over the days shown, gaps left out), then by loom number; a loom
-// with no figure on any day last. rows: [{loom, cells: [{h} | {gap}]}] → the same rows with tot, sorted.
-function utilRank(rows) {
-  return rows.map((r) => { const v = r.cells.filter((c) => c && ok(c.h)); return {...r, tot: v.length ? v.reduce((a, c) => a + c.h, 0) : null}; })
-    .sort((a, b) => (a.tot == null) - (b.tot == null) || (b.tot || 0) - (a.tot || 0) || a.loom - b.loom);
-}
-// Round U-V section 3: Powered down over a period, one row a loom: each day's hours powered down (null = no record), the
-// period's total, the days at or past the long power-down (longMin minutes). A loom is listed when it had any such day; most
-// hours first, then by loom number. util: the period's util records of the looms in view.
-function offRows(util, dates, longMin) {
-  const by = new Map();
-  for (const u of util || []) { if (!dates.includes(u.date)) continue; if (!by.has(u.loom)) by.set(u.loom, {loom: u.loom, width: u.width, type: u.type, by: {}}); by.get(u.loom).by[u.date] = u; }
-  const out = [];
-  for (const r of by.values()) {
-    const cells = dates.map((d) => r.by[d] ? (r.by[d].off || 0) / 60 : null);
-    const long = dates.filter((d) => r.by[d] && (r.by[d].off || 0) >= longMin).length;
-    if (!long) continue;
-    const runM = dates.reduce((a, d) => a + (r.by[d] ? r.by[d].run || 0 : 0), 0), stopM = dates.reduce((a, d) => a + (r.by[d] ? r.by[d].stop || 0 : 0), 0);
-    out.push({loom: r.loom, width: r.width, type: r.type, cells, long, tot: cells.reduce((a, h) => a + (h || 0), 0), run: runM / 60, stop: stopM / 60});
-  }
-  return out.sort((a, b) => b.tot - a.tot || a.loom - b.loom);
-}
-// Round U-V section 4: Consistently low efficiency's stop split and handling times, over a loom's window days (the days of
-// its average). days: [{date, stop, warp, weft, wb, fb}] (stopped, warp and weft stop minutes, warp and weft breaks; a
-// minute or break field null = not in the loom file). Split: of the stopped minutes, on the days with both warp and weft
-// minutes whose sum is not past the stopped minutes by more than 1 minute; the other days are named (out, why). Handling
-// time = Σ minutes ÷ Σ breaks over the days with both; no break: null (a gap, never 0). top: the one or two days carrying
-// more than half the minutes, when three or more days have some.
-function lowEffSplit(days) {
-  const D0 = days || [], inn = [], out = [];
-  for (const d of D0) {
-    if (!ok(d.warp) || !ok(d.weft)) out.push({date: d.date, why: 'none'});
-    else if (d.warp + d.weft > (d.stop || 0) + 1) out.push({date: d.date, why: 'data'});
-    else inn.push(d);
-  }
-  const W = inn.reduce((a, d) => a + d.warp, 0), F = inn.reduce((a, d) => a + d.weft, 0), O = inn.reduce((a, d) => a + Math.max(0, (d.stop || 0) - d.warp - d.weft), 0), T = W + F + O;
-  const hand = (mk, bk) => {
-    const H = D0.filter((d) => ok(d[mk]) && ok(d[bk])), min = H.reduce((a, d) => a + d[mk], 0), br = H.reduce((a, d) => a + d[bk], 0);
-    if (!H.length || !(br > 0)) return {v: null, min, br, top: null};
-    const s = H.filter((d) => d[mk] > 0).sort((a, b) => b[mk] - a[mk] || a.date.localeCompare(b.date));
-    let top = null;
-    if (s.length >= 3 && min > 0) { if (s[0][mk] / min > 0.5) top = {dates: [s[0].date], share: s[0][mk] / min}; else if ((s[0][mk] + s[1][mk]) / min > 0.5) top = {dates: [s[0].date, s[1].date], share: (s[0][mk] + s[1][mk]) / min}; }
-    return {v: min / br, min, br, top};
-  };
-  return {warp: T > 0 ? W / T : null, weft: T > 0 ? F / T : null, other: T > 0 ? O / T : null, n: inn.length, m: D0.length, out,
-    wh: hand('warp', 'wb'), fh: hand('weft', 'fb')};
 }
 // #13 warp breaks by quality: each quality's share of the period's breaks (its breaks ÷ the total), a gap with no total.
 function shareOf(rows, get) {
@@ -1944,7 +1839,7 @@ const beamKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-
 // Standing minutes of one loom in one shift: stopped less warp and weft minutes, plus powered down, plus the warp minutes above
 // 10 a warp stop (part of a warp-out is logged as one long warp stop). No row in the shift: the whole shift. x = [run, stop,
 // warp min, weft min, warp stops, metres]; with no warp or weft minutes only the powered-down part is known to be standing.
-// BM2: in their three parts, so the calendar's Beam change view can say what it takes out of the other views: off (powered down), other
+// BM2: in their three parts, so Stops can take them out of its other parts: off (powered down), other
 // (stopped less warp and weft), warp (the warp minutes above 10 a stop).
 function beamStandParts(x) {
   if (!x) return {off: BEAM_SHIFT, other: 0, warp: 0};
@@ -2098,7 +1993,7 @@ function beamDue(L, n = 7) {
 }
 
 // ================================================================ BM chain BM2 part B (Divyam, 22 Dec 2026): beams on the daily screens
-// Design claude/2026-12-22_beam-balance-design.md sections 5.1 to 5.5. Hours and counts, every role. Used by Actions, Utilisation, the brief
+// Design claude/2026-12-22_beam-balance-design.md sections 5.1 to 5.5. Hours and counts, every role. Used by Actions, Stops, the brief
 // pack and the ask bot, so every one of them counts a beam stop the same way.
 // ---- The minutes each loom stood in a beam stop (a beam fall, a beam changed or changed early), day by day.
 // → {ok, days (the days with shift data in the block), looms: {n: {day: {min, off, other, warp, unk (minutes in a stop whose balance is
@@ -2608,4 +2503,182 @@ function cqDrift(L) {
     if (A1.apk > A0.apk * num('wow_apk_ratio', 1.03)) say(`${n}: air up week on week (${f1_(A0.apk)} → ${f1_(A1.apk)})`);
   }
   return out;
+}
+
+// ================================================================ CQ chain CQ3 (Divyam, 23 Dec 2026): weft breaks and where the 24 hours went
+// Design claude/2026-12-23_clean-quality-and-weft-plan.md sections 4 and 8 (docs branch). Weft is the stop the floor can do most about, and it is not the
+// machine: a loom is graded against the weft benchmark of the quality it runs. Rates are weft breaks per 100k machine picks on Running only with the
+// start-up shifts after a new beam left out as well. One place for the page, the brief pack and the bot. Minutes, breaks and picks: every role, no money.
+const WF = {win: 14, days: 5, lakh: 20, looms: 3, base: 29, hold: 14, run: 120, dlakh: 2, often: 2, of: 10, need: 7};
+// win: a grade's days · days, lakh: a loom needs this many days (over run minutes each) and lakh machine picks in them · looms: a quality's own benchmark needs
+// this many looms · base: the days before the 1st the month's benchmark reads (29, since the data holds 60: a 30th would be gone on the 31st) · hold: under
+// this many of them, the last 30 days instead (provisional) · dlakh: a day counts for "consistent" with this many lakh picks · often, need, of: over 2 times
+// the benchmark on 7 of its last 10 such days
+const WF_CUT = [1, 1.5, 2, 3], WF_LET = ['A', 'B', 'C', 'D', 'E'];
+const WF_WORD = {A: 'at the benchmark or better', B: 'up to 1.5 times', C: '1.5 to 2 times', D: '2 to 3 times', E: 'over 3 times'};
+const wfGrade = (x) => cqNo(x) ? WF_LET[WF_CUT.filter((c) => x > c + 1e-9).length] : null;
+// ---- Each loom-day's weft figures: [{d, l, w, hg, wb (breaks), p (machine picks), m (minutes on weft), mb (the breaks those minutes are of), run, stop, fp (fabric
+// picks)}]. With shift rows: changeover, shut and start-up shifts out, a beam stop's minutes out. Data with none (made before them): as run.
+const WFD_MEMO = new WeakMap();
+function wfDays(L) {
+  const recs = (L && L.loomdays) || [], S = cqShifts(L), k = S.ok ? S : null, hit = WFD_MEMO.get(recs); if (hit && hit.k === k) return hit;
+  const rows = [];
+  for (const x of recs) {
+    if (!(x.run > 0) || !(x.picks > 0) || !x.hg || x.hg === 'Unassigned') continue;
+    const I = k ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null, o = {d: x.date, l: x.loom, w: String(x.width), hg: x.hg, wb: 0, p: 0, m: 0, mb: 0, run: 0, stop: 0, fp: 0};
+    if (I) for (const s of I.slots) {
+      if (s.box || s.su) continue;
+      for (const r of s.rows) { o.wb += r[9] || 0; o.p += r[4] || 0; o.run += r[2] || 0; o.stop += r[3] || 0; if (cqNo(r[11])) { o.m += r[11]; o.mb += r[9] || 0; } }
+      if (s.beam) o.stop -= s.parts.other + s.parts.warp;
+    } else { if (!cqNo(x.weft)) continue; Object.assign(o, {wb: x.weft, p: x.picks, run: x.run, stop: x.stop || 0}); if (cqNo(x.weft_min)) { o.m = x.weft_min; o.mb = x.weft; } }
+    if (!(o.p > 0) || !(o.run > 0)) continue;
+    o.stop = Math.max(0, o.stop); o.fp = o.p * (cqNo(x.fpicks) ? x.fpicks / x.picks : 1); rows.push(o);
+  }
+  const by = new Map(); for (const r of rows) { const q = `${r.w}|${r.hg}|${r.l}`; if (!by.has(q)) by.set(q, []); by.get(q).push(r); }
+  for (const R of by.values()) R.sort((a, b) => a.d.localeCompare(b.d));
+  const out = {k, rows, by, clean: !!k, bench: new Map(), at: new Map()};
+  WFD_MEMO.set(recs, out);
+  return out;
+}
+function wfSum(R) {
+  const o = {wb: 0, p: 0, m: 0, mb: 0, run: 0, stop: 0, fp: 0, days: 0};
+  for (const r of R) { for (const k of ['wb', 'p', 'm', 'mb', 'run', 'stop', 'fp']) o[k] += r[k]; if (r.run > WF.run) o.days++; }
+  o.rate = o.p > 0 ? o.wb / o.p * 1e5 : null; o.mpb = o.mb > 0 ? o.m / o.mb : null;
+  return o;
+}
+const wfEnough = (A) => A.days >= WF.days && A.p >= WF.lakh * 1e5;
+// ---- The weft benchmark of the month of day T: per quality and width the lowest 14-day average of any one loom (enough running in those days) in the days before
+// the 1st, so it holds for the month. Under 3 looms: the best tenth of all looms at that width, or its own best loom if lower: estimated. A loom with no weft
+// break in 20 lakh picks is a counter that did not read, never a benchmark. → {from, to, prov, of(w, hg) → {v, est, n, loom} | null}
+function wfBench(L, T) {
+  const W = wfDays(L), all = ((L && L.complete_days) || []).filter((d) => d <= T), m1 = T.slice(0, 8) + '01', base = all.filter((d) => d < m1 && d >= addDays(m1, -WF.base)), prov = base.length < WF.hold;
+  const key = prov ? T : m1; if (W.bench.has(key)) return W.bench.get(key);
+  const B = prov ? all.slice(-30) : base, from = B[0] || T, to = B[B.length - 1] || T, ends = [], q = new Map(), wd = new Map();
+  for (let e = addDays(from, WF.win - 1); e <= to; e = addDays(e, 1)) ends.push(e);
+  if (!ends.length) ends.push(to);
+  for (const [k, R] of W.by) {
+    const [w, ...h] = k.split('|'), l = +h.pop(), g = `${w}|${h.join('|')}`; let best = null;
+    for (const e of ends) { const a = addDays(e, 1 - WF.win), A = wfSum(R.filter((r) => r.d >= a && r.d >= from && r.d <= e)); if (wfEnough(A) && A.wb > 0 && (best == null || A.rate < best)) best = A.rate; }
+    if (best == null) continue;
+    if (!q.has(g)) q.set(g, []); q.get(g).push({l, v: best}); if (!wd.has(w)) wd.set(w, []); wd.get(w).push(best);
+  }
+  for (const a of q.values()) a.sort((x, y) => x.v - y.v || x.l - y.l);
+  const out = {from, to, prov, of: (w, hg) => {
+    const a = q.get(`${w}|${hg}`) || [], p = cqPct(wd.get(String(w)) || [], 10);
+    if (a.length >= WF.looms) return {v: a[0].v, est: false, n: a.length, loom: a[0].l};
+    if (p == null) return null;
+    return a.length && a[0].v < p ? {v: a[0].v, est: true, n: a.length, loom: a[0].l} : {v: p, est: true, n: a.length, loom: null};
+  }};
+  W.bench.set(key, out);
+  return out;
+}
+// ---- What reaching the benchmark b gives a loom (its sums A): the stopped minutes saved per minute run are spread over the same time on: run minutes, then picks at
+// its own RPM. → {k (run minutes now → then), fp (fabric picks more), min (run minutes more), erpm0, erpm1}; null with no weft minutes to go by
+function wfGain(A, b) {
+  const t = A.run + A.stop, e0 = t > 0 ? A.p / t : null; if (!(t > 0)) return null;
+  if (!(A.rate > b)) return {k: 1, fp: 0, min: 0, erpm0: e0, erpm1: e0};
+  if (A.mpb == null) return null;
+  const s = Math.max(0, A.stop / A.run - (A.rate - b) / 1e5 * A.p * A.mpb / A.run), run = t / (1 + s), k = run / A.run;
+  return {k, fp: A.fp * (k - 1), min: run - A.run, erpm0: e0, erpm1: e0 * k};
+}
+// ---- Every loom on each quality it ran in the 14 days to T: {from, to, days, nd (days, a shut shift's day a half), bench, clean, rows: [{l, w, hg, A, ok, why, b, est, x (times the
+// benchmark), g (grade), W (wfGain), gain (lakh picks a day over the 14 days), day: [[date, rate | null]], over, of, cons}]}. ok false = not enough running: no grade.
+function wfGrades(L, T) {
+  const W = wfDays(L); if (W.at.has(T)) return W.at.get(T);
+  const from = addDays(T, 1 - WF.win), days = ((L && L.complete_days) || []).filter((d) => d >= from && d <= T), nd = days.reduce((a, d) => a + cqDayWt(L, d), 0), B = wfBench(L, T), rows = [];
+  for (const [k, R0] of W.by) {
+    const R = R0.filter((r) => r.d >= from && r.d <= T); if (!R.length) continue;
+    const [w, ...h] = k.split('|'), l = +h.pop(), hg = h.join('|'), A = wfSum(R), b = B.of(w, hg), on = wfEnough(A), o = {l, w, hg, A, ok: false, b: b ? b.v : null, est: !!(b && b.est), x: null, g: null, W: null, gain: null, last: R[R.length - 1].d};
+    const lk = (r) => r.p >= WF.dlakh * 1e5, at = new Map(R.map((r) => [r.d, r]));
+    o.day = days.map((d) => { const r = at.get(d); return [d, r && lk(r) ? r.wb / r.p * 1e5 : null]; });
+    const H = R0.filter((r) => r.d <= T && lk(r)).slice(-WF.of); o.of = H.length; o.over = b ? H.filter((r) => r.wb / r.p * 1e5 > WF.often * b.v).length : 0;
+    if (!on) o.why = `${A.days} day${A.days === 1 ? '' : 's'} and ${(A.p / 1e5).toFixed(1)} lakh picks in the 14 days: a grade needs ${WF.days} days and ${WF.lakh} lakh`;
+    else if (!b) o.why = 'no loom at this width has run enough for a benchmark yet';
+    else { o.ok = true; o.x = A.rate / b.v; o.g = wfGrade(o.x); o.W = wfGain(A, b.v); o.gain = o.W ? o.W.fp / PICK_LAKH / nd : null; if (!o.W) o.why = 'no weft minutes in its loom files'; }
+    o.cons = o.ok && 'DE'.includes(o.g) && o.over >= WF.need;
+    rows.push(o);
+  }
+  rows.sort((a, b) => a.l - b.l || b.A.p - a.A.p);
+  const out = {from, to: T, days, nd, bench: B, clean: W.clean, rows};
+  W.at.set(T, out);
+  return out;
+}
+// A loom's own row: on the quality asked, else the one it ran last (most picks of two)
+const wfLoom = (L, T, l, w, hg) => { const R = wfGrades(L, T).rows.filter((r) => r.l === +l && (hg == null || (r.hg === hg && r.w === String(w)))); return R.sort((a, b) => b.last.localeCompare(a.last) || b.A.p - a.A.p)[0] || null; };
+// ---- By quality: {w, hg, rate and mpb (all its looms), b, est, n (looms by grade, A to E), no (looms with no grade), gain, rows}, most to gain first
+function wfQuals(G, keep = () => true) {
+  const by = new Map(); for (const r of G.rows) { if (!keep(r)) continue; const k = `${r.w}|${r.hg}`; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+  return [...by.values()].map((R) => { const s = (k) => R.reduce((a, r) => a + r.A[k], 0), known = R.filter((r) => r.gain != null);
+    return {w: R[0].w, hg: R[0].hg, rows: R, rate: s('wb') / s('p') * 1e5, mpb: s('mb') > 0 ? s('m') / s('mb') : null, b: R[0].b, est: R[0].est, n: WF_LET.map((g) => R.filter((r) => r.g === g).length), no: R.filter((r) => !r.g).length, gain: known.length ? known.reduce((a, r) => a + r.gain, 0) : null}; })
+    .sort((a, b) => (b.gain ?? -1) - (a.gain ?? -1) || b.rate - a.rate);
+}
+// ---- The weft yarn of a loom-day: its links' (pipeline/warp_types.py weft_key, weft_name), by the realisation engine's own precedence (wtOfL)
+function wfYarn(WL, x) {
+  const t = wtOfL(WL, x, x.date), R = t.rows || []; if (!R.length) return {k: null, why: wtWhy(t.why)};
+  if (R.every((r) => r.weft_key === undefined)) return {k: null, why: 'coming'};
+  return !R[0].weft_key || R.some((r) => r.weft_key !== R[0].weft_key) ? {k: null, why: R[0].weft_key ? 'its style names are on different weft yarns' : t.why === 'trial' ? wtWhy('trial') : 'its fabric has no weft yarn in the master'} : {k: R[0].weft_key, name: R[0].weft_name};
+}
+// ---- What is behind it, over the 14 days to T. Every loom-shift kept on Running only (start-up shifts stay in here: a new beam is one of the questions). Each group's
+// rate beside what its own mix would give at each quality's average (exp), so a group is never judged on the qualities it happens to run.
+// view: 'yarn' (weft yarn by width; exp = the width's average) · 'beam' (time since the last new beam) · 'line' (line and shift) · 'restart' (each loom's minutes a weft stop)
+const WF_SINCE = [[1, 2, 'First day'], [3, 6, '2nd and 3rd day'], [7, 14, '4th to 7th day'], [15, 1e9, 'After a week']];
+function wfBehind(L, T, view, keep = () => true) {
+  const S = cqShifts(L), from = addDays(T, 1 - WF.win), C = [], WL = L && L.warp_links;
+  if (!S.ok && view === 'beam') return {rows: [], why: 'shifts'};
+  const E = view === 'beam' ? beamEvents(L) : null; if (E && !E.ok) return {rows: [], why: 'beam'};
+  for (const x of (L && L.loomdays) || []) {
+    if (x.date < from || x.date > T || !(x.run > 0) || !x.hg || x.hg === 'Unassigned' || !keep({l: x.loom, w: String(x.width), hg: x.hg})) continue;
+    const I = S.ok ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null, base = {x, d: x.date, l: x.loom, q: `${x.width}|${x.hg}`, w: String(x.width), hg: x.hg};
+    if (I) { for (const s of I.slots) if (!s.box) { const r = {...base, sh: s.k.slice(-1), k: s.k, wb: 0, p: 0, m: 0, mb: 0}; for (const z of s.rows) { r.wb += z[9] || 0; r.p += z[4] || 0; if (cqNo(z[11])) { r.m += z[11]; r.mb += z[9] || 0; } } if (r.p > 0) C.push(r); } }
+    else if (cqNo(x.weft) && x.picks > 0) C.push({...base, sh: null, k: null, wb: x.weft, p: x.picks, m: cqNo(x.weft_min) ? x.weft_min : 0, mb: cqNo(x.weft_min) ? x.weft : 0});
+  }
+  const pool = (f) => { const m = new Map(); for (const c of C) { const k = f(c), o = m.get(k) || {wb: 0, p: 0, m: 0, mb: 0}; for (const z of ['wb', 'p', 'm', 'mb']) o[z] += c[z]; m.set(k, o); } return m; };
+  const Q = pool((c) => view === 'yarn' ? c.w : c.q), by = new Map(), left = {p: 0, why: {}}, tot = C.reduce((a, c) => a + c.p, 0), ends = {};
+  // the shifts a loom ran after each new beam, counted from the change's last shift; before its first known change: not known
+  if (E) for (const [n, o] of Object.entries(E.looms)) { const z = o.stops.filter((s) => s.kind === 'changed' || s.kind === 'early').map((s) => s.end.day + s.end.sh).sort(), ran = o.rows.filter((r) => r.run > 0).map((r) => r.day + r.sh), at = ends[n] = {}; let i = 0, c = 0; for (const t of ran) { while (i < z.length && z[i] < t) { i++; c = 0; } if (i) at[t] = ++c; } }
+  const out = (c, why) => { left.p += c.p; left.why[why] = (left.why[why] || 0) + c.p; };
+  for (const c of C) {
+    let k, name, sort;
+    if (view === 'yarn') { const y = wfYarn(WL, c.x); if (!y.k) { out(c, y.why); continue; } k = `${y.k}|${c.w}`; name = y.name; sort = 0; }
+    else if (view === 'beam') { const n = (ends[c.l] || {})[c.k], i = n ? WF_SINCE.findIndex(([a, b]) => n >= a && n <= b) : -1; if (i < 0) { out(c, 'no new beam seen on the loom yet'); continue; } k = String(i); name = WF_SINCE[i][2]; sort = i; }
+    else if (view === 'line') { const n = Math.floor((c.l - 1) / BEAM_LINE) + 1; k = `${n}${c.sh || ''}`; name = `Line ${n}${c.sh ? `, shift ${c.sh}` : ''}`; sort = n * 2 + (c.sh === 'B' ? 1 : 0); }
+    else { k = String(c.l); name = `Loom ${c.l}`; sort = 0; }
+    const o = by.get(k) || {k, name, sort, w: c.w, l: view === 'restart' ? c.l : null, wb: 0, p: 0, m: 0, mb: 0, exp: 0, expm: 0, looms: new Set(), qs: new Set()}, q = Q.get(view === 'yarn' ? c.w : c.q);
+    for (const z of ['wb', 'p', 'm', 'mb']) o[z] += c[z]; o.exp += c.p * q.wb / q.p; if (q.mb > 0) o.expm += c.mb * q.m / q.mb; o.looms.add(c.l); o.qs.add(c.q); by.set(k, o);
+  }
+  const rows = [...by.values()].map((o) => ({...o, looms: o.looms.size, qs: [...o.qs], rate: o.wb / o.p * 1e5, own: o.exp / o.p * 1e5, x: o.exp > 0 ? o.wb / o.exp : null, mpb: o.mb > 0 ? o.m / o.mb : null, ownm: o.mb > 0 ? o.expm / o.mb : null}))
+    .filter((o) => view !== 'restart' || o.mb >= 50).map((o) => ({...o, lost: o.mpb != null && o.ownm != null ? (o.mpb - o.ownm) * o.mb / 60 : null}));
+  rows.sort(view === 'yarn' ? (a, b) => (b.x ?? 0) - (a.x ?? 0) : view === 'restart' ? (a, b) => (b.lost ?? -1e9) - (a.lost ?? -1e9) || a.l - b.l : (a, b) => a.sort - b.sort);
+  return {rows, left, share: tot > 0 ? left.p / tot : 0, why: rows.length ? null : 'none', clean: S.ok};
+}
+// ---- Where the 24 hours went: one loom-day's minutes in parts that add up to its run + stopped + powered down. u: its util row; m: its warp and weft minutes (utilMins); b: its
+// beam-stop minutes (beamHours; null = none or no beam data). A beam stop's minutes come out of warp, other and off. ns = stopped with no cause in the loom file.
+const STOP_PARTS = ['run', 'weft', 'warp', 'beam', 'other', 'off', 'ns'];
+function stopParts(u, m, b) {
+  const o = {run: u.run || 0, weft: 0, warp: 0, beam: 0, other: 0, off: u.off || 0, ns: 0}, st = u.stop || 0;
+  const told = st < 0.5 || (m && cqNo(m.warp) && cqNo(m.weft) && m.warp + m.weft <= st + 1);
+  if (told) { o.weft = m && st >= 0.5 ? m.weft : 0; o.warp = m && st >= 0.5 ? m.warp : 0; o.other = Math.max(0, st - o.warp - o.weft); if (o.warp + o.weft > st) o.warp = Math.max(0, st - o.weft); } else o.ns = st;
+  if (b && b.min > 0) for (const [k, v] of [['off', b.off], ['warp', b.warp], [told ? 'other' : 'ns', b.other]]) { const t = Math.min(o[k], v || 0); o[k] -= t; o.beam += t; }
+  return o;
+}
+// The loom-days asked, each with its parts: [{l, w, d, P}]
+function stopDays(L, days, inWidth = () => true) {
+  const S = new Set(days), LD = new Map(), H = beamHours(L);
+  for (const x of (L && L.loomdays) || []) { if (!S.has(x.date)) continue; const k = x.loom + '|' + x.date; if (!LD.has(k)) LD.set(k, []); LD.get(k).push(x); }
+  return ((L && L.util) || []).filter((u) => S.has(u.date) && inWidth(u.width)).map((u) => ({l: u.loom, w: String(u.width), d: u.date, R: LD.get(u.loom + '|' + u.date) || [], P: stopParts(u, utilMins(LD.get(u.loom + '|' + u.date)), H.ok && H.looms[u.loom] ? H.looms[u.loom][u.date] : null)}));
+}
+const stopSum = (rows) => { const o = Object.fromEntries(STOP_PARTS.map((k) => [k, 0])); for (const r of rows) for (const k of STOP_PARTS) o[k] += r.P[k]; return o; };
+// The fabric picks a minute a loom would weave on a day: that day's own RPM and panna (its longest run), else its latest day's before it. → (loom, day) → {ppm, hg, w, d} | null
+function stopPace(L) {
+  const by = new Map(); for (const x of (L && L.loomdays) || []) if (x.run > 0 && x.picks > 0) { if (!by.has(x.loom)) by.set(x.loom, []); by.get(x.loom).push(x); }
+  for (const R of by.values()) R.sort((a, b) => b.date.localeCompare(a.date) || b.run - a.run);
+  return (l, d) => { const x = (by.get(l) || []).find((r) => r.date <= d); return x ? {ppm: (cqNo(x.fpicks) ? x.fpicks : x.picks) / x.run, hg: x.hg, w: String(x.width), d: x.date} : null; };
+}
+// ---- The plant's cost per pick on a costing day with every graded loom at its weft benchmark: the day's lines held, and only the lines that grow with the extra picks added
+// (targetCost's step 4: the compressor's units, warping, transport, packing) and the cut piece loss, at the day's own rate a pick. inp: targetCost's; up(x) = run minutes at
+// the benchmark ÷ now for a loom-day (wfGain k; 1 = nothing to gain). → {ok, now, then (paise), E (picks), add (₹), cut (₹), gaps}
+function wfCost(inp, up) {
+  const T = targetCost({...inp, frac: null, looms: (inp.looms || []).map((x) => ({...x, tcfm: null, terpm: cqNo(x.erpm) ? x.erpm * up(x) : null}))}); if (!T.ok) return T;
+  const N = inp.day.total + (cqNo(inp.day.cut) ? inp.day.cut : 0), cut = (cqNo(inp.day.cut) ? inp.day.cut : 0) * T.E / T.P;
+  return {ok: true, date: T.date, now: 100 * N / T.P, then: 100 * (N + T.Add + cut) / (T.P + T.E), P: T.P, E: T.E, add: T.Add, cut, gaps: T.gaps.filter((g) => g !== 'pressure')};
 }

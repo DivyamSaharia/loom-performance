@@ -1233,6 +1233,13 @@ function tcRun(date) {
   const tc = targetCost({day, comp, pack: packRate(days, date), frac, looms});
   return Object.assign(tc, {date, looms, floorT, need, frac, noTgtP: PL.filter((l) => !ok(l.best)).length, nPress: PL.length, comp: !!comp});
 }
+// CQ chain CQ3: the plant's cost per pick on the latest costing day with every graded loom at its weft benchmark (calc.js wfCost; the grades are the 14 days to the day
+// shown). days: the costing days on the basis asked (Stops: the basis picked; the ask bot: Actual). null with no costing day the loom data holds.
+function stopsCost(days) {
+  const day = (days || []).filter((d) => d.date <= D.latest && d.picks > 0 && (D.loomdays || []).some((x) => x.date === d.date && x.run > 0)).sort((a, b) => b.date.localeCompare(a.date))[0]; if (!day) return null;
+  const k = new Map(wfGrades(D, D.latest).rows.filter((r) => r.W).map((r) => [`${r.l}|${r.w}|${r.hg}`, r.W.k])), c = compDay(day.date), comp = c && c.exact ? {kwh: c.kwh, rate: c.rate, k: c.sFt3} : null;
+  return wfCost({day, comp, pack: packRate(days, day.date), looms: tcLooms(day.date)}, (x) => k.get(`${x.loom}|${x.width}|${x.hg}`) || 1);
+}
 // The loom-days that ran on a day, with their targets (target CFM; target effective RPM = the Settings tab's erpm_target_pct of target RPM)
 function tcLooms(date) {
   return (D.loomdays || []).filter((x) => x.date === date && x.run > 0).map((x) => {

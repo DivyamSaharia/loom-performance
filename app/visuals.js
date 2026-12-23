@@ -230,7 +230,7 @@ function signedBars0(rows, o = {}) {
 // Round C2a (Divyam, 28 Nov 2026, audit #30): parts [{label, v, color, text}] that add up to one whole (Fixed against variable
 // cost: the cost types' paise per pick), drawn as one bar, left to right, each part its width; a part wide enough carries its
 // text on it; the key under it names every part with its text, so a small part is never lost. o: {aria, fmt, total (words at
-// the right end)}. A part with no figure is left out (the caller names it), never drawn as 0.
+// the right end)}. A part with no figure is left out (the caller names it), never drawn as 0. CQ3: p.onClick makes a part a button (p.on: the one picked), o.nokey leaves the key out (the table under it names the parts).
 function segBar(parts, o = {}) {
   const P = parts.filter((p) => ok(p.v) && p.v > 0), T = P.reduce((a, p) => a + p.v, 0), fmt = o.fmt || pn;
   if (!(T > 0)) return el('p', {class: 'empty', text: o.empty || 'Nothing to split on this day.'});
@@ -239,14 +239,14 @@ function segBar(parts, o = {}) {
     let run = 0;
     for (const p of P) {
       const x0 = x(run), w = Math.max(1, x(run + p.v) - x0), txt = p.text != null ? p.text : fmt(p.v);
-      svg.append(tip(svgEl('rect', {x: x0, y: 6, width: w, height: 30, class: 'segp', style: `fill:${p.color};stroke:var(--panel);stroke-width:1.5`}), `${p.label}: ${txt}`));
+      svg.append(tip(svgEl('rect', {x: x0, y: 6, width: w, height: 30, class: 'segp', 'data-part': p.label, style: `fill:${p.color};stroke:${p.on ? 'var(--ink)' : 'var(--panel)'};stroke-width:${p.on ? 2 : 1.5}${p.onClick ? ';cursor:pointer' : ''}`, ...(p.onClick ? {onclick: p.onClick} : {})}), `${p.label}: ${txt}`));
       if (w >= txt.length * 6.2 + 8) svg.append(tx({x: x0 + w / 2, y: 25, 'text-anchor': 'middle', 'pointer-events': 'none'}, txt, `fill:${inkOn(p.color)};font-size:11px;font-weight:600`));
       run += p.v;
     }
     return svg;
   }, 260);
   const out = parts.filter((p) => !(ok(p.v) && p.v > 0));
-  return el('div', {class: 'segbar'}, svgBox, out.length ? el('p', {class: 'note', text: `Not in the bar (no figure, or at or below 0): ${out.map((p) => `${p.label} ${ok(p.v) ? fmt(p.v) : '—'}`).join(', ')}. Next: see the table under it.`}) : null, el('div', {class: 'legend'}, P.map((p) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:${p.color}`}), `${p.label} ${p.text != null ? p.text : fmt(p.v)}`)),
+  return el('div', {class: 'segbar'}, svgBox, out.length ? el('p', {class: 'note', text: `Not in the bar (no figure, or at or below 0): ${out.map((p) => `${p.label} ${ok(p.v) ? fmt(p.v) : '—'}`).join(', ')}. Next: see the table under it.`}) : null, o.nokey ? null : el('div', {class: 'legend'}, P.map((p) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:${p.color}`}), `${p.label} ${p.text != null ? p.text : fmt(p.v)}`)),
     o.total ? el('span', {class: 'lg', text: o.total}) : null));
 }
 

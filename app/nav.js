@@ -20,7 +20,7 @@ function icon(name, size = 20) {
   return s;
 }
 const NAV = [['actions', 'Actions', 'bolt'], ['quality', 'Quality', 'layers'], ['benchmarks', 'Benchmarks', 'bars'], ['cfm', 'CFM', 'wind'], ['erpm', 'Effective RPM', 'spin'], ['pressure', 'Pressure', 'gauge'],
-  ['utilisation', 'Utilisation', 'power'], ['warp', 'Warp breaks', 'warp'], ['costing', 'Costing', 'rupee'], ['targets', 'Targets', 'target']];
+  ['utilisation', 'Stops', 'power'], ['warp', 'Warp breaks', 'warp'], ['costing', 'Costing', 'rupee'], ['targets', 'Targets', 'target']];
 const TITLES = Object.assign(Object.fromEntries(NAV.map((n) => [n[0], n[1]])), {data: 'Data health', access: 'Access', fabric: 'Fabric health',
   approvals: 'Approvals', masters: 'Fabric masters', links: 'Head-group links', realisation: 'Realisation', brief: 'Daily Brief', bot: 'Ask'});
 // The admin's own screens (database mode): Access and the fabric integration's. Realisation shows only once switched on.
@@ -216,7 +216,7 @@ function dateRowPlace() {
 const GAPGRIDS = '.grid,.split,.trgrid,.sdgrid,.kpis';   // .kpis too (R2, 11 Nov 2026): a lone fifth tile stretches across its row
 function fillGaps(root) {
   for (const g of (root || document).querySelectorAll(GAPGRIDS)) {
-    const kids = [...g.children].filter((c) => !c.hidden);
+    const kids = [...g.children].filter((c) => !c.hidden && !c.classList.contains('actbe'));   // CQ3: the Break-even tile keeps its own full row, so the tiles before it fill theirs
     for (const c of kids) if (c.dataset.gapfill) { c.style.gridColumn = ''; delete c.dataset.gapfill; }
     const tpl = getComputedStyle(g).gridTemplateColumns;
     const cols = !tpl || tpl === 'none' ? 0 : tpl.split(' ').filter((t) => parseFloat(t) > 0).length;
@@ -521,6 +521,8 @@ function navResolve(r) {
   if (r.id === 'c:costing|folded cost per pick' || r.id === 'w:J8') return !plant && typeof fxOn === 'function' && fxOn()
     ? {id: r.id, k: 'Card', label: 'Folded cost per pick by quality', sub: 'Actions tab', go: () => { ACTOPEN = 'fq'; setTab('actions'); }}
     : tabAllowed('costing') ? {id: r.id, k: 'Tab', label: 'Folded cost per pick', sub: 'Costing tab', go: () => setTab('costing')} : null;
+  // CQ3 (23 Dec 2026): Utilisation became Stops; a kept place for one of its three old cards (or their Working) opens the card that took its place
+  if (/^c:utilisation\|(run, stopped and powered down|powered down on|consistently low efficiency)|^w:S_cal$/.test(r.id)) { const it = NIDX && NIDX.by.get('c:utilisation|other lost time'); return it || (tabAllowed('utilisation') ? {id: r.id, k: 'Tab', label: 'Stops', sub: navTabSub('utilisation'), go: () => setTab('utilisation')} : null); }
   if (plant && NAV_MONEY.test(String(r.label || ''))) return null;
   if (p === 't:') return tabAllowed(v) ? {id: r.id, k: 'Tab', label: TITLES[v], sub: navTabSub(v)} : null;
   if (p === 'c:' || p === 'g:' || p === 'w:') { const it = NIDX && NIDX.by.get(r.id); return it || null; }   // w: a Working entry (Round J)

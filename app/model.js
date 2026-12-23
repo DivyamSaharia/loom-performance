@@ -56,14 +56,15 @@ function addErpm(data) {
 }
 
 function agg(L) {
-  let picks = 0, fpicks = 0, run = 0, stop = 0, air = 0, warp = 0, mw = 0, mmax = 0; const looms = new Set();
+  let picks = 0, fpicks = 0, run = 0, stop = 0, air = 0, warp = 0, mw = 0, mmax = 0, weft = 0, wfp = 0; const looms = new Set();
   for (const x of L) {
     picks += x.picks || 0; fpicks += ok(x.fpicks) ? x.fpicks : (x.picks || 0); run += x.run || 0; stop += x.stop || 0; air += x.air || 0; warp += x.warp || 0;
+    if (ok(x.weft)) { weft += x.weft; wfp += x.picks || 0; }   // CQ3: weft breaks, over the loom-days that carry them (none: a gap)
     mw += (x.main || 0) * (x.run || 0); mmax = Math.max(mmax, x.main_max || 0); looms.add(x.loom);
   }
   if (!run || !picks) return null;
   return {looms: looms.size, picks, fpicks, run, stop, air, warp, rpm: picks / run, eff: 100 * run / (run + stop), erpm: picks / (run + stop),
-    apk: 1000 * air / fpicks, cfm: air / run, main: mw / run, main_max: mmax, warpRate: warp / picks * 1e5};
+    apk: 1000 * air / fpicks, cfm: air / run, main: mw / run, main_max: mmax, warpRate: warp / picks * 1e5, weft: wfp > 0 ? weft : null, weftRate: wfp > 0 ? weft / wfp * 1e5 : null};
 }
 
 // ---------------------------------------------------------------- Best loom-day

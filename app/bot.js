@@ -95,7 +95,7 @@ function botInp(tgs) {
       rows: ISSUES.rows.map((r) => ({key: r.key, check: r.check, state: r.state, what: r.what, days: r.days, figs: r.figs, lvl: r.lvl, looms: r.looms})),
       notes: (ISSUES.notes || []).map((n) => ({id: n.id, issue_key: n.issue_key, kind: n.kind, known_kind: n.known_kind, created_at: String(n.created_at)})),
       at: good.length ? good[good.length - 1] : null} : undefined,
-    limits: (CCHK && CCHK.limits) || {}, made_at: new Date().toISOString()};
+    limits: (CCHK && CCHK.limits) || {}, wcost: typeof stopsCost === 'function' ? stopsCost(COST && COST.days) : null, made_at: new Date().toISOString()};
 }
 // Build the base once per data load ("Reading the figures…" while it builds). The masters load as the Realisation tab loads
 // them; the data issues as the Daily Brief tab reads them; a read that fails leaves that part out (money off with no masters).
@@ -218,7 +218,7 @@ function botGiveUp(Q, why) {
   Q.why = why || Q.why; Q.code = 'refused';
   const seen = new Set(), links = [];
   for (const x of Q.log) {
-    const a = x.input || {}, f = a.fig || (x.name === 'compare' && a.kind === 'line' ? 'line:' : x.name === 'review' ? 'picks' : x.name === 'beams' ? 'beam_chg' : null);
+    const a = x.input || {}, f = a.fig || (x.name === 'compare' && a.kind === 'line' ? 'line:' : x.name === 'review' ? 'picks' : x.name === 'beams' ? 'beam_chg' : x.name === 'weft' ? 'weft_x' : null);
     if (!f) continue;
     const id = x.name === 'beams' && a.about ? 'beam-hist' : bcPlaceOf(f), pl = BRIEF_PLACES.find((p) => p.id === id);
     if (pl && !seen.has(id) && tabAllowed(pl.tab)) { seen.add(id); links.push({place: id}); }

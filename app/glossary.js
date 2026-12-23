@@ -49,9 +49,9 @@ const GLOSS = [
   {t: 'picks short', also: ['lost picks', 'lost pick'], src: 'guide', d: 'The picks a loom did not make in the day because it ran below its reference: below the efficiency line, or its RPM under its reference.'},
   // run, stopped, powered down, warp and beam
   {t: 'powered down', src: 'working', to: ['g-utilisation'], d: 'Switched off: the minutes of the day a loom was neither running nor stopped, 1,440 − run − stopped. A loom missing from a shift file counts as off for that shift.'},
-  {t: 'likely beam', src: 'guide', to: ['g-utilisation'], d: 'A loom low on efficiency whose low days line up with a beam change: check the beam before the loom.'},
   {t: 'warp', src: 'guess', d: 'The lengthwise threads of the cloth, wound on the beam. Warp stops are the minutes a loom stood on broken warp threads.'},
   {t: 'weft', src: 'guess', d: 'The crosswise thread: each pick lays one weft thread across the warp. Weft stops are the minutes a loom stood on weft faults.'},
+  {t: 'weft benchmark', src: 'guide', to: ['g-utilisation', 'Weft benchmark'], d: 'The lowest 14-day average of weft breaks per 100k picks any one loom of the quality reached in the weeks before the 1st, held for the month. Under 3 looms it is estimated from every loom at that width.'},
   {t: 'warp breaks', also: ['warp break', 'break rate'], src: 'working', to: ['g-warp'], d: 'Stops because a warp thread broke. Counted as breaks; the rate is breaks ÷ machine picks × 1,00,000, so looms at different speeds compare fairly.'},
   {t: 'flag line', also: ['beam line'], src: 'working', to: ['g-warp'], d: 'The break rate past which a loom or beam is flagged: a multiple of its head group\'s median rate, never under a floor rate; both are in the settings.'},
   {t: 'beam', also: ['beams'], src: 'guess', d: 'The large roll the warp threads are wound on, at the back of the loom. A beam change (B on a chart\'s date axis) can change breaks and efficiency.'},
