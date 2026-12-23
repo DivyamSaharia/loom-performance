@@ -598,6 +598,14 @@ ol.prio p{margin:3px 0 0;line-height:1.45}
 .cardhead.fold>h3:focus-visible{outline:2px solid var(--accent,#5a7d1a);outline-offset:3px;border-radius:4px}
 .card.shut>:not(.cardhead){display:none!important}
 .card.shut>.cardhead{margin-bottom:0}
+/* CQ5: Today on this tab folds to its bottom line */
+.tbcard.shut>.tbbottom{display:block!important}
+.tbbottom{margin:0 0 6px;font-size:15px;line-height:1.45;font-weight:600}
+.tblist{margin:8px 0 0;padding-left:20px;display:grid;gap:10px}
+.tbhead{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.tbtext{margin:2px 0;line-height:1.45}
+.tbtold{margin:8px 0 0}
+.tbcard .brlinks{display:flex;flex-wrap:wrap;gap:2px 14px}
 @media (prefers-reduced-motion:reduce){.cardhead.fold>h3::before{transition:none}}
 .seg .sml,.nm .sml{display:none}
 /* Round X: on a phone the Air and compressor tiles put the unit under the figure, so "Air over benchmark" fits */

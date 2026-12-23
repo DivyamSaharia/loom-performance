@@ -14,7 +14,7 @@ const BOT_LIM = {text: 1800, ask: 200, choice: 40, choices: 4, links: 4, label: 
 // BM chain BM1 (22 Dec 2026): the loom-days behind a base, kept beside it (never in it, so the brief's pack is not touched), for a
 // loom's qualities in any window
 const BOT_SRC = new WeakMap();
-function botBase(inp) { const P = bcBase(inp); BOT_SRC.set(P, {recs: (inp.loom && inp.loom.loomdays) || [], loom: inp.loom || {}, wcost: inp.wcost || null}); return P; }   // BM2: loom, for the beams tool
+function botBase(inp) { const P = bcBase(inp); BOT_SRC.set(P, {recs: (inp.loom && inp.loom.loomdays) || [], loom: inp.loom || {}, wcost: inp.wcost || null, briefs: inp.briefs || []}); return P; }   // BM2: loom, for the beams tool
 
 // ---------------------------------------------------------------- figures: the brief's, plus the bot's own cpicks
 // cpicks: the picks in the costing file (lakh a day, floor), as the Production check's costing side
@@ -469,12 +469,37 @@ function botWeft(P, a) {
   return out;
 }
 
+// ---------------------------------------------------------------- CQ chain CQ5 (24 Dec 2026): a tab's own brief ("Today on this tab"), by day, as it was stored
+function botTabBrief(P, a) {
+  a = a || {};
+  const R = ((BOT_SRC.get(P) || {}).briefs || []).filter((r) => r && r.tabs), d = a.day || P.day, r = R.find((x) => x.day === d), names = TB_TABS.map((t) => `${t} (${TB_NAME[t]})`).join(', ');
+  if (!TB_TABS.includes(a.tab)) return {why: `"${a.tab}" has no brief of its own.`, next: `Use one of ${names}.`};
+  const out = {tab: a.tab, name: TB_NAME[a.tab], day: d};
+  if (!r) return Object.assign(out, {why: `No tab brief is stored for ${botIsDay(d) ? botDm(d) : 'that day'}.`, days: R.map((x) => x.day).slice(0, 14), next: R.length ? 'Ask for one of the days listed, or use the other tools for that day.' : 'Use the other tools; the first tab briefs come with the next Daily Brief.'});
+  if (r.tabs.none) return Object.assign(out, {why: 'Fable, which writes the briefs, had reached its limit that day, so no tab brief was written.', next: 'Use the other tools for that day.'});
+  const p = (r.tabs.tabs || {})[a.tab] || {left: true}, told = (p.told || []).map((m) => tbText(m.title, {claims: r.claims, ev: r.ev}));
+  if (told.length) out.told_in_the_daily_brief_shown = told.join(' · ');
+  if (p.left) return Object.assign(out, {why: 'That tab\'s part failed its figure check, so it was left out.', next: 'Use the other tools for that day.'});
+  if (p.wait) return Object.assign(out, {why: 'The tab\'s figures were not in when the brief was written.', next: 'Use the other tools for that day.'});
+  if (p.quiet) return Object.assign(out, {why: 'Nothing on the tab moved enough to tell that day' + (told.length ? ' beyond the Daily Brief.' : '.'), ...(p.last ? {last_day_with_a_finding: p.last} : {})});
+  out.bottom_shown = tbText(p.bottom, p);
+  out.findings = (p.findings || []).map((f) => ({title_shown: tbText(f.title, p), text_shown: tbText(f.text, p), ...(tbHeldTxt(f) ? {held_shown: tbHeldTxt(f), since: f.since} : {}), ...(f.doubt ? {data_check: 'One of the app\'s data checks questions a figure of it: say so.'} : {}),
+    figures: (f.claims || []).map((id) => { const c = p.claims[id], e = p.ev[id] || {}; return {fig: c.fig, lv: c.lv, name: e.name, stat: c.stat, from: c.from, to: c.to, shown: brClaim(c, e)}; }), links: f.links}));
+  return out;
+}
+// The stored briefs as the tool reads them: the newest version of each day (briefRows, brief.js), with the claims its tab briefs' "told" lines point to
+const botBriefsOf = (rows) => (rows || []).map((r) => { const B = r.brief || {}, E = r.evidence || {}, u = {}; for (const [id, c] of Object.entries(B.claims || {})) { const F = E[id] || BC_FIGS[c.fig] || {}; u[id] = {unit: F.unit, dp: F.dp}; }
+  return {day: String(r.day).slice(0, 10), tabs: r.withdrawn ? null : B.tabs || null, claims: B.claims || {}, ev: u}; });
+
 // ---------------------------------------------------------------- the context sent with each question
 // Latest days, spans, qualities with widths, looms, cost lines, figures, places, basis: no figure, no money, no rate
 function botContext(P) {
   const ld = botSpanOf(P, 'loom'), cd = botSpanOf(P, 'cost'), q = bcLvOf(P, 'quality'), lo = bcLvOf(P, 'loom');
   const figs = Object.keys(BC_FIGS).map((k) => `${k}: ${BC_FIGS[k].name} (${BC_FIGS[k].unit}; ${BC_FIGS[k].lv.join(', ')})`).concat(Object.entries(BOT_XFIGS).map(([k, f]) => `${k}: ${f.name} (${f.unit}; ${f.lv.join(', ')})`));
-  const places = BRIEF_PLACES.map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
+  // CQ5: a card with nothing to set but the width is one short entry of its tab's line, so the whole list still fits
+  const plain = (p) => !p.hl.length && !['period', 'qperiod', 'ref', 'view', 'sort', 'wt'].some((x) => p[x]), byTab = {}; for (const p of BRIEF_PLACES.filter(plain)) (byTab[p.tab] || (byTab[p.tab] = [])).push(`${p.id} ${p.card}`);
+  const cards = Object.entries(byTab).map(([t, L]) => `${t}: ${L.join('; ')}`);
+  const places = BRIEF_PLACES.filter((p) => !plain(p)).map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
   const lines = [
     `Latest loom day: ${P.day || 'none'}. Loom data: ${ld.a || '—'} to ${ld.b || '—'} (${(P.days || []).length} days). Costing days: ${cd.a || '—'} to ${cd.b || '—'} (${Object.keys(P.cost || {}).length} days).`,
     `Money figures: ${P.money ? 'on (As sold, the loom cost basis, costs on Actual)' : 'off (the fabric masters are not loaded on this page)'}.`,
@@ -485,7 +510,8 @@ function botContext(P) {
     ...(bcLvOf(P, 'warptype').length ? [`Warp types (id): ${bcLvOf(P, 'warptype').map((x) => `${x} ${P.levels[x].name}`).join('; ')}.`, `Warp yarns (id): ${bcLvOf(P, 'warpyarn').map((x) => `${x} ${P.levels[x].name}`).join('; ')}.`] : []),
     `Cost lines (figure ids): ${(P.lines || []).map((n) => 'line:' + n).join(', ')}.`,
     'Figures (id: name (unit; levels)):', ...figs,
-    'Places for links (id: tab · card; options; what hl may outline):', ...places
+    'Places for links (id: tab · card; options; what hl may outline):', ...places,
+    'Places with nothing to outline (tab: id card; option: width on a tab with the width row):', ...cards
   ];
   let s = lines.join('\n');
   if (s.length > 19500) s = s.slice(0, 19500) + '\n(cut at 19,500 characters)';
@@ -830,6 +856,7 @@ const BOT_TOOLS = {
   events: (P, a) => botEvents(P, a),
   beams: (P, a) => botBeams(P, a),
   weft: (P, a) => botWeft(P, a),   // CQ3
+  tab_brief: (P, a) => botTabBrief(P, a),   // CQ5
   answer: (P, a, log) => botCheck(a, log, {P})   // the answer tool is the checker
 };
 // A tool call from the model: its result, or an error the model can read (never a crash)

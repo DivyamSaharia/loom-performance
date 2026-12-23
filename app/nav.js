@@ -85,6 +85,7 @@ function sbGroups() {
 
 const PAGES = {actions: pageActions, quality: pageQuality, benchmarks: pageBench, pressure: pagePressure, cfm: pageCfm, erpm: pageErpm, utilisation: pageUtil, warp: pageWarp, costing: pageCosting, targets: pageTargets, data: pageData, access: pageAccess, fabric: pageFabric,
   approvals: pageApprovals, masters: pageMasters, links: pageLinks, realisation: pageRealisation, brief: pageBrief, bot: pageBot};
+for (const t of TB_TABS) PAGES[t] = tbPage(t, PAGES[t]);   // CQ chain CQ5 (24 Dec 2026): "Today on this tab" at the top of nine tabs (brief.js)
 function render() {
   if (!D) return;
   if (typeof VISIT !== 'undefined' && VISIT && TAB !== VISIT.tab) brVisitEnd(false);   // Round D1: leaving the tab ends a visit from the brief
@@ -410,7 +411,7 @@ const NAV_STATIC = {
     () => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn ? 'Not covered in this brief' : null; },
     () => typeof DI_SEARCH === 'function' ? DI_SEARCH() : null],   // Round D3 push 3: the Data issues view's sections (they open the view)
   bot: [],   // B chain BOT-2: Ask (the Admin's only) has no card to find: the tab itself, and "Ask the data" under a question
-  realisation: ['Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'By loom over time', 'Per folded pick: sale value to profit', 'Realisation lost to beam stops', 'By width'],   // Round V2: By loom over time
+  realisation: [() => fxIsOwner() && BRIEFS.rows ? 'Today on this tab' : null, 'Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'By loom over time', 'Per folded pick: sale value to profit', 'Realisation lost to beam stops', 'By width'],   // Round V2: By loom over time
   data: ['Last 30 days', 'Files per day', 'Backup age', () => canEdit() ? 'Reload data' : null, 'Days', 'Files', 'Other alerts', 'Settings in use'],
   links: [() => typeof fxGuessOn === 'function' && fxGuessOn() && typeof fxIsAdmin === 'function' && fxIsAdmin() ? 'Guessed links report' : null, 'Head-group links'], masters: ['Fabrics', 'Yarns', 'Switches', 'History'], approvals: [],
   fabric: ['Fabrics', 'About this read', 'Recent reads'], access: ['Requests', 'People', 'Add someone directly']};

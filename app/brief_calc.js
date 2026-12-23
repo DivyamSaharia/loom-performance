@@ -205,7 +205,9 @@ function bcPack(inp) {
   const P = bcBase(inp);
   P.series = bcSeriesAll(P);
   // the scan runs before P.last is set, as it always has (so a candidate's "said" stays false): the pack is what it was
-  P.cands = bcScan(P);
+  const all = bcScanAll(P);
+  P.cands = bcScan(P, all);
+  P.tabs = tbScan(P, all, inp.tab_last);   // CQ5: the tab briefs' own lists
   P.last = (inp.last || []).slice(0, 7);
   return P;
 }
@@ -886,9 +888,11 @@ function bcFoldWhy(P, c) {
     if (!(v >= BC_BEHIND) && !(pr && P.cost[pr].fbd >= BC_BEHIND)) return 'folding is under half a day\'s production behind, and was the day before: no finding'; }
   return null;
 }
-function bcScan(P) {
+// CQ chain CQ5 (24 Dec 2026): every candidate, uncut ({up: the base load's rises, out: the rest}): the main brief keeps its 150 (bcScan), the tab briefs
+// take theirs a tab at a time (tbScan, section 12)
+function bcScanAll(P) {
   const T = P.day, out = [];
-  if (!T) return out;
+  if (!T) return {up: [], out};
   const said = new Set();
   for (const b of P.last || []) for (const f of b.findings || []) for (const c of f.claims || []) said.add(c.fig + '|' + c.lv);
   for (const [fig, by] of Object.entries(P.series)) {
@@ -948,6 +952,10 @@ function bcScan(P) {
   // for 30 days, until a brief written after it has told it. near: what changed within 2 days of its first day (no cause without one)
   const up = (P.rises || []).filter((g) => !g.seen && (g.open || (g.to >= bcAdd(T, -29) && !g.told))).map((g) => ({fig: 'comp_base', lv: 'floor', day: T, said: said.has('comp_base|floor') || said.has('comp_rise|floor'), doubt: bcDoubtOf(P, 'comp_base', 'floor', g.from, g.to).length > 0,
     kind: 'rise', open: g.open, from: g.from, to: g.to, days: g.days, pct: g.pct, kwh: g.kwh, kwh_day: +(g.kwh / g.days).toFixed(0), before: g.base, rs: bcOk(g.rs) ? Math.round(g.rs / g.days) : null, rs_total: g.rs, near: bcNear(P, 'floor', g.from), not_told: !g.open || undefined}));
+  return {up, out};
+}
+function bcScan(P, all) {
+  const {up, out} = all || bcScanAll(P);
   // biggest first: rupees a day where they convert (100 kept), then the rest by robust distance or length (50 kept)
   const rs = out.filter((c) => bcOk(c.rs)).sort((a, b) => b.rs - a.rs).slice(0, 100);
   const other = out.filter((c) => !bcOk(c.rs)).sort((a, b) => (Math.abs(b.z || 0) + (b.n || 0) / 3) - (Math.abs(a.z || 0) + (a.n || 0) / 3)).slice(0, BC_CANDS - rs.length);
@@ -1131,7 +1139,52 @@ const BRIEF_PLACES = [
   {id: 'beam-rate', tab: 'warp', card: 'Break rate by beam', period: true, width: true, hl: ['loom']},
   {id: 'beam-hist', tab: 'warp', card: 'Beam history', width: true, view: ['Ranking', 'Start and end', 'Length', 'Long falls'], hl: ['loom', 'hg']},
   // BM chain BM4 (beam balance design 5.7): Realisation → Realisation lost to beam stops, its own period, a loom outlined
-  {id: 'beam-loss', tab: 'realisation', card: 'Realisation lost to beam stops', period: true, width: true, hl: ['loom'], money: true}
+  {id: 'beam-loss', tab: 'realisation', card: 'Realisation lost to beam stops', period: true, width: true, hl: ['loom'], money: true},
+  // CQ chain CQ5 (24 Dec 2026): the cards the brief and the bot could not open; each opens on the page's own choices (bench: on the figure of its view and
+  // the quality outlined)
+  {id: 'act-trend', tab: 'actions', card: 'Trend', width: true, hl: []},
+  {id: 'q-drift', tab: 'quality', card: 'Drift alerts', width: true, hl: []},
+  {id: 'bench', tab: 'benchmarks', card: 'RPM: benchmark', width: true, view: ['RPM', 'Effective RPM', 'Air & CFM', 'Main pressure', 'Warp breaks'], hl: ['hg']},
+  {id: 'cfm-ref', tab: 'cfm', card: 'If every loom ran at its reference CFM', width: true, hl: []},
+  {id: 'cfm-run', tab: 'cfm', card: 'Reference vs running CFM', width: true, hl: ['loom']},
+  {id: 'cfm-trend', tab: 'cfm', card: 'Trend', width: true, hl: []},
+  {id: 'cfm-excess', tab: 'cfm', card: 'Excess CFM by day', width: true, hl: []},
+  {id: 'erpm-ref', tab: 'erpm', card: 'If every loom ran at its reference effective RPM', width: true, hl: []},
+  {id: 'erpm-real', tab: 'erpm', card: 'Realisation now vs benchmark, best and target', width: true, hl: [], money: true},
+  {id: 'erpm-run', tab: 'erpm', card: 'Reference vs running effective RPM', width: true, hl: ['loom']},
+  {id: 'erpm-trend', tab: 'erpm', card: 'Trend', width: true, hl: []},
+  {id: 'press-ref', tab: 'pressure', card: 'If every loom ran at its reference pressure', hl: []},
+  {id: 'press-ladder', tab: 'pressure', card: 'Floor ladder', hl: []},
+  {id: 'press-cmp', tab: 'pressure', card: 'Current vs benchmark and best', hl: []},
+  {id: 'press-run', tab: 'pressure', card: 'Reference vs running pressure', hl: ['loom']},
+  {id: 'press-trend', tab: 'pressure', card: 'Trend', hl: []},
+  {id: 'press-hold', tab: 'pressure', card: 'Head groups holding the floor up', hl: ['hg']},
+  {id: 'stops-trend', tab: 'utilisation', card: 'Trend', width: true, hl: []},
+  {id: 'warp-loom', tab: 'warp', card: 'Loom-wise', width: true, hl: []},
+  {id: 'warp-trend', tab: 'warp', card: 'Trend', width: true, hl: []},
+  {id: 'warp-flag', tab: 'warp', card: 'Flagged looms', width: true, hl: ['loom']},
+  {id: 'warp-over', tab: 'warp', card: 'Qualities breaking at over twice the width median', width: true, hl: []},
+  {id: 'cost-fixvar', tab: 'costing', card: 'Fixed against variable cost', hl: []},
+  {id: 'cost-real', tab: 'costing', card: 'Realisation against cost per pick', hl: [], money: true},
+  {id: 'cost-type', tab: 'costing', card: 'Cost per pick by cost type', hl: []},
+  {id: 'cost-picks', tab: 'costing', card: 'Picks per day', hl: []},
+  {id: 'cost-absorb', tab: 'costing', card: 'Fixed-cost absorption', hl: []},
+  {id: 'cost-line', tab: 'costing', card: 'Any single expense line', hl: []},
+  {id: 'cost-power', tab: 'costing', card: 'Power', hl: []},
+  {id: 'cost-labour', tab: 'costing', card: 'Labour', hl: []},
+  {id: 'cost-prod', tab: 'costing', card: 'Production by quality head group', hl: ['hg']},
+  {id: 'cost-metres', tab: 'costing', card: 'Metres per day, one head group', hl: []},
+  {id: 'cost-stock', tab: 'costing', card: 'Stock and dispatch', hl: []},
+  {id: 'loss', tab: 'costing', card: 'Quality loss', hl: []},
+  {id: 'loss-pick', tab: 'costing', card: 'Quality loss per good pick', hl: []},
+  {id: 'loss-vol', tab: 'costing', card: 'Quality loss and volume', hl: []},
+  {id: 'bg-hg', tab: 'costing', card: 'B grade by head group', hl: ['hg']},
+  {id: 'bg-share', tab: 'costing', card: 'B grade share by head group', hl: []},
+  {id: 'bg-loom', tab: 'costing', card: 'Loom-wise B grade', hl: ['loom']},
+  {id: 'bg-why', tab: 'costing', card: 'B-grade reasons', hl: []},
+  {id: 'real-cover', tab: 'realisation', card: 'Coverage', width: true, hl: [], money: true},
+  {id: 'real-over', tab: 'realisation', card: 'By loom over time', width: true, hl: [], money: true},
+  {id: 'real-steps', tab: 'realisation', card: 'Per folded pick', width: true, hl: [], money: true}
 ];
 const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width', 'warptype', 'warpyarn', 'name'];
 const BP_WT = ['tpm', 'nontpm', 'sized', 'mono', 'unknown'];   // warp-q's wt: the Warp type box (WT_ORDER, calc.js)
@@ -1160,10 +1213,9 @@ function bcLinkWhy(P, k) {
 // ================================================================ 9b. The coverage map (B chain COV, 21 Dec 2026)
 // Conventions "Wider tools follow every change": every card the app draws for the Admin with the analysis on, keyed as the
 // search index keys a card (navIndex in app/nav.js: 'c:' + tab + '|' + navNorm(heading)), is either the BRIEF_PLACES id
-// that opens it or 'no: <reason>'. 'no: not reachable yet' = a card the brief and the bot ought to reach but cannot today.
+// that opens it or 'no: <reason>'. CQ5 (24 Dec 2026): none is left 'not reachable yet'; a new card gets its place or its reason.
 // Pure data: never in the pack. tests/test_headless.py (test_brief_cover) walks every tab on the synthetic run and fails on a
 // card with no entry, an entry that matches no card, or a place id that is not in BRIEF_PLACES or does not open that card.
-const BCV_YET = 'no: not reachable yet';
 const BCV_ISSUES = 'no: a section of the Data issues view; the issues reach the brief and the bot as data doubts on the figures they touch (bcChecks)';
 const BCV_FILE = 'no: a check of the plant\'s costing file; a failed check reaches the brief and the bot as a data doubt on the costing figures ("see Sheet checks on Costing")';
 const BCV_SET = 'no: a setting';
@@ -1181,83 +1233,85 @@ const BRIEF_COVER = {
   'c:actions|beams': 'beams', 'c:actions|gating plan': 'gating',   // BM chain BM2
   'c:actions|work on these first': 'prio',
   'c:actions|where the saving is': 'saving',
-  'c:actions|trend': BCV_YET,
+  'c:actions|trend': 'act-trend',
   'c:actions|production check: loom readings vs the costing file': 'prodchk',
+  // CQ5: the tab brief itself, at the top of each tab
+  ...Object.fromEntries(['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp', 'costing', 'realisation'].map((t) => [`c:${t}|today on this tab`, 'no: the tab\'s own brief; the main brief names it in Also on the tabs, and the bot reads it with the tab_brief tool'])),
   // Quality
   'c:quality|gap to the reference, by head group': 'q-grid',
   'c:quality|current vs reference': 'q-cur',
   'c:quality|changeovers by pair': 'chg-pairs',   // CQ chain CQ2
-  'c:quality|drift alerts': BCV_YET,
+  'c:quality|drift alerts': 'q-drift',
   // Benchmarks (its heading names the figure and reference picked)
-  'c:benchmarks|rpm: benchmark': BCV_YET,
+  'c:benchmarks|rpm: benchmark': 'bench',
   // CFM
-  'c:cfm|if every loom ran at its reference cfm': BCV_YET,
+  'c:cfm|if every loom ran at its reference cfm': 'cfm-ref',
   'c:cfm|air and compressor': 'cfm-air',
   'c:cfm|current vs benchmark, best and target, by loom': 'cfm-cmp',
-  'c:cfm|reference vs running cfm': BCV_YET,
-  'c:cfm|trend': BCV_YET,
-  'c:cfm|excess cfm by day': BCV_YET,
+  'c:cfm|reference vs running cfm': 'cfm-run',
+  'c:cfm|trend': 'cfm-trend',
+  'c:cfm|excess cfm by day': 'cfm-excess',
   // Effective RPM
-  'c:erpm|if every loom ran at its reference effective rpm': BCV_YET,
+  'c:erpm|if every loom ran at its reference effective rpm': 'erpm-ref',
   'c:erpm|current vs benchmark, best and target, by loom': 'erpm-cmp',
-  'c:erpm|realisation now vs benchmark, best and target, by loom': BCV_YET,
-  'c:erpm|reference vs running effective rpm': BCV_YET,
-  'c:erpm|trend': BCV_YET,
+  'c:erpm|realisation now vs benchmark, best and target, by loom': 'erpm-real',
+  'c:erpm|reference vs running effective rpm': 'erpm-run',
+  'c:erpm|trend': 'erpm-trend',
   'c:erpm|picks by day': 'erpm-picks',
   // Pressure
-  'c:pressure|if every loom ran at its reference pressure': BCV_YET,
-  'c:pressure|floor ladder': BCV_YET,
-  'c:pressure|current vs benchmark and best, by loom': BCV_YET,
-  'c:pressure|reference vs running pressure': BCV_YET,
-  'c:pressure|trend': BCV_YET,
+  'c:pressure|if every loom ran at its reference pressure': 'press-ref',
+  'c:pressure|floor ladder': 'press-ladder',
+  'c:pressure|current vs benchmark and best, by loom': 'press-cmp',
+  'c:pressure|reference vs running pressure': 'press-run',
+  'c:pressure|trend': 'press-trend',
   'c:pressure|floor by day': 'press-floor',
-  'c:pressure|head groups holding the floor up': BCV_YET,
+  'c:pressure|head groups holding the floor up': 'press-hold',
   // Stops (CQ chain CQ3; its tab id is still utilisation, so kept links and saved places hold)
   'c:utilisation|where the # hours went': 'stops-24', 'c:utilisation|weft by quality': 'weft-q', 'c:utilisation|looms to fix first': 'weft-fix',
   'c:utilisation|what is behind it': 'weft-why', 'c:utilisation|other lost time': 'util',
-  'c:utilisation|trend': BCV_YET,
+  'c:utilisation|trend': 'stops-trend',
   // Warp breaks (the loom-wise card is named after the quality picked)
   'c:warp|by quality': 'warp-q',
   'c:warp|by warp type': 'warp-type',   // B chain WT
-  'c:warp|loom-wise: rangila twill, # cm': BCV_YET,
+  'c:warp|loom-wise: rangila twill, # cm': 'warp-loom',
   'c:warp|break rate by beam': 'beam-rate', 'c:warp|beam history · ranking': 'beam-hist',   // BM chain BM3
-  'c:warp|trend': BCV_YET,
-  'c:warp|flagged looms': BCV_YET,
-  'c:warp|qualities breaking at over twice the width median': BCV_YET,
+  'c:warp|trend': 'warp-trend',
+  'c:warp|flagged looms': 'warp-flag',
+  'c:warp|qualities breaking at over twice the width median': 'warp-over',
   // Costing
   'c:costing|sheet checks': BCV_FILE,
   'c:costing|plant file vs recomputed': BCV_FILE,
   'c:costing|month to date: file vs correct': BCV_FILE,
   'c:costing|why cost per pick moved': 'cpp-why',
-  'c:costing|fixed against variable cost': BCV_YET,
+  'c:costing|fixed against variable cost': 'cost-fixvar',
   'c:costing|cost per pick': 'cpp',
-  'c:costing|realisation against cost per pick': BCV_YET,
-  'c:costing|cost per pick by cost type': BCV_YET,
-  'c:costing|picks per day': BCV_YET,
-  'c:costing|fixed-cost absorption': BCV_YET,
-  'c:costing|any single expense line': BCV_YET,
-  'c:costing|power': BCV_YET,
-  'c:costing|labour': BCV_YET,
-  'c:costing|production by quality head group': BCV_YET,
-  'c:costing|metres per day, one head group': BCV_YET,
-  'c:costing|stock and dispatch': BCV_YET,
+  'c:costing|realisation against cost per pick': 'cost-real',
+  'c:costing|cost per pick by cost type': 'cost-type',
+  'c:costing|picks per day': 'cost-picks',
+  'c:costing|fixed-cost absorption': 'cost-absorb',
+  'c:costing|any single expense line': 'cost-line',
+  'c:costing|power': 'cost-power',
+  'c:costing|labour': 'cost-labour',
+  'c:costing|production by quality head group': 'cost-prod',
+  'c:costing|metres per day, one head group': 'cost-metres',
+  'c:costing|stock and dispatch': 'cost-stock',
   'c:costing|b grade and cut pieces': 'no: a section heading; its cards have their own entries',
-  'c:costing|quality loss': BCV_YET,
-  'c:costing|quality loss per good pick': BCV_YET,
-  'c:costing|quality loss and volume': BCV_YET,
-  'c:costing|b grade by head group': BCV_YET,
-  'c:costing|b grade share by head group: latest day and the rest of the period': BCV_YET,
-  'c:costing|loom-wise b grade': BCV_YET,
-  'c:costing|b-grade reasons': BCV_YET,
+  'c:costing|quality loss': 'loss',
+  'c:costing|quality loss per good pick': 'loss-pick',
+  'c:costing|quality loss and volume': 'loss-vol',
+  'c:costing|b grade by head group': 'bg-hg',
+  'c:costing|b grade share by head group: latest day and the rest of the period': 'bg-share',
+  'c:costing|loom-wise b grade': 'bg-loom',
+  'c:costing|b-grade reasons': 'bg-why',
   'c:costing|month to date': 'cpp-mtd',
   'c:costing|file health': BCV_FILE,
   // Realisation
   'c:realisation|corrections': 'no: the log of realisation corrections; each reaches the brief and the bot as a data doubt on the money figures ("see Corrections on Realisation")',
-  'c:realisation|coverage': BCV_YET,
+  'c:realisation|coverage': 'real-cover',
   'c:realisation|trend': 'real-trend',
   'c:realisation|by loom / by head group': 'real-by',
-  'c:realisation|by loom over time': BCV_YET,
-  'c:realisation|per folded pick: sale value to profit': BCV_YET,
+  'c:realisation|by loom over time': 'real-over',
+  'c:realisation|per folded pick: sale value to profit': 'real-steps',
   'c:realisation|realisation lost to beam stops': 'beam-loss',   // BM chain BM4
   'c:realisation|by width': 'real-width',
   // Targets, Head-group links, Fabric masters, Data health, Fabric health, Access
@@ -1299,7 +1353,8 @@ function bcDigitsLeft(P, text) {
   return w ? w[0] : '';
 }
 const BC_NUMWORDS = /\b(zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|halved|third|thirds|double|doubled|twice|triple|tripled|quarter|dozen|percent|per cent)\b/i;
-const bcQNames = (P) => [...new Set(bcLvOf(P, 'quality').map((q) => q.split('|').slice(2).join('|')))].sort((a, b) => b.length - a.length);
+const bcQNames = (P) => [...new Set(bcLvOf(P, 'quality').map((q) => q.split('|').slice(2).join('|')).concat(bcLvOf(P, 'warpyarn').map((y) => P.levels[y].yarn).filter(Boolean)))]   // CQ5: a warp yarn's own name too
+ .sort((a, b) => b.length - a.length);
 // CQF (spec 13.1): a sentence that puts a cost, realisation or profit down to what was folded that day
 const bcFoldCause = (s) => /\b(costs?|profits?|realisation|paise|rupees?|₹)/i.test(s) && /\b(because|due to|since|as|after|from|with|caused by|driven by)\b[^.;]*(\b(metres?|picks?|cloth|fabric)\s+(was\s+|were\s+|got\s+)?folded\b(?!\s+pick)|\b(late|early|less|more|slow|little|behind-hand)\s+folding\b|\bfolding\s+(ran|lagged|was|fell|caught)\b)/i.test(s);
 function bcTextWhy(P, text, claims, where) {
@@ -1329,7 +1384,8 @@ function bcTextWhy(P, text, claims, where) {
   return out;
 }
 // → {ok, why: [reasons], claims: {id: {want, got}}}; every claim re-worked, every limit and link checked; nothing is fixed
-function bcCheck(P, B) {
+// tab (CQ5): the brief is one tab's part: its bottom line may hold money, and the shut shift is the main brief's to tell
+function bcCheck(P, B, tab) {
   const why = [], got = {};
   if (!B || typeof B !== 'object') return {ok: false, why: ['the brief is not an object'], claims: {}};
   if (B.day !== P.day) why.push(`the brief is for ${B.day} but the pack is for ${P.day}`);
@@ -1348,12 +1404,12 @@ function bcCheck(P, B) {
   const bottom = Array.isArray(B.bottom) ? B.bottom : [];
   if (!bottom.length) why.push('the bottom line is missing');
   // CQ2: a day the plant was shut for a shift says so in its bottom line
-  if (bcIsShut(P, B.day) && !bottom.some((s) => typeof s === 'string' && /\bshut\b/i.test(s))) why.push(`the plant was shut in shift ${P.shut.filter((x) => x.day === B.day).map((x) => x.shift).join(' and ')} on the day: the bottom line must say "shut" and that it is a half day`);
+  if (!tab && bcIsShut(P, B.day) && !bottom.some((s) => typeof s === 'string' && /\bshut\b/i.test(s))) why.push(`the plant was shut in shift ${P.shut.filter((x) => x.day === B.day).map((x) => x.shift).join(' and ')} on the day: the bottom line must say "shut" and that it is a half day`);
   if (bottom.length > BC_LIM.bottom) why.push(`the bottom line has ${bottom.length} sentences (${BC_LIM.bottom} at most)`);
   bottom.forEach((s, i) => { if (typeof s !== 'string' || s.length > BC_LIM.bottom_text) why.push(`bottom line sentence ${i + 1}: text of ${BC_LIM.bottom_text} characters at most`); else why.push(...bcTextWhy(P, s, claims, `bottom line ${i + 1}`)); });
   // the headline (the first sentence, sent in the notification) holds no money
-  if (typeof bottom[0] === 'string') for (const m of bottom[0].matchAll(/\{(c\w+)\}/g)) { const c = claims[m[1]]; if (c && bcRsFig(P, c.fig)) why.push(`the headline (the bottom line's first sentence) points to {${m[1]}}, a figure in rupees or paise: the notification carries no money; move it to the next sentence`); }
-  if (typeof bottom[0] === 'string' && /₹|\brs\.?\b|rupee|paise|crore/i.test(bottom[0])) why.push('the headline names money: the notification carries no money; move it to the next sentence');
+  if (!tab && typeof bottom[0] === 'string') for (const m of bottom[0].matchAll(/\{(c\w+)\}/g)) { const c = claims[m[1]]; if (c && bcRsFig(P, c.fig)) why.push(`the headline (the bottom line's first sentence) points to {${m[1]}}, a figure in rupees or paise: the notification carries no money; move it to the next sentence`); }
+  if (!tab && typeof bottom[0] === 'string' && /₹|\brs\.?\b|rupee|paise|crore/i.test(bottom[0])) why.push('the headline names money: the notification carries no money; move it to the next sentence');
   const secs = Array.isArray(B.sections) ? B.sections : [];
   const ids = new Set(), used = new Set();
   let total = 0;
@@ -1451,4 +1507,195 @@ function bcPlaceOf(fig) {
 function bcStore(P, B) {
   const ck = bcCheck(P, B);
   return {check: ck, board: ck.ok ? bcBoard(P) : null, evidence: ck.ok ? bcEvidence(P, B) : null, not_covered: ck.ok ? bcNotCovered(P, B) : null, covers: P.covers};
+}
+
+// ================================================================ 11b. A claim printed in its own format (moved from brief.js, CQ5)
+const BR_ORD = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+function brNum(v, unit, dp, signed) {
+  if (!bcOk(v)) return '—';
+  const s = signed ? (v > 0 ? '+' : v < 0 ? '−' : '±') : (v < 0 ? '−' : ''), a = Math.abs(v);
+  if (String(unit).startsWith('₹')) { const r = Math.round(a); return s + '₹' + r.toLocaleString('en-IN') + (unit === '₹ a day' ? '' : unit.slice(1)); }
+  const n = a.toLocaleString('en-IN', {minimumFractionDigits: dp, maximumFractionDigits: dp});
+  const u = String(unit).split(' (')[0];
+  return s + n + (u.startsWith('%') ? '%' : u ? ' ' + u : '');
+}
+// One day's unit drops "a day"; a window keeps it
+const brUnit = (u, c) => c.from === c.to && !/a loom a day$/.test(u || '') ? String(u || '').replace(/ a day$/, '') : String(u || '');
+function brClaim(c, ev) {
+  if (!c) return '—';
+  const u = brUnit((ev && ev.unit) || '', c), dp = ev && bcOk(ev.dp) ? ev.dp : 2, v = c.value;
+  switch (c.stat) {
+    case 'value': case 'highest': case 'lowest': case 'total': return brNum(v, c.stat === 'total' ? u.replace(/ a day$/, '') : u, dp);
+    case 'change': case 'mix': case 'rate': return brNum(v, u, dp, true);
+    case 'pct_change': return brNum(v, '%', 1, true);
+    case 'slope': return brNum(v, u.replace(/ a day$/, ''), dp + 1, true) + ' a day';
+    case 'share': return brNum(v, '%', 1);
+    case 'streak': return `${v} day${v === 1 ? '' : 's'}`;
+    case 'days': return String(v);
+    case 'rank': return BR_ORD(v);
+  }
+  return brNum(v, u, dp);
+}
+
+// ================================================================ 12. Tab briefs (CQ chain CQ5, 24 Dec 2026; clean quality plan section 11)
+// Nine tabs open with "Today on this tab". Code picks what may be told (tbScan: each tab its own list from the scan's uncut candidates, so none starves),
+// Fable words it after the main brief is stored, and bcTabsCheck works every claim again a tab at a time: a part that fails is left out and named, the others
+// stand. Each figure has one home tab.
+const TB_TABS = ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp', 'costing', 'realisation'];
+const TB_NAME = {quality: 'Quality', benchmarks: 'Benchmarks', cfm: 'CFM', erpm: 'Effective RPM', pressure: 'Pressure', utilisation: 'Stops', warp: 'Warp breaks', costing: 'Costing', realisation: 'Realisation'};
+const TB_HOME = {
+  quality: ['eff', 'eff_ro', 'rpm', 'rpm_ro', 'erpm_gap_t', 'erpm_t', 'chg_h', 'looms', 'profit_ld_b', 'profit_ld_t', 'gap_rs', 'gap_run', 'gap_beam', 'gap_chg'],
+  benchmarks: ['erpm_gap_b', 'erpm_b'],
+  cfm: ['cfm', 'cfm_ro', 'air_cfm', 'apk', 'apk_ro', 'comp_kwh', 'comp_air', 'comp_base', 'comp_over', 'comp_over_rs', 'comp_rise', 'comp_rise_rs'],
+  erpm: ['erpm', 'erpm_ro', 'picks'],
+  pressure: ['main', 'floor_p', 'line_p', 'line_n'],
+  utilisation: ['weft', 'weft_rate', 'weft_ro', 'weft_h', 'weft_x', 'weft_gain', 'weft_rs', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'beam_open', 'beam_due', 'eff_nb'],
+  warp: ['warp', 'warp_rate', 'warp_ro'],
+  costing: ['cpp', 'fcpp', 'cost_rs', 'bgrade_rs', 'cut_rs', 'prod_m', 'fold_s', 'fold_behind', 'fold_mtd'],
+  realisation: ['sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'real_ld', 'profit_ld', 'beam_rs', 'unrec', 'coverage', 'be', 'over_be']
+};
+const tbHome = (fig) => String(fig).startsWith('line:') ? 'costing' : TB_TABS.find((t) => TB_HOME[t].includes(fig)) || null;
+// The floor under a tab's list: where a move converts to rupees, worth this share of the day's realisation; where it does not, well outside the figure's
+// usual day-to-day range (TB_Z robust distances) and at least TB_REL of its own size (TB_PT points for a figure in %), on a level of TB_MINL looms or more
+const TB_SHARE = 0.01, TB_Z = 3, TB_REL = 0.05, TB_PT = 2, TB_MINL = 3, TB_KEEP = 8, TB_LOOMS = 4, TB_FIND = 4;
+const TB_LIM = {bottom: 300, title: 90, text: 400};
+const TB_WT = {floor: 1.5, width: 1.2, quality: 1, warptype: 1, warpyarn: 1, loom: 0.6};
+const TB_SPEED = ['eff', 'eff_ro', 'rpm', 'rpm_ro', 'erpm', 'erpm_ro', 'picks'];   // a share of these gone is about that share of the level's realisation
+const TB_CONTEXT = ['looms', 'erpm_t', 'erpm_b', 'coverage', 'line_n', 'beam_chg', 'beam_due', 'sale'];   // how much ran, a reference, a count of work done, or realisation's own twin: beside a finding, never one
+const TB_VOLUME = ['picks', 'air_cfm', 'warp', 'weft', 'weft_h'];   // on a quality these move with how many looms run it: its rates tell it
+// The move a candidate tells, in its figure's own unit; for a record, its distance from the median of the days it beats
+function tbMove(P, c) {
+  if (c.kind === 'day') return c.change;
+  if (c.kind === 'shift') return c.after - c.before;
+  if (c.kind === 'drift') return c.slope * (c.n - 1);
+  if (c.kind === 'streak' || c.kind === 'cross') { const a = bcFig(P, c.fig, c.lv, c.to, c.to).v, b = bcFig(P, c.fig, c.lv, c.from, c.from).v; return bcOk(a) && bcOk(b) ? a - b : null; }
+  if (c.kind === 'record') { const v = bcDaily(P, c.fig, c.lv, c.from, c.to).map((x) => x[1]).filter(bcOk), now = v.pop(), h = v.sort((a, b) => a - b), m = h.length >> 1; return h.length ? now - (h.length % 2 ? h[m] : (h[m - 1] + h[m]) / 2) : null; }
+  return null;
+}
+// Rupees a day a move is worth: the scan's own, or for a speed figure an estimate, its share of the level's realisation (for the order only, never told)
+function tbRs(P, c, dv) {
+  if (bcOk(c.rs)) return {rs: Math.abs(c.rs), est: false};
+  if (!P.money || !bcOk(dv)) return {rs: null};
+  const r = BC_FIGS.real.lv.includes(bcLvKind(c.lv)) ? bcFig(P, 'real', c.lv, P.day, P.day).v : null; if (!bcOk(r) || r <= 0) return {rs: null};
+  if (c.fig === 'erpm_gap_t' || c.fig === 'erpm_gap_b') return {rs: Math.abs(dv) / 100 * r, est: true};
+  if (!TB_SPEED.includes(c.fig)) return {rs: null};
+  const v = bcFig(P, c.fig, c.lv, P.day, P.day).v;
+  return bcOk(v) && v !== 0 ? {rs: Math.abs(dv / v) * r, est: true} : {rs: null};
+}
+// Does it clear the tab's floor? big = its rupees over the least that counts (null: it does not convert)
+function tbCounts(P, c, dv, big) {
+  if (c.kind === 'rise' || c.kind === 'behind') return true;
+  if (c.kind === 'grade') return !!c.consistent || (big != null && big >= 1);
+  if (TB_CONTEXT.includes(c.fig) || (bcLvKind(c.lv) === 'quality' && TB_VOLUME.includes(c.fig))) return false;
+  if (/^w[ty]\|/.test(c.lv) && c.fig !== 'warp_rate') return false;   // a warp type or yarn is told by its break rate, on Warp breaks
+  if (big != null) return big >= 1;
+  const k = bcLvKind(c.lv), v = bcFig(P, c.fig, c.lv, P.day, P.day).v, F = bcFigDef(P, c.fig); if (k === 'loom' || !bcOk(dv) || !bcOk(v)) return false;
+  if (k !== 'floor' && k !== 'width') { const n = bcFig(P, 'looms', c.lv, P.day, P.day).v; if (!(n >= TB_MINL)) return false; }
+  if (F.unit.startsWith('%') ? Math.abs(dv) < TB_PT : Math.abs(dv) < TB_REL * Math.max(Math.abs(v), Math.abs(v - dv))) return false;
+  if (c.kind === 'day') return Math.abs(c.z) >= TB_Z;
+  if (c.kind === 'shift') return Math.abs(c.z) >= TB_Z + 1;
+  return c.kind === 'cross' || c.n >= {streak: 5, drift: 7, record: 14}[c.kind];
+}
+// {tab: {cands, more (how many cleared the floor and were cut), why ('costing' | 'money': the tab's figures are not in), last (the last day it had a finding)}}
+function tbScan(P, all, tabLast) {
+  const o = {}, T = P.day, day = (fig) => T ? bcFig(P, fig, 'floor', T, T).v : null, real = P.money ? day('real') : null, least = bcOk(real) && real > 0 ? real * TB_SHARE : null;
+  for (const t of TB_TABS) o[t] = {cands: [], more: 0, why: !T ? 'loom' : t === 'costing' && !P.cost[T] ? 'costing' : t === 'realisation' && !P.cost[T] ? 'costing' : t === 'realisation' && !bcOk(real) ? 'money' : null, last: (tabLast || {})[t] || null};
+  const by = {};
+  for (const c of (all.up || []).concat(all.out || [])) {
+    const t = tbHome(c.fig); if (!t || o[t].why) continue;
+    const dv = tbMove(P, c), m = tbRs(P, c, dv), big = m.rs != null && least ? m.rs / least : null; if (!tbCounts(P, c, dv, big)) continue;
+    const score = c.kind === 'rise' ? 1e9 : big != null ? big : Math.min(Math.abs(c.z || 0) || (c.n || 0) / 2, 8) * (TB_WT[bcLvKind(c.lv)] || 1) / TB_Z;
+    ((by[t] || (by[t] = {}))[c.lv] || (by[t][c.lv] = [])).push({c, dv, m, score});
+  }
+  for (const [t, L] of Object.entries(by)) {
+    // one candidate a level: its strongest signal, its other figures beside it, so a loom is one finding, never five
+    const G = Object.values(L).map((A) => A.sort((a, b) => b.score - a.score)).sort((a, b) => b[0].score - a[0].score || (a[0].c.lv < b[0].c.lv ? -1 : 1));
+    let looms = 0; const keep = G.filter((A) => !A[0].c.lv.startsWith('l|') || ++looms <= TB_LOOMS).slice(0, TB_KEEP);
+    o[t].more = G.length - keep.length;
+    o[t].cands = keep.map((A, i) => { const {c, dv, m} = A[0], w = [], seen = new Set([c.fig]);
+      for (const x of A.slice(1)) if (!seen.has(x.c.fig) && w.length < 3) { seen.add(x.c.fig); w.push({fig: x.c.fig, kind: x.c.kind, from: x.c.from, move: bcOk(x.dv) ? +x.dv.toPrecision(6) : null}); }
+      return Object.assign({id: `${t}-${i + 1}`}, c, {move: bcOk(dv) ? +dv.toPrecision(6) : null, worth: m.rs != null ? Math.round(m.rs) : null, worth_est: m.est || undefined, with: w, name: bcLvName(c.lv, P), place: bcPlaceOf(c.fig)}, tbHeld(P, c)); });
+  }
+  return o;
+}
+// How long it has held: day n (the days with a figure since it began), and for a level that moved in rupees or picks a day, the running total over the level before
+function tbHeld(P, c) {
+  if (c.kind === 'rise') return {day_n: c.days, so_far: bcOk(c.rs_total) ? Math.round(c.rs_total) : null, so_far_unit: '₹'};
+  if (!['shift', 'drift', 'streak'].includes(c.kind)) return {day_n: 1};
+  const D = bcDaily(P, c.fig, c.lv, c.from, c.to).filter((x) => bcOk(x[1])), F = bcFigDef(P, c.fig), n = c.kind === 'shift' ? D.length : D.length - 1;   // a drift and a streak start from the day before their first move
+  if (c.kind !== 'shift' || !/^(₹|lakh) a day$/.test(F.unit)) return {day_n: n};
+  return {day_n: n, so_far: +D.reduce((a, x) => a + x[1] - c.before, 0).toPrecision(8), so_far_unit: F.unit.replace(/ a day$/, '')};
+}
+// The figures a candidate stands on: its own, those beside it, and each one's As run or Running only twin
+const tbFigs = (c) => new Set([c.fig].concat((c.with || []).map((x) => x.fig)).flatMap((f) => [f, BC_RO[f], BC_ASRUN[f]].filter(Boolean)));
+// What the main brief already told of a candidate: the finding (its id and title) or the Also noted line with a claim on the candidate's own figure and level; null = not told
+function tbTold(B, c) {
+  const K = (B && B.claims) || {}, own = new Set([c.fig, BC_RO[c.fig], BC_ASRUN[c.fig]].concat(c.kind === 'rise' ? ['comp_rise', 'comp_rise_rs'] : []).filter(Boolean)), hit = (id) => K[id] && K[id].lv === c.lv && own.has(K[id].fig);
+  for (const S of (B && B.sections) || []) for (const f of S.findings || []) if ((f.claims || []).some(hit)) return {id: f.id, title: String(f.title || '')};
+  for (const a of (B && B.also) || []) if ([...String(a.text || '').matchAll(/\{(c\w+)\}/g)].some((m) => hit(m[1]))) return {id: 'also', title: String(a.text || '')};
+  return null;
+}
+// What the writer is given: each tab's open candidates (not told in the main brief), those told, and the tabs that need no words
+function tbLists(P, B) {
+  const o = {};
+  for (const t of TB_TABS) { const S = (P.tabs || {})[t] || {cands: [], why: 'loom'}, told = [], open = []; for (const c of S.cands) { const m = tbTold(B, c); if (m) told.push({cand: c.id, id: m.id, title: m.title}); else open.push(c); }
+    o[t] = {name: TB_NAME[t], write: open.length > 0, why: S.why || null, last: S.last || null, open, told}; }
+  return o;
+}
+// X = {day, of (the main brief's version), model, written_at, tabs: {tab: {bottom, findings: [{id, cand, title, text, claims, links, doubt}], claims}}} or {day, of, model,
+// written_at, none: 'fable'}. → {why (the whole load refused), left: {tab: [reasons]}, store: what goes in the brief's row as `tabs`}
+function bcTabsCheck(P, B, X) {
+  const why = [], left = {}, tabs = {};
+  if (!X || typeof X !== 'object') return {why: ['the tab briefs are not an object'], left, store: null};
+  if (!B || X.day !== P.day || B.day !== P.day) why.push(`the tab briefs are for ${X.day}, the main brief for ${B && B.day} and the pack for ${P.day}: all three must be one day`);
+  if (B && X.of !== B.version) why.push(`the tab briefs go with version ${X.of}, but the main brief is version ${B.version}`);
+  if (X.none != null && X.none !== 'fable') why.push('none must be "fable" (its limit was reached or it was not available)');
+  if (X.none == null && !(X.tabs && typeof X.tabs === 'object' && !Array.isArray(X.tabs))) why.push('tabs must be an object of {tab: part}');
+  for (const t of Object.keys(X.tabs || {})) if (!TB_TABS.includes(t)) why.push(`"${t}" is no tab with a brief; use one of ${TB_TABS.join(', ')}`);
+  if (why.length) return {why, left, store: null};
+  const base = {v: 1, of: X.of, model: X.model, written_at: X.written_at};
+  if (X.none) return {why, left, store: Object.assign(base, {none: X.none, tabs: {}, left: []})};
+  const L = tbLists(P, B);
+  for (const t of TB_TABS) {
+    const S = L[t], p = X.tabs[t], told = S.told.length ? {told: S.told} : {};
+    if (!S.write) {   // nothing to word: the page says so itself
+      if (p && (p.findings || []).length) left[t] = ['the list of this tab has nothing open: leave its part out'];
+      tabs[t] = Object.assign(S.why ? {wait: S.why} : {quiet: true, last: S.last}, told); continue;
+    }
+    const y = tbPartWhy(P, t, S, p);
+    if (y.length) { left[t] = y; tabs[t] = Object.assign({left: true}, told); continue; }
+    const at = (f) => S.open.findIndex((c) => c.id === f.cand), F = p.findings.slice().sort((a, b) => at(a) - at(b)), ev = {};   // biggest first, by code
+    for (const [id, c] of Object.entries(p.claims)) { const d = bcFigDef(P, c.fig); ev[id] = {fig: c.fig, lv: c.lv, name: d.name, unit: d.unit, dp: d.dp}; }
+    tabs[t] = Object.assign({bottom: p.bottom, claims: p.claims, ev, findings: F.map((f) => { const c = S.open[at(f)];
+      return {id: f.id, cand: f.cand, title: f.title, text: f.text, claims: f.claims, links: f.links, ...(f.doubt ? {doubt: true} : {}), day_n: c.day_n || 1, since: c.from, ...(bcOk(c.so_far) ? {so_far: c.so_far, so_far_unit: c.so_far_unit} : {})}; })}, told);
+  }
+  return {why, left, store: Object.assign(base, {tabs, left: Object.keys(left)})};
+}
+// One tab's part: the main brief's own rules (bcCheck: every claim worked again, no typed number, links, doubts, guesses), and the tab's
+function tbPartWhy(P, t, S, p) {
+  if (!p || typeof p !== 'object') return [`no part was written, and its list has ${S.open.length} open`];
+  const F = Array.isArray(p.findings) ? p.findings : [], out = [];
+  if (typeof p.bottom !== 'string' || !p.bottom.trim() || p.bottom.length > TB_LIM.bottom) out.push(`bottom: one sentence of 1 to ${TB_LIM.bottom} characters`);
+  if (!F.length || F.length > TB_FIND) out.push(`1 to ${TB_FIND} findings (the list has ${S.open.length} open)`);
+  const used = new Set();
+  F.forEach((f, i) => { const c = S.open.find((x) => x.id === (f && f.cand)), w = `finding ${i + 1}`, q = p.claims && typeof p.claims === 'object' ? p.claims : {};
+    if (!f || typeof f !== 'object') { out.push(`${w}: not an object`); return; }
+    if (!c) { const m = S.told.find((x) => x.cand === f.cand); out.push(m ? `${w}: the main brief tells ${f.cand} already ("${m.title}"): leave it out, the page links to it` : `${w}: cand must be one of ${S.open.map((x) => x.id).join(', ')}`); return; }
+    if (used.has(c.id)) out.push(`${w}: ${c.id} is told twice`); used.add(c.id);
+    const own = tbFigs(c); if (c.kind === 'rise') { own.add('comp_rise'); own.add('comp_rise_rs'); } if (c.kind === 'grade') { own.add('weft_gain'); own.add('weft_rs'); own.add('weft_ro'); }
+    if (!(f.claims || []).some((id) => q[id] && q[id].lv === c.lv && own.has(q[id].fig))) out.push(`${w}: needs a claim on ${c.fig} at ${c.lv}, what ${c.id} is about`);
+    if (typeof f.text === 'string' && f.text.length > TB_LIM.text) out.push(`${w}: ${TB_LIM.text} characters at most`);
+    if (!(Array.isArray(f.links) && f.links.some((k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return pl && pl.tab === t; }))) out.push(`${w}: one link must open a card of this tab (${BRIEF_PLACES.filter((x) => x.tab === t).map((x) => x.id).join(', ')})`);
+  });
+  if (out.length) return out;
+  return bcCheck(P, {day: P.day, bottom: [p.bottom], sections: [{heading: 'Tab', findings: F}], claims: p.claims}, true).why.map((w) => w.replace(/^section 1, /, '').replace(/^bottom line 1/, 'bottom'));
+}
+// The tabs whose brief holds a finding the main brief did not carry: the main brief's line "Also on the tabs" → [{tab, n}]
+const tbAlso = (B) => TB_TABS.map((t) => ({tab: t, n: ((((B && B.tabs) || {}).tabs || {})[t] || {findings: []}).findings || []})).map((x) => ({tab: x.tab, n: x.n.length})).filter((x) => x.n > 0);
+// A tab brief's sentence with its claims printed, as plain text (the ask bot's tool; the page draws the same with brText)
+const tbText = (t, part) => String(t || '').replace(/\{e\d+\}/g, '').replace(/\{(c\w+)\}/g, (m, id) => brClaim((part.claims || {})[id], (part.ev || {})[id])).replace(/\s+/g, ' ').trim();
+// "Day 4 · −₹1,20,000 so far", '' on its first day
+function tbHeldTxt(f) {
+  if (!(f.day_n > 1)) return '';
+  return `Day ${f.day_n}${bcOk(f.so_far) ? ` · ${brNum(f.so_far, f.so_far_unit === '₹' ? '₹' : f.so_far_unit === 'lakh' ? 'lakh picks' : f.so_far_unit, f.so_far_unit === '₹' ? 0 : 2, true)} so far` : ''}`;
 }

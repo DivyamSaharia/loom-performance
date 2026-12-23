@@ -74,7 +74,7 @@ async function botStatus(force) {
 
 // ---------------------------------------------------------------- the tools' base: the brief's, on this page's data
 // What the base is built from (a new data load, costing, masters or data issues builds it again)
-const botSig = () => [LATEST, COST, typeof FX !== 'undefined' ? FX : null, ISSUES && ISSUES.rows, CCHK];
+const botSig = () => [LATEST, COST, typeof FX !== 'undefined' ? FX : null, ISSUES && ISSUES.rows, CCHK, BRIEFS.rows];   // CQ5: the stored briefs, for the tab_brief tool
 const botFresh0 = () => !!BOTC.base && !!BOTC.sig && botSig().every((v, i) => v === BOTC.sig[i]);
 // The brief's input (pipeline/brief_pack.py gather) from what the page holds: the latest loom data (panna applied, as the
 // screens), the costing (Actual is COST.days), the masters as read, the saved targets (with their saved time, for target
@@ -94,6 +94,7 @@ function botInp(tgs) {
       rows: ISSUES.rows.map((r) => ({key: r.key, check: r.check, state: r.state, what: r.what, days: r.days, figs: r.figs, lvl: r.lvl, looms: r.looms})),
       notes: (ISSUES.notes || []).map((n) => ({id: n.id, issue_key: n.issue_key, kind: n.kind, known_kind: n.known_kind, created_at: String(n.created_at)})),
       at: good.length ? good[good.length - 1] : null} : undefined,
+    briefs: botBriefsOf([...new Set((BRIEFS.rows || []).map((r) => String(r.day).slice(0, 10)))].map(briefFor)),
     limits: (CCHK && CCHK.limits) || {}, wcost: typeof stopsCost === 'function' ? stopsCost(COST && COST.days) : null, made_at: new Date().toISOString()};
 }
 // Build the base once per data load ("Reading the figures…" while it builds). The masters load as the Realisation tab loads
@@ -218,6 +219,7 @@ function botGiveUp(Q, why) {
   const seen = new Set(), links = [];
   for (const x of Q.log) {
     const a = x.input || {}, f = a.fig || (x.name === 'compare' && a.kind === 'line' ? 'line:' : x.name === 'review' ? 'picks' : x.name === 'beams' ? 'beam_chg' : x.name === 'weft' ? 'weft_x' : null);
+    if (x.name === 'tab_brief' && TB_TABS.includes(a.tab)) { const p0 = BRIEF_PLACES.find((p) => p.tab === a.tab); if (p0 && !seen.has(p0.id) && tabAllowed(a.tab)) { seen.add(p0.id); links.push({place: p0.id}); } }   // CQ5
     if (!f) continue;
     const id = x.name === 'beams' && a.about ? 'beam-hist' : bcPlaceOf(f), pl = BRIEF_PLACES.find((p) => p.id === id);
     if (pl && !seen.has(id) && tabAllowed(pl.tab)) { seen.add(id); links.push({place: id}); }

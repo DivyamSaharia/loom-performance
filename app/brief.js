@@ -18,13 +18,19 @@ async function briefLoad() {
 }
 async function briefRead() {
   try {
-    const rows = await sbRows('daily_briefs', (q) => q.select('day, version, written_at, model, covers, brief, board, evidence, not_covered, withdrawn').order('day', {ascending: false}).order('version', {ascending: false}).limit(90));
+    const rows = await sbRows('daily_briefs', (q) => q.select('day, version, written_at, model, covers, brief, board, evidence, not_covered, withdrawn').order('day', {ascending: false}).order('version', {ascending: false}).limit(150));   // CQ5: a day has a row more (its tab briefs)
     // newest day first, then its newest version
     BRIEFS = {rows: (rows || []).slice().sort((a, b) => String(b.day).localeCompare(String(a.day)) || b.version - a.version), err: '', at: Date.now()};
   } catch (e) { BRIEFS = {rows: null, err: sbErr(e), at: Date.now()}; }
 }
-// The versions stored for a day, newest first
-const briefRows = (day) => (BRIEFS.rows || []).filter((r) => String(r.day).slice(0, 10) === day);
+// The versions stored for a day, newest first. CQ chain CQ5 (24 Dec 2026): the tab briefs come as a version of their own (the table is append-only): the
+// same brief with `tabs` beside it. It stands in the place of the version it goes with (tabs.of) and takes that row's evidence, scoreboard and Not covered.
+function briefRows(day) {
+  const R = (BRIEFS.rows || []).filter((r) => String(r.day).slice(0, 10) === day), of = new Map();
+  for (const r of R) { const t = (r.brief || {}).tabs; if (t && t.of != null && !of.has(t.of)) of.set(t.of, r); }
+  return R.filter((r) => !of.has(r.version) || of.get(r.version) === r).map((r) => { const t = (r.brief || {}).tabs, m = t && R.find((x) => x.version === t.of);
+    return m && m !== r ? Object.assign({}, r, {evidence: r.evidence || m.evidence, board: r.board || m.board, not_covered: r.not_covered || m.not_covered, withdrawn: r.withdrawn || m.withdrawn}) : r; });
+}
 // The version shown for a day: the newest (a withdrawn one is shown as withdrawn, with its reason)
 const briefFor = (day) => briefRows(day)[0] || null;
 // The owner's opening tab: the brief when the latest day has one (else Actions, as before), on a fresh open only
@@ -35,33 +41,7 @@ function briefOpening() {
   return r && !r.withdrawn ? 'brief' : null;
 }
 
-// ---- A claim printed in its own format (the unit from its evidence, as it was stored)
-const BR_ORD = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-function brNum(v, unit, dp, signed) {
-  if (!ok(v)) return '—';
-  const s = signed ? (v > 0 ? '+' : v < 0 ? '−' : '±') : (v < 0 ? '−' : ''), a = Math.abs(v);
-  if (String(unit).startsWith('₹')) { const r = Math.round(a); return s + '₹' + r.toLocaleString('en-IN') + (unit === '₹ a day' ? '' : unit.slice(1)); }
-  const n = a.toLocaleString('en-IN', {minimumFractionDigits: dp, maximumFractionDigits: dp});
-  const u = String(unit).split(' (')[0];
-  return s + n + (u.startsWith('%') ? '%' : u ? ' ' + u : '');
-}
-// One day's unit drops "a day"; a window keeps it
-const brUnit = (u, c) => c.from === c.to && !/a loom a day$/.test(u || '') ? String(u || '').replace(/ a day$/, '') : String(u || '');
-function brClaim(c, ev) {
-  if (!c) return '—';
-  const u = brUnit((ev && ev.unit) || '', c), dp = ev && ok(ev.dp) ? ev.dp : 2, v = c.value;
-  switch (c.stat) {
-    case 'value': case 'highest': case 'lowest': case 'total': return brNum(v, c.stat === 'total' ? u.replace(/ a day$/, '') : u, dp);
-    case 'change': case 'mix': case 'rate': return brNum(v, u, dp, true);
-    case 'pct_change': return brNum(v, '%', 1, true);
-    case 'slope': return brNum(v, u.replace(/ a day$/, ''), dp + 1, true) + ' a day';
-    case 'share': return brNum(v, '%', 1);
-    case 'streak': return `${v} day${v === 1 ? '' : 's'}`;
-    case 'days': return String(v);
-    case 'rank': return BR_ORD(v);
-  }
-  return brNum(v, u, dp);
-}
+// ---- A claim printed in its own format: brNum, brUnit and brClaim are in brief_calc.js (CQ5: the ask bot prints a tab brief's claims the same way)
 // A sentence with its claims filled in (and events by their short name); plain text only, never HTML from the brief
 function brText(t, B, E) {
   const claims = (B && B.claims) || {}, out = el('span', {class: 'brtext'});
@@ -111,12 +91,13 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, GPDAY, BHV, BHLEN});
+const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, GPDAY, BHV, BHLEN, BENCH: [BQ, BMET, BKIND]});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
   STLOOM = x.STLOOM; WFVIEW = x.WFVIEW; WFALL = x.WFALL; GPDAY = x.GPDAY;   // BM2; CQ3: Stops' own switches
   BHV = x.BHV; BHLEN = x.BHLEN;   // BM3
+  if (x.BENCH) [BQ, BMET, BKIND] = x.BENCH;   // CQ5: Benchmarks' quality, figure and Benchmark or Best
   if (x.AP) [APVIEW, CPWPER, APFIT, APPICK.pow] = x.AP;   // CQ4: Air and compressor
   WPER = x.WPER; WTL = x.WTL; WTF = x.WTF;   // B chain WT: Warp's period, By warp type's level and the Warp type box
   brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(BREF, x.BREF); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
@@ -142,9 +123,9 @@ function brOpen(k, from) {
   if (!pl) return;
   const view0 = VISIT && VISIT.view0 != null ? VISIT.view0 : VIEW;   // a visit that follows another keeps the first one's day to go back to
   brVisitEnd(false, true);
-  const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' ? 'bot' : 'brief', view0: null, waitView: null};
+  const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' ? 'bot' : TB_TABS.includes(from) ? from : 'brief', view0: null, waitView: null};
   if (pl.open) ACTOPEN = pl.open;
-  if (pl.tab === 'costing' || pl.tab === 'actions') CDATE = D.latest;   // the brief's own day (the date chip's: the brief shown is D.latest's)
+  if (pl.tab === 'costing' || pl.tab === 'actions') CDATE = from === 'costing' ? tbDay() : D.latest;   // the brief's own day (the date chip's: the brief shown is D.latest's)
   let toView = null;
   if (k.day && pl.tab === 'costing') { CDATE = k.day; bits.push(dfmt(k.day)); }
   if (k.day && pl.tab === 'actions') {
@@ -176,6 +157,12 @@ function brOpen(k, from) {
   if (pl.id === 'weft-why' && k.view) { WFVIEW = WF_VIEWS.find((x) => x[1] === k.view)[0]; bits.push(k.view); }
   // CQ4: Compressor power opens on Energy per air, day by day, against what was expected
   if (pl.id === 'cfm-air' && k.view) { APVIEW = AP_VIEWS.find((x) => x[1] === k.view)[0]; if (APVIEW === 'pow') { APPICK.pow = 'kwhAir'; APFIT = 'day'; } bits.push(k.view); }
+  // CQ5: Benchmarks opens on the figure of the view and on the quality outlined (its card is that quality's, so nothing is outlined in it)
+  if (pl.id === 'bench') {
+    const m = BMET_LIST.find((x) => x[1] === (k.view || 'RPM')) || BMET_LIST[0], Q = hl ? (D.benchmarks || []).filter((x) => x.hg === String(hl.key)) : [], b = Q.find((x) => inW(x.width)) || Q[0];
+    BMET = m[0]; BKIND = 'pct'; o.cards = [`${BMETA[BMET].label}: benchmark`]; o.noHl = true; bits.push(m[1]);
+    if (b) { if (!inW(b.width)) { W = String(b.width); bits.push(W + ' cm'); } BQ = key(b.width, b.hg); } else if (hl) o.missHl = `${hl.key} has no benchmark, so another quality is shown. Next: pick a quality in the list`;   // never another quality under its name
+  }
   if (pl.id === 'gating' && hl && hl.kind === 'day') GPDAY = String(hl.key);
   if (pl.id === 'beam-rate') BVIEW.warp = 'loom';   // BM3: the card is the Loom-wise one
   if (pl.id === 'beam-hist') { const v = BH_VIEWS.find((x) => x[1] === (k.view || 'Ranking')); BHV = v[0]; if (k.view) bits.push(v[1]); }
@@ -188,7 +175,7 @@ function brOpen(k, from) {
   }
   if (k.sort && pl.sort) { o.sort = {basis: String(k.sort.basis), d: k.sort.desc === false ? 'a' : 'd'}; bits.push(`sorted by ${k.sort.basis}`); }
   if (k.wt && pl.wt && typeof wtName === 'function') { WTF = {tab: pl.tab, t: k.wt}; bits.push(`only ${wtName(k.wt)}`); }   // B chain WT: warp-q's Warp type box
-  if (hl) bits.push(`${hl.kind === 'loom' ? 'loom ' + hl.key : hl.kind === 'day' ? dfmt(hl.key) : hl.key} outlined`);
+  if (hl && o.noHl) { if (!o.missHl) bits.push(String(hl.key)); } else if (hl) bits.push(`${hl.kind === 'loom' ? 'loom ' + hl.key : hl.kind === 'day' ? dfmt(hl.key) : hl.key} outlined`);
   if (typeof prefGet === 'function' && prefGet('basis') === 'plant' && !isPlant()) bits.push(`costs on Actual, as the ${o.from === 'bot' ? 'answer' : 'brief'} (your Plant file choice is kept)`);
   VISIT = o;
   // the loom day first (it loads that day's figures, then redraws); the card is painted once the day is in
@@ -228,14 +215,14 @@ function brVisitPaint() {
   if (!c) { if (VISIT.first && Date.now() - (VISIT.at || (VISIT.at = Date.now())) < 8000) setTimeout(() => { if (VISIT) brVisitPaint(); }, 300); return; }
   c.classList.remove('shut');
   const old = c.querySelector(':scope > .brvisit'); if (old) old.remove();
-  const hl = VISIT.k.hl && VISIT.k.hl.key != null ? VISIT.k.hl : null, hit = hl ? brFindKey(c, hl) : null;
+  const hl = VISIT.k.hl && VISIT.k.hl.key != null && !VISIT.noHl ? VISIT.k.hl : null, hit = hl ? brFindKey(c, hl) : null;
   if (hit) { hit.classList.add('brhl'); if (hit.classList.contains('cut')) hit.classList.remove('cut'); }
   const what = hl ? (hl.kind === 'loom' ? 'loom ' + hl.key : hl.kind === 'day' ? dfmt(String(hl.key)) : String(hl.key)) : '';
-  const miss = hl && !hit ? ` · ${what} is not on this card for this period. Next: change the card's period or width, or the date chip at the top of the page` : '';
-  const bot = VISIT.from === 'bot', back = bot ? 'bot' : 'brief';
+  const miss = hl && !hit ? ` · ${what} is not on this card for this period. Next: change the card's period or width, or the date chip at the top of the page` : VISIT.missHl ? ` · ${VISIT.missHl}` : '';
+  const bot = VISIT.from === 'bot', back = VISIT.from, own = !bot && back !== 'brief';   // own: from a tab's own brief (CQ5)
   const line = el('div', {class: 'brvisit', role: 'status'},
-    el('span', {}, bot ? 'Opened from your question' : 'Opened from the Daily Brief', VISIT.bits.length ? ': ' + VISIT.bits.join(' · ') : '', miss),
-    el('span', {class: 'brvbtns'}, el('button', {type: 'button', class: 'link', text: bot ? 'Back to the answer' : 'Back to the brief', onclick: () => { brVisitEnd(false); setTab(back); }}),
+    el('span', {}, bot ? 'Opened from your question' : own ? `Opened from Today on this tab, ${TITLES[back]}` : 'Opened from the Daily Brief', VISIT.bits.length ? ': ' + VISIT.bits.join(' · ') : '', miss),
+    el('span', {class: 'brvbtns'}, el('button', {type: 'button', class: 'link', text: bot ? 'Back to the answer' : own ? 'Back to the top' : 'Back to the brief', onclick: () => { brVisitEnd(TAB === back); if (TAB !== back) setTab(back); if (own) window.scrollTo(0, 0); }}),
       el('button', {type: 'button', class: 'link', text: 'Clear', onclick: () => brVisitEnd(true)})));
   const head = c.querySelector(':scope > .cardhead');
   if (head) head.after(line); else c.prepend(line);
@@ -253,7 +240,7 @@ function brVisitGuard(ev) {
 document.addEventListener('click', brVisitGuard, true);
 document.addEventListener('change', brVisitGuard, true);
 const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (pl ? pl.card + (pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
-const brLink = (k) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k, 'brief')}, 'Open ', brLinkText(k), ' ›');
+const brLink = (k, tab) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k, typeof tab === 'string' ? tab : 'brief')}, 'Open ', brLinkText(k), ' ›');   // tab: the tab whose own brief holds the link (CQ5)
 
 // ---- The scoreboard: eleven tiles, the same every day, drawn from what was stored with the brief
 function brBoard(board) {
@@ -295,6 +282,43 @@ function brFinding(f, B, E) {
   return c;
 }
 
+// ---- CQ chain CQ5 (24 Dec 2026; clean quality plan section 11): "Today on this tab", the card at the top of nine tabs. Admin and Owner, as the brief (0020).
+// It follows the date chip (Costing: its Day). One bottom line, up to four findings with their figures and a link that opens the card with the filter set and
+// the row marked, and one line for each point the Daily Brief already tells. Folded, its bottom line stays (style.css .tbcard).
+const tbDay = () => TAB === 'costing' && typeof COST !== 'undefined' && COST && typeof cDay === 'function' ? (cDay() || {}).date || D.latest : D.latest;
+function tbCard(tab) {
+  if (!fxIsOwner() || !D || !(BRIEFS.rows || BRIEFS.err)) return null;
+  const day = tbDay(), r = briefFor(day), T = r && !r.withdrawn ? (r.brief || {}).tabs : null, p = T && T.tabs ? T.tabs[tab] : null, body = [];
+  const say = (bottom, next) => { body.push(el('p', {class: 'tbbottom'}, bottom)); if (next) body.push(el('p', {class: 'note', text: next})); };
+  const toBrief = (text) => el('button', {type: 'button', class: 'link', onclick: () => { BRVIEW = 'brief'; setTab('brief'); window.scrollTo(0, 0); }, text});
+  const latest = LATEST && LATEST.latest, pick = tab === 'costing' ? 'pick another Day in the list at the top of this tab' : 'pick another day with the date chip';   // Costing has its own Day list
+  if (BRIEFS.err) say('The tab briefs could not be read.', 'Next: press Refresh (the round-arrow icon).');
+  else if (!T) {
+    if (r && r.withdrawn) say(`The Daily Brief for ${dfmt(day)} was withdrawn, and this tab's with it.`, `Next: ${pick}.`);
+    else if (day === latest) say(`Nothing is written on this tab for ${dfmt(day)} yet.`, 'Next: check again after the next hourly brief check (10:50 to 17:50 IST); it is written right after the Daily Brief.');
+    else say(`No tab brief was written for ${dfmt(day)}.`, `Next: ${pick}.`);
+  } else if (T.none) say(`No tab briefs ${day === latest ? 'today' : `for ${dfmt(day)}`}: Fable's limit was reached.`, 'Next: read the Daily Brief; the tabs are written again with the next one.');
+  else if (!p || p.left) say('This tab\'s part failed its figure check, so it is not shown.', 'Next: read the cards below; the next Daily Brief brings a new one.');
+  else if (p.wait) say({costing: `The costing for ${dfmt(day)} was not in when the brief was written, so there is nothing to tell on this tab yet.`, money: `The realisation for ${dfmt(day)} was not worked out when the brief was written, so there is nothing to tell on this tab yet.`}[p.wait] || `There was no loom data for ${dfmt(day)} when the brief was written.`,
+    p.wait === 'money' ? 'Next: see Coverage on Realisation for what is not priced.' : 'Next: nothing to do; the brief is written again once it is in.');
+  else if (p.quiet) say(`Nothing on this tab moved enough to tell${(p.told || []).length ? ' beyond the Daily Brief' : ''}. ${p.last ? `The last day something did was ${dfmt(p.last)}.` : 'No earlier day has had a finding here.'}`, 'Next: nothing to do; the cards below have the day\'s figures.');
+  else {
+    const B = {day, claims: p.claims}, E = p.ev || {};
+    say(brText(p.bottom, B, E), null);
+    body.push(el('ol', {class: 'tblist'}, ...(p.findings || []).map((f) => el('li', {class: 'tbfind'},
+      el('div', {class: 'tbhead'}, el('b', {}, brText(f.title, B, E)), tbHeldTxt(f) ? el('span', {class: 'pill muted', title: `Since ${dfmt(f.since)}`, text: tbHeldTxt(f)}) : null, f.doubt ? el('span', {class: 'pill warn', text: 'data doubt'}) : null),
+      el('p', {class: 'tbtext'}, brText(f.text, B, E)),
+      f.doubt ? el('p', {class: 'note'}, 'One of the app\'s data checks questions a figure this rests on. Next: see ', el('button', {type: 'button', class: 'link', text: 'Data issues', onclick: () => brView('issues')}), '.') : null,
+      el('span', {class: 'brlinks'}, ...(f.links || []).map((k) => brLink(k, tab)))))));
+  }
+  for (const m of (p && p.told) || []) body.push(el('p', {class: 'note tbtold'}, 'In the Daily Brief: ', m.title ? brText(m.title, r.brief, r.evidence || {}) : null, ' ', toBrief('Read it there ›'), day !== D.latest ? ` (pick ${dfmt(day)} with the date chip there)` : null));
+  return el('div', {class: 'card tbcard'}, el('div', {class: 'cardhead'}, el('h3', {text: 'Today on this tab'}), el('span', {class: 'note', text: `${dfmt(day)}${['quality', 'costing', 'realisation'].includes(tab) ? ' · costs on Actual' : ''}`})), ...body);
+}
+// A tab's page with its card under the title
+function tbPage(tab, build) {
+  return () => { const s = build(), c = s && s.id === tab ? tbCard(tab) : null; if (c) { const h = s.querySelector(':scope>div'); if (h && h.querySelector('h2')) h.after(c); else s.prepend(c); } return s; };
+}
+
 // ---- The tab
 function pageBrief() {
   const s = el('section', {class: 'page', id: 'brief'});
@@ -320,6 +344,8 @@ function pageBrief() {
   if (r.withdrawn) { s.append(el('div', {class: 'card attn'}, el('p', {text: `This brief was withdrawn: ${r.withdrawn}`}), el('p', {class: 'note', text: vs[1] ? 'Next: see the earlier version, or pick another day with the date chip.' : 'Next: pick another day with the date chip.'}))); return s; }
   if (shutTxt([day])) s.append(el('p', {class: 'note shutnote', text: `${shutTxt([day])}. Lower picks and a higher cost per pick on this day are the closed shift, not the looms.`}));   // CQ2
   s.append(el('div', {class: 'card brbottom'}, ...(B.bottom || []).map((t) => el('p', {}, brText(t, B, E)))));
+  const also = tbAlso(B);   // CQ5: the tabs whose own brief has a finding this one does not carry
+  if (also.length) s.append(el('p', {class: 'note bralsotabs'}, 'Also on the tabs: ', ...also.flatMap((x, i) => [i ? ' · ' : null, el('button', {type: 'button', class: 'link', onclick: () => { setTab(x.tab); window.scrollTo(0, 0); }, text: `${TB_NAME[x.tab]} (${x.n}) ›`})])));
   s.append(brBoard(r.board));
   for (const S of B.sections || []) {
     s.append(el('h3', {class: 'brsec', text: S.heading}));
