@@ -70,7 +70,7 @@ function brChart(f, B, E) {
   const u = String(ev.unit || ''), fmt = (v) => brNum(v, u.startsWith('₹') ? '₹' : u.startsWith('%') ? '%' : '', ev.dp);
   if (ch.kind === 'bars' && ev.bars && ev.bars.length) {
     const neg = ev.bars.some((b) => b.v < 0);
-    const rows = ev.bars.map((b) => ({label: b.name, v: b.v, val: b.v, text: fmt(b.v), title: `${b.name}${b.q ? ` (${b.q})` : ''}: ${fmt(b.v)}`,   /* K chain R3: a loom's quality in the hover text, the label stays short */ color: b.lv === ev.lv ? 'var(--c1)' : 'var(--muted)'}));
+    const rows = ev.bars.map((b) => ({label: b.q && String(b.lv || '').startsWith('l|') ? `${b.name} · ${b.q}` : b.name, loom: String(b.lv || '').startsWith('l|') ? +String(b.lv).slice(2) : null, v: b.v, val: b.v, text: fmt(b.v), title: `${b.name}${b.q ? ` (${b.q})` : ''}: ${fmt(b.v)}`,   /* WD1: a loom's bar names its quality */ color: b.lv === ev.lv ? 'var(--c1)' : 'var(--muted)'}));
     const ax = `${ev.name}, ${u.split(' (')[0]}`;
     return el('div', {class: 'brchart'}, neg ? signedBars0(rows, {fmt, aria: ev.name, axis: ax}) : hbars0(rows, {fmt, aria: ev.name, axis: ax}));
   }

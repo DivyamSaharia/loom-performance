@@ -465,6 +465,8 @@ function waterfall(items, aria, Wd, o = {}) {
     if (b.total && a0 > 0 && b.v > a0) { const yb = Y(a0) - 7; for (const dx of [-4, 3]) svg.append(svgEl('line', {x1: cx + dx - 3, x2: cx + dx + 3, y1: yb + 4, y2: yb - 4, class: 'wfcut', style: 'stroke:var(--panel);stroke-width:2.4'})); }
     const t = b.gap ? null : svgEl('text', {x: cx, y: (b.total ? Y(b.v) : y1) - 5, 'text-anchor': 'middle', style: 'fill:var(--ink);font-size:11px;font-weight:600'}); if (t) { t.textContent = b.total ? pn(b.v, dec).replace(/^-(?=.*[1-9])/, '−').replace(/^-/, '') : sg(b.v); svg.append(t); }   // Round Y: a negative total with a proper minus, as every figure
     const words = b.label.length > 11 && b.label.includes(' ') ? [b.label.slice(0, b.label.lastIndexOf(' ', 11) > 0 ? b.label.lastIndexOf(' ', 11) : b.label.indexOf(' ')), b.label.slice((b.label.lastIndexOf(' ', 11) > 0 ? b.label.lastIndexOf(' ', 11) : b.label.indexOf(' ')) + 1)] : [b.label];
+    // WD1: it.q = the quality of a step's loom, a second line of the same label
+    if (b.q) { const lt = svgEl('text', {x: cx, y: H - B + 16, 'text-anchor': 'middle', style: 'fill:var(--muted);font-size:10.5px'}); lt.textContent = b.label; const q = svgEl('tspan', {x: cx, dy: 13}); q.textContent = ' ' + (typeof clipMid === 'function' ? clipMid(b.q, Math.max(10, Math.floor(slot / 5.8))) : b.q); lt.append(q); svg.append(lt); return; }
     words.forEach((w, k) => { const lt = svgEl('text', {x: cx, y: H - B + 16 + k * 13, 'text-anchor': 'middle', style: 'fill:var(--muted);font-size:10.5px'}); lt.textContent = w.length > 14 ? w.slice(0, 13) + '…' : w; svg.append(lt); });
   });
   return el('div', {class: 'tablebox'}, svg);

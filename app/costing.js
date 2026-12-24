@@ -636,12 +636,14 @@ function pageCosting() {
   const fqNote = () => FQ ? el('p', {class: 'note', text: `Folded cost per pick and Target folded cost (owner only): the Actions view Folded cost per pick by quality's All widths figures${hday ? ' for the day' : hper === 'mtd' ? ', month to date' : ' for the same days'}, each quality across both widths by its head group's Style-map name, in paise per A-grade folded pick (not per metre).${FQ.miss.length ? ` No match in the loom data, so "—": ${FQ.miss.join(', ')}. Next: check the name against the Style map on Head-group links.` : ''}`}) : null;
   // Round C2a (Divyam, 28 Nov 2026, audit #31): ranked bars of metres above the table, day and night in two shades, each with
   // its share of all metres (calc.js prodBars, the table's figures). No money: the owner columns stay in the table.
+  // WD1 (Divyam, 24 Dec 2026, spec section 3): the loom width beside every head group: where it ran in the loom data (the costing file has none)
+  const roots = Object.fromEntries([...HP, cur].flatMap((d) => d.hg || []).map((h) => [h.hg, h.root])), gw = (h) => h.hg === 'Unassigned' ? h.hg : withW(h.hg, hgWidths(roots[h.hg] || h.hg));
   const prodChart = (R) => {
     const B = prodBars(R); if (!B.length) return null;
     const dn = (r) => ok(r.dm) && ok(r.nm) && Math.abs(r.dm + r.nm - r.tm) < 1;
-    return el('div', {}, hbars(B.map((r) => ({label: r.hg, v: r.tm, dm: r.dm, nm: r.nm, segs: dn(r) ? [{name: 'Day', v: r.dm, color: 'var(--bar)'}, {name: 'Night', v: r.nm, color: 'var(--bar)', op: 0.5}] : null,
+    return el('div', {}, hbars(B.map((r) => ({label: gw(r), v: r.tm, dm: r.dm, nm: r.nm, segs: dn(r) ? [{name: 'Day', v: r.dm, color: 'var(--bar)'}, {name: 'Night', v: r.nm, color: 'var(--bar)', op: 0.5}] : null,
       text: `${f0(r.tm)} m · ${pc(r.share)}`, title: `${r.hg}: ${f0(r.tm)} m${dn(r) ? ` (day ${f0(r.dm)}, night ${f0(r.nm)})` : ''} · ${pc(r.share)} of all metres`})),
-      {aria: 'Metres by quality head group, day and night', axis: 'metres', fmt: f0, labelW: 150, wideText: true, nameLabel: 'Head group', sortLabel: 'Metres', sortId: 'cost-prodhg',
+      {aria: 'Metres by quality head group, day and night', axis: 'metres', fmt: f0, labelW: 200, wideText: true, nameLabel: 'Head group', sortLabel: 'Metres', sortId: 'cost-prodhg',
         sortBases: [{v: 'day', label: 'Day metres', get: (r) => r.dm}, {v: 'night', label: 'Night metres', get: (r) => r.nm}]}),
       B.some((r) => !dn(r)) ? el('p', {class: 'note', text: `One colour, no day and night split in the file: ${B.filter((r) => !dn(r)).map((r) => r.hg).join(', ')}. Next: the metres are in the table.`}) : null,
       el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), 'Day'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar);opacity:.5'}), 'Night'), el('span', {class: 'lg', text: 'beside each bar: metres · share of all metres'})));
@@ -652,17 +654,17 @@ function pageCosting() {
   if (!hday && !ag.length) return card('Production by quality head group', 'whole plant, both widths together', perBar('prodhg'), el('p', {class: 'empty', text: 'No costing day on the days picked. Next: pick another period above.'}));
   if (!hday) return card('Production by quality head group', `${hper === 'mtd' ? `${dfmt(cur.date.slice(0, 7) + '-01')} – ${dfmt(cur.date)} · month to date` : h0 === h1 ? dfmt(h0) : `${dfmt(h0)} – ${dfmt(h1)}`} · whole plant, both widths together · sorted by metres`, perBar('prodhg'), prodChart(ag),
     table(['Head group', ['Metres', 'day / night'], ['Total', 'm'], ['Share', '% of metres'], ['Picks', 'lakh'], ['Share', '% of picks'], ['Average looms', 'a day'], ['Metres per loom-day', 'm'], ...fqH],
-      ag.map((g) => [el('span', {}, el('b', {text: g.hg}), autoTag(g.names), el('div', {class: 'note', text: [...g.names].join(', ')})), `${f0(g.dm)} / ${f0(g.nm)}`, f0(g.tm), pc(g.tm / totM), pn(g.pp, 2), pc(totP ? g.pp / totP : null), pn(mtdDaily(g.loomdays, HP.length), 1), f0(g.tm / (g.loomdays || 1)), ...(FQ ? FQ.cells(g.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7])), unmNote(ag.find((g) => g.hg === 'Unassigned'), totM), fqNote(),
+      ag.map((g) => [el('span', {}, el('b', {text: gw(g)}), autoTag(g.names), el('div', {class: 'note', text: [...g.names].join(', ')})), `${f0(g.dm)} / ${f0(g.nm)}`, f0(g.tm), pc(g.tm / totM), pn(g.pp, 2), pc(totP ? g.pp / totP : null), pn(mtdDaily(g.loomdays, HP.length), 1), f0(g.tm / (g.loomdays || 1)), ...(FQ ? FQ.cells(g.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7])), unmNote(ag.find((g) => g.hg === 'Unassigned'), totM), fqNote(),
     el('p', {class: 'note', text: `${HP.length} costing day${HP.length === 1 ? '' : 's'}${hper === 'mtd' ? ` of ${monthName(cur.date)}` : ''}. Average looms = loom-days ÷ ${hper === 'mtd' ? 'the month\'s costing days so far' : 'the period\'s costing days'}. Converting cost per metre is a day figure: switch to Last day to see it.`}),
     noCost(daysMissing(hper === 'mtd' ? cur.date.slice(0, 7) + '-01' : h0, h1, HP.map((d) => d.date))));
   return card('Production by quality head group', `${dfmt(cur.date)} · whole plant, both widths together · sorted by metres${bTxt()}`, perBar('prodhg'), prodChart(hgRows),
     table(['Head group', ['Metres', 'day / night'], ['Total', 'm'], ['vs previous day', 'm'], ['Picks', 'lakh'], ['Share', '% of picks'], ['Looms', 'running'], ['Metres per loom', 'm'], ['Converting cost', '₹ per metre'], ...fqH],
-      hgRows.map((h) => [el('span', {}, el('b', {text: h.hg}), autoTag(h.names), el('div', {class: 'note', text: h.names.join(', ')})), `${f0(h.dm)} / ${f0(h.nm)}`, f0(h.tm), pv[h.hg] ? ((h.tm - pv[h.hg].tm) >= 0 ? '+' : '−') + f0(Math.abs(h.tm - pv[h.hg].tm)) : 'new', pn(h.pp, 2), pc(h.share), pn(h.looms, 2), f0(h.mpl), ok(h.conv) ? pn(h.conv, 2) : '—', ...(FQ ? FQ.cells(h.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7, 8])), unmNote(hgRows.find((h) => h.hg === 'Unassigned'), hgRows.reduce((a, h) => a + (h.tm || 0), 0)), fqNote(),
-    el('p', {class: 'note', text: `Converting cost per metre = the day's cost per pick (${pn(cur.cpp, 2)} paise) × the quality's picks per inch, so it differs between groups only through picks per inch. A quality running on both widths counts once. Click a point on a chart below to open another day.`}),
+      hgRows.map((h) => [el('span', {}, el('b', {text: gw(h)}), autoTag(h.names), el('div', {class: 'note', text: h.names.join(', ')})), `${f0(h.dm)} / ${f0(h.nm)}`, f0(h.tm), pv[h.hg] ? ((h.tm - pv[h.hg].tm) >= 0 ? '+' : '−') + f0(Math.abs(h.tm - pv[h.hg].tm)) : 'new', pn(h.pp, 2), pc(h.share), pn(h.looms, 2), f0(h.mpl), ok(h.conv) ? pn(h.conv, 2) : '—', ...(FQ ? FQ.cells(h.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7, 8])), unmNote(hgRows.find((h) => h.hg === 'Unassigned'), hgRows.reduce((a, h) => a + (h.tm || 0), 0)), fqNote(),
+    el('p', {class: 'note', text: `Converting cost per metre = the day's cost per pick (${pn(cur.cpp, 2)} paise) × the quality's picks per inch, so it differs between groups only through picks per inch. The width beside a name is where it ran in the loom data; a quality on both widths (190 + 280) counts once. Click a point on a chart below to open another day.`}),
     (() => { const R = hgRows.filter((h) => ok(h.conv) && h.hg !== 'Unassigned').sort((a, c) => c.conv - a.conv || a.hg.localeCompare(c.hg));
       return R.length ? el('div', {}, el('h4', {class: 'trh', text: 'Converting cost per metre'}),
-        hbars(R.map((h) => ({label: h.hg, v: h.conv, color: 'var(--bar)', text: '₹' + pn(h.conv, 2), title: `${h.hg}: ₹${pn(h.conv, 2)} a metre = ${pn(cur.cpp, 2)} paise × ${pn(h.ppi, 1)} picks per inch · ${f0(h.tm)} m today`})),
-          {aria: 'Converting cost per metre by head group', axis: '₹ per metre', fmt: (v) => pn(v, 2), labelW: 150, nameLabel: 'Head group', sortLabel: 'Converting cost per metre'})) : null; })());
+        hbars(R.map((h) => ({label: gw(h), v: h.conv, color: 'var(--bar)', text: '₹' + pn(h.conv, 2), title: `${h.hg}: ₹${pn(h.conv, 2)} a metre = ${pn(cur.cpp, 2)} paise × ${pn(h.ppi, 1)} picks per inch · ${f0(h.tm)} m today`})),
+          {aria: 'Converting cost per metre by head group', axis: '₹ per metre', fmt: (v) => pn(v, 2), labelW: 200, nameLabel: 'Head group', sortLabel: 'Converting cost per metre'})) : null; })());
   }));
   const hgNames = [...new Set(cDays().slice(-30).flatMap((d) => d.hg.map((h) => h.hg)))].sort();
   if (!hgNames.includes(CHSEL)) CHSEL = (cur.hg[0] || {}).hg || hgNames[0];
@@ -1354,7 +1356,7 @@ function tcCard() {
     if (rd || !next.length) next.push(tcOwner() ? el('button', {class: 'link', type: 'button', text: 'See Files per day on Data health', onclick: () => setTab('data')}) : el('span', {class: 'note', text: 'Next: tell the owner'}));
     return el('div', {}, el('span', {class: 'pill muted', style: 'white-space:normal', text: g}), ...next.map((n) => el('div', {}, n))); };
   const name = (o) => hg ? el('div', {}, el('button', {class: 'link', type: 'button', text: `${o.hgs[0]} · ${o.width}`, onclick: hgTab('Current vs reference')}))
-    : el('div', {}, loomLink(o.loom, date, 'Loom ' + o.loom), el('div', {class: 'note', text: `${o.hgs.join(', ')} · ${o.width} cm`}));
+    : el('div', {}, loomLink(o.loom, date, 'Loom ' + o.loom, null, {beside: true}), el('div', {class: 'note', text: `${o.hgs.join(', ')} · ${o.width} cm`}));
   const cell = (v, fmt) => ok(v) ? fmt(v) : '—';
   const phone = window.matchMedia('(max-width: 560px)').matches;
   const tot = R.reduce((a, o) => ({cfm: a.cfm + (o.cfmRs || 0), E: a.E + (o.E || 0), dM: a.dM + (o.dM || 0), ef: a.ef + o.effect}), {cfm: 0, E: 0, dM: 0, ef: 0});

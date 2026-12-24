@@ -1019,6 +1019,16 @@ const ISSUE_CHECKS = [
      return [...seen.values()].map((e) => ({entry: `name ${isTxt(e.k)} ${e.w}`, days: [...e.days].sort(),
        what: `${isTxt(e.k)} · ${e.w}: valued as ${isTxt(fab(e.dl))} by a direct link from ${isDm(String(e.dl.eff_from))}; its head group ${isTxt(e.hg)} is linked to ${isTxt(fab(e.gl))}`}));
    }},
+  // Round WD1 (Divyam, 24 Dec 2026): another reed space is another quality, so a head group whose links on the two loom widths differ by name or reed
+  // space holds two (fcMixed). Its folding %, folded cost by quality on All widths and Production check mix them. One entry a head group.
+  {id: 'F9', src: 'fabric', title: 'A head group that holds two qualities', sure: 'likely', who: 'divyam', route: 'fabric', figs: ['fold_s', 'real_fp', 'profit_fp', 'cost_fp'], lvl: 'quality', needs: ['masters'],
+   next: 'Split it on Head-group links, under Head groups holding two qualities',
+   run(X) {
+     const last = X.L.latest; if (!last) return [];
+     const run = (X.L.loomdays || []).filter((x) => x.run > 0 && x.hg0 && x.hg0 !== 'Unassigned');
+     return fcMixed(X.M, last, fcLdDays(run)).map((m) => ({entry: `head group ${isTxt(m.root)}`, days: [...new Set(run.filter((x) => x.hg0 === m.root && x.date >= isAdd(last, -6) && x.date <= last).map((x) => x.date))].sort(),
+       what: `${isTxt(m.root)} is linked to ${isTxt(m.keep.shown)} on ${m.keep.width} cm and ${isTxt(m.leave.shown)} on ${m.leave.width} cm${m.same === null ? ': one name, but a reed space is missing in the fabric app' : ': two qualities under one head group'}`}));
+   }},
   // B chain WT (21 Dec 2026; warp type design section 2.3): what the daily run published about each link's warp (the loom
   // data's warp_links; names and types only, no money). One entry per fabric, only for a fabric a running loom-day of the last
   // 7 days is valued on; W1 and W2 name the loom-days and picks now in Not known because of it (W3's keep the greige record's warp).

@@ -1238,7 +1238,7 @@ const WKL = {
   // ---- F. Effective RPM
   F1n: (d) => d && ok(d.now) ? wkOut(`${wkN(d.now)} fabric picks ÷ 39.37 = ${wkN(d.now / 39.37)} picks`, wkF(d.now / 39.37 / 1e5, 2), 'lakh', d.now / 39.37 / 1e5) : null,
   F1g: (d) => { if (!d || !ok(d.gain)) return null; const v = d.gain / 39.37 / 1e5;
-    return wkOut(`(reference − effective RPM) × (run + stopped) minutes × panels, for each loom below its reference: ${d.terms.length ? wkTerms(d.terms, (t) => `loom ${t.loom} (${wkN(t.ref)} − ${wkN(t.now, 1)}) × ${wkN(t.min)}${t.pf === 2 ? ' × 2' : ''}`) : 'no loom'} = ${wkN(d.gain)} fabric picks; ÷ 39.37 = ${wkN(d.gain / 39.37)} picks`, wkF(v, 2), 'lakh', v); },
+    return wkOut(`(reference − effective RPM) × (run + stopped) minutes × panels, for each loom below its reference: ${d.terms.length ? wkTerms(d.terms, (t) => `loom ${t.loom}${t.q || ''}: (${wkN(t.ref)} − ${wkN(t.now, 1)}) × ${wkN(t.min)}${t.pf === 2 ? ' × 2' : ''}`) : 'no loom'} = ${wkN(d.gain)} fabric picks; ÷ 39.37 = ${wkN(d.gain / 39.37)} picks`, wkF(v, 2), 'lakh', v); },
   F1a: (d) => d && ok(d.now) ? wkOut(`${wkN(d.now)} + ${wkN(d.gain)} fabric picks gained = ${wkN(d.now + d.gain)}; ÷ 39.37 = ${wkN((d.now + d.gain) / 39.37)} picks`, wkF((d.now + d.gain) / 39.37 / 1e5, 2), 'lakh', (d.now + d.gain) / 39.37 / 1e5) : null,
   // the Shortfall cell prints "−n" for a loom below its reference and "0" for one at or past it
   F2: (d) => { if (!d || !ok(d.ref)) return null; const s = d.ref - d.now, p = Math.max(0, s) * d.min * d.pf / 39.37;

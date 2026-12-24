@@ -148,13 +148,13 @@ async function fxLoad(force) {
     // the name each loom-day carries now, from its Style-map name (rows outside the page's 60 days keep the name they were written with)
     const now = (x) => { const r = x.hg0 || x.hg; return !r || r === 'Unassigned' ? x.hg : hgNameOf(x.width, r); };
     for (const x of ld) { x.hg0 = x.hg0 || x.hg; x.hg = now(x); }
-    const loomdays = ld.map((x) => ({date: String(x.day).slice(0, 10), loom: x.loom, hg: x.hg, hg0: x.hg0, width: String(x.width), panna: pf(x.width, x.hg), picks: +x.picks,
-                                     fpicks: (+x.picks || 0) * pf(x.width, x.hg), styles: x.styles || []}));
-    // CQ6 (24 Dec 2026): the fabric read copies the loom-days into fab_loomdays, so a new day is missing there until it has run. A day the page's own loom
-    // data holds and the copy does not is taken from the loom data (the copy's own source), so no money figure lags the brief's by a day.
-    const held = new Set(loomdays.map((x) => x.date));
-    for (const x of (typeof D !== 'undefined' && D && D.loomdays) || []) if (!held.has(x.date)) loomdays.push({date: x.date, loom: x.loom, hg: x.hg, hg0: x.hg0 || x.hg, width: String(x.width), panna: pf(x.width, x.hg), picks: +x.picks || 0,
-      fpicks: (+x.picks || 0) * pf(x.width, x.hg), styles: x.styles || []});
+    // CQ6 (24 Dec 2026): fab_loomdays is a copy the fabric read makes, twice a day; a new day, or a head group answered since, is not in it until the next one.
+    // So every day the page's own loom data holds is taken from it (what the copy itself is made from), and only the older days from the copy.
+    const own = (typeof D !== 'undefined' && D && D.loomdays) || [], held = new Set(own.map((x) => x.date));
+    const loomdays = ld.filter((x) => !held.has(String(x.day).slice(0, 10))).map((x) => ({date: String(x.day).slice(0, 10), loom: x.loom, hg: x.hg, hg0: x.hg0, width: String(x.width), panna: pf(x.width, x.hg), picks: +x.picks,
+      fpicks: (+x.picks || 0) * pf(x.width, x.hg), styles: x.styles || []}))
+      .concat(own.map((x) => ({date: x.date, loom: x.loom, hg: x.hg, hg0: x.hg0 || x.hg, width: String(x.width), panna: pf(x.width, x.hg), picks: +x.picks || 0, fpicks: (+x.picks || 0) * pf(x.width, x.hg), styles: x.styles || []})))
+      .sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
     const srcOf = {}, fabOf = {}, yarnOf = {};
     for (const uid of Object.keys(M.fab)) { const s = fcVal(M.fab[uid], '_src', '9999-12-31'); if (s) { srcOf[uid] = s; fabOf[s] = +uid; } }
     for (const uid of Object.keys(M.yarn)) { const s = fcVal(M.yarn[uid], '_src', '9999-12-31'); if (s) yarnOf[s] = +uid; }
@@ -483,7 +483,7 @@ function drawLinks(box, sug) {
     el('button', {type: 'button', 'aria-pressed': FXLINKS === v ? 'true' : 'false', text: t, onclick: () => { FXLINKS = v; drawLinks(box, sug); }})));
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
   const sy = FXLSYNC || {k: 'none', text: ''};
-  box.replaceChildren(...[fxWaitingCard(() => drawLinks(box, sug)), fxGuessReport(), card('Head-group links', `Listed from the loom data the page holds · one greige and one RFD fabric per head group and loom width (case 18). ★ marks a fabric carrying a code from the group's style names.`,
+  box.replaceChildren(...[fxWaitingCard(() => drawLinks(box, sug)), fxSplitCard(() => drawLinks(box, sug)), fxGuessReport(), card('Head-group links', `Listed from the loom data the page holds · one greige and one RFD fabric per head group and loom width (case 18). ★ marks a fabric carrying a code from the group's style names.`,
     sy.text ? el('p', {class: 'note', id: 'links-sync'}, sy.k === 'behind' ? el('span', {class: 'pill bad', text: 'sync behind'}) : sy.k === 'paused' ? el('span', {class: 'pill muted', text: 'sync paused'}) : null, sy.k === 'behind' || sy.k === 'paused' ? ' ' : null, sy.text) : null,
     el('div', {class: 'toolbar'}, seg), items.length ? el('div', {}, items) : el('div', {class: 'empty', text: FXLINKS === 'unlinked' ? 'Every head group the looms ran is linked.' : 'No head groups yet: they come from the loom data. Next: they are listed once the looms have run a head group set on the Style map.'})),
     fxDirectCard(sel, greigeAll, rfdAll, () => drawLinks(box, sug))].filter(Boolean));   // Round GL2: the Guessed links report (null while the switch is Off)
@@ -492,9 +492,56 @@ function drawLinks(box, sug) {
 // loom files), each linked to its fabric in one step (assignRow, pages-looms.js)
 function fxWaitingCard(redraw) {
   const un = ((D && D.unassigned) || []).filter((u) => !u.costing);
-  const rows = typeof assignRow === 'function' ? un.map((u) => assignRow(u, {redraw})) : [];
+  // WD1: the saved ones wait in the same folded block as on Actions
+  const rows = typeof assignRow === 'function' ? un.filter((u) => !asSaved(u)).map((u) => assignRow(u, {redraw})) : [], done = un.filter(asSaved), last = flashShow('as-last', el('div', {class: 'meta', role: 'status'}));
   return card(`Names waiting for a fabric (${un.length})`, 'New names from the loom files: pick each one\'s fabric as the fabric app shows it, for the loom width it ran on, then Save. The app puts it with the head group that carries that fabric, else makes one named after the fabric.',
-    rows.length ? el('div', {class: 'assign'}, rows.map((R) => R.node)) : el('div', {class: 'empty', text: 'No name is waiting. New names from the loom files show here and on Actions.'}));
+    un.length ? el('div', {class: 'assign'}, rows.map((R) => R.node), rows.length ? null : el('p', {class: 'note asall', text: 'All saved. They apply on the next daily run, or press Reload data on Actions.'}), last.textContent ? last : null, assignSaved(done, redraw))
+      : el('div', {class: 'empty', text: 'No name is waiting. New names from the loom files show here and on Actions.'}));
+}
+// Round WD1 (Divyam, 24 Dec 2026; spec 2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md section 2): "Head groups holding two qualities (n)", drawn only
+// while there is one (the Admin's screen). Another reed space is another quality; fcSplits (fabric_calc.js) lists each such head group and what one press
+// writes: the answers of the leaving width's names, the new head group's link from the old link's own date, then the old link undone. The press is his alone.
+const fxSplitRows = () => fcSplits({M: FX.M, today: fxToday(), loomdays: (D && D.loomdays) || [], all: FX.loomdays, hg_names: D.hg_names, hg_merged: D.hg_merged, head_groups: D.head_groups, pending: assigned, overrides: D.loom_overrides,
+  targets: TG_RAW || {}, single: [...(SINGLE_RAW || [])]});
+async function fxSplitWrite(R) {
+  const W = R.writes, w = R.leave.width, link = (l) => fxRpc('fm_link_style', {p_style: l.style, p_width: l.width, p_greige: l.greige, p_rfd: l.rfd, p_eff: l.eff_from, p_mode: 'new', p_note: l.basis ? JSON.stringify({basis: l.basis}) : null});
+  for (const a of W.answers) await fxOsWrite(a.style, {answer: a, links: [], unlink: []});
+  for (const t of W.targets) { await db.collection('targets').doc(tgtId(w, t.hg)).set(Object.assign({}, t, {at: new Date().toISOString()})); if (TG_RAW) TG_RAW[key(w, t.hg)] = t; }
+  for (const h of W.single) { await db.collection('targets').doc(pannaId(w, h)).set({width: w, hg: h}); if (SINGLE_RAW) SINGLE_RAW.add(h); }
+  for (const l of W.links) await link(l);
+  for (const l of W.close) await link(l);
+  for (const k of W.unlink) await fxRpc('fm_unlink', {p_link: k});
+}
+function fxSplitCard(redraw) {
+  const rows = fxSplitRows(), last = flashShow('split', el('p', {class: 'meta', role: 'status'}));
+  if (!rows.length && !last.textContent) return null;
+  const loomsTxt = (n, s) => `loom${n.looms.length === 1 ? '' : 's'} ${n.looms.join(', ')} (${s.shown})`;
+  const items = rows.map((R) => {
+    const m = el('span', {class: 'meta'}), S = R.leave, sideRow = (s) => el('div', {class: 'note'}, el('b', {text: s.shown}), wTag(s.width), ' ', s.names.length ? s.names.map((n) => `${n.name}: ${loomsTxt(n, s)}`).join(' · ') : 'no name on the looms in the loom data');
+    const go = async () => {
+      const W = R.writes, n = S.names.length;
+      if (!confirm([`Make ${S.shown} on ${S.width} cm its own quality, apart from ${R.root}?`, '',
+        `Moves: ${n ? S.names.map((x) => `${x.name} (${x.looms.length} loom${x.looms.length === 1 ? '' : 's'})`).join(', ') : 'no name (none ran in the loom data)'}, to ${R.is_new ? 'a new head group' : 'the head group'} ${R.to}.`,
+        `${R.to} is linked to ${S.shown} on ${S.width} cm from ${dfmt(R.leave.from || (W.links[0] || {}).eff_from || '')}; ${R.root} keeps ${R.keep.shown} on ${R.keep.width} cm and ${R.older ? `its ${S.width} cm link ends on ${dfmt(R.older)}` : `its ${S.width} cm link is undone (kept in history)`}.`,
+        W.targets.length || W.single.length ? `The targets saved for ${S.shown} on ${S.width} cm go with it.` : null,
+        'Folding %, folded cost per pick and Production check of both qualities are worked again, past days too.',
+        `Until the next daily run its looms on ${S.width} cm show as not linked: press Reload data on Actions straight after.`].filter((x) => x != null).join('\n'))) return;
+      btn.disabled = true; m.className = 'meta'; m.textContent = 'Saving…';
+      await holdState(async () => {
+        try { await fxSplitWrite(R); flashSet('split', 'saved', `Saved: ${S.shown} on ${S.width} cm is its own quality from the next daily run. Next: press Reload data; until it has run, its looms show as not linked.`); }
+        catch (e) { flashSet('split', 'err', saveFail(e, 'save', '') + ` Press Make ${S.shown} its own quality again: it writes only what is missing.`); }
+        await fxOneStepLoad(true).catch(() => {});
+      });
+      redraw();
+    };
+    const btn = el('button', {type: 'button', class: 'primary', text: `Make ${S.shown} its own quality`, disabled: !db, onclick: go});
+    return el('div', {class: 'splitrow'}, el('div', {}, el('b', {text: R.root}), ' ', el('span', {class: 'note', text: `holds ${fcSidesTxt(R)}`})), sideRow(R.keep), sideRow(S),
+      R.ok ? el('div', {class: 'toolbar'}, btn, m) : el('p', {class: 'note', style: 'margin:0'}, el('span', {class: 'pill warn', text: 'not offered'}), ` ${R.why}. ${R.next}.`));
+  });
+  const c = card(`Head groups holding two qualities (${rows.length})`, 'Another reed space is another quality. A head group linked to one fabric on 190 cm and another on 280 cm mixes the two in the folding %, Folded cost per pick by quality on All widths and Production check.',
+    last.textContent ? last : null, ...items, last.textContent ? reloadBox() : null);
+  c.id = 'links-split';
+  return c;
 }
 // Round LNK (design section 5): the style names a head group covers, each with "Value as another fabric…": a direct link
 // ('nm:' + its Style-map key) that values that name as another fabric from a date; the name keeps its head group
@@ -616,7 +663,7 @@ function fxOneStepRow(u, o) {
   FXOS_DRAFT.set(u.style, dr);
   const msg = el('div', {class: 'meta'}), out = el('div', {class: 'note os-out'});
   const prev = assigned[u.style];
-  if (prev) { msg.className = 'saved'; msg.textContent = `Saved as ${prev.head_group}. Applies on the next daily run, or press Reload data.`; }
+  if (prev) { msg.className = 'saved'; msg.textContent = `Saved as ${asSavedAs(u)}. Applies on the next daily run, or press Reload data.`; }
   flashShow('os:' + u.style, msg);
   const waiting = (FXWAIT && FXWAIT.rows) || [];
   const lists = ws.map((w) => {
@@ -683,12 +730,12 @@ function fxOneStepRow(u, o) {
         msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save') + ' Press Save again: it writes only what is missing.'; res = 'err';
         await fxOneStepLoad(true).catch(() => {});
       }
-      flashSet('os:' + u.style, msg.className, msg.textContent);
+      if (res === 'saved') { AS_CHG.delete(u.style); FLASH.delete('os:' + u.style); flashSet('as-last', 'saved', `${u.style}: ${msg.textContent}`); } else flashSet('os:' + u.style, msg.className, msg.textContent);
     });
     btn.disabled = !db;
     return res;
   };
-  btn.addEventListener('click', () => save(false));
+  btn.addEventListener('click', async () => { const r = await save(false); if (r === 'saved' || (r === 'same' && AS_CHG.has(u.style))) o.done(); });   // WD1: a saved row folds away
   const old = el('button', {type: 'button', class: 'ghost', text: 'No fabric yet', title: 'Not in the fabric app yet: give it a head group as before', onclick: () => o.toOld()});
   const wnote = waiting.length ? el('div', {class: 'note'}, `${waiting.length} fabric${waiting.length === 1 ? ' is' : 's are'} waiting on Approvals: greyed in the list until approved. `,
     el('a', {href: '#approvals', text: 'Approvals ›'})) : null;
@@ -697,7 +744,7 @@ function fxOneStepRow(u, o) {
     u.costing ? null : el('div', {class: 'os-w'}, el('label', {class: 'note', text: 'Links from'}), from),
     qsel, out, wnote);
   paint();
-  return {ctl, act: el('div', {class: 'os-act'}, btn, old), msg, save};
+  return {ctl, act: el('div', {class: 'os-act'}, btn, old, o.cancel || null), msg, save};
 }
 
 // ================================================================ Round GL2 (B chain, 22 Dec 2026): guessed links on screen
@@ -1296,7 +1343,7 @@ function fxDaysPanel(title, sub, rows, withU) {
         : card('Per folded pick', null, el('p', {class: 'empty', text: !cov.priced ? 'Nothing priced here: every loom-day is a gap. Next: see Coverage on the Realisation tab.' : cov.costed ? `No loom cost profit here: ${lcWhy || 'not worked out'}. Next: see Files per day on Data health.` : 'No costed loom-day here yet: the waterfall needs a costing day. Next: see Files per day on Data health.'})),
       card(`Loom-days · ${sorted.length}`, 'Newest first. A gap row carries its reason, never a zero.',
         table(['Date', 'Loom', 'Head group', ['Picks', 'lakh'], ['Metres', 'm'], ['Sale', '₹'], ['Realisation', '₹'], ['Loom cost', '₹'], ['Profit (loom cost)', '₹'], 'Gap'],
-          sorted.map((r) => [dfmt(r.date), loomLink(r.loom, r.date), hgLink(r.hg, r.width, r.date), fxLakh(r.picks), f0(r.metres), fxMoney(r.sale), fxMoney(r.real), fxMoney(r.lcost), fxMoney(r.profit_lc), gapCell(r)]), [3, 4, 5, 6, 7, 8]))]};
+          sorted.map((r) => [dfmt(r.date), loomLink(r.loom, r.date, null, null, {beside: true}), hgLink(r.hg, r.width, r.date), fxLakh(r.picks), f0(r.metres), fxMoney(r.sale), fxMoney(r.real), fxMoney(r.lcost), fxMoney(r.profit_lc), gapCell(r)]), [3, 4, 5, 6, 7, 8]))]};
   });
 }
 // Coverage as one bar: costed, priced only, gap; each reason with its picks and a link to where it is put right.
@@ -1593,22 +1640,22 @@ function fxWkTiles(DT, MT, dayRows, L) {
   wkPut('K7:profit', DT.lc_ld ? {v: DT.profit_lc, ld: DT.lc_run_ld, picks: fp(DT), unrec: DT.unrec, uld: DT.unrec_ld} : null);
   wkPut('K7:pmtd', MT.lc_ld ? {v: MT.profit_lc, ld: MT.lc_run_ld, picks: fp(MT), unrec: MT.unrec, uld: MT.unrec_ld} : null);
   const U = new Map();
-  for (const r of dayRows) if (r.lcost_gap > 0) { const o = U.get(r.loom) || {loom: r.loom, rs: 0, why: r.gap || 'not priced'}; o.rs += r.lcost_gap; U.set(r.loom, o); }
+  for (const r of dayRows) if (r.lcost_gap > 0) { const o = U.get(r.loom) || {loom: r.loom, q: loomQTxt(r.loom, r.date), rs: 0, why: r.gap || 'not priced'}; o.rs += r.lcost_gap; U.set(r.loom, o); }
   wkPut('K7:unrec', DT.lc_ld && DT.unrec > 0 && L && L.per != null ? {date: dfmt(dayRows[0].date), pool: L.pool, n: L.n, per: L.per, items: [...U.values()].sort((a, b) => b.rs - a.rs), unrec: DT.unrec, uld: DT.unrec_ld} : null);
   const r = dayRows.filter((x) => !x.gap && x.fabric != null).sort((a, b) => (b.costed === true) - (a.costed === true) || b.picks - a.picks)[0];
   const f = r ? fcFabricAt(FX.M, r.fabric, r.date) : null, pm = f ? fcPerMetre(FX.M, f, r.date) : null;
   for (const k of ['K1', 'K2', 'K3', 'K4', 'K5', 'K6L']) wkPut(k, null);
   if (!r || !f || !pm) return;
   const rfd = f.finish === 'RFD', n = (v) => fcNum(v) ?? 0;
-  wkPut('K1', {loom: r.loom, date: dfmt(r.date), picks: r.picks, ppi: fcNum(f.ppi)});
+  wkPut('K1', {loom: r.loom, q: loomQTxt(r.loom, r.date), date: dfmt(r.date), picks: r.picks, ppi: fcNum(f.ppi)});
   const B = {bm: r.bv && !r.bleg ? r.bmv : null, bg: r.bleg ? null : r.bgive, rpm: r.rpm, bfc: r.bfcpm, src: r.bsrc};   // Round E2 push 2: the loom-day's B grade step
-  wkPut(rfd ? 'K3' : 'K2', {loom: r.loom, rfd, metres: r.metres, s: r.s, price: fcNum(f.price), vat: fcPct(f.vatav_pct), brok: fcPct(f.brokering_pct), proc: n(f.processing_charge), trans: n(f.transport_charge), g: pm.g, ...B});
+  wkPut(rfd ? 'K3' : 'K2', {loom: r.loom, q: loomQTxt(r.loom, r.date), rfd, metres: r.metres, s: r.s, price: fcNum(f.price), vat: fcPct(f.vatav_pct), brok: fcPct(f.brokering_pct), proc: n(f.processing_charge), trans: n(f.transport_charge), g: pm.g, ...B});
   wkPut('K4', {hg: r.hg, yarns: (pm.yarns || []).map((y) => ({side: y.side, gpm: y.gpm, rate: y.rate}))});
-  wkPut('K5', {loom: r.loom, sale: r.sale, yarn: pm.rm, metres: r.metres, s: r.s, afold: r.afold, picks: r.picks, bg: B.bg});
+  wkPut('K5', {loom: r.loom, q: loomQTxt(r.loom, r.date), sale: r.sale, yarn: pm.rm, metres: r.metres, s: r.s, afold: r.afold, picks: r.picks, bg: B.bg});
   const lp = dayRows.filter((x) => x.loom === r.loom).reduce((a, x) => a + (x.picks || 0), 0), share = lp > 0 ? r.picks / lp : 1;
   const run = (fxRunning()[r.date] || []).filter((x) => String(x.loom) === String(r.loom)), lair = run.reduce((a, x) => a + (x.air || 0), 0);
   // Round A3: the loom-day's loom cost in its parts, for its Working (the costed loom-day with the most picks)
-  wkPut('K6L', r.profit_lc != null && !r.lc_norun && L && L.per != null && r.lc ? {loom: r.loom, real: r.real, lcost: r.lcost, bcharge: r.bcharge, other: L.other, n: L.n, per: L.per, share, picks: r.picks, lpicks: lp,
+  wkPut('K6L', r.profit_lc != null && !r.lc_norun && L && L.per != null && r.lc ? {loom: r.loom, q: loomQTxt(r.loom, r.date), real: r.real, lcost: r.lcost, bcharge: r.bcharge, other: L.other, n: L.n, per: L.per, share, picks: r.picks, lpicks: lp,
     nocomp: L.nocomp, comp: L.comp, air: L.air, lair, cpart: r.lc.comp, pick: L.pick, P: L.pp > 0 ? L.pick / L.pp : 0, pp: L.pp, ppart: r.lc.pick} : null);
 }
 // Realisation target per loom-day (12 Nov 2026): no typed target; the production at the target effective RPM (erpm_target_pct (93%) of the
@@ -1735,7 +1782,7 @@ function fxBeamLossCard(redraw) {
     nd > 1 && S.length ? hlStack({dates: B.days, gaps: true, fmt: fxMoney, aria: 'Realisation lost to beam stops by day', onPick: (d) => openDayAny(d), layers: [{name: 'Realisation lost to beam stops', color: CC[0], vals: dv}]}, 'fxbst') : null,
     nd > 1 && dv.some((v) => v == null) ? el('p', {class: 'note', text: `"—" on the chart, its stops are not priced: ${B.days.filter((d, i) => dv[i] == null).map(dfmt).join(', ')}. Next: see Coverage on this tab.`}) : null,
     S.length ? actTable('beamloss', ['Loom', ['Stood', 'shift to shift'], ['Standing', one ? 'h in the day' : 'h in the period'], ['RPM', 'before it stopped'], ['Picks not woven', 'lakh'], ['Realisation lost', '₹'], 'What'],
-      shown.map((x) => [[el('span', {}, loomLink(x.loom, x.ref || x.day, 'Loom ' + x.loom), el('div', {class: 'note', text: `${x.hg && x.hg !== 'Unassigned' ? x.hg : 'quality not known'} · ${x.width} cm`})), when(x), h(x.min), ok(x.rpm) ? f0(x.rpm) : '—', x.picks == null ? '—' : fxLakh(x.picks),
+      shown.map((x) => [[el('span', {}, loomLink(x.loom, x.ref || x.day, 'Loom ' + x.loom, null, {beside: true}), el('div', {class: 'note', text: `${x.hg && x.hg !== 'Unassigned' ? x.hg : 'quality not known'} · ${x.width} cm`})), when(x), h(x.min), ok(x.rpm) ? f0(x.rpm) : '—', x.picks == null ? '—' : fxLakh(x.picks),
         x.rs == null ? el('span', {class: 'pill muted', text: x.why || 'not priced'}) : el('b', {text: fxMoney(x.rs)}), what(x)], [x.loom, x.start + x.sh0, x.min, x.rpm, x.picks, x.rs, what(x)]]), [2, 3, 4, 5],
       shown.length === S.length ? [el('b', {text: 'Total'}), '', el('b', {text: h(T.min)}), '', T.picks == null ? '—' : el('b', {text: fxLakh(T.picks)}), el('b', {text: T.rs == null ? '—' : fxMoney(T.rs)}), ''] : null) : null,
     S.length > 25 ? el('button', {class: 'link', type: 'button', text: FXBSALL ? 'Show the 25 largest' : `Show all ${S.length} beam stops`, onclick: (ev) => { FXBSALL = !FXBSALL; redrawCard(ev.currentTarget, redraw); }}) : null,
@@ -1783,9 +1830,9 @@ function fxByCard(box, fabPending, rows, range, grow, colsOf, nums, redraw) {
     return ` · on the ${c.n} loom-day${c.n === 1 ? '' : 's'} with a loom cost${c.n < c.of ? ` (of ${c.of} priced)` : c.part ? ` (part of their realisation, ${fxMoney(c.out)}, has no loom cost yet, left out)` : ''}: realisation ${ff(c.real)} − ${ppk ? 'folded cost per pick' : 'loom cost'} ${ff(c.cost)}${fxBOn()} = profit ${ff(c.profit)}${ppk ? '' : ' per loom per day'}`; };
   // Round V2, item 4a: a click on a bar or a row also picks that loom or head group in By loom over time (same view, figure, reference)
   const otPick = (g) => { FXOT[hg ? 'hg' : 'loom'] = String(g.key); BVIEW['fx-ot'] = hg ? 'hg' : 'loom'; FXOTK = FXBYK === 'real' || FXBYK === 'pp' ? FXBYK : 'lc'; FXOTR = ref; };
-  const bars = B.length ? signedBars(B.map((g) => ({label: name(g), v: fig(g), text: ff(fig(g)), mk: CB && CB.get(g.key) ? CB.get(g.key).cost : null, onClick: () => { otPick(g); redraw(); fxDaysPanel(name(g), sub, g.rows, false); },
+  const bars = B.length ? signedBars(B.map((g) => ({label: name(g), loom: hg ? null : +g.key, v: fig(g), text: ff(fig(g)), mk: CB && CB.get(g.key) ? CB.get(g.key).cost : null, onClick: () => { otPick(g); redraw(); fxDaysPanel(hg ? name(g) : loomQ(g.key, range.from, range.to), sub, g.rows, false); },
     title: `${hg ? name(g) : loomQ(g.key, range.from, range.to)}: ${fl}${at} ${ff(fig(g))}${ppk ? '' : ' per loom per day'}${RR ? ` (as run ${now(g)})` : ''} over ${nLd(g)} loom-days · ${ppk ? `${fxMoney(g.real_ld)} per loom per day` : `${fxPaise(lc ? g.profit_lc_pp : g.real_fp)} paise per folded pick`}${cbTxt(g)}. Click for its loom-days (it is also picked in By loom over time).`})),
-    {aria: `${lc ? 'Profit (loom cost basis)' : 'Realisation'} ${unit}${at} ${hg ? 'by head group' : 'by loom'}`, sortId: `fx-by-${hg ? 'hg' : 'loom'}-${lc ? 'lc' : FXBYK}`, limit: FXBY_ALL ? 0 : 15, sortDir: 'a', nameLabel: hg ? 'Head group' : 'Loom', sortLabel: sortName, fmt: ff, axis: ppk ? `paise realisation per folded pick${at}` : `₹ ${fl} per loom per day${at}`, labelW: hg ? 170 : 90, ref: ok(pv) ? {v: pv, label: `Plant ${ff(pv)}`} : null})
+    {aria: `${lc ? 'Profit (loom cost basis)' : 'Realisation'} ${unit}${at} ${hg ? 'by head group' : 'by loom'}`, sortId: `fx-by-${hg ? 'hg' : 'loom'}-${lc ? 'lc' : FXBYK}`, limit: FXBY_ALL ? 0 : 15, sortDir: 'a', nameLabel: hg ? 'Head group' : 'Loom', sortLabel: sortName, fmt: ff, axis: ppk ? `paise realisation per folded pick${at}` : `₹ ${fl} per loom per day${at}`, labelW: hg ? 170 : 90, qFrom: range.from, qTo: range.to, ref: ok(pv) ? {v: pv, label: `Plant ${ff(pv)}`} : null})
     : el('div', {class: 'empty', text: RR && G0.size && !G.length ? `No ${hg ? 'head group' : 'loom'} in this period has a ${rl} effective RPM${ref === 'tg' ? ' (set target RPMs on Targets)' : ''}.` : lc && plant.costed_ld ? 'No loom cost profit in this period: its costed days have no loom data, or no loom ran. Next: see Files per day on Data health, or pick Realisation.' : lc ? 'Nothing costed in this period yet: switch to Realisation, or see Coverage on this tab.' : 'Nothing priced in this period: see Coverage on this tab.'});
   const cTd = (g) => { const c = fcCostBeside(g.rows, 'real'); return el('td', {class: 'num', 'data-sort': ok(c.cost) ? String(c.cost) : null, title: ok(c.cost) ? `the loom cost of the ${c.n} loom-day${c.n === 1 ? '' : 's'} with a loom cost ÷ those loom-days${fxBOn()}` : 'no loom-day with a loom cost'}, ok(c.cost) ? fxMoney(c.cost) : '—'); };
   const withC = (tr, g) => { tr.insertBefore(cTd(g), tr.children[10]); tr.addEventListener('click', () => { otPick(g); redraw(); }); return tr; };   // Round V2: the loom cost ₹/loom/day column; a row also picks it below
@@ -1840,7 +1887,7 @@ function fxOverTimeCard(rows, range, redraw) {
   if (!picked) return card(title, sub, ...ctl, el('p', {class: 'empty', text: hf && !opts.length ? `No loom ran ${hgfName(hf)} in this period. Next: clear the head group filter, or pick another period.`
     : `Pick ${hg ? 'a head group' : 'a loom'} in the box above, or click one in By loom${hg ? ' (Head-group-wise)' : ''}, to see its ${fl} day by day. Next: pick one${opts.length ? ` (${opts.length} in this period)` : ''}.`}));
   const RR = ref === 'run' ? null : fxRefRows(rows, ref), src = RR ? RR.rows : rows;
-  const S = fcOverTime(src, dates, keyOf, picked, k, pickF), name = nm(picked), nameQ = hg ? name : loomQ(picked, range.from, range.to);   // K chain R2: nameQ in text, name (short) on the chart
+  const S = fcOverTime(src, dates, keyOf, picked, k, pickF), name = hg ? nm(picked) : loomQ(picked, range.from, range.to), nameQ = name;   // WD1: with its quality on the chart too
   // the latest day with a cost: realisation − cost = profit, said on the card and handed to its Working (K15)
   const iC = lc ? -1 : S.dates.map((d, j) => j).filter((j) => ok(S.v[j]) && ok(S.cost[j])).pop() ?? -1;
   const C1 = iC >= 0 ? fcCostBeside(src.filter((r) => r.date === S.dates[iC] && String(keyOf(r)) === picked && (!pickF || pickF(r))), k) : null;
@@ -2871,10 +2918,10 @@ function fxBeamTable(beams, recs) {
         el('div', {text: `Warp stops: ${hrs(r)} h · Picks lost on warp stops: ${lk(r)} lakh`}),
         el('div', {}, 'Days counted: ', dc(r))))), {b: 'rs', d: 'd'})
     : wtOn ? table(['Beam', 'Loom', 'Warp type', ['Warp stops', 'h on this beam'], ['Picks lost on warp stops', 'lakh'], ['Realisation lost', '₹'], 'Days counted'],
-      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} /100k`})),
+      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom, null, {beside: true}), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} /100k`})),
         el('span', {title: r.wt && r.wt.type !== 'unknown' ? r.wt.yarn_name : r.wt ? wtWhy(r.wt.why) : ''}, wtT(r)), hrs(r), lk(r), rsC(r), dc(r)]), [3, 4, 5])
     : table(['Beam', 'Loom', ['Warp stops', 'h on this beam'], ['Picks lost on warp stops', 'lakh'], ['Realisation lost', '₹'], 'Days counted'],
-      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} /100k`})),
+      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom, null, {beside: true}), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} /100k`})),
         hrs(r), lk(r), rsC(r), dc(r)]), [2, 3, 4]);
   return el('div', {}, el('h3', {text: 'Realisation lost on each beam'}), body,
     el('p', {class: 'note', text: 'Warp stops are the report\'s "Warp (min)": the minutes each loom stood on warp breaks on this beam\'s loom-days. Picks lost on warp stops = those minutes × the loom\'s RPM, and Realisation lost values them at that loom-day\'s realisation per pick (As sold, from the Realisation tab). Weft and other stops are not charged to the beam. A day without warp minutes is left out and shown in Days counted, never counted as 0; "—" means no day of the beam has warp minutes yet.'}),
@@ -3018,9 +3065,9 @@ function fxLoomSpark(loom, date) {
   const last = [...S].reverse().find((p) => p.real_fp != null), lastP = [...S].reverse().find((p) => p.profit_pp != null);
   return el('div', {class: 'fx-lspark'},
     el('div', {class: 'note', text: n ? `Realisation per folded pick, last ${S.length} days: ${fxPaise(last.real_fp)} paise on ${dfmt(last.date)}${n < S.length ? ` · ${S.length - n} day${S.length - n === 1 ? '' : 's'} not priced or costing not in yet (gap in the line)` : ''}` : `Realisation per folded pick, last ${S.length} days: no day priced with its costing in (see Coverage on the Realisation tab)`}),
-    n >= 2 ? spark(S.map((p) => p.real_fp), {aria: `Realisation per folded pick, loom ${loom}, last ${S.length} days`, title: fxSparkTitle(`Loom ${loom}`, S)}) : null,
+    n >= 2 ? spark(S.map((p) => p.real_fp), {aria: `Realisation per folded pick, ${loomQ(loom, date)}, last ${S.length} days`, title: fxSparkTitle(loomQ(loom, date), S)}) : null,
     el('div', {class: 'note', text: np ? `Profit per folded pick (loom cost), last ${S.length} days: ${fxPaise(lastP.profit_pp)} paise on ${dfmt(lastP.date)}${np < S.length ? ` · ${S.length - np} day${S.length - np === 1 ? '' : 's'} with no loom cost profit (gap in the line)` : ''}` : `Profit per folded pick (loom cost), last ${S.length} days: no day with a loom cost profit (a costing day, loom data and a CFM reading are needed: see Files per day on Data health)`}),
-    np >= 2 ? spark(S.map((p) => p.profit_pp), {aria: `Profit per folded pick on the loom cost basis, loom ${loom}, last ${S.length} days`, title: `Loom ${loom}, profit per folded pick (loom cost): ` + S.map((p) => `${dfmt(p.date)} ${p.profit_pp == null ? '—' : fxPaise(p.profit_pp)}`).join(' · ')}) : null);
+    np >= 2 ? spark(S.map((p) => p.profit_pp), {aria: `Profit per folded pick on the loom cost basis, ${loomQ(loom, date)}, last ${S.length} days`, title: `${loomQ(loom, date)}, profit per folded pick (loom cost): ` + S.map((p) => `${dfmt(p.date)} ${p.profit_pp == null ? '—' : fxPaise(p.profit_pp)}`).join(' · ')}) : null);
 }
 // Benchmarks quality list (Round C, backlog 5): the head group's realisation per pick on the latest day, under its RPM and
 // air. "—" = not priced that day (a gap, never 0); owner with the analysis on only.

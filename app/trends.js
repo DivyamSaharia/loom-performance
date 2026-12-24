@@ -107,7 +107,8 @@ function coLabel(co) {
   return co.days.length >= 60 ? 'Since changeover (60+ days)' : `Since changeover (${co.n}+ days)`;
 }
 function subjWidth(s) { return s.kind === 'loom' ? String(((D.machine || {})[s.loom] || {}).width || '') : String(s.w); }
-function subjName(s) { return s.kind === 'loom' ? `Loom ${s.loom}` : `${s.hg} · ${s.w} cm`; }
+const subjBare = (s) => s.kind === 'loom' ? `Loom ${s.loom}` : `${s.hg} · ${s.w} cm`;   // what the search box holds and matches
+function subjName(s) { return s.kind === 'loom' ? loomQ(s.loom, D.latest) : subjBare(s); }   // WD1: a loom with its quality everywhere else
 function trDates(s) {
   const days = days0();
   if (TRP[s.kind] === 'rng') { const ds = rngDays(days); return {dates: ds, want: ds.length || 1}; }
@@ -489,7 +490,7 @@ function trSearch(cur, allW, onPick) {
     return all.filter((o) => o.label.toLowerCase().includes(q) || (o.kind === 'loom' && o.sub.toLowerCase().includes(q)))
       .sort((a, b) => (a.kind === 'hg' ? 0 : 1) - (b.kind === 'hg' ? 0 : 1));
   };
-  const curText = subjName(cur);
+  const curText = subjBare(cur);
   const inp = el('input', {type: 'search', class: 'trq', value: curText, placeholder: 'Search loom or head group', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search a loom or head group for this trend', role: 'combobox', 'aria-autocomplete': 'list'});
   const list = el('div', {class: 'trsugg', role: 'listbox', hidden: true});
   let items = [], idx = -1;

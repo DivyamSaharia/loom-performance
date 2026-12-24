@@ -129,17 +129,16 @@ function redrawCard(ctrl, fall) {
 // ---- K chain R2 (section 6.1, Divyam 4 Dec 2026): "Loom 8 (Rangila Twill 54)". The quality in brackets after a loom number,
 // display only (loomQuals in calc.js picks the qualities): the head group name as the app shows it; two that day, both, the
 // one with more run minutes first; a period, the qualities it ran, three or more as the first two "+n"; no run that day, its
-// last quality in the 7 days before with the day; none, no brackets; Unassigned, "no head group". Every role (no money).
+// last quality in the 7 days before with the day; none, "quality not known" (WD1: no brackets before); Unassigned, "no head group". Every role (no money).
 function loomQTxt(loom, from, to) {
   if (!D || loom == null || loom === '' || loom === '—') return '';
   const q = loomQStr(loomQuals(D.loomdays || [], loom, from || D.latest, to));   // K chain R3: the words from calc.js, as the brief's pack
-  return q ? ` (${q})` : '';
+  return q ? ` (${q})` : (D.machine || {})[loom] ? ' (quality not known)' : '';
 }
 const loomQ = (loom, from, to) => `Loom ${loom}${loomQTxt(loom, from, to)}`;
 // A loom link, then its quality in brackets (small print beside the link, so the link and its label stay "Loom 8")
 function loomLinkQ(loom, from, to, label, ctx) {
-  const a = loomLink(loom, to || from || D.latest, label != null ? label : 'Loom ' + loom, ctx), q = loomQTxt(loom, from, to);
-  return q ? el('span', {class: 'lq'}, a, el('span', {class: 'lqn', text: q})) : a;
+  return loomLink(loom, to || from || D.latest, label != null ? label : 'Loom ' + loom, ctx, {from: from || D.latest, to: to || from || D.latest});   // WD1: one drawer (app/panel.js)
 }
 // A tooltip or a line of text: the brackets after its first "Loom n" that has none and no " · quality" already beside it
 function loomTipQ(text, loom, from, to) {

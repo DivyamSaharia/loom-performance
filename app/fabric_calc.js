@@ -1628,13 +1628,13 @@ const WKLF = {
   C4: (d) => { if (!d || !fwOk(d.now) || !fwOk(d.at)) return null; const v = d.now - d.at;
     return fwOut(`${d.hg}: realisation now ${fwR(d.now)} − the same loom-days at the ${d.ref} effective RPM ${fwR(d.at)}`, Math.abs(v) < 0.5 ? '±₹0' : (v > 0 ? '+' : '') + fwR(v), 'in the day', v); },
   F2m: (d) => { if (!d || !fwOk(d.pp) || !fwOk(d.picks)) return null; const v = d.picks * d.pp / 100;
-    return fwOut(`Loom ${d.loom}, realisation lost: ${fwN(d.picks)} picks short × ${fwP(d.pp)} paise of realisation per pick`, fwR(v), 'in the day', v); },
+    return fwOut(`Loom ${d.loom}${d.q || ''}, realisation lost: ${fwN(d.picks)} picks short × ${fwP(d.pp)} paise of realisation per pick`, fwR(v), 'in the day', v); },
   F3r: (d) => { if (!d || !d.rows.length) return null; const v = d.rows.reduce((a, r) => a + r.after, 0);
     return fwOut(`now ${fwR(d.now)}. Each priced loom at its reference effective RPM: reference × (run + stopped) minutes × panels ÷ 39.37 × its own realisation per pick, added up over ${d.rows.length} loom${d.rows.length === 1 ? '' : 's'}`, fwR(v), 'in the day', v); },
   F3p: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * d.after / d.picks;   // Round A7: picks = the picks after the work × (1 − s), every pick A grade
     return fwOut(`${fwR(d.after)} ÷ ${fwN(d.picks)} A-grade folded picks after the work (every pick A grade, after the folding shortage) × 100`, fwP(v), 'paise per folded pick', v); },
   H2: (d) => { if (!d || !fwOk(d.pp)) return null; const p = d.off * d.rpm * d.pf / 39.37, v = p * d.pp / 100;
-    return fwOut(`Loom ${d.loom}: ${fwN(d.off)} minutes powered down × ${fwN(d.rpm)} RPM${d.pf === 2 ? ' × 2 panels' : ''} ÷ 39.37 = ${fwN(p)} picks; × ${fwP(d.pp)} paise of realisation per pick`, fwR(v), 'in the day', v); },
+    return fwOut(`Loom ${d.loom}${d.q || ''}: ${fwN(d.off)} minutes powered down × ${fwN(d.rpm)} RPM${d.pf === 2 ? ' × 2 panels' : ''} ÷ 39.37 = ${fwN(p)} picks; × ${fwP(d.pp)} paise of realisation per pick`, fwR(v), 'in the day', v); },
   I3: (d) => { if (!d || !d.days.length) return null; const T = d.days.filter((x) => fwOk(x.warp_min) && x.warp_min >= 0 && fwOk(x.realPp));
     if (!T.length) return null; const terms = T.map((x) => ({p: x.warp_min * x.rpm * (x.pf || 1) / 39.37, pp: x.realPp, m: x.warp_min, rpm: x.rpm})), v = terms.reduce((a, t) => a + t.p * t.pp / 100, 0);
     return fwOut(`Beam ${d.beam}, day by day: minutes stopped for warp breaks × RPM ÷ 39.37 × that day's realisation per pick: ${terms.slice(0, 3).map((t) => `${fwN(t.m, 1)} × ${fwN(t.rpm)} ÷ 39.37 × ${fwP(t.pp)} paise`).join(' + ')}${terms.length > 3 ? ` + ${terms.length - 3} more` : ''}`, fwR(v), 'over the beam', v); },
@@ -1643,23 +1643,23 @@ const WKLF = {
   J22: (d) => { if (!d || !fwOk(d.real) || !fwOk(d.cost) || !(d.picks > 0)) return null; const a = 100 * d.real / d.picks, b = 100 * d.cost / d.picks, v = a - b;   // Round A7: the three folded lines
     return fwOut(`${d.date}, each ÷ ${fwN(d.picks)} A-grade folded picks × 100: realisation ${fwR(d.real)} = ${fwP(a)} paise; cost (loom cost and the loom cost not recovered) ${fwR(d.cost)} = ${fwP(b)} paise; profit = ${fwP(a)} − ${fwP(b)}`,
       (v < 0 && /[1-9]/.test(Math.abs(v).toFixed(2)) ? '−' : '') + Math.abs(v).toFixed(2), 'paise per folded pick', v); },
-  K1: (d) => { if (!d || !(d.ppi > 0)) return null; const v = d.picks / d.ppi; return fwOut(`Loom ${d.loom} on ${d.date}: ${fwN(d.picks)} picks ÷ ${fwN(d.ppi, 1)} picks per inch (PPI)`, fwN(v, 1), 'm', v); },
+  K1: (d) => { if (!d || !(d.ppi > 0)) return null; const v = d.picks / d.ppi; return fwOut(`Loom ${d.loom}${d.q || ''} on ${d.date}: ${fwN(d.picks)} picks ÷ ${fwN(d.ppi, 1)} picks per inch (PPI)`, fwN(v, 1), 'm', v); },
   // Round A7: sale value and realisation are on folded metres (woven × (1 − s))
   K2: (d) => { if (!d || d.rfd || !fwOk(d.price)) return null; const pm = d.price * (1 - d.vat), a = d.metres * (1 - (d.s || 0)) * pm, B = fwBg(d, a), v = a - B.v;
-    return fwOut(`Loom ${d.loom} (greige): ₹${d.price.toFixed(2)} × (1 − ${(d.vat * 100).toFixed(1)}% VATAV) = ₹${pm.toFixed(2)} a metre; × ${fwN(d.metres, 1)} m woven × (1 − ${(100 * (d.s || 0)).toFixed(1)}% folding shortage) = ${fwN(d.metres * (1 - (d.s || 0)), 1)} folded m${B.t}`, fwR(v), '', v); },
+    return fwOut(`Loom ${d.loom}${d.q || ''}, greige: ₹${d.price.toFixed(2)} × (1 − ${(d.vat * 100).toFixed(1)}% VATAV) = ₹${pm.toFixed(2)} a metre; × ${fwN(d.metres, 1)} m woven × (1 − ${(100 * (d.s || 0)).toFixed(1)}% folding shortage) = ${fwN(d.metres * (1 - (d.s || 0)), 1)} folded m${B.t}`, fwR(v), '', v); },
   K3: (d) => { if (!d || !d.rfd || !fwOk(d.price) || !fwOk(d.g)) return null; const rm = d.price * (1 - d.vat - d.brok) - d.proc * d.g - d.trans, pm = rm / d.g, a = d.metres * (1 - (d.s || 0)) * pm, B = fwBg(d, a), v = a - B.v;
-    return fwOut(`Loom ${d.loom} (RFD): g = ${d.g.toFixed(4)}; ₹${d.price.toFixed(2)} × (1 − ${(d.vat * 100).toFixed(1)}% − ${(d.brok * 100).toFixed(1)}%) − ₹${d.proc.toFixed(2)} × ${d.g.toFixed(4)} − ₹${d.trans.toFixed(2)} = ₹${rm.toFixed(2)} an RFD metre; ÷ ${d.g.toFixed(4)} = ₹${pm.toFixed(2)} a greige metre; × ${fwN(d.metres, 1)} m woven × (1 − ${(100 * (d.s || 0)).toFixed(1)}% folding shortage) = ${fwN(d.metres * (1 - (d.s || 0)), 1)} folded m${B.t}`, fwR(v), '', v); },
+    return fwOut(`Loom ${d.loom}${d.q || ''}, RFD: g = ${d.g.toFixed(4)}; ₹${d.price.toFixed(2)} × (1 − ${(d.vat * 100).toFixed(1)}% − ${(d.brok * 100).toFixed(1)}%) − ₹${d.proc.toFixed(2)} × ${d.g.toFixed(4)} − ₹${d.trans.toFixed(2)} = ₹${rm.toFixed(2)} an RFD metre; ÷ ${d.g.toFixed(4)} = ₹${pm.toFixed(2)} a greige metre; × ${fwN(d.metres, 1)} m woven × (1 − ${(100 * (d.s || 0)).toFixed(1)}% folding shortage) = ${fwN(d.metres * (1 - (d.s || 0)), 1)} folded m${B.t}`, fwR(v), '', v); },
   K4: (d) => { if (!d || !d.yarns.length) return null; const v = d.yarns.reduce((a, y) => a + y.gpm / 1000 * y.rate, 0);
     return fwOut(`${d.hg}: ${d.yarns.map((y) => `${y.side} ${fwN(y.gpm, 2)} g ÷ 1,000 × ₹${fwN(y.rate)} a kg`).join(' + ')}`, '₹' + v.toFixed(2), 'a metre', v); },
   K5: (d) => { if (!d || !fwOk(d.sale) || !fwOk(d.yarn)) return null; const fm = d.metres * (1 - (d.s || 0)), v = d.sale - d.yarn * fm;
-    return fwOut(`Loom ${d.loom}: ${d.afold > 0 ? `${fwP(100 * v / d.afold)} paise per folded pick (the rupees below ÷ ${fwN(d.afold)} A-grade folded picks × 100)` : 'per folded pick: its day has no costing yet'}. Sale value ${fwR(d.sale)}${d.bg > 0 ? ` (after B grade below A rate ${fwR(d.bg)})` : ''} − standard yarn ₹${d.yarn.toFixed(2)} a metre × ${fwN(fm, 1)} folded m`, fwR(v), '', v); },
+    return fwOut(`Loom ${d.loom}${d.q || ''}: ${d.afold > 0 ? `${fwP(100 * v / d.afold)} paise per folded pick (the rupees below ÷ ${fwN(d.afold)} A-grade folded picks × 100)` : 'per folded pick: its day has no costing yet'}. Sale value ${fwR(d.sale)}${d.bg > 0 ? ` (after B grade below A rate ${fwR(d.bg)})` : ''} − standard yarn ₹${d.yarn.toFixed(2)} a metre × ${fwN(fm, 1)} folded m`, fwR(v), '', v); },
   K6L: (d) => { if (!d || !fwOk(d.real) || !fwOk(d.lcost)) return null; const v = d.real - d.lcost, sh = d.share < 1 - 1e-9;   // Round E2: no B grade on the cost side
     const comp = d.nocomp ? 'the compressor could not be split by air that day (no reading, more than the POWER line, or no loom with a CFM reading), so all of POWER is in the per pick part' : `compressor ${fwR(d.comp)} ÷ ${fwN(d.air)} ft³ × the loom's ${fwN(d.lair)} ft³${sh ? ` × ${fwN(d.picks)} of its ${fwN(d.lpicks)} picks that day` : ''} = ${fwR(d.cpart)}`;
-    return fwOut(`Loom ${d.loom}: realisation ${fwR(d.real)} − its loom cost ${fwR(d.lcost)} (other heads ${fwR(d.other)} ÷ ${d.n} loom${d.n === 1 ? '' : 's'} running = ${fwR(d.per)}${sh ? ` × ${fwN(d.picks)} of the loom's ${fwN(d.lpicks)} picks that day` : ''}; ${comp}; per pick ${fwR(d.pick)} ÷ ${fwN(d.P)} picks = ${fwP(100 * d.pp)} paise × ${fwN(d.picks)} picks = ${fwR(d.ppart)})`, fwR(v), '', v); },
+    return fwOut(`Loom ${d.loom}${d.q || ''}: realisation ${fwR(d.real)} − its loom cost ${fwR(d.lcost)} (other heads ${fwR(d.other)} ÷ ${d.n} loom${d.n === 1 ? '' : 's'} running = ${fwR(d.per)}${sh ? ` × ${fwN(d.picks)} of the loom's ${fwN(d.lpicks)} picks that day` : ''}; ${comp}; per pick ${fwR(d.pick)} ÷ ${fwN(d.P)} picks = ${fwP(100 * d.pp)} paise × ${fwN(d.picks)} picks = ${fwR(d.ppart)})`, fwR(v), '', v); },
   K7L: (d) => { if (!d || !fwOk(d.v) || !(d.ld > 0)) return null;
     return fwOut(`Profit (loom cost basis): ${d.unrec > 0 ? `the priced loom-days' ${fwR(d.v + d.unrec)} − ${fwR(d.unrec)} loom cost not recovered (${d.uld} loom-day${d.uld === 1 ? '' : 's'} not priced) = ${fwR(d.v)}` : fwR(d.v)}${d.picks > 0 ? `; ÷ ${fwN(d.picks)} A-grade folded picks × 100 = ${fwP(100 * d.v / d.picks)} paise per folded pick` : ''}; ÷ ${fwN(d.ld)} loom-days running = ${fwR(d.v / d.ld)} a loom a day${fcLkBig(d.v) ? `; on the tile in lakh, ${fwR(d.v)} ÷ 1,00,000` : ''}`, fcLk(d.v), fcLkU(d.v), d.v); },
   K7U: (d) => { if (!d || !fwOk(d.unrec) || !(d.uld > 0)) return null;
-    return fwOut(`${d.date}, loom cost of the running loom-days not priced (each: other heads ${fwR(d.per)} a loom + its air and its picks): ${d.items.slice(0, 3).map((x) => `loom ${x.loom} (${x.why}) ${fwR(x.rs)}`).join(' + ')}${d.items.length > 3 ? ` + ${d.items.length - 3} more` : ''}`, fwR(d.unrec), 'not recovered', d.unrec); },
+    return fwOut(`${d.date}, loom cost of the running loom-days not priced (each: other heads ${fwR(d.per)} a loom + its air and its picks): ${d.items.slice(0, 3).map((x) => `loom ${x.loom}${x.q || ''}, ${x.why}: ${fwR(x.rs)}`).join(' + ')}${d.items.length > 3 ? ` + ${d.items.length - 3} more` : ''}`, fwR(d.unrec), 'not recovered', d.unrec); },
   K7: (d) => { if (!d || !fwOk(d.v) || !(d.ld > 0)) return null;
     return fwOut(`${d.what}: ${fwR(d.v)} over ${fwN(d.ld)} ${d.costed ? 'costed' : 'priced'} loom-days${d.picks > 0 ? `; ÷ ${fwN(d.picks)} A-grade folded picks × 100 = ${fwP(100 * d.v / d.picks)} paise per folded pick` : ''}; ÷ ${fwN(d.ld)} loom-days = ${fwR(d.v / d.ld)} a loom a day${fcLkBig(d.v) ? `; on the tile in lakh, ${fwR(d.v)} ÷ 1,00,000` : ''}`, fcLk(d.v), fcLkU(d.v), d.v); },
   K7S: (d) => { if (!d || !fwOk(d.v) || !(d.m > 0)) return null;
@@ -1883,6 +1883,91 @@ function fcCarried(M, d) {
   }
   return out;
 }
+// Round WD1 (Divyam, 24 Dec 2026): a different reed space is always a different quality. Two links' values are one quality when a record of one and a
+// record of the other are the same record, or share the fabric-app name and the reed space in whole inches, as its on-screen name shows it (53 and 53.2 are both "53"; RFD and greige are one quality).
+// true; false = another quality; null = one name, but a reed space is missing on a record, so it cannot be said (never guessed); undefined = one of the
+// two values no fabric.
+function fcSameQual(M, a, b, d) {
+  const q = (v) => (v ? [v.greige, v.rfd] : []).filter((u) => u != null).map((u) => ({u: +u, n: String(fcVal(M.fab[u] || {}, 'name', d) || '').trim().replace(/\s+/g, ' ').toLowerCase(), rs: fcNum(fcVal(M.fab[u] || {}, 'reed_space_in', d))}));
+  const A = q(a), B = q(b); if (!A.length || !B.length) return undefined;
+  let gap = false;
+  for (const x of A) for (const y of B) {
+    if (x.u === y.u) return true;
+    if (!x.n || x.n !== y.n) continue;
+    if (x.rs == null || y.rs == null) gap = true; else if (Math.floor(x.rs + 0.5) === Math.floor(y.rs + 0.5)) return true;
+  }
+  return gap ? null : false;
+}
+// A name that ends in " on 280 cm" twice over reads badly: "Glass 54 on 280 cm and Glass 63 on 190 cm"
+const fcSidesTxt = (m) => `${m.keep.shown} on ${m.keep.width} cm and ${m.leave.shown} on ${m.leave.width} cm`;
+// Every head group whose links on the two loom widths, in force on d, are not one quality (fcSameQual): [{root, same: false | null, keep, leave: {width,
+// shown, value}}]. keep: the side the root stays with, the one its name says (else the one with more loom-days, else 280); leave: the side that becomes
+// a quality of its own. days: {'root|width': loom-days}.
+function fcMixed(M, d, days) {
+  const by = {}, out = [], lc = (s) => String(s || '').trim().toLowerCase();
+  for (const [k, E] of Object.entries(M.links || {})) {
+    if (!fcIsHg(k)) continue;
+    const i = k.lastIndexOf('|'), e = fcInForce(E, d);
+    if (e && e.value) (by[fcHgName(k.slice(0, i))] = by[fcHgName(k.slice(0, i))] || {})[k.slice(i + 1)] = e.value;
+  }
+  for (const root of Object.keys(by).sort()) {
+    const v = by[root]; if (!v['190'] || !v['280']) continue;
+    const same = fcSameQual(M, v['190'], v['280'], d); if (same === true || same === undefined) continue;
+    const side = (w) => ({width: w, shown: fcLinkShown(M, v[w], d), value: v[w]}), named = ['190', '280'].filter((w) => lc(fcLinkShown(M, v[w], d)) === lc(root));
+    const n = (w) => (days || {})[root + '|' + w] || 0, keep = named.length === 1 ? named[0] : n('190') > n('280') ? '190' : '280';
+    out.push({root, same, keep: side(keep), leave: side(keep === '190' ? '280' : '190')});
+  }
+  return out;
+}
+const fcLdDays = (ld) => { const o = {}; for (const x of ld || []) { const r = String(x.hg0 || x.hg || ''); if (r && r !== 'Unassigned') o[r + '|' + x.width] = (o[r + '|' + x.width] || 0) + 1; } return o; };
+// The card "Head groups holding two qualities" and its one press (Head-group links, the Admin). inp: {M, today, loomdays: the page's (each day keyed again
+// from the Style map by the next daily run), all: every loom-day the money tabs hold (older days keep the head group they were written with), hg_names,
+// hg_merged, head_groups, pending: {name: its saved answer}, overrides: the loom overrides published, targets: {'width|root': the saved row}, single: the
+// roots switched to single panna}. One row a mixed root: {root, same, keep, leave (each with names, looms), to: the root the leaving side takes, is_new,
+// ok, why, next, writes: {answers, links, unlink, targets, single}}. ok false: not offered, with why and a Next. Writes only what is missing.
+function fcSplits(inp) {
+  const M = inp.M, d = inp.today, page = inp.loomdays || [], all = inp.all && inp.all.length ? inp.all : page, lc = (s) => String(s || '').trim().toLowerCase(), pend = inp.pending || {};
+  const first = page.reduce((a, x) => !a || x.date < a ? x.date : a, null), rows = fcMixed(M, d, fcLdDays(page)), mixed = new Set(rows.map((r) => r.root));
+  const roots = new Set(); for (const k of Object.keys(M.links || {})) if (fcIsHg(k)) roots.add(fcHgName(k.slice(0, k.lastIndexOf('|'))));
+  const linkOf = (r, w, day) => fcInForce(M.links[FC_HG + r + '|' + w], day);
+  return rows.map((R) => {
+    const side = (s) => {
+      const names = new Map();
+      for (const x of all) if (String(x.hg0 || x.hg) === R.root && String(x.width) === s.width) for (const n of x.styles || []) { const k = fcStyleKey(n); if (!k) continue; if (!names.has(k)) names.set(k, {name: k, looms: new Map()}); const m = names.get(k).looms; if (!m.has(x.loom) || x.date > m.get(x.loom)) m.set(x.loom, x.date); }
+      return Object.assign({}, s, {names: [...names.values()].map((n) => ({name: n.name, looms: [...n.looms.keys()].sort((a, b) => a - b)})).sort((a, b) => a.name.localeCompare(b.name))});
+    };
+    const keep = side(R.keep), leave = side(R.leave), w = leave.width, out = {root: R.root, same: R.same, keep, leave, to: null, is_new: false, ok: false, why: null, next: null, writes: null};
+    const no = (why, next) => Object.assign(out, {why, next});
+    if (R.same === null) return no(`${keep.shown} and ${leave.shown} have one name in the fabric app, but a record has no reed space, so the app cannot tell whether they are one quality`, 'Next: fill the reed space in the fabric app, then approve it on Approvals');
+    const both = leave.names.filter((n) => keep.names.some((k) => k.name === n.name)).map((n) => n.name);
+    if (both.length) return no(`${both.join(', ')} ran on both widths, and a name holds one head group`, 'Next: if both widths weave one fabric, correct the wrong link below; if not, ask the plant to type another style text on one of the widths');
+    const ov = (inp.overrides || []).filter((o) => o && o.root === R.root && !o.ended && !(o.until && o.until <= d) && all.some((x) => x.loom === o.loom && String(x.width) === w));
+    if (ov.length) return no(`loom ${ov.map((o) => o.loom).join(', ')} is booked to ${R.root} on ${w} cm by a loom override`, 'Next: end that override on Data health first');
+    // the root it takes: a head group that already is this quality on the width, else a new one named after the fabric
+    const have = [...roots].filter((r) => r !== R.root && !mixed.has(r)).filter((r) => { const e = linkOf(r, w, d); return !!e && fcSameQual(M, e.value, R.leave.value, d) === true; }).sort()[0];
+    let to = have;
+    if (!to) {
+      const taken = new Set([...roots].map(lc)); for (const x of page) { taken.add(lc(x.hg0)); if (!(String(x.hg0 || x.hg) === R.root)) taken.add(lc(x.hg)); }
+      for (const n of inp.hg_names || []) { taken.add(lc(n.root)); if (n.root !== R.root) taken.add(lc(n.name)); } for (const m of inp.hg_merged || []) taken.add(lc(m.root)); for (const v of Object.values(pend)) if (v) taken.add(lc(v.head_group));
+      // the answers a press that stopped half way has already written name the root to go on with
+      const half = leave.names.map((n) => pend[n.name]).find((v) => v && v.head_group !== R.root && (lc(v.head_group) === lc(leave.shown) || lc(v.head_group).startsWith(lc(leave.shown) + ' (')));
+      to = half ? half.head_group : leave.shown; if (!half) for (let i = 2; taken.has(lc(to)); i++) to = `${leave.shown} (${i})`;
+    }
+    const known = roots.has(to) || page.some((x) => (x.hg0 || x.hg) === to) || (inp.head_groups || []).some((g) => lc(g) === lc(to));
+    const E = M.links[FC_HG + R.root + '|' + w] || [], live = E.filter((e) => fcInForce(E, String(e.eff_from)) === e).sort((a, b) => String(a.eff_from).localeCompare(String(b.eff_from)));
+    const links = live.filter((e) => !linkOf(to, w, String(e.eff_from))).map((e) => ({style: FC_HG + to, width: w, greige: e.value.greige, rfd: e.value.rfd, eff_from: String(e.eff_from), basis: e.value.basis || null}));
+    // days before the page's own are not keyed again: the old link stays in force for them and ends on the page's first day
+    const older = !!first && all.some((x) => x.date < first && String(x.hg0 || x.hg) === R.root && String(x.width) === w);
+    const unlink = live.filter((e) => !older || String(e.eff_from) >= first).map((e) => e.id).reverse();
+    const close = older && live.some((e) => String(e.eff_from) < first) ? [{style: FC_HG + R.root, width: w, greige: null, rfd: null, eff_from: first, basis: null}] : [];
+    leave.from = live.length ? String(live[0].eff_from) : null;
+    let n0 = !known; const answers = [];
+    for (const n of leave.names) { const a = pend[n.name]; if (a && a.head_group === to) { if (a.is_new) n0 = false; continue; } answers.push({style: n.name, head_group: to, is_new: n0}); n0 = false; }
+    const T = (inp.targets || {})[w + '|' + R.root], S = w === '280' && (inp.single || []).includes(R.root);
+    return Object.assign(out, {to, is_new: !known, ok: true, older: older ? first : null, writes: {answers, links, close, unlink,
+      targets: T && !(inp.targets || {})[w + '|' + to] ? [{width: w, hg: to, cfm: T.cfm ?? null, rpm: T.rpm ?? null, main: T.main ?? null}] : [], single: S && !(inp.single || []).includes(to) ? [to] : []}});
+  });
+}
 // Does a direct link disagree with the head group's link it sits in? (either slot differs; the group has a link) Shared by
 // the "Names linked directly" card (fcDirectRows) and data issue F7.
 const fcDirectDiffers = (dl, gl) => !!(dl && gl && dl.value && gl.value) && (dl.value.greige !== gl.value.greige || dl.value.rfd !== gl.value.rfd);
@@ -1969,13 +2054,27 @@ function fcOneStep(inp) {
     if (u == null) return refuse('no fabric picked', 'Next: pick its fabric, or No fabric yet to give it a head group');
     const cand = [...new Set(fcCarried(M, today).filter((c) => c.uid === +u).map((c) => c.root))];
     if (!cand.length) return refuse(`no loom has run ${fname(u)} yet`, 'Next: link its loom name first; this name then joins it');
-    const root = prim(cand), sh = shownOf(root);
-    return {ok: true, kind: 'fabric', root, is_new: false, shown: sh, alt: null, line: `Joins ${sh} (it already carries this fabric)`,
-      saved: `Saved: joins ${sh} (${fname(u)}). Applies on the next daily run, or press Reload data.`, writes: {answer: answerOf(root, false), links: [], unlink: unlinkOf(root)}};
+    // WD1: a head group that holds two qualities takes no costing name (the file has no loom width to tell them apart)
+    const mx = fcMixed(M, today, fcLdDays(ld)).filter((m) => cand.includes(m.root)); for (const m of mx) cand.splice(cand.indexOf(m.root), 1);
+    if (!cand.length) return refuse(`${mx[0].root} holds two qualities, ${fcSidesTxt(mx[0])}`, `Next: split ${mx[0].root} on Head-group links first`);
+    const root = prim(cand), ws = [...new Set(fcCarried(M, today).filter((c) => c.uid === +u && c.root === root).map((c) => c.width))].sort(), sh = shownOf(root, ws[0]), at = ws.join(' + ');   // WD1: with the loom width that head group runs on
+    return {ok: true, kind: 'fabric', root, is_new: false, shown: sh, alt: null, line: `Joins ${sh} · ${at} (it already carries this fabric)`,
+      saved: `Saved: joins ${sh} · ${at} (${fname(u)}). Applies on the next daily run, or press Reload data.`, writes: {answer: answerOf(root, false), links: [], unlink: unlinkOf(root)}};
   }
   for (const w of W) {
     if (pickOf(w) == null) return refuse(`no fabric picked for ${w} cm`, `Next: pick its fabric for the ${w} cm looms, or No fabric yet to give it a head group`);
     if (!pickable(pickOf(w))) return refuse(`${fname(pickOf(w))} is not in the masters now (retired or not yet approved)`, 'Next: pick another fabric, or approve it on Approvals first');
+  }
+  // WD1: one name holds one head group, and a head group one quality, so a name cannot be linked to two qualities
+  const word = (same) => same === null ? 'a reed space is missing on a record, so the app cannot tell whether they are one quality' : 'another reed space or name is another quality';
+  if (W.length > 1) {
+    const s = fcSameQual(M, slotsOf(W[0]), slotsOf(W[1]), today);
+    if (s !== true) return refuse(`${fname(pickOf(W[0]))} on ${W[0]} cm and ${fname(pickOf(W[1]))} on ${W[1]} cm are not one quality (${word(s)}), and a name holds one head group`,
+      s === null ? 'Next: fill the reed space in the fabric app and approve it on Approvals, or pick one fabric for both widths' : 'Next: pick one fabric for both widths, or ask the plant to type another style text on one of them; until then No fabric yet gives it a head group');
+  } else if (own && own.head_group) {   // a guess approved on one width of a name already saved on the other (each width is its own guess)
+    const o = W[0] === '190' ? '280' : '190', e = fcInForce(lnk(own.head_group, o), today);
+    if (e && ld.some((x) => String(x.width) === o && (x.styles || []).some((n) => fcStyleKey(n) === fcStyleKey(name))) && fcSameQual(M, slotsOf(W[0]), e.value, today) === false)
+      return refuse(`${name} also ran on ${o} cm and is saved as ${fcLinkShown(M, e.value, today)} there, another quality, and a name holds one head group`, 'Next: ask the plant to type another style text on one of the widths');
   }
   // R fits w: its link on w carries the fabric on every day from the name's first day to today (a change of link inside that
   // span does not fit), or it has no link on w and never ran on w
@@ -1985,11 +2084,21 @@ function fcOneStep(inp) {
     return at.every((d) => { const e = fcInForce(E, d); return !!e && carries(e.value, pickOf(w)); }) ? 'carries' : false;
   };
   let kind = null, root = null, alt = null;
-  const byFab = [...hgRoots].filter((r) => W.every((w) => fits(r, w)) && W.some((w) => fits(r, w) === 'carries'));
+  // WD1: a root whose link on the other width is another quality is not a candidate, so a Save never goes back into a mixed root
+  const other = (r) => W.length > 1 ? undefined : (() => { const e = fcInForce(lnk(r, W[0] === '190' ? '280' : '190'), today); return e ? fcSameQual(M, slotsOf(W[0]), e.value, today) : undefined; })();
+  const fit0 = [...hgRoots].filter((r) => W.every((w) => fits(r, w)) && W.some((w) => fits(r, w) === 'carries')), byFab = fit0.filter((r) => other(r) === undefined || other(r) === true);
+  if (!byFab.length && fit0.length) {   // the side the mixed root is named after: a second root of that name would part one quality again
+    const m = fcMixed(M, today, fcLdDays(ld)).find((x) => fit0.includes(x.root) && x.keep.width === W[0]);
+    if (m) return refuse(`${m.root} holds two qualities, ${fcSidesTxt(m)}`, m.same === null ? 'Next: fill the missing reed space in the fabric app and approve it on Approvals; this name then joins it' : `Next: split ${m.root} on Head-group links first; this name then joins it`);
+  }
   if (byFab.length) { kind = 'fabric'; root = prim(byFab); }
-  if (!kind && W.length === 1) {   // the same quality on the other width: exactly one group, never ran here, no link here
-    const w = W[0], o = w === '190' ? '280' : '190', nm = appName(pickOf(w));
-    const q = [...hgRoots].filter((r) => !ran.has(r + '|' + w) && !live(r, w) && (() => { const e = fcInForce(lnk(r, o), today); return !!e && !!nm && [e.value.greige, e.value.rfd].some((u) => u != null && appName(u) === nm); })());
+  let near = '';   // WD1: a head group on the other width with this fabric's name that is not joined, and why
+  if (!kind && W.length === 1) {   // the same quality on the other width (fabric-app name and reed space): exactly one group, never ran here, no link here
+    const w = W[0], o = w === '190' ? '280' : '190', nm = appName(pickOf(w)), free = [...hgRoots].filter((r) => !ran.has(r + '|' + w) && !live(r, w));
+    const q = free.filter((r) => other(r) === true);
+    const nq = q.length || !nm ? [] : free.filter((r) => { const e = fcInForce(lnk(r, o), today); return !!e && [e.value.greige, e.value.rfd].some((u) => u != null && appName(u) === nm); });
+    if (nq.length) near = nq.some((r) => other(r) === null) ? `. Not joined with ${shownOf(nq.find((r) => other(r) === null), o)} on ${o} cm: the same name, but a record has no reed space. Next: fill it in the fabric app and approve it on Approvals before you save, if they are one quality`
+      : `. ${nq.map((r) => shownOf(r, o)).join(', ')} on ${o} cm has the same name but another reed space, so it is another quality`;
     if (q.length === 1) { alt = {root: q[0], shown: shownOf(q[0], o), width: o}; if (inp.quality !== false) { kind = 'quality'; root = q[0]; } }
   }
   let base = null;
@@ -1997,8 +2106,9 @@ function fcOneStep(inp) {
     kind = 'new';
     base = fcLinkShown(M, slotsOf(W[0]), today) || fname(pickOf(W[0]));
     const taken = new Set();
-    for (const x of ld) { taken.add(lc(x.hg0)); taken.add(lc(x.hg)); }
-    for (const n of HN) { taken.add(lc(n.root)); taken.add(lc(n.name)); }
+    const lent = new Set(fit0.filter((r) => !byFab.includes(r)));   // WD1: a mixed root shows this fabric's name on this width only until it is split: the name is free
+    for (const x of ld) { taken.add(lc(x.hg0)); if (!lent.has(String(x.hg0 || x.hg))) taken.add(lc(x.hg)); }
+    for (const n of HN) { taken.add(lc(n.root)); if (!lent.has(String(n.root))) taken.add(lc(n.name)); }
     for (const m of HM) { taken.add(lc(m.root)); taken.add(lc(m.name)); }
     for (const g of inp.head_groups || []) taken.add(lc(g));
     for (const r of hgRoots) taken.add(lc(r));
@@ -2025,7 +2135,7 @@ function fcOneStep(inp) {
   const linkWords = links.length ? `; links it on ${links.map((l) => l.width).join(' and ')} cm` : '';
   const line = (kind === 'fabric' ? `Joins ${sh} on ${W.join(' and ')} cm (it already carries this fabric)${linkWords}`
     : kind === 'quality' ? `Joins ${sh}, same quality on ${alt.width} cm${linkWords}`
-    : `Makes a new head group, shown as ${base}`) + (merges.length ? `. It shows as one head group with ${merges.join(', ')}, each keeping its own link` : '');
+    : `Makes a new head group, shown as ${base}${near}`) + (merges.length ? `. It shows as one head group with ${merges.join(', ')}, each keeping its own link` : '');
   const fabs = W.map((w) => `${fname(pickOf(w))} on ${w} cm`).join(', ');
   const saved = `Saved: ${kind === 'new' ? `a new head group, shown as ${base}` : `joins ${sh}`} (${fabs}). Applies on the next daily run, or press Reload data. Its looms are valued once a fabric read has copied their loom-days (hourly).`;
   return {ok: true, kind, root, is_new: isNew, shown: sh, alt, line, saved, writes: {answer: answerOf(root, isNew), links, unlink: unlinkOf(root)}};

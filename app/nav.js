@@ -371,7 +371,7 @@ function suggestions(raw) {
       out.push({k: 'Loom', id: 'l:' + l, label: `Loom ${l}`, sub: `${mc.width} cm ${mc.type || ''} · ${hgNow[l] || 'no run'}`, go: () => openLoom(l, D.latest)});
       if (out.length >= 8) break;
     }
-    for (const o of out.slice(0, 2)) { const l = +o.label.slice(5); out.push({k: 'Trends', id: 'rl:' + l, label: `Loom ${l} · all trends`, sub: 'every metric, 7 days or since changeover', go: () => openTrends({kind: 'loom', loom: l})}); }
+    for (const o of out.slice(0, 2)) { const l = +o.label.slice(5); out.push({k: 'Trends', id: 'rl:' + l, label: `Loom ${l} · all trends`, sub: `${hgNow[l] || 'no run'} · every metric, 7 days or since changeover`, go: () => openTrends({kind: 'loom', loom: l})}); }
   }
   const seen = new Map();
   for (const b of D.benchmarks || []) seen.set(key(b.width, b.hg), {w: String(b.width), hg: b.hg});

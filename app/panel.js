@@ -24,9 +24,14 @@ function bmBtn(text, w, hg, m, opts = {}) {
 // Loom numbers and head groups anywhere on the page open their own details for the date shown.
 // Round L1: ctx = {hg, w} when the link sits in a list of one head group's looms; the loom panel then steps through that
 // list in the order it is shown (its Sorting basis), read from the table at the moment of the click.
-function loomLink(loom, date, label, ctx) {
-  return el('button', {type: 'button', class: 'lk', 'data-loom': String(loom), text: label != null ? label : String(loom), title: `Loom ${loom}: details`,
-    'aria-label': `Loom ${loom}: show details`, onclick: (e) => { e.stopPropagation(); openLoom(+loom, date || D.latest, ctx ? lsListCtx(ctx, e.currentTarget) : null); }, onkeydown: stopKey});
+// Round WD1 (Divyam, 24 Dec 2026; spec section 7): a loom number never stands without its quality, so the link prints it itself, in brackets after the
+// number. o: {beside: true} = the quality stands in the same row or label (a heading over a list does not count), so only the link; {from, to} = the
+// qualities of a period (else the day shown).
+function loomLink(loom, date, label, ctx, o) {
+  const day = date || D.latest, q = loomQTxt(loom, (o && o.from) || day, (o && o.to) || day);
+  const a = el('button', {type: 'button', class: 'lk', 'data-loom': String(loom), text: label != null ? label : String(loom), title: `Loom ${loom}${q}: details`,
+    'aria-label': `Loom ${loom}${q}: show details`, onclick: (e) => { e.stopPropagation(); openLoom(+loom, date || D.latest, ctx ? lsListCtx(ctx, e.currentTarget) : null); }, onkeydown: stopKey});
+  return q && !(o && o.beside) ? el('span', {class: 'lq'}, a, el('span', {class: 'lqn', text: q})) : a;
 }
 // The looms of the table a link sits in, top to bottom: the first loom link of each row.
 function lsListCtx(ctx, btn) {
@@ -46,11 +51,11 @@ function hgLink(hg, w, date, label) {
 }
 // Turn "Loom 12" in alert text into a link.
 // K chain R2 (6.1): q = true also puts the loom's quality in brackets after it (loomLinkQ), unless the text already gives
-// one beside it (" (…" or " · …" straight after the number).
+// one beside it (" (…" or " · …" straight after the number). WD1: always, q or not (a loom number never stands without its quality).
 function linkify(text, date, q) {
   const parts = String(text).split(/(\b[Ll]oom \d{1,2}\b)/);
   return parts.map((p, i) => { const m = /^[Ll]oom (\d{1,2})$/.exec(p); if (!m || !(D.machine || {})[m[1]]) return p;
-    return q && !/^ (\(|·)/.test(parts[i + 1] || '') ? loomLinkQ(+m[1], date || D.latest, null, p) : loomLink(+m[1], date, p); });
+    return !/^ (\(|·)/.test(parts[i + 1] || '') ? loomLinkQ(+m[1], date || D.latest, null, p) : loomLink(+m[1], date, p, null, {beside: true}); });
 }
 
 let dlg = null; const STACK = []; let LSTEP_PANEL = null;
@@ -98,7 +103,7 @@ function runTable(recs, w, hg, opts = {}) {
     const v = {rpm: f0(x.rpm), eff: f1(x.eff), erpm: f0(ok(x.erpm) ? x.erpm : erpmOf(x)), cfm: f1(x.cfm), apk: f1(x.apk), main: f2(x.main), main_max: f2(x.main_max), warp: f0(x.warp), warp_rate: f2(x.warp_rate), picks: f2(fp / PICK_LAKH)};
     tb.append(el('tr', {class: opts.rowClass ? opts.rowClass(x) : null}, ...lead.map((c) => el('td', {class: 'num'}, c[2](x))), ...cols.map((c) => {
       if (c[0] === 'Date') return el('td', {class: 'd', text: dfmt(x.date)});
-      if (c[0] === 'Loom') return el('td', {class: 'num'}, loomLink(x.loom, x.date), el('div', {class: 'note', text: x.type || ''}));
+      if (c[0] === 'Loom') return el('td', {class: 'num'}, loomLink(x.loom, x.date, null, null, {beside: !!opts.hgCol}), el('div', {class: 'note', text: x.type || ''}));
       if (c[0] === 'Head group') return el('td', {}, hgLink(x.hg, xw, x.date));
       if (c[0] === 'Beam') return el('td', {class: 'mono d', text: x.beam || '—'});
       if (c[0] === 'Run') return el('td', {class: 'num', text: f1(x.run / 60)});
@@ -257,14 +262,14 @@ function loomStep(o) {
   const btn = (dir) => {
     const to = loomStepTo(S.looms, o.loom, dir === 'prev' ? -1 : 1);
     return el('button', {type: 'button', class: 'lsb', 'data-dir': dir, disabled: to == null, text: dir === 'prev' ? '‹' : '›',
-      title: to == null ? 'No other loom on this head group' : `${dir === 'prev' ? 'Previous' : 'Next'} loom of this head group: Loom ${to}`,
-      'aria-label': to == null ? `${dir === 'prev' ? 'Previous' : 'Next'} loom: none, this is the only loom on this head group` : `${dir === 'prev' ? 'Previous' : 'Next'} loom of this head group: Loom ${to}`,
+      title: to == null ? 'No other loom on this head group' : `${dir === 'prev' ? 'Previous' : 'Next'} loom of this head group: ${loomQ(to, o.date)}`,
+      'aria-label': to == null ? `${dir === 'prev' ? 'Previous' : 'Next'} loom: none, this is the only loom on this head group` : `${dir === 'prev' ? 'Previous' : 'Next'} loom of this head group: ${loomQ(to, o.date)}`,
       onclick: (e) => { e.stopPropagation(); if (to != null) go(to, dir); }});
   };
   const hgName = !g ? null : g.hg === 'Unassigned' ? 'Unassigned (no head group)' : g.hg;
   const own = S.own;
   const bits = [];
-  if (!g) bits.push(`no run on record up to ${day}, so no head group to step through. Next: open "Loom ${o.loom} ▾", then Another loom or head group…`);
+  if (!g) bits.push(`no run on record up to ${day}, so no head group to step through. Next: open "${loomQ(o.loom, o.date)} ▾", then Another loom or head group…`);
   else {
     bits.push(n > 1 ? `${S.i + 1} of ${n}${S.order === 'list' ? ' in this list\'s order' : ''}` : `the only loom on this head group on ${day}`);
     bits.push(hgName, `${g.w} cm`);
@@ -272,7 +277,7 @@ function loomStep(o) {
     if (own && own.src === 'last') bits.push(`no run on ${day}: last ran ${ownName} on ${dfmt(own.on)}`);
     else if (own && S.order === 'list' && (own.hg !== g.hg || own.w !== g.w)) bits.push(`(on ${day} its main run was ${ownName} · ${own.w} cm)`);
     else if (own && own.changed) bits.push(`(changed over on ${day})`);
-    if (n < 2) bits.push(`Next: open "Loom ${o.loom} ▾", then Another loom or head group…`);
+    if (n < 2) bits.push(`Next: open "${loomQ(o.loom, o.date)} ▾", then Another loom or head group…`);
     else if (own && own.src === 'last') bits.push(`Next: press › for the next loom, or pick another day${o.where === 'card' ? ' with the date chip' : ''}`);
   }
   const list = el('div', {class: 'lslist', role: 'listbox', 'aria-label': `Looms of ${hgName || 'this head group'}`, hidden: true});
@@ -283,7 +288,7 @@ function loomStep(o) {
       const short = ran && mr.run < MIN_RUN() ? ` (ran under ${MIN_RUN()} min)` : '';
       return el('button', {type: 'button', role: 'option', class: l === o.loom ? 'on' : null, 'aria-selected': l === o.loom ? 'true' : 'false',
         onclick: (e) => { e.stopPropagation(); list.hidden = true; if (l !== o.loom) go(l, 'next'); }},
-        el('span', {class: 'k', text: `Loom ${l}`}), el('span', {class: 's', text: !ran ? `no run on ${day}` : (f != null ? `${f} ${TM[o.metric].unit}` : '') + short}));
+        el('span', {class: 'k', text: loomQ(l, o.date)}), el('span', {class: 's', text: !ran ? `no run on ${day}` : (f != null ? `${f} ${TM[o.metric].unit}` : '') + short}));
     });
     const other = el('button', {type: 'button', class: 'lsother', text: 'Another loom or head group…', onclick: (e) => {
       e.stopPropagation();
@@ -292,7 +297,7 @@ function loomStep(o) {
     }});
     list.replaceChildren(mLabel && S.looms.length ? el('div', {class: 'note', text: `${mLabel} on ${day}`}) : null, ...(g ? rows : []), other);
   };
-  const pick = el('button', {type: 'button', class: 'lspick', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', text: `Loom ${o.loom} ▾`,
+  const pick = el('button', {type: 'button', class: 'lspick', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', text: `${loomQ(o.loom, o.date)} ▾`,
     title: 'The looms of this head group, and the search for another', onclick: (e) => {
       e.stopPropagation(); const show = list.hidden; if (show) fillList(); list.hidden = !show; pick.setAttribute('aria-expanded', show ? 'true' : 'false');
     }});
