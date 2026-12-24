@@ -483,7 +483,7 @@ function fcAnalyse(inp) {
   const fold = inp.fold || {}, L = rows.lday || {};
   const okDay = (d) => L[d] && L[d].per != null && fold[d] && typeof fold[d].C === 'number' && isFinite(fold[d].C);
   const parts = fcAfoldParts(rows.filter((r) => r.lc && okDay(r.date)), inp.reg, fold);
-  for (const [r, q] of parts) if (!r.synth) { r.afB = q.B; r.afC = q.C; }
+  for (const [r, q] of parts) { r.afC = q.C; if (!r.synth) r.afB = q.B; }   // LD: a loom with no fabric record has its cut piece share too (the brief's cost_lf); no afB, so no A-grade folded picks of its own (fcRowAtS)
   rows.s = snull ? null : S;
   // Round E2: each B grade metre's value. inp.bfc = fcBFold's figures (worked on Actual, call 1), or inp.bdate = work them from
   // these rows (their costing is Actual) as at that day, at inp.s (inp.sprev: last month's quality figures). Neither (the
@@ -960,6 +960,41 @@ function fcFoldByQuality(rows, reg, fold, s, from, to, scale, key) {
   [...groups, ...widths, all].forEach(strip);
   return {s, groups, widths, all, days: [...use], out};
 }
+// ---- WD chain LD (Divyam, 24 Dec 2026, 12:03; spec claude/2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md section 8a): each loom's own loom cost per folded pick. The same
+// loom cost (r.lc), folded picks (its quality's folding %, B grade and cut pieces off, fcAfoldParts) and days as fcFoldByQuality, kept loom-day by loom-day, so a quality's looms add
+// up to its figure in rupees and in picks. A loom not priced has a loom cost too. scale(r): as fcFoldByQuality's, the picks at the reference effective RPM ÷ now, loom cost held.
+// (The spec's name for it, fcLoomCost, is the loom cost method's own function above.)
+// → {by: Map 'date|loom|head group|width' → {date, loom, hg, width, run (other heads, its share), comp (compressor air), pick (the same on every pick), cost, picks, A (A-grade folded
+// picks), Ar (at the reference | null), why ('no CFM reading' | 'no folding %' | null)}, days (dates with a figure), out: [{date, why}]}
+function fcLoomFold(rows, reg, fold, s, from, to, scale) {
+  if (!fcSOk(s)) return null;
+  const lday = rows.lday || {}, P = (r) => r.synth ? (r.lpicks || 0) : (r.picks || 0), inR = (d) => (!from || d >= from) && (!to || d <= to);
+  const why = (d) => !lday[d] ? 'no costing day' : lday[d].per == null ? lday[d].why || 'no loom cost' : !(fold && fold[d] && typeof fold[d].C === 'number' && isFinite(fold[d].C)) ? 'no folding figures' : null;
+  const days = [...new Set([...rows.map((r) => r.date), ...Object.keys(lday)].filter(inR))].sort(), use = new Set(days.filter((d) => !why(d)));
+  const R = rows.filter((r) => use.has(r.date) && r.lc), parts = fcAfoldParts(R, reg, fold), by = new Map();
+  for (const r of R) {
+    const k = [r.date, r.loom, r.hg, r.width].join('|'), q = parts.get(r), p = P(r), sr = fcSOf(s, r), f = scale ? scale(r) : null;
+    const o = by.get(k) || {date: r.date, loom: +r.loom, hg: r.hg, width: String(r.width), run: 0, comp: 0, pick: 0, cost: 0, picks: 0, A: 0, Ar: 0, why: null}; by.set(k, o);
+    if (r.noair) o.why = 'no CFM reading'; else if (sr == null) o.why = o.why || 'no folding %';
+    const A = sr == null ? 0 : p * (1 - sr) - q.B - q.C;
+    o.run += r.lc.loom; o.comp += r.lc.comp; o.pick += r.lc.pick; o.cost += r.lc.loom + r.lc.comp + r.lc.pick; o.picks += p; o.A += A;
+    o.Ar = o.Ar == null || !(typeof f === 'number' && isFinite(f) && f >= 0) ? null : o.Ar + A * f;
+  }
+  return {by, days: [...use], out: days.filter((d) => !use.has(d)).map((d) => ({date: d, why: why(d)}))};
+}
+// Loom-days of fcLoomFold added up (never an average of days): [{o, f}], f = the share of the day that counts (a day cut to one shift: that shift's share of its picks; else 1). A loom-day
+// with no figure is left out and told. → {n (loom-days), cost, A, pp (paise per folded pick), run, comp, pick (its three parts, paise, which add up to pp), ref (at the reference | null),
+// left: [{date, why}]}; pp null with no folded pick
+function fcLoomCpp(L) {
+  const t = {n: 0, cost: 0, A: 0, run: 0, comp: 0, pick: 0, Ar: 0, left: []};
+  for (const {o, f = 1} of L || []) {
+    if (o.why) { t.left.push({date: o.date, why: o.why}); continue; }
+    t.n++; for (const k of ['cost', 'A', 'run', 'comp', 'pick']) t[k] += o[k] * f;
+    t.Ar = t.Ar == null || o.Ar == null ? null : t.Ar + o.Ar * f;
+  }
+  const pp = (v, a = t.A) => t.n && a > 0 ? 100 * v / a : null;
+  return {n: t.n, cost: t.cost, A: t.A, pp: pp(t.cost), run: pp(t.run), comp: pp(t.comp), pick: pp(t.pick), ref: t.Ar == null ? null : pp(t.cost, t.Ar), left: t.left};
+}
 // ---- BM chain BM4 (Divyam, 22 Dec 2026, period options): the days a money card over a period uses, and those it leaves out whole, each with its
 // reason, so realisation, folded cost and profit stand on the same days and no day counts as 0: a day needs its costing, its loom cost, its
 // folding figures and something priced. dates: the period's days; rows: fcAnalyse rows; lday: rows.lday; fold: {date: {C, w}}. → {days, out: [{date, why}]}
@@ -1424,7 +1459,7 @@ function fcStandLoss(rows) {
   }
   return {min, picks: min > 0 && !pm ? null : picks, rs: min > 0 && min - gap <= 1e-9 ? null : rs, gap};
 }
-// Round C (Divyam, 17 Nov 2026): the 7-day realisation lines (sidebar, loom panel). For each date, the realisation per pick
+// Round C (Divyam, 17 Nov 2026): the 7-day realisation lines (sidebar, loom dashboard). For each date, the realisation per pick
 // of the rows kept (As sold rows from fcAnalyse; `keep` picks a loom or both widths): the day's realisation ÷ its priced
 // picks × 100, with the share of picks priced. A day with nothing priced is null (a gap in the line, never 0).
 // → [{date, real_pp, real, coverage}]

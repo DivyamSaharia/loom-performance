@@ -1977,7 +1977,7 @@ function pageUtil() {
   s.append(cardFn(() => trendCard('utilisation', w0 ? {kind: 'loom', loom: w0.l} : null)));   // K chain R3: its period and line boxes redraw this card alone
   return s;
 }
-// The loom panel's weft card (WD2: with its warp breaks against their benchmark), and the grade beside a loom in Work on these first
+// The loom dashboard's weft card, in its sheet Benchmark, best and target (WD2: with its warp breaks against their benchmark), and the grade beside a loom in Work on these first
 function loomWeft(loom, date) {
   const R = wfGrades(D, date).rows.filter((r) => r.l === loom).sort((a, b) => b.last.localeCompare(a.last) || b.A.p - a.A.p), title = 'Weft breaks on this loom', G = wfGrades(D, date); if (!R.length) return null;
   const Q = new Map(wfQuals(G).map((q) => [`${q.w}|${q.hg}`, q]));

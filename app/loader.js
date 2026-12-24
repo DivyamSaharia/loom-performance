@@ -125,7 +125,7 @@ function show(data) {
   pressRead(D);   // K4: a main pressure of 0 is no reading
   BM.clear();
   for (const b of D.benchmarks || []) BM.set(key(b.width, b.hg), b);
-  closePanel();
+  if (dlg && dlg.open) dlg.close();   // LD: the loom dashboard stays open and is drawn again (render)
   const done = (D.days || []).filter((d) => d.status === 'complete').length;
   if (VIEW) {
     $('#asof').replaceChildren(el('span', {class: 'past', text: `Viewing ${dfmt(D.latest)}`}),
@@ -141,6 +141,7 @@ function show(data) {
   $('#sync2').textContent = LATEST && LATEST.generated_at ? `Updated ${String(LATEST.generated_at).slice(5)} IST` : '';
   fillDays();
   render();
+  ldBoot();   // LD: a loom's own address (a link, a reload)
 }
 
 async function setView(d) {
@@ -168,7 +169,7 @@ async function load(quiet) {
   if (!quiet || !D) $('#main').replaceChildren(el('div', {class: 'loading', text: 'Loading…'}));
   try {
     const me = await whoAmI();
-    if (!me) { loading = false; const why = takeAuthError(), sent = otpPending(); if (sent && !why) showCode(sent); else showSignIn(why); return; }
+    if (!me) { loading = false; if (LD) ldDrop(); const why = takeAuthError(), sent = otpPending(); if (sent && !why) showCode(sent); else showSignIn(why); return; }
     if (!me.role) { loading = false; showNoAccess(); return; }
     LATEST = await loadDataDb();
   } catch (e) {

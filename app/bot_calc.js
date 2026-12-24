@@ -351,14 +351,22 @@ function botCompare(P, a) {
 }
 // review: one level's whole bundle
 const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'weft_x', 'weft_gain', 'warp_lost', 'weft_hl', 'warp_hl', 'off_hl', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'chg_h', 'comp_kwh', 'comp_air', 'comp_base', 'comp_over', 'comp_over_rs'];
-const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'profit_ld_b', 'profit_ld_t', 'gap_rs', 'gap_run', 'gap_beam', 'gap_chg', 'beam_rs', 'weft_rs', 'coverage'];
+const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'cost_lf', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'profit_ld_b', 'profit_ld_t', 'gap_rs', 'gap_run', 'gap_beam', 'gap_chg', 'beam_rs', 'weft_rs', 'coverage'];
+// WD chain LD (24 Dec 2026; spec section 9): what the loom dashboard says at its top: since when the loom runs its quality and the one before it, and where its 24 hours went over the window, in
+// %, beside the average of the looms on the quality (calc.js loomDash: only its days on that quality, the same days for all, or on since beam each from its own beam)
+function botLoomPage(P, lv, per, to) {
+  const L = (BOT_SRC.get(P) || {}).loom; if (!L || !L.machine) return {}; const o = loomDash(L, +String(lv).slice(2), to, per), C = o.C; if (!C.hg) return {};
+  const q = C.hg === 'Unassigned' ? 'no head group' : C.hg, say = {run: 'Running', weft: 'Weft stops', warp: 'Warp stops', beam: 'Beam change', other: 'Other stops', off: 'Powered down', ns: 'Cause not told'}, pc = (X) => STOP_PARTS.filter((k) => k !== 'ns' || X.S.ns > 0.5).map((k) => `${say[k]} ${fwN(100 * X.S[k] / X.tot, 1)}%`).join(', ');
+  return {quality_changeover: {quality: q, shown: C.found ? `on it since ${botDm(C.first)}, ${C.n} days` : `on it since before ${botDm(C.days[0])}, where the data starts`, ...(C.prev ? {before_it: C.prev === 'Unassigned' ? 'no head group' : C.prev} : {})},
+    ...(o.parts.tot > 0 ? {time_shown: pc(o.parts), ...(o.avg.n > 1 ? {time_average_shown: `${pc(o.avg)} (its quality's ${o.avg.n} looms)`} : {}), time_note: `Share of 24 hours on the ${o.on.length} days it was on ${q}; a shut shift is taken out. A beam stop is in Beam change only.`} : {})};
+}
 function botReview(P, a) {
   a = a || {};
   if (a.since != null) {   // WD3: a loom's whole set since its beam changeover, with no change against days before
     const S = a.since === 'beam' ? botSince(P, a.lv) : {no: BOT_SINCE_BAD}; if (S.no) return Object.assign({lv: a.lv}, S.no);
     const rec = (f) => botSlim(botRec(S.P, f, a.lv, S.from, S.to), true), of = (L) => L.filter((f) => BC_SINCE.includes(f));
     const loom = of([...new Set(BOT_REV_LOOM.map((f) => botRoFig(P, f, 'loom', a.basis)))]).filter((f) => BC_FIGS[f].lv.includes('loom')).map(rec), money = P.money ? of(BOT_REV_MONEY).filter((f) => BC_FIGS[f].lv.includes('loom')).map(rec) : [];
-    return {lv: a.lv, level: botLvName(S.P, a.lv, S.from, S.to), from: S.from, to: S.to, since: S.since, basis_note: a.basis === 'as_run' ? BOT_AR_NOTE : BOT_RO_NOTE, loom, money, events: botEventsOf(P, a.lv, S.from, S.to), checks: botChecksOf(loom.concat(money))};
+    return {lv: a.lv, level: botLvName(S.P, a.lv, S.from, S.to), from: S.from, to: S.to, since: S.since, ...botLoomPage(P, a.lv, 'beam', S.to), basis_note: a.basis === 'as_run' ? BOT_AR_NOTE : BOT_RO_NOTE, loom, money, events: botEventsOf(P, a.lv, S.from, S.to), checks: botChecksOf(loom.concat(money))};
   }
   const lv = a.lv, k = bcLvKind(String(lv || ''));
   if (!k || (k !== 'floor' && !(P.levels || {})[lv])) return {lv, why: `There is no level "${lv}" in the data.`, next: 'Use find to get the id of a quality, loom or width.'};
@@ -379,7 +387,7 @@ function botReview(P, a) {
   return {lv, level: botLvName(P, lv, a.from, a.to), from: a.from, to: a.to, vs, ...(ro ? {basis_note: a.basis === 'as_run' ? BOT_AR_NOTE : BOT_RO_NOTE} : {}), rank_among: peers ? `${k === 'width' ? 'the widths' : k === 'warptype' ? 'the warp types' : k === 'warpyarn' ? 'the warp yarns' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
     loom: loom.map((r) => botSlim(r, true)), money: money.map((r) => botSlim(r, true)), money_days: cd.length ? {from: cd[0], to: cd[cd.length - 1], n: cd.length} : null,
     money_note: !P.money ? 'No money figures: the fabric masters are not loaded on this page. Next: open Realisation once, then ask again.' : cd.length ? 'Money on the costing days inside the window, costs on Actual.' : 'No costing day in the window, so no money figure. Next: ask about days with costing.',
-    ...(k === 'floor' ? botComp(P) : {}), events: ev, checks, rule: BOT_RULE};
+    ...(k === 'floor' ? botComp(P) : {}), ...(k === 'loom' ? botLoomPage(P, lv, [a.from, a.to], a.to) : {}), events: ev, checks, rule: BOT_RULE};
 }
 // CQ4 (plan sections 9, 10 and 13.4): the compressor as on the latest day, in the card's own words: the line, what a CFM saved is worth, a rise of the base load
 // (its size, kWh and rupees so far) and the pressure the looms saw. {} with no compressor reading
@@ -572,7 +580,7 @@ function botContext(P) {
   // CQ5: a card with nothing to set but the width is one short entry of its tab's line, so the whole list still fits
   const plain = (p) => !p.hl.length && !['period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].some((x) => p[x]), byTab = {}; for (const p of BRIEF_PLACES.filter(plain)) (byTab[p.tab] || (byTab[p.tab] = [])).push(`${p.id} ${p.card}`);
   const cards = Object.entries(byTab).map(([t, L]) => `${t}: ${L.join('; ')}`);
-  const places = BRIEF_PLACES.filter((p) => !plain(p)).map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
+  const places = BRIEF_PLACES.filter((p) => !plain(p)).map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' || p.page ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
   const lines = [
     `Latest loom day: ${P.day || 'none'}. Loom data: ${ld.a || '—'} to ${ld.b || '—'} (${(P.days || []).length} days). Costing days: ${cd.a || '—'} to ${cd.b || '—'} (${Object.keys(P.cost || {}).length} days).`,
     `Money figures: ${P.money ? 'on (As sold, the loom cost basis, costs on Actual)' : 'off (the fabric masters are not loaded on this page)'}.`,

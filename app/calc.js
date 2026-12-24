@@ -2220,7 +2220,7 @@ function perAdd(items, rate, cdays) {
 // ================================================================ BM chain BM3 (Divyam, 22 Dec 2026): beam to beam
 // Design claude/2026-12-22_beam-balance-design.md sections 5.6 and 5.9. A beam is one loom + the day it went on, by the rules above, never
 // its number (28 of 96 changes kept the old one). Metres, hours, counts and breaks: every role, no money. Used by the Warp breaks tab, the
-// Trend cards, the loom panel, the brief pack and the ask bot.
+// Trend cards, the loom dashboard, the brief pack and the ask bot.
 const BEAM_RANK_M = 1500;   // ranked only with this many metres woven or more
 const BEAM_MIN_N = 5;       // a rank within a quality, and a median of falls, need this many
 const BEAM_START = [[0, 400], [400, 1000], [1000, 2500], [2500, Infinity]];   // metres since the beam went on, at the shift's start
@@ -2961,6 +2961,7 @@ function stopDaysBeam(L, periods, inWidth = () => true) {
 // {kind: 'hg', w, hg}. A loom's day counts whole under the quality it ran longest that day; a loom that did not run counts under its last quality of the 7 days before (loomQuals).
 // → Map day → {n (loom-days), wt (a day with a shut or cut shift a half), off (minutes powered down), last (looms counted under their last quality), k, kw (loom-days that ran with their minutes
 // told, and their weight), weft, warp (their minutes)}. A day with none told: weft and warp null, a gap, never 0. rows: stopDays' (a loom's own period cut already).
+const stopQ = (L, r) => { if (r.q === undefined) { const A = r.R.filter((x) => x.run > 0).sort((a, b) => b.run - a.run)[0]; r.q = A ? A.hg : loomQuals(L.loomdays, r.l, r.d).qs[0] || null; r.ql = !A; } return r.q; };
 function stopTrend(L, rows, s) {
   const out = new Map();
   for (const r of rows) {
@@ -2968,8 +2969,7 @@ function stopTrend(L, rows, s) {
     if (s.kind === 'loom') { if (r.l !== +s.loom) continue; }
     else {
       if (r.w !== String(s.w)) continue;
-      if (r.q === undefined) { const A = r.R.filter((x) => x.run > 0).sort((a, b) => b.run - a.run)[0]; r.q = A ? A.hg : loomQuals(L.loomdays, r.l, r.d).qs[0] || null; r.ql = !A; }
-      if (r.q !== s.hg) continue; last = r.ql;
+      if (stopQ(L, r) !== s.hg) continue; last = r.ql;
     }
     const wt = r.only ? 0.5 : cqDayWt(L, r.d), o = out.get(r.d) || {n: 0, wt: 0, off: 0, last: 0, k: 0, kw: 0, weft: null, warp: null}; out.set(r.d, o);
     o.n++; o.wt += wt; o.off += r.P.off; if (last) o.last++;
@@ -2991,4 +2991,76 @@ function wfCost(inp, up) {
   const T = targetCost({...inp, frac: null, looms: (inp.looms || []).map((x) => ({...x, tcfm: null, terpm: cqNo(x.erpm) ? x.erpm * up(x) : null}))}); if (!T.ok) return T;
   const N = inp.day.total + (cqNo(inp.day.cut) ? inp.day.cut : 0), cut = (cqNo(inp.day.cut) ? inp.day.cut : 0) * T.E / T.P;
   return {ok: true, date: T.date, now: 100 * N / T.P, then: 100 * (N + T.Add + cut) / (T.P + T.E), P: T.P, E: T.E, add: T.Add, cut, gaps: T.gaps.filter((g) => g !== 'pressure')};
+}
+
+// ================================================================ WD chain LD (Divyam, 24 Dec 2026): the loom dashboard
+// Spec claude/2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md section 8 (docs branch). Every figure of the page but its rupees (fcLoomCpp, fabric_calc.js), worked by the
+// functions the tabs use, so a loom reads the same here and there. Every role, no money.
+const LD_PER = ['7', '14', '30', 'beam', 'quality'], LD_OVER = 1.25, LD_MIN_H = 0.1;   // over 1.25 times the quality's average a part is amber; under 0.1 h a day more than it no cause stands out
+// ---- The loom's present unbroken run on its quality, as the Trend's Since quality changeover (a day counts under the quality it ran longest; a day powered down does not break it)
+// → {hg, start (index in days), found (a quality before it is in the data), days (complete days to T), n, first, last (its latest day that ran), prev, prevDay (the quality before, its last day)}
+function loomChange(L, loom, T) {
+  const days = ((L && L.complete_days) || []).filter((d) => d <= T), by = new Map();
+  for (const x of lqIndex((L && L.loomdays) || []).get(+loom) || []) { const m = by.get(x.date); if (!m || x.run > m.run) by.set(x.date, x); }
+  let i = days.length - 1, cur = null, last = null;
+  for (; i >= 0; i--) { const r = by.get(days[i]); if (r) { cur = r.hg; last = days[i]; break; } }
+  if (cur == null) return {start: Math.max(0, days.length - 7), found: false, hg: null, days, n: Math.min(7, days.length), first: null, last: null, prev: null, prevDay: null};
+  let start = i, found = false, prev = null, prevDay = null;
+  for (let j = i - 1; j >= 0; j--) { const r = by.get(days[j]); if (!r) continue; if (r.hg !== cur) { found = true; prev = r.hg; prevDay = days[j]; break; } start = j; }
+  if (!found) start = 0;
+  return {start, found, hg: cur, days, n: days.length - start, first: days[start] || null, last, prev, prevDay};
+}
+// ---- One loom over a period (LD_PER, or [from, to]: the ask bot's window) to day T, against every loom on its quality and width. Averages are over the days on the quality it runs now (on); its days on an earlier quality
+// are drawn and left out (pale). On the two Since periods each loom is counted from its own changeover, so beams of a like age are compared; on 7, 14 and 30 days on the same days.
+// → {loom, w, hg, C (loomChange), days (drawn), on, pale, wt (on, a shut shift's day a half), bp (beamPeriod), recs (its loom-days that count, as run), day: Map day → {d, P (its parts of
+// the 24 hours | null), tot, r (the record it ran longest | null), R, hg, on, only}, parts: {S (stopSum), tot, wt}, avg: the same of the quality's looms (n: how many), looms: [{l, recs, wf, dq, on}],
+// weft, warp: {A, b, B, x, W, dq, brk, bm, lost, fpd (picks a day)}, rpm, sd, sdn, shifts: [{sh, n, eff, rpm, weft, warp, stop}] | null, why (no run on its quality in the period)}
+function loomDash(L, loom, T, per) {
+  loom = +loom; const C = loomChange(L, loom, T), w = String(((L.machine || {})[loom] || {}).width || ''), hg = C.hg, own = lqIndex(L.loomdays || []).get(loom) || [], S = cqShifts(L), W = wfDays(L);
+  const bp = per === 'beam' ? beamPeriod(L, loom, T) : null, days = bp ? bp.days.slice() : per === 'quality' ? (hg ? C.days.slice(C.start) : []) : Array.isArray(per) ? C.days.filter((d) => d >= per[0] && d <= per[1]) : C.days.slice(-(+per || 14));
+  const main = new Map(); for (const x of own) if (x.run > 0) { const m = main.get(x.date); if (!m || x.run > m.run) main.set(x.date, x); }
+  const isOn = (d) => hg != null && (d >= C.first && C.found || !C.found ? true : main.has(d) ? main.get(d).hg === hg : loomQuals(L.loomdays, loom, d).qs[0] === hg), on = days.filter(isOn), onS = new Set(on);
+  // whose days: this loom's; every loom's on the quality (its own start on the two Since periods)
+  const peers = per === 'beam' || per === 'quality' ? Object.keys(L.machine || {}).map(Number).filter((l) => String(L.machine[l].width) === w && loomChange(L, l, T).hg === hg) : null;
+  const P = new Map(); if (per === 'beam') for (const l of peers) P.set(l, l === loom ? bp : beamPeriod(L, l, T));
+  const ownDays = new Map(); if (peers) for (const l of peers) { const c = loomChange(L, l, T); ownDays.set(l, l === loom ? onS : new Set(per === 'beam' ? P.get(l).days : c.days.slice(c.start))); }
+  const has = (l, d) => ownDays.size ? (ownDays.get(l) || new Set()).has(d) : onS.has(d), wd = (x) => String(x) === w, cut = (l, d) => { const p = P.get(l); return !!(p && p.cut && p.cut.day === d); };
+  const parts = (R) => { const s = stopSum(R); return {S: s, tot: STOP_PARTS.reduce((a, k) => a + s[k], 0), wt: R.reduce((a, r) => a + (r.only ? 0.5 : cqDayWt(L, r.d)), 0), n: new Set(R.map((r) => r.l)).size}; };
+  const rowsOf = (l0) => per === 'beam' ? stopDaysBeam(L, l0 ? [bp] : P.values(), wd) : stopDays(L, l0 ? days : ownDays.size ? [...new Set([...ownDays.values()].flatMap((s) => [...s]))] : on, wd);
+  const mine = rowsOf(true).filter((r) => r.l === loom), all = hg ? rowsOf(false).filter((r) => r.l === loom ? onS.has(r.d) : has(r.l, r.d) && stopQ(L, r) === hg) : [];
+  const day = new Map(days.map((d) => { const p = mine.find((r) => r.d === d) || null, c = cut(loom, d), R = own.filter((x) => x.date === d && x.run > 0).map((x) => c ? shiftRec(L, x, bp.cut.sh) : x).filter(Boolean).sort((a, b) => b.run - a.run);
+    return [d, {d, P: p ? p.P : null, tot: p ? STOP_PARTS.reduce((a, k) => a + p.P[k], 0) : 0, r: R[0] || null, R, hg: R[0] ? R[0].hg : loomQuals(L.loomdays, loom, d).qs[0] || null, on: onS.has(d), only: c ? bp.cut.sh : null}]; }));
+  const recsOf = (l) => (P.has(l) ? beamRecs(L, P.get(l)) : (lqIndex(L.loomdays || []).get(l) || []).filter((x) => x.run > 0)).filter((x) => x.hg === hg && String(x.width) === w && has(l, x.date));
+  // breaks on Running only without the first shifts after a new beam (wfDays): the change day is one of them, so it is never in here
+  const wfOfL = (l) => { const R = (W.by.get(`${w}|${hg}|${l}`) || []).filter((r) => has(l, r.d) && !cut(l, r.d)); return {R, dq: [...new Set(R.map((r) => r.d))].reduce((a, d) => a + cqDayWt(L, d), 0)}; };
+  const B = {weft: wfBench(L, T), warp: wpBench(L, T)}, hasQ = hg != null && hg !== 'Unassigned';
+  const brk = (o, cause) => { const A = wfSum(o.R, cause), b0 = hasQ ? B[cause].of(w, hg) : null, b = b0 ? b0.v : null, W1 = b == null || A.rate == null ? null : wfGain(A, b);
+    return {A, B: b0, b, x: b > 0 && A.rate != null ? A.rate / b : null, W: W1, dq: o.dq, brk: o.dq > 0 && A.p > 0 ? A.wb / o.dq : null, bm: b != null && o.dq > 0 ? b * A.p / 1e5 / o.dq : null, lost: W1 && o.dq > 0 ? W1.fp / 39.37 / o.dq : null, fpd: o.dq > 0 ? A.fp / 39.37 / o.dq : null,
+      why: !(A.p > 0) ? (o.R.length ? `no ${cause} breaks in its files` : 'no whole shift on this quality after a new beam or a changeover in these days') : b == null ? 'no benchmark yet' : W1 ? null : `no ${cause} minutes in its files`}; };
+  const ids = !hg ? [] : peers || [...new Set((L.loomdays || []).filter((x) => onS.has(x.date) && x.hg === hg && String(x.width) === w && x.run > 0).map((x) => x.loom))];
+  const looms = ids.map((l) => { const recs = recsOf(l), o = wfOfL(l); return {l, recs, on: [...new Set(recs.map((x) => x.date))].sort(), weft: brk(o, 'weft'), warp: brk(o, 'warp'), wf: o}; }).filter((x) => x.recs.length).sort((a, b) => a.l - b.l);
+  const me = looms.find((x) => x.l === loom) || {l: loom, recs: [], on: [], weft: brk({R: [], dq: 0}, 'weft'), warp: brk({R: [], dq: 0}, 'warp'), wf: {R: [], dq: 0}};
+  const D1 = me.wf.R.length ? wfLoomDay({R: me.wf.R, dq: me.wf.dq, A: me.weft.A, b: me.weft.b}) : {rpm: null, sd: null, sdn: 0};
+  return {loom, w, hg, T, per, C, bp, days, on, pale: days.filter((d) => !onS.has(d)), wt: on.reduce((a, d) => a + (cut(loom, d) ? 0.5 : cqDayWt(L, d)), 0), recs: me.recs, day, parts: parts(mine.filter((r) => onS.has(r.d))), avg: parts(all), looms, weft: me.weft, warp: me.warp, wfR: me.wf,
+    rpm: D1.rpm, sd: D1.sd, sdn: D1.sdn, shifts: loomShifts(L, S, me.recs.filter((x) => !x.only)), why: me.recs.length ? null : !hg ? 'none' : days.length ? 'period' : 'days'};
+}
+// ---- Its two shifts side by side, on Running only without the first shifts after a new beam (so both rates add up to the loom's own); null with no shift rows
+function loomShifts(L, S, recs) {
+  if (!S.ok) return null;
+  const at = {A: null, B: null};
+  for (const x of recs) { const I = cqOf(S, x); if (!I) continue; for (const s of I.slots) { if (s.box || s.su) continue; const k = s.k.slice(-1), o = at[k] || (at[k] = {sh: k, n: 0, run: 0, stop: 0, p: 0, wb: 0, cb: 0});
+    o.n++; for (const r of s.rows) { o.run += r[2] || 0; o.stop += r[3] || 0; o.p += r[4] || 0; o.wb += r[9] || 0; o.cb = o.cb == null || !cqNo(r[8]) ? null : o.cb + r[8]; } if (s.beam) o.stop -= s.parts.other + s.parts.warp; } }
+  return ['A', 'B'].map((k) => at[k]).filter((o) => o && o.run > 0).map((o) => ({sh: o.sh, n: o.n, eff: 100 * o.run / (o.run + Math.max(0, o.stop)), rpm: o.p / o.run, weft: o.p > 0 ? o.wb / o.p * 1e5 : null, warp: o.p > 0 && o.cb != null ? o.cb / o.p * 1e5 : null, stop: Math.max(0, o.stop) / 60 / o.n}));
+}
+// ---- A measure of the loom-days given, on Running only (as the benchmarks): a loom-day of minRun minutes or more, a CFM only over the loom-days with a reading; null under CQ_MIN_H running hours
+const LD_M = {eff: 'eff', rpm: 'rpm', erpm: 'erpm', cfm: 'cfm'};
+function loomFig(L, recs, m) {
+  const MR = cqNo((L.settings || {}).min_run_min) ? L.settings.min_run_min : 60, R = (recs || []).filter((x) => x.run >= MR && (m !== 'cfm' || x.cfm > 0)), G = cqAgg(L, R, 'run');
+  return {v: G.A ? G.A[LD_M[m]] : null, rpm: G.A ? G.A.rpm : null, why: G.A ? null : !(recs || []).length ? 'did not run' : !R.length ? (m === 'cfm' ? 'no CFM reading' : `no day over ${MR} run minutes`) : `under ${CQ_MIN_H} running hours left`};
+}
+// ---- The part of the 24 hours that costs the loom the most hours a day above its quality's average (Running aside) → {k, h (its hours a day), more (above the average)} | null
+function loomWorst(o) {
+  if (!(o.parts.tot > 0) || !(o.avg.tot > 0)) return null;
+  const R = STOP_PARTS.filter((k) => k !== 'run').map((k) => ({k, h: 24 * o.parts.S[k] / o.parts.tot, more: 24 * (o.parts.S[k] / o.parts.tot - o.avg.S[k] / o.avg.tot)})).sort((a, b) => b.more - a.more);
+  return R[0].more >= LD_MIN_H ? R[0] : null;
 }

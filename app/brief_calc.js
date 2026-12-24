@@ -159,6 +159,9 @@ const BC_FIGS = {
   profit: {name: 'Profit (loom cost)', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: 1, add: true, noshare: true, lv: BC_ALL},
   profit_fp: {name: 'Profit (loom cost) per folded pick', unit: 'paise per folded pick', dp: 2, side: 'money', agg: 'ratio', good: 1, lv: BC_ALL},
   cost_fp: {name: 'Cost per folded pick (loom cost)', unit: 'paise per folded pick', dp: 2, side: 'money', agg: 'ratio', good: -1, lv: BC_ALL},
+  // WD chain LD (24 Dec 2026; claude/2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md section 8a): every loom-day's loom cost ÷ its A-grade folded picks, priced or not, as Folded cost
+  // per pick by quality and the loom dashboard's Cost per pick (fcFoldByQuality, fcLoomFold). noscan: cost_fp, on the priced loom-days, is the one scanned
+  cost_lf: {name: 'Loom cost per folded pick, every loom-day', unit: 'paise per folded pick', dp: 2, side: 'money', agg: 'ratio', good: -1, noscan: true, lv: ['quality', 'loom']},
   real_ld: {name: 'Realisation a loom a day', unit: '₹ a loom a day', dp: 0, side: 'money', agg: 'ratio', good: 1, lv: BC_ALL},
   profit_ld: {name: 'Profit (loom cost) a loom a day', unit: '₹ a loom a day', dp: 0, side: 'money', agg: 'ratio', good: 1, lv: BC_ALL},
   // CQ4 (plan sections 2 and 5): the profit a loom a day with every loom-day at its benchmark or target effective RPM (the loom cost held), as the Quality grid's
@@ -516,7 +519,7 @@ function bcCostDays(P, C, L) {
 // them) from the 1st of the month before the first costing month (each quality's own last month's figure needs it).
 // Round E2: and each row's B grade valuation (its metres, the rupees they give up, its source; no rate a metre is kept)
 // Round GL1: and 'guess' (the guessed link a row is priced on; kept only on such a row, so a pack with no guess is as before)
-const BC_ROW_KEEP = ['date', 'loom', 'hg', 'hg0', 'width', 'picks', 'gap', 'real0', 'sale0', 'metres', 'afB', 'afC', 'costed', 'lcost', 'bcharge', 'profit_lc', 'lcost_gap', 'lc_gap', 'lrun', 'lc_norun', 'synth', 'lpicks', 'bm', 'bsp', 'bmv', 'bv', 'bg0', 'bsrc', 'bwhy', 'guess'];
+const BC_ROW_KEEP = ['date', 'loom', 'hg', 'hg0', 'width', 'picks', 'gap', 'real0', 'sale0', 'metres', 'afB', 'afC', 'costed', 'lcost', 'bcharge', 'profit_lc', 'lcost_gap', 'lc_gap', 'lrun', 'lc_norun', 'synth', 'lpicks', 'bm', 'bsp', 'bmv', 'bv', 'bg0', 'bsrc', 'bwhy', 'guess', 'noair'];
 function bcMoneyBase(P, inp, L, C) {
   P.money = null;
   if (!inp.masters) return;
@@ -578,7 +581,7 @@ function bcBeamSince(P, L, TG) {
 }
 // The figures that can be read since a beam changeover (the 14-day grades, the beam's own hours and the changeover hours cannot)
 const BC_SINCE = ['picks', 'eff', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'erpm_t', 'erpm_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'weft_hl', 'warp_hl', 'off_hl', 'off_h', 'lost_h',
-  'eff_ro', 'rpm_ro', 'erpm_ro', 'cfm_ro', 'apk_ro', 'warp_ro', 'weft_ro', 'sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'real_ld', 'profit_ld', 'coverage'];
+  'eff_ro', 'rpm_ro', 'erpm_ro', 'cfm_ro', 'apk_ro', 'warp_ro', 'weft_ro', 'sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'cost_lf', 'real_ld', 'profit_ld', 'coverage'];
 // → {P (the pack with that loom's change day cut), from, to, n, txt, half (the change day), why, next}; P null with why when there is no figure yet
 function bcSince(P, lv) {
   const none = (why, next) => ({P: null, why, next});
@@ -729,12 +732,23 @@ function bcGapFig(P, fig, lv, ds, from, to) {
   const sum = (A, f) => A.reduce((a, r) => a + r.real * f(r), 0), tot = sum(Q, (r) => 1 - r.fb), beam = sum(S, (r) => r.gb), chg = sum(S, (r) => r.gc), n = new Set(Q.map((r) => r.date)).size, v = {gap_rs: tot, gap_beam: beam, gap_chg: chg, gap_run: tot - beam - chg}[fig];
   return g({v: v / n, n, of: ds.length, w: v}, fcSum(Q, false));
 }
+// LD: Σ loom cost ÷ Σ A-grade folded picks of a quality's or a loom's loom-days, priced or not, at the window's own folding figures; a loom-day with no CFM reading on a day with a
+// compressor is left out, as by quality (fcFoldByQuality). A day with no loom cost or no folding figures has none
+function bcCostLoom(P, lv, ds, from, to) {
+  const A = bcMoneyAt(P, from, to), R = A.filter(bcLvRow(lv)), D = new Set(); let c = 0, a = 0, air = 0;
+  for (const r of R) {
+    const v = r.lcost ?? r.lcost_gap, s = A.s == null ? null : fcSOf(A.s, r); if (r.noair) { air++; continue; } if (!bcOk(v) || !bcOk(r.afC) || s == null) continue;
+    c += v; a += (r.synth ? r.lpicks || 0 : r.picks || 0) * (1 - s) - (r.afB || 0) - r.afC; D.add(r.date);
+  }
+  return D.size && a > 0 ? {v: 100 * c / a, n: D.size, of: ds.length, w: a} : {v: null, n: 0, of: ds.length, w: 0, why: air ? 'no CFM reading for the loom on these days' : 'no loom cost or no folding figures on these days'};
+}
 function bcMoneyFig(P, fig, lv, from, to) {
   const ds = bcWinDays(P, 'money', from, to);
   if (!P.money) return {v: null, n: 0, of: ds.length, why: 'no fabric masters'};
   if (fig === 'beam_rs') return bcBeamRs(P, lv, from, to);   // BM4
   if (fig === 'weft_rs') return bcWeftFig(P, fig, lv, from, to);   // CQ3
   if (BC_GAPF.includes(fig)) return bcGapFig(P, fig, lv, ds, from, to);   // CQ4
+  if (fig === 'cost_lf') return bcCostLoom(P, lv, ds, from, to);   // LD
   const k = bcLvKind(lv), withU = k === 'floor' || k === 'width';
   if (fig === 'be' || fig === 'over_be') {
     let c = 0, l = 0, n = 0; const R = bcMoneyAt(P, from, to);
@@ -1278,7 +1292,9 @@ const BRIEF_PLACES = [
   {id: 'bg-why', tab: 'costing', card: 'B-grade reasons', hl: []},
   {id: 'real-cover', tab: 'realisation', card: 'Coverage', width: true, hl: [], money: true},
   {id: 'real-over', tab: 'realisation', card: 'By loom over time', width: true, hl: [], money: true},
-  {id: 'real-steps', tab: 'realisation', card: 'Per folded pick', width: true, hl: [], money: true}
+  {id: 'real-steps', tab: 'realisation', card: 'Per folded pick', width: true, hl: [], money: true},
+  // WD chain LD (24 Dec 2026): the loom dashboard, a full-screen page over whatever tab is open (page: no card, no visit). hl = the loom (needed), view = the measure drawn, day = the day picked on it
+  {id: 'loom', tab: 'loom', card: 'Loom dashboard', page: true, view: ['Efficiency', 'RPM', 'Effective RPM', 'CFM', 'Weft breaks', 'Warp breaks', 'Cost per pick'], hl: ['loom']}
 ];
 const BP_HL = ['loom', 'hg', 'day', 'line', 'quality', 'width', 'warptype', 'warpyarn', 'weftyarn', 'name'];
 const BP_WT = ['tpm', 'nontpm', 'sized', 'mono', 'unknown'];   // warp-q's wt: the Warp type box (WT_ORDER, calc.js)
@@ -1291,7 +1307,8 @@ function bcLinkWhy(P, k) {
   const allowed = new Set(['place', 'width', 'day', 'from', 'to', 'ref', 'view', 'sort', 'hl', 'label', 'wt', 'since']);
   for (const x of Object.keys(k)) if (!allowed.has(x)) return `${pl.id} takes no option "${x}"; allowed: ${[...allowed].join(', ')}`;
   if (k.width != null && (!pl.width || !['190', '280', 'all'].includes(String(k.width)))) return `${pl.id}: width must be 190, 280 or all, on a place with the loom-width row`;
-  if (k.day != null && !(pl.tab === 'actions' || pl.tab === 'costing')) return `${pl.id}: a day is set on an Actions or Costing place only (the date chip)`;
+  if (pl.page && !(k.hl && k.hl.kind === 'loom' && (P.levels || {})['l|' + k.hl.key])) return `${pl.id}: name the loom (hl: {kind: loom, key: its number}), one in the data`;   // LD
+  if (k.day != null && !(pl.tab === 'actions' || pl.tab === 'costing' || pl.page)) return `${pl.id}: a day is set on an Actions or Costing place only (the date chip)`;
   if (k.day != null && !((P.days || []).includes(k.day) && (!P.day || k.day <= P.day))) return `${pl.id}: the day must be one of the loom data's days, as YYYY-MM-DD, up to the latest`;
   if ((k.from || k.to) && !(pl.period || pl.qperiod)) return `${pl.id} has no period`;
   if ((k.from || k.to) && !(/^\d{4}-\d\d-\d\d$/.test(k.from || '') && /^\d{4}-\d\d-\d\d$/.test(k.to || '') && k.from <= k.to && (!P.day || k.to <= P.day))) return `${pl.id}: the period needs from ≤ to, as YYYY-MM-DD, up to the brief's day`;
@@ -1601,7 +1618,7 @@ function bcPlaceOf(fig) {
   if (String(fig).startsWith('line:')) return 'cpp-mtd';
   return {picks: 'act-picks', eff: 'act-eff', rpm: 'erpm-cmp', erpm: 'erpm-cmp', erpm_gap_t: 'q-grid', erpm_gap_b: 'q-grid', erpm_t: 'erpm-cmp', erpm_b: 'erpm-cmp', eff_ro: 'q-cur', rpm_ro: 'q-cur', erpm_ro: 'q-cur', cfm_ro: 'q-cur', apk_ro: 'q-cur', warp_ro: 'q-cur', chg_h: 'chg-pairs', cfm: 'act-cfm', air_cfm: 'act-cfm', apk: 'cfm-cmp', main: 'press-floor', floor_p: 'press-floor', line_p: 'press-floor', line_n: 'press-floor', comp_kwh: 'cfm-air', comp_air: 'cfm-air', comp_base: 'cfm-air', comp_over: 'cfm-air', comp_over_rs: 'cfm-air', comp_rise: 'cfm-air', comp_rise_rs: 'cfm-air',
     warp: 'warp-q', warp_rate: 'warp-q', weft: 'weft-q', weft_rate: 'weft-q', weft_h: 'stops-24', weft_x: 'weft-fix', weft_gain: 'weft-fix', warp_lost: 'warp-q', weft_rs: 'weft-fix', off_h: 'act-off', weft_hl: 'stops-trend', warp_hl: 'stops-trend', off_hl: 'stops-trend', lost_h: 'util', beam_h: 'beams', beam_chg: 'beams', beam_open: 'beams', beam_due: 'gating', beam_rs: 'beam-loss', eff_nb: 'act-eff', looms: 'act-picks', cpp: 'cpp', fcpp: 'act-fq', cost_rs: 'cpp', bgrade_rs: 'cpp-mtd', cut_rs: 'cpp-mtd', prod_m: 'prodchk',
-    fold_s: 'act-fold', fold_behind: 'act-fold', fold_mtd: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', real_ld: 'real-by', profit_ld: 'real-by', profit_ld_b: 'q-grid', profit_ld_t: 'q-grid', gap_rs: 'q-grid', gap_run: 'q-grid', gap_beam: 'q-grid', gap_chg: 'q-grid',
+    fold_s: 'act-fold', fold_behind: 'act-fold', fold_mtd: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', cost_lf: 'act-fq', real_ld: 'real-by', profit_ld: 'real-by', profit_ld_b: 'q-grid', profit_ld_t: 'q-grid', gap_rs: 'q-grid', gap_run: 'q-grid', gap_beam: 'q-grid', gap_chg: 'q-grid',
     unrec: 'real-trend', coverage: 'real-trend', be: 'act-be', over_be: 'act-be'}[fig] || (F.side === 'money' ? 'real-trend' : 'act-picks');
 }
 // What Brief load stores with a brief that passed: the check, the scoreboard, the evidence and Not covered
@@ -1653,7 +1670,7 @@ const TB_HOME = {
   utilisation: ['weft', 'weft_rate', 'weft_ro', 'weft_h', 'weft_x', 'weft_gain', 'weft_rs', 'weft_hl', 'warp_hl', 'off_hl', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'beam_open', 'beam_due', 'eff_nb'],
   warp: ['warp', 'warp_rate', 'warp_ro', 'warp_lost'],
   costing: ['cpp', 'fcpp', 'cost_rs', 'bgrade_rs', 'cut_rs', 'prod_m', 'fold_s', 'fold_behind', 'fold_mtd'],
-  realisation: ['sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'real_ld', 'profit_ld', 'beam_rs', 'unrec', 'coverage', 'be', 'over_be']
+  realisation: ['sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'cost_lf', 'real_ld', 'profit_ld', 'beam_rs', 'unrec', 'coverage', 'be', 'over_be']
 };
 const tbHome = (fig) => String(fig).startsWith('line:') ? 'costing' : TB_TABS.find((t) => TB_HOME[t].includes(fig)) || null;
 // The floor under a tab's list: where a move converts to rupees, worth this share of the day's realisation; where it does not, well outside the figure's

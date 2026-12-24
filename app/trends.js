@@ -94,21 +94,8 @@ function loomRecs(loom) {
   return by;
 }
 const mainRec = (R) => R && R.length ? R.slice().sort((a, b) => b.run - a.run)[0] : null;
-// The run of days the loom has been on its current head group, back to the changeover day. Days powered down don't break it.
-function changeover(loom) {
-  const days = days0(), by = loomRecs(loom);
-  let i = days.length - 1, cur = null;
-  for (; i >= 0; i--) { const r = mainRec(by.get(days.at(i))); if (r) { cur = r.hg; break; } }
-  if (cur == null) return {start: Math.max(0, days.length - 7), found: false, hg: null, days};
-  let start = i, found = false;
-  for (let j = i - 1; j >= 0; j--) {
-    const r = mainRec(by.get(days.at(j))); if (!r) continue;
-    if (r.hg !== cur) { found = true; break; }
-    start = j;
-  }
-  if (!found) start = 0;
-  return {start, found, hg: cur, days, n: days.length - start};
-}
+// The run of days the loom has been on its current head group, back to the changeover day. Days powered down don't break it (calc.js loomChange, the loom dashboard's too).
+const changeover = (loom) => loomChange(D, loom, D.latest);
 function coLabel(co) {
   // WD3: back to the last change of quality; Since beam changeover (beamPeriod, calc.js) is its own period, so each says which
   if (!co || co.hg == null) return 'Since quality changeover';
@@ -737,16 +724,12 @@ function trendsView(s, st, ctx) {
       el('p', {class: 'note', style: 'margin:0', text: notes.join(' ')}), trBeamNote(s, dates),
       ...(dates.beam && !dates.length ? [] : [tiles, trRefToggles(trRefKeys(Object.values(T)), null), charts, compTrendBlock(s, dates), recs])]};
 }
-// Compact 7-day trend for the loom and head group panels.
-let PTREND = '7';
+// Compact 7-day trend for the head group panel (LD: a loom has its own page, app/loomdash.js, its days there).
 function panelTrend(s) {
   const m = (TR[TAB] && TR[TAB].metric) || (TRTABS[TAB] ? TRTABS[TAB].metrics[0] : 'erpm');
   const mm = m === 'hours' ? 'erpm' : m;
-  // WD3 (spec 6a): on a loom, its last 7 days or since its present beam went on (this panel's own choice, kept while it is open)
-  const lm = s.kind === 'loom', beam = lm && PTREND === 'beam', bp = beam ? beamPeriod(D, s.loom, D.latest) : null, days = beam ? bp.days.slice() : days0().slice(-7); if (bp) days.beam = bp;
-  const T = trSeries(s, mm, TRTABS[TAB] ? TRTABS[TAB].mode() : 'bm', days), b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': (v === 'beam') === beam ? 'true' : 'false', 'aria-label': t, onclick: () => { PTREND = v; drawPanel(true); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}));
-  return card(`${TM[mm].label}, ${beam ? 'since beam changeover' : 'last 7 days'}`, beam && days.length ? `${TM[mm].unit} · ${beamSince(bp)}` : TM[mm].unit, lm ? el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Period of this chart'}, b('7', '7 days', '7d'), b('beam', 'Since beam changeover', 'Beam'))) : null,
-    days.length ? drawTrend(T, {width: trWidth('panel'), height: 210}) : null, bp ? trBeamNote(s, days) : null,
+  const T = trSeries(s, mm, TRTABS[TAB] ? TRTABS[TAB].mode() : 'bm', days0().slice(-7));
+  return card(`${TM[mm].label}, last 7 days`, TM[mm].unit, drawTrend(T, {width: trWidth('panel'), height: 210}),
     el('button', {class: 'link', type: 'button', text: 'View all trends ›', onclick: () => openTrends(s, TRTABS[TAB] ? TRTABS[TAB].mode() : 'bm')}));
 }
 let trResizeW = window.innerWidth;

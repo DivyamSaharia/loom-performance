@@ -222,7 +222,7 @@ function botGiveUp(Q, why) {
     if (x.name === 'tab_brief' && TB_TABS.includes(a.tab)) { const p0 = BRIEF_PLACES.find((p) => p.tab === a.tab); if (p0 && !seen.has(p0.id) && tabAllowed(a.tab)) { seen.add(p0.id); links.push({place: p0.id}); } }   // CQ5
     if (!f) continue;
     const id = x.name === 'beams' && a.about ? 'beam-hist' : bcPlaceOf(f), pl = BRIEF_PLACES.find((p) => p.id === id);
-    if (pl && !seen.has(id) && tabAllowed(pl.tab)) { seen.add(id); links.push({place: id}); }
+    if (pl && !pl.page && !seen.has(id) && tabAllowed(pl.tab)) { seen.add(id); links.push({place: id}); }
   }
   Q.giveUp = links.slice(0, 4);
 }
@@ -307,7 +307,7 @@ function botText(t) {
 function botLink(k, i) {
   const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place));
   if (!pl) return null;
-  if (!tabAllowed(pl.tab)) return el('span', {class: 'note botoff', text: `${brLinkText(k)}: ${TITLES[pl.tab] || pl.tab} is not shown now (Realisation shows once it is switched on).`});
+  if (!pl.page && !tabAllowed(pl.tab)) return el('span', {class: 'note botoff', text: `${brLinkText(k)}: ${TITLES[pl.tab] || pl.tab} is not shown now (Realisation shows once it is switched on).`});
   return el('button', {type: 'button', class: 'link bropen botgo', onclick: () => { BOTC.back = i; brOpen(k, 'bot'); }}, 'Open ', brLinkText(k), ' ›');
 }
 // BM1: a data check that touches a figure used, in its own words, its looms with their quality, and its next step

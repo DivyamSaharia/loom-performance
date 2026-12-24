@@ -128,6 +128,7 @@ function render() {
   else renderSettle(place);
   navPaint();
   if (typeof VISIT !== 'undefined' && VISIT) requestAnimationFrame(() => requestAnimationFrame(brVisitPaint));   // Round D1: after the fold and table pass
+  if (LD) ldRedraw();   // LD: a refresh, a save or the masters arriving, with the loom dashboard open
 }
 // K1 (K chain R1, audit 4 Dec 2026 S1–S3): a redraw keeps the place by an anchor, not a number. A click (or change) within
 // 1.5 s before render() names the control; its card (fold key, and its index among cards with the same key) and where the
@@ -318,6 +319,7 @@ const tabAllowed = (t) => !!PAGES[t] && (t !== 'brief' || fxIsOwner()) && (t !==
   && (!['approvals', 'masters', 'links'].includes(t) || fxIsAdmin()) && (t !== 'realisation' || fxAnalysisOn()) && !(t === 'data' && isPlant()) && !(ownerRole() && OWNER_NOT.includes(t));
 function setTab(t) {
   if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions
+  if (LD) ldDrop();   // the loom dashboard is left for a tab
   const was = TAB;
   TAB = tabAllowed(t) ? t : 'actions'; if (TAB !== was && typeof HGF !== 'undefined') HGF = null;   // Round L1: the head group filter lasts for the tab's visit only
   if (TAB !== was && typeof WTF !== 'undefined') WTF = null;   // B chain WT: so does the Warp type box on Warp breaks → By quality
@@ -787,7 +789,8 @@ try { setTheme(localStorage.getItem('w2-theme') || '', false); } catch (e) { set
 
 buildNav();
 for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.addEventListener('click', () => { W = b.dataset.w; vcSet('w2-width', W); render(); });
-window.addEventListener('hashchange', () => setTab(location.hash.slice(1)));
+window.addEventListener('hashchange', () => { if (!ldHashed()) setTab(location.hash.slice(1)); });   // LD: the loom dashboard's own address first
 vcOne('w2-width', ['190', '280', 'all'], (w) => { W = w; });   // B chain D2: the width row, kept with the email
 TAB = location.hash.slice(1) === 'trends' ? 'actions' : PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'actions';
 if (location.hash.slice(1) === 'trends') history.replaceState(null, '', '#actions');
+if (LD_WANT && history.state && history.state.ld && PAGES[history.state.tab]) TAB = history.state.tab;   // LD: a reload on a loom keeps the tab it was opened from

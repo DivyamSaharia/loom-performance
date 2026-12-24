@@ -22,7 +22,7 @@ function bmBtn(text, w, hg, m, opts = {}) {
     onclick: (e) => { e.stopPropagation(); openBm(w, hg, m, opts); }, onkeydown: stopKey});
 }
 // Loom numbers and head groups anywhere on the page open their own details for the date shown.
-// Round L1: ctx = {hg, w} when the link sits in a list of one head group's looms; the loom panel then steps through that
+// Round L1: ctx = {hg, w} when the link sits in a list of one head group's looms; the loom dashboard then steps through that
 // list in the order it is shown (its Sorting basis), read from the table at the moment of the click.
 // Round WD1 (Divyam, 24 Dec 2026; spec section 7): a loom number never stands without its quality, so the link prints it itself, in brackets after the
 // number. o: {beside: true} = the quality stands in the same row or label (a heading over a list does not count), so only the link; {from, to} = the
@@ -63,7 +63,7 @@ function panelEl() {
   if (!dlg) {
     dlg = el('dialog', {class: 'bmp', 'aria-labelledby': 'bmp-t'});
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-    dlg.addEventListener('close', () => { STACK.length = 0; });
+    dlg.addEventListener('close', () => { if (!dlg.open) STACK.length = 0; });   // the event comes late: a sheet opened again meanwhile keeps its views
     dlg.addEventListener('keydown', (e) => lsKey(e, LSTEP_PANEL));   // Round L1: ← → step the looms of the view's head group
     document.body.append(dlg);
   }
@@ -83,7 +83,8 @@ function drawPanel(keepScroll) {
   fixPlurals(d); collapseTables(d, false);
   d.scrollTop = keepScroll ? y : 0;
 }
-const closePanel = () => { if (dlg && dlg.open) dlg.close(); };
+// Everything over the page closes: the sheet, and the loom dashboard under it (its address becomes the tab's)
+const closePanel = () => { if (dlg && dlg.open) dlg.close(); if (typeof ldDrop === 'function') ldDrop(); };
 
 // One table layout for loom-day records everywhere in the panel and the Benchmarks tab.
 const RCOLS = [['Date'], ['Loom'], ['Head group'], ['RPM', 'picks/min', 'rpm'], ['Eff', '%', 'eff'], ['Eff. RPM', 'RPM × eff', 'erpm'], ['CFM', 'ft³/min running', 'cfm'], ['Air', 'ft³/1,000 picks', 'apk'],
@@ -251,7 +252,7 @@ function refreshAll() { applyPanna(D); render(); if (dlg && dlg.open) drawPanel(
 // ← → on a laptop, while no box is being typed in) go to the previous and next loom of the same head group, wrapping round
 // at the end; Loom 41 ▾ lists the group's looms (with the view's figure for the day where it has one) and, last, "Another
 // loom or head group…" (the Trend search). The group and its order come from loomStepInfo (calc.js).
-// o = {loom, date, ctx, metric, where: 'panel' | 'card', go(loom), pick(subj)}; go/pick redraw the view in place.
+// o = {loom, date, ctx, metric, where: 'panel' | 'card' | 'dash', go(loom), pick(subj)}; go/pick redraw the view in place. 'dash' (the loom dashboard) gets the pieces, to set in its head.
 const lsTyping = (a) => !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
 function lsKey(e, S) {
   if (!S || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || lsTyping(document.activeElement)) return;
@@ -284,8 +285,8 @@ function loomStep(o) {
   const bits = [];
   if (!g) bits.push(`no run on record up to ${day}, so no head group to step through. Next: open "${loomQ(o.loom, o.date)} ▾", then Another loom or head group…`);
   else {
-    bits.push(n > 1 ? `${S.i + 1} of ${n}${S.order === 'list' ? ' in this list\'s order' : ''}` : `the only loom on this head group on ${day}`);
-    bits.push(hgName, `${g.w} cm`);
+    bits.push(n > 1 ? `${S.i + 1} of ${n}${S.order === 'list' ? ' in this list\'s order' : o.where === 'dash' ? ' looms on this quality' : ''}` : `the only loom on this head group on ${day}`);
+    if (o.where !== 'dash' || S.order === 'list') bits.push(hgName, `${g.w} cm`);   // the dashboard's head says the quality itself
     const ownName = own ? (own.hg === 'Unassigned' ? 'Unassigned (no head group)' : own.hg) : null;
     if (own && own.src === 'last') bits.push(`no run on ${day}: last ran ${ownName} on ${dfmt(own.on)}`);
     else if (own && S.order === 'list' && (own.hg !== g.hg || own.w !== g.w)) bits.push(`(on ${day} its main run was ${ownName} · ${own.w} cm)`);
@@ -310,22 +311,23 @@ function loomStep(o) {
     }});
     list.replaceChildren(mLabel && S.looms.length ? el('div', {class: 'note', text: `${mLabel} on ${day}`}) : null, ...(g ? rows : []), other);
   };
-  const pick = el('button', {type: 'button', class: 'lspick', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', text: `${loomQ(o.loom, o.date)} ▾`,
+  const pick = el('button', {type: 'button', class: 'lspick', 'aria-haspopup': 'listbox', 'aria-expanded': 'false', text: o.where === 'dash' ? `Loom ${o.loom}` : `${loomQ(o.loom, o.date)} ▾`, 'aria-label': o.where === 'dash' ? `${loomQ(o.loom, o.date)}: pick another loom` : null,
     title: 'The looms of this head group, and the search for another', onclick: (e) => {
       e.stopPropagation(); const show = list.hidden; if (show) fillList(); list.hidden = !show; pick.setAttribute('aria-expanded', show ? 'true' : 'false');
     }});
-  const lsp = el('div', {class: 'lsp'}, pick, list);
+  const lsp = el('div', {class: 'lsp'}, o.where === 'dash' ? (pick.append(el('i', {'aria-hidden': 'true', text: '▾'})), el('h1', {id: 'ld-t'}, pick)) : pick, list);
   lsp.addEventListener('focusout', (e) => { if (!list.hidden && !(e.relatedTarget && lsp.contains(e.relatedTarget))) setTimeout(() => { if (!lsp.contains(document.activeElement)) { list.hidden = true; pick.setAttribute('aria-expanded', 'false'); } }, 200); });
   list.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); list.hidden = true; pick.setAttribute('aria-expanded', 'false'); pick.focus(); } });
+  if (o.where === 'dash') return {state, btn, lsp, text: bits.filter(Boolean).join(' · ')};
   const bar = el('div', {class: 'lstep', role: 'group', 'aria-label': `Step through the looms of ${hgName || 'this head group'}`},
     el('div', {class: 'lsctl'}, btn('prev'), lsp, btn('next')), el('span', {class: 'note', text: bits.filter(Boolean).join(' · ')}));
   if (o.where === 'card') (o.root || bar).addEventListener('keydown', (e) => lsKey(e, state));   // the whole Trend card
   return bar;
 }
 
-// Loom: that day and the two complete days before it, and the benchmark for the quality it ran.
+// WD chain LD (Divyam, 24 Dec 2026): a loom number opens the loom dashboard (app/loomdash.js), a full-screen page, in place of the half sheet it had here.
 // Round L1: ctx = {hg, w, looms} when opened from one head group's list (its stepper walks that list).
-function openLoom(loom, date, ctx) { if (!ctx) ctx = hgfCtx(); pushView(() => loomView(loom, date, ctx)); }
+function openLoom(loom, date, ctx) { if (!ctx) ctx = hgfCtx(); ldOpen(loom, date, ctx); }
 // Round L1 push 2 (design 4.2 rule 9): a loom opened from a card filtered to a head group steps through that head group, in
 // the card's order: the looms the card shows, top to bottom ([data-loom] on its links and bar labels), read at the click.
 let HGF_TAP = null;
@@ -342,52 +344,17 @@ function hgfCtx() {
 }
 // A step replaces the top of the panel's stack, so Back returns to where the panel was opened from (Call 3).
 function loomStepGo(view, dir) { STACK[STACK.length - 1] = view; drawPanel(); lsRefocus(panelEl(), dir); }
-function loomView(loom, date, ctx) {
-  const mc = (D.machine || {})[loom] || {};
-  const days = (D.complete_days || []).filter((d) => d <= date).slice(-3).reverse();
-  const recs = (D.loomdays || []).filter((x) => x.loom === loom && days.includes(x.date));
-  const rows = [];
-  for (const d of days) {
-    const R = recs.filter((x) => x.date === d).sort((a, b) => b.run - a.run);
-    if (R.length) rows.push(...R);
-    else rows.push({__row: el('tr', {}, el('td', {class: 'd', text: dfmt(d)}), el('td', {colspan: RCOLS.length - 2, class: 'note', text: 'No running record this day (powered down or not in the files).'}))});
-  }
-  const util = (D.util || []).filter((u) => u.loom === loom && days.includes(u.date) && u.off > 0);
-  const dayRecs = recs.filter((x) => x.date === date);
-  const quals = new Map();
-  for (const x of (dayRecs.length ? dayRecs : recs.slice().sort((a, b) => b.date.localeCompare(a.date)).slice(0, 1))) {
-    const k = key(x.width, x.hg); if (!quals.has(k)) quals.set(k, []); quals.get(k).push(x);
-  }
-  const body = [
-    card(`${dfmt(date)} and the 2 days before`, `${recs.length} loom-day record${recs.length === 1 ? '' : 's'}`, runTable(rows, mc.width, null, {hgCol: true, noLoom: true}),
-      util.length ? el('p', {class: 'note', text: 'Powered down: ' + util.map((u) => `${dfmt(u.date)} ${f1(u.off / 60)} h`).join(' · ')}) : null,
-      typeof fxLoomLines === 'function' ? fxLoomLines(loom, days, recs) : null)];   // R2: one realisation line per loom-day (owner, analysis on)
-  for (const L of quals.values()) {
-    const x0 = L[0]; const A = agg(L.filter((x) => x.date === x0.date));
-    body.push(card(`Benchmark for ${x0.hg} · ${x0.width} cm`, x0.hg === 'Unassigned' ? 'assign a head group to get a benchmark' : null,
-      el('div', {class: 'toolbar'}, hgLink(x0.hg, x0.width, date, `${x0.hg}: all looms on ${dfmt(date)} ›`)),
-      // B chain WT: the warp of the loom's record
-      wtLine(L),
-      x0.hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No benchmark.'}) : benchSummary(x0.width, x0.hg, A, `Loom ${loom}, ${dfmt(x0.date)}`, {date: x0.date, loom})));
-  }
-  const wfc = typeof loomWeft === 'function' ? loomWeft(loom, date) : null; if (wfc) body.push(wfc);   // CQ3: its weft grade on each quality of the 14 days
-  body.push(panelTrend({kind: 'loom', loom}));
-  body.push(loomBeams(loom));
-  const m = (TR[TAB] && TR[TAB].metric) || (TRTABS[TAB] ? TRTABS[TAB].metrics[0] : 'erpm');   // the panel's 7-day trend's metric
-  body.unshift(loomStep({loom, date, ctx, metric: m === 'hours' ? 'erpm' : m, where: 'panel', go: (l, dir) => loomStepGo(() => loomView(l, date, ctx), dir),
-    pick: (ns) => loomStepGo(ns.kind === 'loom' ? () => loomView(ns.loom, date) : () => hgView(ns.hg, String(ns.w), date))}));
-  return {title: loomQ(loom, date), sub: `${mc.width || '?'} cm ${mc.type || ''} · ${dfmt(date)}`, body};   // K chain R3: the quality in brackets after the loom number
-}
-
 // BM chain BM3 (22 Dec 2026; beam balance design 5.6): the beams this loom has had, newest first (calc.js beamLives). No money: every role.
+// → {note, body} for the loom dashboard's Beams and changeovers (it had its own card on the half sheet); a beam that brought another quality than the one before it is marked
 function loomBeams(loom) {
-  const V = beamLives(D), G = V.ok ? (V.by[loom] || []).slice().reverse() : [], title = 'Beams on this loom', wh = (p) => `${dfmt(p.day)}, shift ${p.sh}`;
-  if (!G.length) return card(title, null, el('div', {class: 'empty', text: V.ok ? 'This loom is not in the beam balance files. Next: check the monitor\'s sheet for it.' : `No beam balance file read yet. Next: ${beamSave()}.`}));
-  return card(title, `${G.length} since ${dfmt(V.from)}, newest first`,
+  const V = beamLives(D), G = V.ok ? (V.by[loom] || []).slice().reverse() : [], wh = (p) => `${dfmt(p.day)}, shift ${p.sh}`;
+  const qOf = (b) => [...new Set(b.xs.length ? b.xs.map((x) => x.hg).filter(Boolean) : b.hgs)], chgd = (b, i) => { const p = G[i + 1] && qOf(G[i + 1]), q = qOf(b); return !!(p && p.length && q.length && q[0] !== p[p.length - 1]); };
+  if (!G.length) return {note: null, body: [el('div', {class: 'empty', text: V.ok ? 'This loom is not in the beam balance files. Next: check the monitor\'s sheet for it.' : `No beam balance file read yet. Next: ${beamSave()}.`})]};
+  return {note: `${G.length} since ${dfmt(V.from)}, newest first`, body: [
     actTable('loombeams', ['Beam', 'Quality', 'On', 'Off', ['Woven', 'm'], ['Change', 'h'], ['Warp breaks', 'per 100k picks']],
-      G.map((b) => [[el('span', {}, b.no || 'no number', b.same ? el('div', {class: 'note', text: 'number not changed'}) : null), (b.xs.some((x) => x.hg) ? [...new Set(b.xs.map((x) => x.hg).filter(Boolean))] : b.hgs.length ? b.hgs : ['—']).map((h) => h === 'Unassigned' ? 'no head group' : h).join(', then ').replace(/^—$/, 'not known'), b.on ? wh(b.on) : `before ${dfmt(V.from)}`, b.off ? wh(b.off) : 'on now',
+      G.map((b, i) => [[el('span', {}, b.no || 'no number', b.same ? el('div', {class: 'note', text: 'number not changed'}) : null), el('span', {}, (b.xs.some((x) => x.hg) ? [...new Set(b.xs.map((x) => x.hg).filter(Boolean))] : b.hgs.length ? b.hgs : ['—']).map((h) => h === 'Unassigned' ? 'no head group' : h).join(', then ').replace(/^—$/, 'not known'), chgd(b, i) ? el('span', {class: 'pill warn ldqc', text: 'quality changed'}) : null), b.on ? wh(b.on) : `before ${dfmt(V.from)}`, b.off ? wh(b.off) : 'on now',
         b.m == null ? '—' : f0(b.m), b.h != null ? f1(b.h) : '—', b.rate != null ? f2(b.rate) : '—'], [b.no, b.hg || '', b.on ? b.on.day + b.on.sh : '', b.off ? b.off.day + b.off.sh : '9', b.m, b.h, b.rate]]), [4, 5, 6]),
-    el('p', {class: 'note', text: `A beam is told by the day it went on, not by its number. Change = the hours the loom stood before it wove on this beam. Woven${G.some((b) => !b.on) ? `: for the beam on before ${dfmt(V.from)}, only since then` : ' = the metres on this beam'}. "—" = not known, never 0.${G.some((b) => b.pg) ? ' ' + beamGapNote() : ''} Next: Warp breaks, Beam history compares each with its quality.`}));
+    el('p', {class: 'note', text: `A beam is told by the day it went on, not by its number. Change = the hours the loom stood before it wove on this beam. Woven${G.some((b) => !b.on) ? `: for the beam on before ${dfmt(V.from)}, only since then` : ' = the metres on this beam'}. "—" = not known, never 0.${G.some((b) => b.pg) ? ' ' + beamGapNote() : ''} Next: Warp breaks, Beam history compares each with its quality.`})]};
 }
 // B chain WT (21 Dec 2026; design 2026-12-21_warp-type-analysis-design.md section 2.2): the line "Warp: <warp yarn> · <warp
 // type>" for a head group's or a loom's loom-days (each on its own day's link); a warp that changes inside them: each, the

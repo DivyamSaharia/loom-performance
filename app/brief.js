@@ -124,6 +124,7 @@ const BR_REF = {Benchmark: 'bm', Best: 'best', Target: 'tgt'};
 function brOpen(k, from) {
   const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place));
   if (!pl) return;
+  if (pl.page) { if (k.hl) ldOpen(+k.hl.key, k.day || D.latest, null, {m: LD_MS[pl.view.indexOf(k.view)] || 'weft'}); return; }   // LD: a page over this tab; Back closes it
   const view0 = VISIT && VISIT.view0 != null ? VISIT.view0 : VIEW;   // a visit that follows another keeps the first one's day to go back to
   brVisitEnd(false, true);
   const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' ? 'bot' : TB_TABS.includes(from) ? from : 'brief', view0: null, waitView: null};
@@ -256,7 +257,7 @@ function brVisitGuard(ev) {
 }
 document.addEventListener('click', brVisitGuard, true);
 document.addEventListener('change', brVisitGuard, true);
-const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (pl ? pl.card + (pl.tab !== 'actions' || pl.card === 'Trend' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
+const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (pl && pl.page ? `${loomQ(+k.hl.key, D.latest)}${k.view ? `, ${k.view.replace(/^[CEW](?=[a-z])/, (c) => c.toLowerCase())}` : ''}` : pl ? pl.card + (pl.tab !== 'actions' || pl.card === 'Trend' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
 const brLink = (k, tab) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k, typeof tab === 'string' ? tab : 'brief')}, 'Open ', brLinkText(k), ' ›');   // tab: the tab whose own brief holds the link (CQ5)
 
 // ---- The scoreboard: eleven tiles, the same every day, drawn from what was stored with the brief

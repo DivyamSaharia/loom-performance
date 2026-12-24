@@ -2538,6 +2538,18 @@ function fxFqPer(from, to, all, chip = D.latest) {
   if (s) Object.assign(Q, {F: fcFoldByQuality(I.pick(from), I.reg, I.fold, s, from, to, null, key), T: fxTgtFoldQ(from, to, s, key)});
   FXFQD.m.set(k, Q); return Q;
 }
+// WD chain LD (Divyam, 24 Dec 2026; spec 8a): each loom's own folded cost per pick over from..to (fcLoomFold), on the figures of Folded cost per pick by quality for the same days
+// (fxFqPer: its folding %, register and cut pieces), so a quality's looms add up to it, and beside it the same loom-days at the benchmark effective RPM (as fxFqDay). null while the masters load
+// or with no folding figure at all.
+function fxLoomFold(from, to) {
+  const A = fxAll(); if (!A) return null;
+  if (!A.lf) A.lf = new Map(); const k = from + '|' + to; if (A.lf.has(k)) return A.lf.get(k);
+  const s = fxFqPer(from, to).s, I = fxFoldIn(D.latest), rows = I.pick(from), M = fxMinutes(), P = (r) => r.synth ? (r.lpicks || 0) : (r.picks || 0), lp = new Map();
+  for (const r of rows) { const q = r.date + '|' + r.loom + '|' + r.hg; lp.set(q, (lp.get(q) || 0) + P(r)); }
+  const at = (r) => { const q = r.date + '|' + r.loom + '|' + r.hg, e = fxRefErpm(r.width, r.hg, 'bm'), min = M.get(q), p = lp.get(q); return !ok(e) ? null : min > 0 && p > 0 ? e * min * pf(r.width, r.hg) / FC_PICKS_PER_INCH / p : 1; };
+  const F = s ? fcLoomFold(rows, I.reg, I.fold, s, from, to, at) : {by: new Map(), days: [], out: fxDays().filter((d) => d >= from && d <= to).map((date) => ({date, why: 'no folding shortage for its month yet'}))};
+  A.lf.set(k, F); return F;
+}
 // Round A6 (Divyam, 25 Nov 2026, answer 1 b): the view by width (each quality on its width, as before) or all widths
 // together (a quality across both widths by its head group's Style-map root, fcFqAll). A choice only, kept with lsSet.
 let FXFQW = 'w';
@@ -3039,7 +3051,7 @@ function fxTargetsCard() {
     el('div', {class: 'toolbar', style: 'margin-top:10px'}, save, msg, el('span', {class: 'note', text: mixNote})),
     el('p', {class: 'note', text: 'Realisation per loom per day = the month\'s realisation (sale value at prevailing rate less standard yarn cost) ÷ the priced loom-days it came from. There is no typed realisation target: the target is the production at the target effective RPM (' + f0(erpmTgt() * 100) + '% of the target RPM set above) over each loom-day\'s run + stop minutes × that loom-day\'s realisation per pick, averaged over the month\'s priced loom-days; set a target RPM to get one. The target product mix is how many looms of each width you want on each head group; "Looms now" is the latest day. Saved to the fabric masters\' settings (only you can read them), not to the Config Sheet.'}));
 }
-// Loom panel (R2): one realisation line per loom-day in the day detail (the day shown and the two before it).
+// Loom dashboard (R2, "Each day's realisation"): one realisation line per loom-day in the day detail (the day shown and the two before it).
 function fxLoomLines(loom, days, recs) {
   if (!fxOn()) return null;
   const A = fxAll();
@@ -3061,7 +3073,7 @@ function fxLoomLines(loom, days, recs) {
 }
 // Round C (Divyam, 17 Nov 2026): 7-day realisation lines. Realisation per pick (paise, As sold) for the last 7 days that have
 // loom data, up to the day shown; a day with nothing priced is a gap in the line, never 0. The sidebar's is the whole floor
-// (both widths), beside Realisation; the loom panel's is that loom. Owner with the analysis on only.
+// (both widths), beside Realisation; the loom dashboard's is that loom. Owner with the analysis on only.
 const fxLast7 = (end) => fxDays().filter((d) => d <= end).slice(-7);
 function fxSparkTitle(label, S) {
   return `${label}, paise per folded pick (As sold): ` + S.map((p) => `${dfmt(p.date)} ${p.real_fp == null ? (p.nofold ? '— costing not in yet' : '— not priced') : fxPaise(p.real_fp) + (p.coverage < 1 - 1e-9 ? ` (${fxPct(p.coverage)} of picks priced)` : '')}`).join(' · ');
