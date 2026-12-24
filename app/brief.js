@@ -239,7 +239,7 @@ function brVisitGuard(ev) {
 }
 document.addEventListener('click', brVisitGuard, true);
 document.addEventListener('change', brVisitGuard, true);
-const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (pl ? pl.card + (pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
+const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (pl ? pl.card + (pl.tab !== 'actions' || pl.card === 'Trend' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
 const brLink = (k, tab) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k, typeof tab === 'string' ? tab : 'brief')}, 'Open ', brLinkText(k), ' ›');   // tab: the tab whose own brief holds the link (CQ5)
 
 // ---- The scoreboard: eleven tiles, the same every day, drawn from what was stored with the brief
@@ -297,7 +297,7 @@ function tbCard(tab) {
     if (r && r.withdrawn) say(`The Daily Brief for ${dfmt(day)} was withdrawn, and this tab's with it.`, `Next: ${pick}.`);
     else if (day === latest) say(`Nothing is written on this tab for ${dfmt(day)} yet.`, 'Next: check again after the next hourly brief check (10:50 to 17:50 IST); it is written right after the Daily Brief.');
     else say(`No tab brief was written for ${dfmt(day)}.`, `Next: ${pick}.`);
-  } else if (T.none) say(`No tab briefs ${day === latest ? 'today' : `for ${dfmt(day)}`}: Fable's limit was reached.`, 'Next: read the Daily Brief; the tabs are written again with the next one.');
+  } else if (T.none) say(`No tab briefs ${day === latest ? 'today' : `for ${dfmt(day)}`}: the writer (Fable) had used up its limit.`, 'Next: read the Daily Brief; the tabs are written again with the next one.');
   else if (!p || p.left) say('This tab\'s part failed its figure check, so it is not shown.', 'Next: read the cards below; the next Daily Brief brings a new one.');
   else if (p.wait) say({costing: `The costing for ${dfmt(day)} was not in when the brief was written, so there is nothing to tell on this tab yet.`, money: `The realisation for ${dfmt(day)} was not worked out when the brief was written, so there is nothing to tell on this tab yet.`}[p.wait] || `There was no loom data for ${dfmt(day)} when the brief was written.`,
     p.wait === 'money' ? 'Next: see Coverage on Realisation for what is not priced.' : 'Next: nothing to do; the brief is written again once it is in.');

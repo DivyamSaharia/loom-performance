@@ -150,6 +150,11 @@ async function fxLoad(force) {
     for (const x of ld) { x.hg0 = x.hg0 || x.hg; x.hg = now(x); }
     const loomdays = ld.map((x) => ({date: String(x.day).slice(0, 10), loom: x.loom, hg: x.hg, hg0: x.hg0, width: String(x.width), panna: pf(x.width, x.hg), picks: +x.picks,
                                      fpicks: (+x.picks || 0) * pf(x.width, x.hg), styles: x.styles || []}));
+    // CQ6 (24 Dec 2026): the fabric read copies the loom-days into fab_loomdays, so a new day is missing there until it has run. A day the page's own loom
+    // data holds and the copy does not is taken from the loom data (the copy's own source), so no money figure lags the brief's by a day.
+    const held = new Set(loomdays.map((x) => x.date));
+    for (const x of (typeof D !== 'undefined' && D && D.loomdays) || []) if (!held.has(x.date)) loomdays.push({date: x.date, loom: x.loom, hg: x.hg, hg0: x.hg0 || x.hg, width: String(x.width), panna: pf(x.width, x.hg), picks: +x.picks || 0,
+      fpicks: (+x.picks || 0) * pf(x.width, x.hg), styles: x.styles || []});
     const srcOf = {}, fabOf = {}, yarnOf = {};
     for (const uid of Object.keys(M.fab)) { const s = fcVal(M.fab[uid], '_src', '9999-12-31'); if (s) { srcOf[uid] = s; fabOf[s] = +uid; } }
     for (const uid of Object.keys(M.yarn)) { const s = fcVal(M.yarn[uid], '_src', '9999-12-31'); if (s) yarnOf[s] = +uid; }

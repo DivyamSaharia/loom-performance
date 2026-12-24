@@ -2770,10 +2770,11 @@ const STOP_PARTS = ['run', 'weft', 'warp', 'beam', 'other', 'off', 'ns'];
 function stopParts(u, m, b) {
   const o = {run: u.run || 0, weft: 0, warp: 0, beam: 0, other: 0, off: u.off || 0, ns: 0}, st = u.stop || 0;
   const told = st < 0.5 || (m && cqNo(m.warp) && cqNo(m.weft) && m.warp + m.weft <= st + 1);
-  if (told) { o.weft = m && st >= 0.5 ? m.weft : 0; o.warp = m && st >= 0.5 ? m.warp : 0; o.other = Math.max(0, st - o.warp - o.weft); if (o.warp + o.weft > st) o.warp = Math.max(0, st - o.weft); } else o.ns = st;
+  if (told) { o.weft = m && st >= 0.5 ? Math.min(m.weft, st) : 0; o.warp = m && st >= 0.5 ? m.warp : 0; o.other = Math.max(0, st - o.warp - o.weft); if (o.warp + o.weft > st) o.warp = Math.max(0, st - o.weft); } else o.ns = st;
   if (b && b.min > 0) for (const [k, v] of [['off', b.off], ['warp', b.warp], [told ? 'other' : 'ns', b.other]]) { const t = Math.min(o[k], v || 0); o[k] -= t; o.beam += t; }
   return o;
 }
+// CQ6: weft minutes up to a minute over the stopped ones (the file rounds each) count as all of them, so the parts still add to the day
 // The loom-days asked, each with its parts: [{l, w, d, P}]
 function stopDays(L, days, inWidth = () => true) {
   const S = new Set(days), LD = new Map(), H = beamHours(L);

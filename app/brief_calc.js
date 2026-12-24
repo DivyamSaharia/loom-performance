@@ -1078,6 +1078,20 @@ function bcGuessPack(P, inp) {
 }
 // Round GL1: the share of a money figure's priced picks that rest on a guessed link (0 with none)
 function bcGuessedOf(P, fig, lv, from, to) { const F = bcFigDef(P, fig); if (!F || F.side !== 'money') return 0; const r = bcFig(P, fig, lv, from, to); return r && r.guessed > 0 ? r.guessed : 0; }
+// CQ6 (24 Dec 2026): a gap to the target or benchmark is worked on Running only, over the loom-days that have the reference; on the floor and a width the
+// effective RPM is As run, so the two and the reference do not tie ("614 against 724, a gap of −12.3%"). ids: the claims told together. → the reasons
+function bcGapTieWhy(P, claims, ids) {
+  const C = [...new Set(ids)].map((id) => [id, claims[id]]).filter(([, c]) => c && c.stat === 'value'), out = [];
+  for (const [g, c] of C) {
+    if (c.fig !== 'erpm_gap_t' && c.fig !== 'erpm_gap_b') continue;
+    const G = bcGapSides(P, c.fig, c.lv, c.from, c.to); if (!bcOk(G.now)) continue;
+    for (const [e, x] of C) if ((x.fig === 'erpm' || x.fig === 'erpm_ro') && x.lv === c.lv && x.from === c.from && x.to === c.to) {
+      const v = bcFig(P, x.fig, x.lv, x.from, x.to).v; if (!bcOk(v) || Math.abs(100 * (v / G.ref - 1) - G.gap) <= 0.5) continue;
+      out.push(`{${e}} and the gap {${g}} do not tie: the gap is on Running only${x.fig === 'erpm' ? ', this effective RPM is As run' : ' and leaves out the loom-days with no reference'}. ${x.fig === 'erpm' && /^[ql]\|/.test(x.lv) ? 'Use erpm_ro' : 'Give the gap with its reference and leave this effective RPM out'}`);
+    }
+  }
+  return out;
+}
 // The checks that touch a figure on a level over a window
 function bcDoubtOf(P, fig, lv, from, to) {
   const f0 = BC_ASRUN[fig] || (fig.startsWith('comp_') ? 'comp_kwh' : null) || (fig === 'chg_h' ? 'lost_h' : ['weft_x', 'weft_gain', 'weft_rs'].includes(fig) ? 'weft_rate' : fig);   // CQ2: a doubt on a figure is one on its Running only twin
@@ -1429,6 +1443,7 @@ function bcCheck(P, B, tab) {
       const cs = Array.isArray(f.claims) ? f.claims : [];
       for (const m of String(f.text || '').matchAll(/\{(c\w+)\}/g)) if (!cs.includes(m[1])) why.push(`${fw}: {${m[1]}} is in the text but not in its claims list`);
       for (const c of cs) { used.add(c); if (!claims[c]) why.push(`${fw}: claim ${c} is not in the brief`); }
+      why.push(...bcGapTieWhy(P, claims, cs).map((x) => `${fw}: ${x}`));   // CQ6
       if (!cs.length) why.push(`${fw}: a finding needs at least one claim`);
       if (f.chart != null && !(f.chart && claims[f.chart.claim] && cs.includes(f.chart.claim) && ['line', 'bars'].includes(f.chart.kind))) why.push(`${fw}: chart needs {claim (one of its own), kind: line or bars}`);
       const L = Array.isArray(f.links) ? f.links : [];
@@ -1447,10 +1462,12 @@ function bcCheck(P, B, tab) {
     const w = `Also noted ${i + 1}`;
     if (typeof a.text !== 'string' || !a.text.trim() || a.text.length > BC_LIM.also) why.push(`${w}: one line of ${BC_LIM.also} characters at most`);
     else why.push(...bcTextWhy(P, a.text, claims, w));
-    for (const m of String(a.text || '').matchAll(/\{(c\w+)\}/g)) used.add(m[1]);
+    const ai = [...String(a.text || '').matchAll(/\{(c\w+)\}/g)].map((m) => m[1]); for (const id of ai) used.add(id);
+    why.push(...bcGapTieWhy(P, claims, ai).map((x) => `${w}: ${x}`));   // CQ6
     if (a.link != null) { const y = bcLinkWhy(P, a.link); if (y) why.push(`${w}, link: ${y}`); }
   });
-  for (const s of bottom) for (const m of String(s).matchAll(/\{(c\w+)\}/g)) used.add(m[1]);
+  const bi = bottom.flatMap((s) => [...String(s).matchAll(/\{(c\w+)\}/g)].map((m) => m[1])); for (const id of bi) used.add(id);
+  why.push(...bcGapTieWhy(P, claims, bi).map((x) => `bottom line: ${x}`));   // CQ6
   for (const id of Object.keys(claims)) if (!used.has(id)) why.push(`{${id}} is never used; use it in a sentence or delete it`);
   if (total > BC_LIM.findings_text_total) why.push(`the findings run to ${total} characters (${BC_LIM.findings_text_total} at most)`);
   return {ok: !why.length, why, claims: got};
