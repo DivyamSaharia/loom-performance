@@ -976,7 +976,35 @@ const LPER_DAY = {st24: true, act: true, cfmcmp: true, erpmcmp: true, presscmp: 
 // group on two cards redraws the page (LPER_ALL). exday = Excess CFM by day and ucal = Stops' Other lost time (no Last day, 14 days to begin with);
 // st24 = Stops' Where the 24 hours went (CQ3).
 const LPER_ALL = {cfmcmp: true, erpmcmp: true};
-const lPer = (g) => LPER_OK.includes(LPG[g]) || (LPER_DAY[g] && LPG[g] === '1') ? LPG[g] : LPER_DAY[g] ? '1' : '14';
+// WD chain WD3 (Divyam, 24 Dec 2026, 11:56; spec 6a): "Since beam changeover" on a card that lists looms, each loom from its own start (beamPeriod, calc.js). lw: the card is
+// Loom-wise now; on head groups the option is not drawn and the card goes back to the period used before it (LPG['<card>:was'], kept with the email like the rest)
+const LPER_BEAM = {cfmcmp: true, erpmcmp: true, presscmp: true, ucal: true};
+const lPer = (g, lw) => { const v = LPG[g] === 'beam' ? (lw && LPER_BEAM[g] ? 'beam' : LPG[g + ':was']) : LPG[g]; return v === 'beam' || LPER_OK.includes(v) || (LPER_DAY[g] && v === '1') ? v : LPER_DAY[g] ? '1' : '14'; };
+// Each loom's own period: {by: Map loom → beamPeriod, on (those with a day), out (those with none), span, days (every day in use)}
+function perBeams(w = inW) {
+  const by = new Map(Object.entries(D.machine || {}).filter(([, m]) => m.active !== false && w(m.width)).map(([l]) => [+l, beamPeriod(D, +l, D.latest)])), all = [...by.values()], on = all.filter((p) => p.days.length), n = on.map((p) => p.days.length), S0 = new Set(on.flatMap((p) => p.days));
+  return {by, on, out: all.filter((p) => !p.days.length), days: [...S0].sort(), span: !n.length ? 'no loom has a day since its beam changeover' : `each loom since its own beam changeover · ${Math.min(...n) === Math.max(...n) ? n[0] : `${Math.min(...n)} to ${Math.max(...n)}`} day${Math.max(...n) === 1 ? '' : 's'}`};
+}
+// The looms with no figure since their beam, why and the next step: a gap, never another period instead. ran: only the looms of the card (a head group filter)
+function perBeamNote(B, keep = () => true) {
+  const say = beamSave(), R = B.out.filter((p) => keep(p.loom)).map((p) => ({p, ...beamNoWhy(p, say)})), next = [...new Set(R.map((r) => r.next))];
+  const cut = B.on.filter((p) => p.cut && keep(p.loom)).length, bf = B.on.filter((p) => p.state === 'before' && keep(p.loom)).length;
+  const t = [`Each loom is counted from the first shift after its present beam went on, the hours of the change left out, so only averages, rates and amounts a day compare.${cut ? ` ${cut} loom${cut === 1 ? '' : 's'} changed in shift A: that day counts shift B alone, half a day.` : ''}${bf ? ` ${bf} loom${bf === 1 ? '\'s beam was' : 's\' beams were'} on before the beam files start, so ${bf === 1 ? 'it is' : 'they are'} counted from the files' first day.` : ''}`,
+    R.length ? `No figure yet: ${R.slice(0, 8).map((r) => `${loomQ(r.p.loom, D.latest)}: ${r.why}`).join('; ')}${R.length > 8 ? ` and ${R.length - 8} more` : ''}. Next: ${next.join('; ')}.` : ''].filter(Boolean);
+  return el('p', {class: 'note perbeam', text: t.join(' ')});
+}
+// A row's own period in words, on a chart and under its loom: "since 19 Dec, 5 days"
+// The days a loom and quality row's amounts are of: the days it ran that quality in its own period, as whole days (keep: only its loom-days that are priced or have a reading)
+const bpWt = (bp, d) => bp.cut && d === bp.cut.day ? 0.5 : cqDayWt(D, d);
+const bpDays = (bp, recs, keep = () => true) => [...new Set(recs.filter(keep).map((y) => y.date))].reduce((a, d) => a + bpWt(bp, d), 0);
+const bpRan = (x) => `${beamSince(x.bp)}${x.n < x.bp.days.length ? `, ran it on ${x.n}` : ''}`;
+// The same on a bar chart's row (since, sdays: visuals.js barLab), and its Sorting basis
+const bpRow = (p) => ({since: beamSince(p), sdays: p.days.length});
+const bpSort = {v: 'bdays', label: 'Days since beam changeover', get: (r) => r.sdays};
+// A list inside a card, or a card on the tab's period, with its own switch: that period, or since each loom's own beam changeover (kept with the email)
+const bpSeg = (id, what, name) => { const on = LPG[id] === 'beam', b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': (v === 'beam') === on ? 'true' : 'false', 'aria-label': t, onclick: (e) => { LPG[id] = v; lsSet('w2-loom-periods', LPG); redrawCard(e.currentTarget); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}));
+  return el('div', {class: 'seg', role: 'group', 'aria-label': `Days of the looms: ${what}, or since each one's beam changeover`}, b('card', name, name), b('beam', 'Since beam changeover', 'Beam')); };
+const bpBasis = (rows) => rows.some((r) => (r.x || r).bp) ? [{v: 'bdays', label: 'Days since beam changeover', get: (r) => ((r.x || r).bp || {days: []}).days.length}] : [];
 function lDays(g, all) {
   const per = lPer(g), up = (all || []).filter((d) => d <= D.latest);
   if (per === 'mtd') return up.filter((d) => d.slice(0, 7) === D.latest.slice(0, 7));
@@ -985,14 +1013,17 @@ function lDays(g, all) {
 }
 // A comparison card's period: its days (Last day = the date chip's day itself), one = that day alone, when the card is drawn exactly as
 // before the round; span and the words its texts use
-function perOf(g) {
+function perOf(g, lw, w) {
+  if (lPer(g, lw) === 'beam') { const B = perBeams(w); return {g, all: qDays().filter((d) => d <= D.latest), days: B.days, n: B.days.length, one: false, span: B.span, set: new Set(B.days), beam: B}; }   // WD3
   const all = qDays().filter((d) => d <= D.latest), days = lPer(g) === '1' ? (D.latest ? [D.latest] : []) : lDays(g, all), n = days.length, one = lPer(g) === '1' || (n === 1 && days[0] === D.latest);
   const span = !n ? 'no day' : n === 1 ? dfmt(days[0]) : `${dfmt(days[0])} – ${dfmt(days[n - 1])}`;
   return {g, all, days, n, one, span, set: new Set(days)};
 }
 // The loom-days of a period on the width shown (min: the least run minutes; 0 = any run)
-const perRecs = (P, min, w = inW) => (D.loomdays || []).filter((x) => P.set.has(x.date) && x.run > 0 && x.run >= min && w(x.width));
-const perEmpty = (P) => el('p', {class: 'empty', text: `No loom ran on the days picked (${P.span}). Next: pick another period above, or another width at the top of the page.`});
+const perRecs = (P, min, w = inW) => P.beam ? P.beam.on.flatMap((p) => beamRecs(D, p)).filter((x) => x.run >= min && w(x.width)) : (D.loomdays || []).filter((x) => P.set.has(x.date) && x.run > 0 && x.run >= min && w(x.width));
+// The rows of a loom card over its period (perLoomRows, calc.js); on Since beam changeover each with its own (bp)
+const perRows = (P, w) => { const R = perLoomRows(perRecs(P, MIN_RUN(), w), P.beam ? (l) => P.beam.by.get(l).days.length : P.n); return P.beam ? R.map((x) => ({...x, bp: P.beam.by.get(x.loom)})) : R; };
+const perEmpty = (P) => P.beam ? el('p', {class: 'empty', text: 'No loom has a figure since its beam changeover. Next: pick another period above, or see Beams on Actions.'}) : el('p', {class: 'empty', text: `No loom ran on the days picked (${P.span}). Next: pick another period above, or another width at the top of the page.`});
 // A head-group-filtered card with no loom left, over the card's own period (Last day: as before)
 const perHgfEmpty = (P) => P.one ? hgfEmpty() : hgfEmpty((n) => `No loom ran ${n} between ${P.span}`, {period: true});
 // Loom rows of a period pooled again (a head group): agg, with CFM and air per 1,000 picks over the minutes and picks that have a CFM reading
@@ -1003,20 +1034,20 @@ function perAgg(R) {
 }
 // A loom row's first cell: over a period with the days it ran that quality under the number (and its quality, for Group by quality)
 const perLink = (x) => { const a = loomLink(x.loom, x.date, null, null, {beside: true});   // its rows have a Quality column
-  if (!x.per) return a; a.dataset.gq = `${x.hg} · ${x.width}`; return el('span', {}, a, el('div', {class: 'note', style: 'white-space:nowrap', text: perDaysTxt(x.n, x.of)})); };
+  if (!x.per) return a; a.dataset.gq = `${x.hg} · ${x.width}`; return el('span', {}, a, el('div', {class: 'note', style: x.bp ? 'white-space:normal;width:150px' : 'white-space:nowrap', text: x.bp ? bpRan(x) : perDaysTxt(x.n, x.of)})); };
 const perDaysTxt = (n, of) => `${n} of ${of} day${of === 1 ? '' : 's'}`;
 // A loom row's name on a chart: over a period with the days it ran that quality ("12 · 5/7 · Rangila Twill 54 · 190"; on a phone without
 // the width, so the quality still shows), and the room its name takes (px)
 // WD1: a label too long for its column cuts the quality in the middle, so the name keeps its end
-const loomLabFit = (x, narrow, n) => { const t = loomLab(x, narrow); if (t.length <= n || !narrow) return clip(t, n); const pre = t.slice(0, t.length - String(x.hg).length); return pre + clipMid(x.hg, Math.max(5, n - pre.length)); };
-const loomLab = (x, narrow) => x.per ? `${x.loom} · ${x.n}/${x.of} · ${x.hg}${narrow ? '' : ` · ${x.width}`}` : `${x.loom} · ${x.hg} · ${x.width}`;
-const labL = (rows, narrow) => { const r = rows[0], per = r && !r.label && (r.x || r).per; return narrow ? (per ? 146 : 122) : per ? 236 : 210; };
+const loomLabFit = (x, narrow, n) => { if (x.bp && !narrow) { const e = ` · ${beamSince(x.bp).replace('on since before', 'before')}`, pre = `${x.loom} · `; return pre + clipMid(x.hg, Math.max(5, n - pre.length - e.length)) + e; } const t = loomLab(x, narrow); if (t.length <= n || !narrow) return clip(t, n); const pre = t.slice(0, t.length - String(x.hg).length); return pre + clipMid(x.hg, Math.max(5, n - pre.length)); };
+const loomLab = (x, narrow) => x.bp ? (narrow ? `${x.loom} · ${x.bp.days.length} d · ${x.hg}` : `${x.loom} · ${x.hg} · ${beamSince(x.bp)}`) : x.per ? `${x.loom} · ${x.n}/${x.of} · ${x.hg}${narrow ? '' : ` · ${x.width}`}` : `${x.loom} · ${x.hg} · ${x.width}`;
+const labL = (rows, narrow) => { if (!narrow && rows.length && !rows[0].label && (rows[0].x || rows[0]).bp) return 330; const r = rows[0], per = r && !r.label && (r.x || r).per; return narrow ? (per ? 146 : 122) : per ? 236 : 210; };
 function lPerBar(g, all, o = {}) {
-  const cur = lPer(g), P = o.P ? o.P.days : lDays(g, all);
-  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (e) => { LPG[g] = v; lsSet('w2-loom-periods', LPG); if (LPER_ALL[g]) render(); else redrawCard(e.currentTarget); }},   // K chain R3: the card alone
+  const cur = lPer(g, o.lw), B = cur === 'beam' ? (o.P && o.P.beam) || perBeams() : null, P = B ? B.days : o.P ? o.P.days : lDays(g, all);
+  const b = (v, t, sh) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t, onclick: (e) => { if (v === 'beam' && LPG[g] !== 'beam') LPG[g + ':was'] = lPer(g); LPG[g] = v; lsSet('w2-loom-periods', LPG); if (LPER_ALL[g]) render(); else redrawCard(e.currentTarget); }},   // K chain R3: the card alone
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));
-  return el('div', {class: 'toolbar perbar stickper'}, el('div', {class: 'seg', role: 'group', 'aria-label': o.label || 'Period'}, LPER_DAY[g] ? b('1', 'Last day', 'Day') : null, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates')),
-    cur === 'range' ? rngCtl(all, render) : null, P.length ? el('span', {class: 'note', text: P.length === 1 ? `${dfmt(P[0])} · 1 day` : `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} days`}, o.also ? ` · ${o.also}` : null, shutTxt(P) ? ` · ${shutTxt(P)}` : null) : null);
+  return el('div', {class: 'toolbar perbar stickper'}, el('div', {class: o.lw && LPER_BEAM[g] ? 'seg seg7' : 'seg', role: 'group', 'aria-label': o.label || 'Period'}, LPER_DAY[g] ? b('1', 'Last day', 'Day') : null, b('7', '7 days', '7d'), b('14', '14 days', '14d'), b('30', '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), o.lw && LPER_BEAM[g] ? b('beam', 'Since beam changeover', 'Beam') : null, b('range', 'Dates')),
+    cur === 'range' ? rngCtl(all, render) : null, B ? el('span', {class: 'note', text: B.span + (o.beamAlso ? ` · ${o.beamAlso}` : '')}) : P.length ? el('span', {class: 'note', text: P.length === 1 ? `${dfmt(P[0])} · 1 day` : `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} days`}, o.also ? ` · ${o.also}` : null, shutTxt(P) ? ` · ${shutTxt(P)}` : null) : null);
 }
 // K4 (K chain R1, audit B2): the words for a day with no main pressure reading (pressRead in calc.js turns a 0 into a gap)
 const pNoRead = (d) => `No main pressure reading on ${dfmt(d)}: every loom's main pressure is 0 or blank in the day's loom files, so there is no floor pressure for the day. Next: ${typeof isPlant === 'function' && isPlant() ? 'tell the owner the loom files have no pressure for the day' : 'check the day\'s loom files on Data health (Files per day)'}, or pick another day with the date chip.`;
@@ -1172,23 +1203,23 @@ function pagePressure() {
   const sorted = hgfKeep(sorted0);   // Round L1: the head group filter on the loom rows (the floor lines still cover every loom)
   // 12 Nov 2026: Head-group-wise = each head group's highest main pressure now against its benchmark, best and target
   const phg = bv('pressure') === 'hg';
-  const pPer = (P) => perLoomRows(perRecs(P, MIN_RUN(), inPW), P.n).map((x) => { const b = bench(x.width, x.hg) || {}, bm = ok(b.main_max) ? b.main_max : (ok(b.main) ? b.main : null), best = pBest(x.width, x.hg);
-    return {...x, n: x.main_n, bm, best, tg: null, ref: refOf(PMODE, bm, best, null), tip: ok(x.main) ? `Loom ${x.loom} · ${x.hg} · ${x.width} cm · ${perDaysTxt(x.main_n, P.n)} with a reading` : null}; });
+  const pPer = (P) => perRows(P, inPW).map((x) => { const b = bench(x.width, x.hg) || {}, bm = ok(b.main_max) ? b.main_max : (ok(b.main) ? b.main : null), best = pBest(x.width, x.hg);
+    return {...x, n: x.main_n, bm, best, tg: null, ref: refOf(PMODE, bm, best, null), tip: ok(x.main) ? `Loom ${x.loom} · ${x.hg} · ${x.width} cm · ${x.bp ? `${beamSince(x.bp)}, ${x.main_n} with a reading` : `${perDaysTxt(x.main_n, P.n)} with a reading`}` : null}; });
   const pHg = (rows0) => { const by = new Map(); for (const l of rows0) { const k = key(l.width, l.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(l); }
     return [...by.values()].map((L) => { const l0 = L.reduce((a, b) => b.main > a.main ? b : a); return {...l0, label: `${l0.hg} · ${l0.width}`, open: () => openHg(l0.hg, l0.width, D.latest), tip: `${l0.hg}, ${l0.width} cm: highest ${f2(l0.main)} kgf/cm² on loom ${l0.loom} · ${L.length} loom${L.length === 1 ? '' : 's'}`}; })
       .sort((a, b) => b.main - a.main || a.label.localeCompare(b.label)); };
   s.append(cardFn(() => {   // 18 Nov 2026: the basis ranks every loom, the first 25 are drawn; K chain R3: Show all (and BM2: its period) redraws this card alone
-    const P1 = perOf('presscmp'), per = P1.one ? null : pPer(P1), pr = per ? per.filter((x) => ok(x.main)).sort((a, b) => b.main - a.main || a.loom - b.loom) : null, none = per ? per.filter((x) => !ok(x.main)) : [];
+    const P1 = perOf('presscmp', !phg, inPW), per = P1.one ? null : pPer(P1), pr = per ? per.filter((x) => ok(x.main)).sort((a, b) => b.main - a.main || a.loom - b.loom) : null, none = per ? per.filter((x) => !ok(x.main)) : [];
     const base = pr || sorted0, shown = pr ? hgfKeep(pr) : sorted, pRows = phg ? pHg(base) : shown, pLim = phg || PALL ? 0 : 25, lw = pr ? 'loom rows' : 'looms';
     return card(`Current vs benchmark and best, ${phg ? 'by head group' : 'by loom'}`, (phg ? `${pRows.length} head groups` : PALL || shown.length <= 25 ? `All ${shown.length} ${lw}` : `First 25 of ${shown.length} ${lw}`) + ' in the Sorting basis order' + (pr ? ` · ${P1.span}${PW === 'all' ? '' : ` · ${PW} cm only`}` : pwNote),
-      el('div', {class: 'toolbar'}, bvSeg('pressure'), pressWidthSeg(), hgfBar(pr || looms, {hgView: phg})), lPerBar('presscmp', P1.all, {P: P1}),
+      el('div', {class: 'toolbar'}, bvSeg('pressure'), pressWidthSeg(), hgfBar(pr || looms, {hgView: phg})), lPerBar('presscmp', P1.all, {P: P1, lw: !phg}),
       !pr && !looms.length ? el('p', {class: 'empty', text: pNoRead(D.latest)}) : !phg && !pRows.length && hgf() ? perHgfEmpty(P1) : pr && !pr.length ? el('p', {class: 'empty', text: `No loom has a main pressure reading on ${P1.span}${PW === 'all' ? '' : ` on ${PW} cm`}. Next: pick another period, or check those days' loom files.`})
-        : sortableChart('pressure', pRows, [{v: 'name', label: phg ? 'Head group' : 'Loom', get: (r) => r.label || r.loom}, {v: 'now', label: pr ? 'Period average' : 'Now', get: (r) => r.main}, {v: 'ref', label: 'Reference', get: (r) => ok(r.ref) ? r.ref : null}, {v: 'gap', label: 'Excess', sub: 'over reference', get: (r) => ok(r.ref) ? r.main - r.ref : null}],
+        : sortableChart('pressure', pRows, [{v: 'name', label: phg ? 'Head group' : 'Loom', get: (r) => r.label || r.loom}, {v: 'now', label: pr ? 'Period average' : 'Now', get: (r) => r.main}, {v: 'ref', label: 'Reference', get: (r) => ok(r.ref) ? r.ref : null}, {v: 'gap', label: 'Excess', sub: 'over reference', get: (r) => ok(r.ref) ? r.main - r.ref : null}, ...bpBasis(pRows)],
           (R) => el('div', {class: 'tablebox'}, pressureChart(pLim ? R.slice(0, pLim) : R, pr ? null : floorNow, pr ? null : floorNew)), {b: 'gap', d: 'd'}),
       el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'Current'), el('span', {class: 'lg'}, legendShape('tick'), 'Benchmark'),
         el('span', {class: 'lg'}, legendShape('circle'), 'Best'), pr ? null : el('span', {class: 'lg'}, legendShape('dot'), 'Floor now'), pr ? null : el('span', {class: 'lg'}, legendShape('dash'), 'Floor after the work')),
       phg || shown.length <= 25 ? null : el('button', {class: 'link', type: 'button', text: PALL ? 'Show the first 25' : `Show all ${shown.length} ${lw}`, onclick: (e) => { PALL = !PALL; redrawCard(e.currentTarget); }}),
-      pr ? perRowsNote(P1, {none, what: 'No main pressure reading', add: ' Current is each day\'s highest main pressure averaged over the run minutes; days with no reading are left out. The floor lines belong to one day, so they show on Last day only.'}) : null); }));
+      pr ? perRowsNote(P1, {none, what: 'No main pressure reading', add: ' Current is each day\'s highest main pressure averaged over the run minutes; days with no reading are left out. The floor lines belong to one day, so they show on Last day only.'}) : null, P1.beam ? perBeamNote(P1.beam, (l) => inPW(((D.machine || {})[l] || {}).width)) : null); }));
 
   // loom-wise / quality-wise comparison
   const view = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'},
@@ -1274,10 +1305,14 @@ function cfmRefs(x) {
 // and target at the row's own average RPM; excess air and worth add each day's own excess (each loom-day against its own reference),
 // worth ÷ the period's days with a compressor reading. → {rows, C: {n, miss, fp}, none (rows with no CFM reading)}
 function cfmPer(P) {
-  const all = perLoomRows(perRecs(P, MIN_RUN()), P.n), rate = new Map(), on = [];
+  const all = perRows(P), rate = new Map(), on = [];
   for (const d of P.days) { const c = compDay(d); if (c && c.exact) { rate.set(d, c.sRsFt3); on.push(d); } }
   const rows = all.filter((x) => ok(x.cfm)).map((x) => {
     const it = x.recs.filter((y) => y.cfm > 0).map((y) => { const e = cfmRefs(y).ex; return {date: y.date, q: e > 0.05 ? e * y.run : 0}; }), A = perAdd(it, (d) => rate.get(d), on.length);
+    if (x.bp) {   // WD3: an amount is a day it ran the quality in the loom's own period (a cut day a half); its rupees over those with a compressor reading
+      const R = x.recs.filter((y) => y.cfm > 0), K = [...new Set(R.map((y) => y.date))].filter((d) => rate.has(d)), cw = bpDays(x.bp, R, (y) => rate.has(y.date)), fp = K.reduce((a, d) => a + floorPicks(d) * bpWt(x.bp, d), 0);
+      const o = {...x, n: x.cfm_n}; return {x: o, ...cfmRefs(x), exAir: A.q / bpDays(x.bp, R), rs: A.rs, rsDay: cw > 0 ? A.rs / cw : null, pp: cw > 0 && fp > 0 ? A.rs * 100 / fp : null, tip: `Loom ${x.loom} · ${x.hg} · ${x.width} cm · ${bpRan(o)}`};
+    }
     return {x: {...x, n: x.cfm_n}, ...cfmRefs(x), exAir: A.q, rs: A.rs, rsDay: A.rs_day, tip: `Loom ${x.loom} · ${x.hg} · ${x.width} cm · ${perDaysTxt(x.cfm_n, P.n)}`};
   });
   return {rows, none: all.filter((x) => !ok(x.cfm)), C: {n: on.length, miss: P.days.filter((d) => !rate.has(d)), fp: on.reduce((a, d) => a + floorPicks(d), 0)}};
@@ -1285,7 +1320,7 @@ function cfmPer(P) {
 // The lines under a period card: what a row is, the references and what is left out, each gap with its next step
 function perRowsNote(P, o) {
   const nx = typeof tcNext === 'function' ? tcNext() : 'see Files per day on Data health';
-  return el('p', {class: 'note pernote', text: `Over ${P.span}: one row a loom and quality (a loom that ran two has two rows), with the days it ran it (3/${P.n} = 3 of the ${P.n} days); loom-days under ${MIN_RUN()} minutes are left out. Benchmarks, best and targets are today's for every day${o.ref || ''}.${o.add || ''}${o.miss && o.miss.length ? ` No compressor reading on ${o.miss.map(dfmt).join(', ')}, so ${o.miss.length === 1 ? 'that day is' : 'those days are'} not in the rupees. Next: ${nx}.` : ''}${o.none && o.none.length ? ` ${o.what} for ${o.none.slice(0, 6).map((x) => `loom ${x.loom} (${x.hg})`).join(', ')}${o.none.length > 6 ? ` and ${o.none.length - 6} more` : ''}: not listed, never 0. Next: check those looms' readings in the days' loom files.` : ''}`});
+  return el('p', {class: 'note pernote', text: `${P.beam ? 'One row a loom and quality (a loom that ran two on its present beam has two rows)' : `Over ${P.span}: one row a loom and quality (a loom that ran two has two rows), with the days it ran it (3/${P.n} = 3 of the ${P.n} days)`}; loom-days under ${MIN_RUN()} minutes are left out. Benchmarks, best and targets are today's for every day${o.ref || ''}.${o.add || ''}${o.miss && o.miss.length ? ` No compressor reading on ${o.miss.map(dfmt).join(', ')}, so ${o.miss.length === 1 ? 'that day is' : 'those days are'} not in the rupees. Next: ${nx}.` : ''}${o.none && o.none.length ? ` ${o.what} for ${o.none.slice(0, 6).map((x) => `loom ${x.loom} (${x.hg})`).join(', ')}${o.none.length > 6 ? ` and ${o.none.length - 6} more` : ''}: not listed, never 0. Next: check those looms' readings in the days' loom files.` : ''}`});
 }
 function cfmDay(date) {
   // every loom-day record with run time (same base as the Actions tab's total CFM), current benchmarks
@@ -1412,7 +1447,7 @@ function bulletBars(rows, o) {
   const none = rows.filter((r) => !ok(brefVal(r, key))).map((r) => r.label || (r.x ? `loom ${r.x.loom}${loomQTxt(r.x.loom, r.x.date)}` : ''));   // K chain R3: the quality in brackets
   const lg = (bg, t) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:${bg}`}), t);
   return el('div', {class: 'stack'}, sw, sortableChart(o.sortId || o.aria, rows, [{v: 'name', label: r0(rows) ? 'Head group' : 'Loom', get: name, d: 'a'}, {v: 'now', label: 'Now', get: (r) => ok(r.v) ? r.v : null},
-    {v: 'ref', label: Nm, get: (r) => brefVal(r, key)}, {v: 'gap', label: 'Shortfall', sub: `below the ${nm}`, get: short}],
+    {v: 'ref', label: Nm, get: (r) => brefVal(r, key)}, {v: 'gap', label: 'Shortfall', sub: `below the ${nm}`, get: short}, ...bpBasis(rows)],
     (R) => el('div', {class: 'tablebox'}, bulletChart(o.limit ? R.slice(0, o.limit) : R, o, key)), {b: 'gap', d: 'd'}),
     el('div', {class: 'legend'}, lg('var(--line)', `grey = ${nm}`), lg('var(--bar)', 'bar = current'), el('span', {text: `−n = short of it, +n = above it${o.unit ? ` (${o.unit})` : ''}`})),
     none.length ? el('p', {class: 'note', text: `No ${nm} (or no figure) for ${none.slice(0, 8).join(', ')}${none.length > 8 ? ` and ${none.length - 8} more` : ''}: shown as "no ${nm}", never as 0. Next: pick another reference above the chart${key === 'tg' ? ', or set a target on Targets' : ''}.`}) : null);
@@ -1429,17 +1464,17 @@ function refBars(rows, o) {
     const nf = o.fmt || ((v) => v.toFixed(o.dec)), lab = (r) => r.label || loomLab(r.x);
     const G = refGapRows(rows.map((r) => ({...r, ref: ref(r)})), short, lab);
     const sg = (v) => (Math.abs(v) < 0.5 * Math.pow(10, -(o.dec || 0)) ? '±' : v > 0 ? '+' : '−') + (o.unit === 'rupees' ? '₹' : '') + nf(Math.abs(v));
-    const R = G.rows.map((r) => ({label: lab(r), v: r.gap, color: r.worse ? 'var(--bad)' : 'var(--good)', text: sg(r.gap), onClick: r.open || (() => openLoom(r.x.loom, r.x.date)),
+    const bp = rows.some((r) => r.x && r.x.bp), R = G.rows.map((r) => ({label: lab(r), v: r.gap, ...(bp && r.x && r.x.bp ? {label: `Loom ${r.x.loom} · ${r.x.hg}`, loom: r.x.loom, ...bpRow(r.x.bp)} : {}), color: r.worse ? 'var(--bad)' : 'var(--good)', text: sg(r.gap), onClick: r.open || (() => openLoom(r.x.loom, r.x.date)),
       title: `${r.tip || `Loom ${r.x.loom} · ${r.x.hg} · ${r.x.width} cm`}: ${nf(r.v)} now against ${nf(r.ref)} (${o.refName || 'reference'}), a gap of ${sg(r.gap)}${o.unit && o.unit !== 'rupees' ? ' ' + o.unit : ''}`}));
     return el('div', {class: 'stack'}, sw,
-      R.length ? signedBars(R, {aria: `${o.aria}: the gap to the ${o.refName || 'reference'}`, fmt: sg, axis: `Now minus the ${o.refName || 'reference'}${o.unit ? ', ' + o.unit : ''}`, labelW: 170, limit: o.limit,
+      R.length ? signedBars(R, {aria: `${o.aria}: the gap to the ${o.refName || 'reference'}`, fmt: sg, axis: `Now minus the ${o.refName || 'reference'}${o.unit ? ', ' + o.unit : ''}`, labelW: 170, limit: o.limit, ...(bp ? {sortBases: [bpSort]} : {}),
         sortId: (o.sortId || o.aria) + ':gap', nameLabel: r0(rows) ? 'Head group' : 'Loom', sortLabel: `Gap to the ${o.refName || 'reference'}`, sortDir: short ? 'a' : 'd'}) : el('div', {class: 'empty', text: 'No row has a reference to compare with. Next: switch to Bars for the figures, or set a target on Targets.'}),
       el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), short ? 'below the reference (worse)' : 'above the reference (worse)'),
         el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--good)'}), short ? 'above it (better)' : 'below it (better)')),
       G.none.length ? el('p', {class: 'note', text: `Not drawn, no ${o.refName || 'reference'} or no figure: ${G.none.slice(0, 8).join(', ')}${G.none.length > 8 ? ` and ${G.none.length - 8} more` : ''}. Next: switch to Bars for their figures, or set a target on Targets.`}) : null);
   }
   return el('div', {class: 'stack'}, sw, sortableChart(o.sortId || o.aria, rows, [{v: 'name', label: r0(rows) ? 'Head group' : 'Loom', get: name, d: 'a'}, {v: 'now', label: 'Now', get: (r) => ok(r.v) ? r.v : null},
-    {v: 'ref', label: 'Reference', get: ref}, {v: 'gap', label: short ? 'Shortfall' : 'Excess', sub: short ? 'below reference' : 'over reference', get: (r) => ok(ref(r)) && ok(r.v) ? (short ? ref(r) - r.v : r.v - ref(r)) : null}],
+    {v: 'ref', label: 'Reference', get: ref}, {v: 'gap', label: short ? 'Shortfall' : 'Excess', sub: short ? 'below reference' : 'over reference', get: (r) => ok(ref(r)) && ok(r.v) ? (short ? ref(r) - r.v : r.v - ref(r)) : null}, ...bpBasis(rows)],
     (R) => el('div', {class: 'tablebox'}, refChart(o.limit ? R.slice(0, o.limit) : R, o)), {b: 'gap', d: 'd'}), o.legend || null);
 }
 const r0 = (rows) => rows.length && !rows[0].x;
@@ -1475,11 +1510,12 @@ function pageCfm() {
   // 12 Nov 2026: one card, Loom-wise / Head-group-wise (the head-group bars were their own card before)
   const sorted = recs.slice().sort((a, b) => b.ex - a.ex || b.x.cfm - a.x.cfm || a.x.loom - b.x.loom);
   // BM2: this card and Reference vs running CFM share one period (Last day to begin with = the day's records, as before)
-  const PC = perOf('cfmcmp'), CP = PC.one ? null : cfmPer(PC), cRecs = CP ? CP.rows : recs, cSorted = CP ? cRecs.slice().sort((a, b) => b.ex - a.ex || b.x.cfm - a.x.cfm || a.x.loom - b.x.loom) : sorted;
-  const cBar = () => lPerBar('cfmcmp', PC.all, {P: PC, label: 'Period for both comparison cards', also: 'this card and the other comparison card on this tab'}), lw = CP ? 'loom rows' : 'looms';
-  const cNote = (add) => CP ? perRowsNote(PC, {ref: '; the CFM reference is at the row\'s own average RPM', add, miss: add ? CP.C.miss : null, none: CP.none, what: 'No CFM reading'}) : null;
+  // WD3: each card on its own view: on Since beam changeover a Head-group-wise one stays on the period used before it
+  const chg = bv('cfm') === 'hg', P2 = perOf('cfmcmp', CVIEW === 'loom'), CP2 = P2.one ? null : cfmPer(P2), PC = perOf('cfmcmp', !chg), CP = PC.one ? null : cfmPer(PC), cRecs = CP ? CP.rows : recs, cSorted = CP ? cRecs.slice().sort((a, b) => b.ex - a.ex || b.x.cfm - a.x.cfm || a.x.loom - b.x.loom) : sorted;
+  const cBar = (P = PC, on = !chg) => lPerBar('cfmcmp', P.all, {P, lw: on, label: 'Period for both comparison cards', also: 'this card and the other comparison card on this tab', beamAlso: 'the other comparison card too, on its Loom-wise view'}), lw = CP ? 'loom rows' : 'looms';
+  const cNote = (add, P = PC, Q = CP) => Q ? el('div', {}, perRowsNote(P, {ref: '; the CFM reference is at the row\'s own average RPM', add, miss: add ? Q.C.miss : null, none: Q.none, what: 'No CFM reading'}), P.beam ? perBeamNote(P.beam) : null) : null;
   const fs = hgfKeep(cSorted, (r) => r.x), hx = cRecs.map((r) => r.x);   // Round L1: the head group filter (loom-wise only, rule 8)
-  const chg = bv('cfm') === 'hg', H = chg ? cfmHgRows(cRecs) : null;
+  const H = chg ? cfmHgRows(cRecs) : null;
   s.append(cardFn(() => card(`Current vs benchmark, best and target, ${chg ? 'by head group' : 'by loom'}`,   /* K chain R3: Show all and Bars · Gap redraw this card alone */ chg ? `At each head group's own RPM · against the ${({bm: 'benchmark', best: 'best', tgt: 'target'})[CMODE]} · in the Sorting basis order` : CALL || fs.length <= 25 ? `All ${fs.length} ${lw}, in the Sorting basis order` : `First 25 of ${fs.length} ${lw}, in the Sorting basis order`,
     el('div', {class: 'toolbar'}, bvSeg('cfm'), hgfBar(hx, {hgView: chg})), cBar(),
     chg ? (H.rows.length ? refBars(H.rows, {step: 5, labelEvery: 10, axis: 'CFM, ft³/min while running', axisShort: 'CFM while running', aria: 'CFM by head group: current against benchmark, best and target', dec: 1, exSign: '+', gapId: 'cfm-hg', refName: REF_NAME[CMODE], unit: 'CFM',
@@ -1489,6 +1525,8 @@ function pageCfm() {
     chg ? el('p', {class: 'note', text: `Run-weighted CFM of the looms that ran at least ${MIN_RUN()} min. Benchmark and best are the head group's air per 1,000 picks at its own RPM.${H.none.length ? ` No reference: ${H.none.join(', ')}.` : ''} Click a row to open the head group.`})
       : fs.length > 25 ? el('button', {class: 'link', type: 'button', text: CALL ? 'Show the first 25' : `Show all ${fs.length} ${lw}`, onclick: (e) => { CALL = !CALL; redrawCard(e.currentTarget); }}) : null, cNote(null))));
 
+  {   // WD3: this card on its own view's period
+  const PC = P2, CP = CP2, cRecs = CP ? CP.rows : recs, cSorted = CP ? cRecs.slice().sort((a, b) => b.ex - a.ex || b.x.cfm - a.x.cfm || a.x.loom - b.x.loom) : sorted, fs = hgfKeep(cSorted, (r) => r.x), hx = cRecs.map((r) => r.x), bp = !!PC.beam;
   const view = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'},
     el('button', {type: 'button', 'aria-pressed': CVIEW === 'loom' ? 'true' : 'false', text: 'Loom-wise', onclick: () => { CVIEW = 'loom'; vcSet('w2-cfm-view', 'loom'); render(); }}),
     el('button', {type: 'button', 'aria-pressed': CVIEW === 'quality' ? 'true' : 'false', text: 'Quality-wise', onclick: () => { CVIEW = 'quality'; vcSet('w2-cfm-view', 'quality'); render(); }}));
@@ -1502,13 +1540,13 @@ function pageCfm() {
       wkPut('A3:bm', r ? {loom: r.x.loom, hg: r.x.hg, apk: b.apk, pf: pf(r.x.width, r.x.hg), rpm: r.x.rpm} : null); }
     const totRs = has ? fs.reduce((a, r) => a + rsD(r), 0) : null, totAll = CP && has ? fs.reduce((a, r) => a + r.rs, 0) : null;
     const exMax = gapMax(fs.map((r) => r.ex > 0.05 ? r.ex : 0));   // Round C3 (audit #43): a small bar in the gap cell
-    body = table(['Loom', 'Head group', ['RPM', 'picks/min'], ['Now', 'CFM'], ['Reference', `CFM, ${REF_NAME[CMODE]}`], ['Excess', 'CFM over reference'], ['Air', 'ft³/1,000 picks'], ['Excess air', CP ? 'ft³ in the period' : 'ft³ in the day'], ['Worth', '₹ a day · paise per pick of plant cost'], 'Status'],
+    body = table(['Loom', 'Head group', ['RPM', 'picks/min'], ['Now', 'CFM'], ['Reference', `CFM, ${REF_NAME[CMODE]}`], ['Excess', 'CFM over reference'], ['Air', 'ft³/1,000 picks'], ['Excess air', bp ? 'ft³ a day it ran' : CP ? 'ft³ in the period' : 'ft³ in the day'], ['Worth', `₹ a day${bp ? ' it ran' : ''} · paise per pick of plant cost`], 'Status'],
       [...fs.map((r) => {
         const st = ok(r.ref) && r.x.cfm > r.ref + tolAir(r.ref) ? el('span', {class: 'pill warn', text: 'above reference'}) : !ok(r.ref) ? el('span', {class: 'pill muted', text: 'no reference'}) : '';
         return [perLink(r.x), el('span', {}, hgLink(r.x.hg, r.x.width, r.x.date), el('div', {class: 'note', text: `${r.x.width} cm ${r.x.type}`})), f0(r.x.rpm), f1(r.x.cfm),
           refCell(CMODE, r.bm, r.best, r.tg, f1, () => bmBtn(f1(r.bm), r.x.width, r.x.hg, 'apk', {view: 'cfm', rpm: r.x.rpm}), () => bmBtn(f1(r.best), r.x.width, r.x.hg, 'apk', {kind: 'best', view: 'cfm', rpm: r.x.rpm})),
-          ok(r.ref) ? gapCell(r.ex > 0.05 ? '+' + f1(r.ex) : '0', r.ex > 0.05 ? r.ex : 0, exMax, {one: true, tone: 'bad'}) : '0', f1(r.x.apk), exA(r) > 0 ? f0(exA(r)) : '0', exA(r) > 0 && has ? sortAs(per1(rs(rsD(r)), rsD(r), fp, r.rs), rsD(r)) : (has ? '₹0' : '—'), st];
-      }), ...(has ? [el('tr', {class: 'tot'}, el('td', {}, el('b', {text: hgfTot()})), el('td', {colspan: 6, class: 'note', text: hgf() ? 'each loom shown brought to its reference; paise per pick of the whole floor' : 'every loom brought to its reference'}), el('td', {class: 'num', text: f0(fs.reduce((a, r) => a + exA(r), 0))}), el('td', {class: 'num'}, el('b', {}, per1(rs(totRs), totRs, fp, totAll))), el('td', {}))] : [])], [2, 3, 4, 5, 6, 7, 8]);
+          ok(r.ref) ? gapCell(r.ex > 0.05 ? '+' + f1(r.ex) : '0', r.ex > 0.05 ? r.ex : 0, exMax, {one: true, tone: 'bad'}) : '0', f1(r.x.apk), exA(r) > 0 ? f0(exA(r)) : '0', bp && !ok(r.rsDay) ? '—' : exA(r) > 0 && has ? sortAs(bp ? withPP(rs(rsD(r)), r.pp, 100) : per1(rs(rsD(r)), rsD(r), fp, r.rs), rsD(r)) : (has ? '₹0' : '—'), st];
+      }), ...(has && !bp ? [el('tr', {class: 'tot'}, el('td', {}, el('b', {text: hgfTot()})), el('td', {colspan: 6, class: 'note', text: hgf() ? 'each loom shown brought to its reference; paise per pick of the whole floor' : 'every loom brought to its reference'}), el('td', {class: 'num', text: f0(fs.reduce((a, r) => a + exA(r), 0))}), el('td', {class: 'num'}, el('b', {}, per1(rs(totRs), totRs, fp, totAll))), el('td', {}))] : [])], [2, 3, 4, 5, 6, 7, 8]);
   } else {
     const by = new Map();
     for (const r of cRecs) { const k = key(r.x.width, r.x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
@@ -1538,9 +1576,10 @@ function pageCfm() {
         f1(r.A.apk), airRef(r), r.over, f1(r.exAir / 1440 / dn), has ? sortAs(per1(rs(r.rsDay), r.rsDay, fp, r.rsTot), r.rsDay) : '—', tot > 0 ? f0(100 * r.exAir / tot) : '0']),
       ...(has ? [el('tr', {class: 'tot'}, el('td', {}, el('b', {text: 'Total'})), el('td', {colspan: 7, class: 'note', text: 'every head group brought to its reference'}), el('td', {class: 'num', text: f1(tot / 1440 / dn)}), el('td', {class: 'num'}, el('b', {}, per1(rs(totRs), totRs, fp, totAll))), el('td', {class: 'num', text: tot > 0 ? '100' : '0'}))] : [])], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   }
-  s.append(card('Reference vs running CFM', (CVIEW === 'quality' ? 'Unlike pressure, fixing one quality saves its own share straight away' : CP ? `CFM while running, ${PC.span}; references at each row's own average RPM` : 'CFM while running on the latest day; references at each loom\'s own RPM') + ' · paise per pick are on the whole floor\'s picks, so they add up to the total',
-    el('div', {class: 'toolbar'}, view, modeSeg(CMODE, (v) => { CMODE = v; vcSet('w2-cfm-ref', v); }, nT, 'Reference CFM', true), hgfBar(hx, {hgView: CVIEW === 'quality' && 'Quality-wise'})), cBar(), CVIEW === 'quality' ? cfmSaveBars : null, CVIEW === 'loom' && !fs.length && hgf() ? perHgfEmpty(PC) : CP && !cRecs.length ? perEmpty(PC) : body,
-    cNote(` Excess is the row's average CFM less its reference; Excess air and Worth add each day's own excess, so a loom over its reference on some days only can show them with little or no Excess. Worth = those rupees ÷ the ${CP ? CP.C.n : 0} day${CP && CP.C.n === 1 ? '' : 's'} with a compressor reading.`)));
+  s.append(card('Reference vs running CFM', (CVIEW === 'quality' ? 'Unlike pressure, fixing one quality saves its own share straight away' : bp ? 'CFM while running, each loom since its own beam changeover; references at each row\'s own average RPM' : CP ? `CFM while running, ${PC.span}; references at each row's own average RPM` : 'CFM while running on the latest day; references at each loom\'s own RPM') + ' · paise per pick are on the whole floor\'s picks' + (bp ? '' : ', so they add up to the total'),
+    el('div', {class: 'toolbar'}, view, modeSeg(CMODE, (v) => { CMODE = v; vcSet('w2-cfm-ref', v); }, nT, 'Reference CFM', true), hgfBar(hx, {hgView: CVIEW === 'quality' && 'Quality-wise'})), cBar(PC, CVIEW === 'loom'), CVIEW === 'quality' ? cfmSaveBars : null, CVIEW === 'loom' && !fs.length && hgf() ? perHgfEmpty(PC) : CP && !cRecs.length ? perEmpty(PC) : body,
+    cNote(bp ? ` Excess is the row's average CFM less its reference; Excess air and Worth are a day it ran: each day's own excess added, ÷ the days it ran that quality since its beam changeover (Worth: ÷ those with a compressor reading). No total: each loom's days are its own.` : ` Excess is the row's average CFM less its reference; Excess air and Worth add each day's own excess, so a loom over its reference on some days only can show them with little or no Excess. Worth = those rupees ÷ the ${CP ? CP.C.n : 0} day${CP && CP.C.n === 1 ? '' : 's'} with a compressor reading.`, PC, CP)));
+  }
 
   s.append(cardFn(() => trendCard('cfm', trDefault(recs.map((r) => ({x: r.x, w: r.ex * r.x.run})), CVIEW, sorted[0] && sorted[0].x))));   // K chain R3: its period and line boxes redraw this card alone
   s.append(cardFn(() => {   // BM2: its own period (14 days to begin with, as before; day by day, so no Last day); it redraws the card alone
@@ -1582,9 +1621,10 @@ function erpmRefs(x) {
 // BM2: Effective RPM's comparison cards over a period (perOf('erpmcmp')): a loom × quality row at Σ picks ÷ Σ (run + stop) minutes against
 // today's benchmark, best and target; picks short = each day's own shortfall added (gains: the loom-days short, for their realisation)
 function erpmPer(P) {
-  return perLoomRows(perRecs(P, MIN_RUN()), P.n).map((x) => {
-    const gains = x.recs.map((y) => { const e = erpmRefs(y); return {x: y, gain: e.ex > 0.5 ? e.gain : 0}; });
-    return {x, ...erpmRefs(x), gain: gains.reduce((a, g) => a + g.gain, 0), gains, tip: `Loom ${x.loom} · ${x.hg} · ${x.width} cm · ${perDaysTxt(x.n, P.n)}`};
+  return perRows(P).map((x) => {
+    // WD3: on Since beam changeover the picks short are a day it ran the quality in the loom's own period
+    const gains = x.recs.map((y) => { const e = erpmRefs(y); return {x: y, gain: e.ex > 0.5 ? e.gain : 0}; }), dn = x.bp ? bpDays(x.bp, x.recs) : 1;
+    return {x, ...erpmRefs(x), gain: gains.reduce((a, g) => a + g.gain, 0) / dn, gains, dn, tip: `Loom ${x.loom} · ${x.hg} · ${x.width} cm · ${x.bp ? bpRan(x) : perDaysTxt(x.n, P.n)}`};
   });
 }
 function erpmDay(date) {
@@ -1631,10 +1671,10 @@ function pageErpm() {
 
   const sorted = recs.slice().sort((a, b) => b.ex - a.ex || a.x.erpm - b.x.erpm || a.x.loom - b.x.loom);
   // BM2: this card and Reference vs running effective RPM share one period (Last day to begin with = the day's records, as before)
-  const PE = perOf('erpmcmp'), EP = !PE.one, eRecs = EP ? erpmPer(PE) : recs, eSorted = EP ? eRecs.slice().sort((a, b) => b.ex - a.ex || a.x.erpm - b.x.erpm || a.x.loom - b.x.loom) : sorted, lw = EP ? 'loom rows' : 'looms';
-  const eBar = () => lPerBar('erpmcmp', PE.all, {P: PE, label: money ? 'Period for the comparison cards' : 'Period for both comparison cards', also: money ? 'the three comparison cards on this tab' : 'this card and the other comparison card on this tab'});
-  const eNote = (add) => EP ? perRowsNote(PE, {add}) : null;
   const ehg = bv('erpm') === 'hg';   // 12 Nov 2026: loom-wise or head-group-wise
+  const PV = perOf('erpmcmp', EVIEW === 'loom'), PE = perOf('erpmcmp', !ehg), EP = !PE.one, eRecs = EP ? erpmPer(PE) : recs, eSorted = EP ? eRecs.slice().sort((a, b) => b.ex - a.ex || a.x.erpm - b.x.erpm || a.x.loom - b.x.loom) : sorted, lw = EP ? 'loom rows' : 'looms';
+  const eBar = (P = PE, on = !ehg) => lPerBar('erpmcmp', P.all, {P, lw: on, beamAlso: 'the other comparison cards too, on their Loom-wise view', label: money ? 'Period for the comparison cards' : 'Period for both comparison cards', also: money ? 'the three comparison cards on this tab' : 'this card and the other comparison card on this tab'});
+  const eNote = (add, P = PE) => !P.one ? el('div', {}, perRowsNote(P, {add}), P.beam ? perBeamNote(P.beam) : null) : null;
   const eHgRows = () => {
     const by = new Map();
     for (const r of eRecs) { if (r.x.hg === 'Unassigned') continue; const k = key(r.x.width, r.x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(r.x); }
@@ -1654,10 +1694,12 @@ function pageErpm() {
     ehg || fs.length <= 25 ? null : el('button', {class: 'link', type: 'button', text: EALL ? 'Show the first 25' : `Show all ${fs.length} ${lw}`, onclick: (e) => { EALL = !EALL; redrawCard(e.currentTarget); }}), eNote(''))));
   if (money && typeof fxErpmRealCard === 'function') s.append(fxErpmRealCard(recs));   // 12 Nov 2026: realisation against benchmark, best and target (owner)
 
+  {   // WD3: this card on its own view's period
+  const PE = PV, EP = !PE.one, eRecs = EP ? erpmPer(PE) : recs, eSorted = EP ? eRecs.slice().sort((a, b) => b.ex - a.ex || a.x.erpm - b.x.erpm || a.x.loom - b.x.loom) : sorted, fs = hgfKeep(eSorted, (r) => r.x), hx = eRecs.map((r) => r.x), bp = !!PE.beam;
   const view = el('div', {class: 'seg', role: 'group', 'aria-label': 'View'},
     el('button', {type: 'button', 'aria-pressed': EVIEW === 'loom' ? 'true' : 'false', text: 'Loom-wise', onclick: () => { EVIEW = 'loom'; vcSet('w2-erpm-view', 'loom'); render(); }}),
     el('button', {type: 'button', 'aria-pressed': EVIEW === 'quality' ? 'true' : 'false', text: 'Quality-wise', onclick: () => { EVIEW = 'quality'; vcSet('w2-erpm-view', 'quality'); render(); }}));
-  const inW1 = EP ? 'in the period' : 'in the day', eP = {from: PE.days[0], to: PE.days[PE.n - 1]};   // BM2
+  const inW1 = bp ? 'a day it ran' : EP ? 'in the period' : 'in the day', eP = {from: PE.days[0], to: PE.days[PE.n - 1]};   // BM2
   let body;
   if (EVIEW === 'loom') {
     const shMax = gapMax(fs.map((r) => ok(r.ref) && r.ex > 0.5 ? r.ex : 0));   // Round C3 (audit #43)
@@ -1666,7 +1708,7 @@ function pageErpm() {
         const st = ok(r.ref) && r.x.erpm < r.ref - tolRpm(r.ref) ? el('span', {class: 'pill warn', text: 'below reference'}) : !ok(r.ref) ? el('span', {class: 'pill muted', text: 'no reference'}) : '';
         return [perLink(r.x), el('span', {style: 'white-space:nowrap;display:block'}, hgLink(r.x.hg, r.x.width, r.x.date), el('div', {class: 'note', text: `${r.x.width} cm ${r.x.type}`})), f0(r.x.rpm), f1(r.x.eff), f0(r.x.erpm),
           refCell(EMODE, r.bm, r.best, r.tg, f0, () => bmBtn(f0(r.bm), r.x.width, r.x.hg, 'erpm'), () => bmBtn(f0(r.best), r.x.width, r.x.hg, 'erpm', {kind: 'best'})),
-          ok(r.ref) ? gapCell(r.ex > 0.5 ? '−' + f0(r.ex) : '0', r.ex > 0.5 ? r.ex : 0, shMax, {one: true, tone: 'bad'}) : sortAs('0', null), (EP ? r.gain > 0 : r.ex > 0.5) ? lk(r.gain) : '0', ...(money ? [EP ? fxErpmHgCell(r.gains, eP) : fxErpmCell(r.x, r.ex > 0.5 ? r.gain : 0)] : []), st];
+          ok(r.ref) ? gapCell(r.ex > 0.5 ? '−' + f0(r.ex) : '0', r.ex > 0.5 ? r.ex : 0, shMax, {one: true, tone: 'bad'}) : sortAs('0', null), (EP ? r.gain > 0 : r.ex > 0.5) ? lk(r.gain) : '0', ...(money ? [EP ? fxErpmHgCell(r.gains, eP, bp ? r.x.bp : null) : fxErpmCell(r.x, r.ex > 0.5 ? r.gain : 0)] : []), st];
       }), money ? [2, 3, 4, 5, 6, 7, 8] : [2, 3, 4, 5, 6, 7]);
   } else {
     const by = new Map();
@@ -1682,9 +1724,10 @@ function pageErpm() {
         refCell(EMODE, r.bm, r.best, r.tg, f0, () => bmBtn(f0(r.bm), r.x0.width, r.x0.hg, 'erpm'), () => bmBtn(f0(r.best), r.x0.width, r.x0.hg, 'erpm', {kind: 'best'})),
         r.under, lk(r.gain), ...(money ? [EP ? fxErpmHgCell(r.R.flatMap((y) => y.gains), eP) : fxErpmHgCell(r.R)] : []), tot > 0 ? f0(100 * r.gain / tot) : '0']), money ? [1, 2, 3, 4, 5, 6, 7, 8, 9] : [1, 2, 3, 4, 5, 6, 7, 8]);
   }
-  s.append(card('Reference vs running effective RPM', EVIEW === 'quality' ? 'Fixing one quality adds its own share of picks straight away' : EP ? `${PE.span}; picks short = each day's shortfall × (run + stop) minutes, added, double panna on 280 cm` : 'Latest day; picks short = shortfall × (run + stop) minutes, double panna on 280 cm',
-    el('div', {class: 'toolbar'}, view, modeSeg(EMODE, (v) => { EMODE = v; vcSet('w2-erpm-ref', v); }, nT, 'Reference effective RPM', true), hgfBar(hx, {hgView: EVIEW === 'quality' && 'Quality-wise'})), eBar(), EVIEW === 'loom' && !fs.length && hgf() ? perHgfEmpty(PE) : EP && !eRecs.length ? perEmpty(PE) : body,
-    eNote(' Shortfall is the reference less the row\'s own average; Picks short adds each day\'s own shortfall, so a loom short on some days only can show picks short with little or no Shortfall.'), money ? el('p', {class: 'note', text: 'Lost realisation = the picks short × that loom-day\'s realisation per pick (sale value at prevailing rate less standard yarn cost, As sold, from the Realisation tab); a loom-day it cannot price says so.'}) : null));
+  s.append(card('Reference vs running effective RPM', EVIEW === 'quality' ? 'Fixing one quality adds its own share of picks straight away' : bp ? 'Each loom since its own beam changeover; picks short = a day it ran: each day\'s shortfall × (run + stop) minutes added, ÷ the days it ran that quality, double panna on 280 cm' : EP ? `${PE.span}; picks short = each day's shortfall × (run + stop) minutes, added, double panna on 280 cm` : 'Latest day; picks short = shortfall × (run + stop) minutes, double panna on 280 cm',
+    el('div', {class: 'toolbar'}, view, modeSeg(EMODE, (v) => { EMODE = v; vcSet('w2-erpm-ref', v); }, nT, 'Reference effective RPM', true), hgfBar(hx, {hgView: EVIEW === 'quality' && 'Quality-wise'})), eBar(PE, EVIEW === 'loom'), EVIEW === 'loom' && !fs.length && hgf() ? perHgfEmpty(PE) : EP && !eRecs.length ? perEmpty(PE) : body,
+    eNote(' Shortfall is the reference less the row\'s own average; Picks short adds each day\'s own shortfall, so a loom short on some days only can show picks short with little or no Shortfall.', PE), money ? el('p', {class: 'note', text: 'Lost realisation = the picks short × that loom-day\'s realisation per pick (sale value at prevailing rate less standard yarn cost, As sold, from the Realisation tab); a loom-day it cannot price says so.'}) : null));
+  }
 
   s.append(cardFn(() => trendCard('erpm', trDefault(recs.map((r) => ({x: r.x, w: r.gain})), EVIEW, sorted[0] && sorted[0].x))));   // K chain R3
   s.append(cardFn(() => {   // K chain R3: Picks by day's own period redraws it alone
@@ -1773,11 +1816,18 @@ function stops24Card() {
   const t = actTable('st24', ['What', ['Hours', 'loom-h'], ['Share', '% of the 24 h'], ['Picks not woven', 'lakh'], ...(money ? [['Realisation not made', '₹']] : [])],
     used.map((k) => { const v = val.get(k); return [[btn(k), fwN(T[k] / 60, 1), f1(100 * T[k] / tot), k === 'run' ? '—' : f2(v.p / PICK_LAKH), ...(money ? [k === 'run' ? '—' : v.priced ? fxMoney(v.rs) : 'not priced'] : [])], [ST_NAME[k], T[k], T[k], k === 'run' ? null : v.p, k === 'run' ? null : v.rs]]; }), money ? [1, 2, 3, 4] : [1, 2, 3],
     [el('b', {text: 'Total'}), el('b', {text: fwN(tot / 60, 1)}), el('b', {text: '100.0'}), '', ...(money ? [''] : [])]);
-  const by = sel ? [...val.get(sel).by].map(([l, o]) => ({l, ...o})).sort((a, b) => b.m - a.m || a.l - b.l) : [], gaps = used.filter((k) => k !== 'run' && val.get(k).gap > 1), H = beamHours(D), nb = days.filter((d) => !H.ok || !H.days.includes(d));
+  // WD3 (spec 6a): the loom list alone can be since each loom's own beam changeover (hours and picks a day of its own period); the bars and the table stay on the card's period
+  const lb = LPG['st24-looms'] === 'beam', LB = sel && lb ? perBeams() : null, wO = LB ? new Map() : null;
+  if (LB) for (const r of stopDaysBeam(D, LB.on, inW)) { const m = r.P[sel]; if (!(m > 0)) continue; const o = wO.get(r.l) || {m: 0, p: 0, rs: null}, c = pace(r.l, r.d); o.m += m; if (c) { const p = m * c.ppm; o.p += p; const pp = F ? F(r.l, c.hg, r.d) : null; if (pp != null) o.rs = (o.rs || 0) + p / FC_PICKS_PER_INCH * pp / 100; } wO.set(r.l, o); }
+  if (LB) for (const [l, o] of wO) { const p = LB.by.get(l); o.m /= p.w; o.p /= p.w; if (ok(o.rs)) o.rs /= p.w; o.bp = p; }
+  const by = sel ? [...(LB ? wO : val.get(sel).by)].map(([l, o]) => ({l, ...o})).sort((a, b) => b.m - a.m || a.l - b.l) : [], ad = LB ? ' a day' : '', gaps = used.filter((k) => k !== 'run' && val.get(k).gap > 1), H = beamHours(D), nb = days.filter((d) => !H.ok || !H.days.includes(d));
   return card(title, sub, bar, ...bars, t,
     sel ? el('div', {class: 'stby'}, el('p', {class: 'note'}, el('b', {text: ST_NAME[sel]}), `: the looms behind it, most hours first. Tap a bar for the loom; tap ${ST_NAME[sel]} again to close.`),
-      hbars(by.map((o) => ({label: `Loom ${o.l}`, loom: o.l, v: o.m / 60, color: ST_COL[sel], text: `${f1(o.m / 60)} h`, onClick: () => openLoom(o.l, days[days.length - 1]), title: `Loom ${o.l}: ${f1(o.m / 60)} h of ${ST_NAME[sel].toLowerCase()} · ${f2(o.p / PICK_LAKH)} lakh picks not woven${ok(o.rs) ? ` · ${fxMoney(o.rs)}` : ''}`})),
-        {aria: `${ST_NAME[sel]} by loom, hours`, axis: 'Hours in the period', fmt: f1, labelW: 90, limit: 15, more: 'looms', nameLabel: 'Loom', sortLabel: 'Hours', sortId: 'st24-looms'}))
+      el('div', {class: 'toolbar'}, bpSeg('st24-looms', 'the card\'s period', 'Card\'s period'), LB ? el('span', {class: 'note', text: LB.span}) : null),
+      by.length ? hbars(by.map((o) => ({label: `Loom ${o.l}`, loom: o.l, v: o.m / 60, color: ST_COL[sel], text: `${f1(o.m / 60)} h`, ...(o.bp ? bpRow(o.bp) : {}), onClick: () => openLoom(o.l, days[days.length - 1]), title: `Loom ${o.l}${o.bp ? `, ${beamSince(o.bp)}` : ''}: ${f1(o.m / 60)} h${ad} of ${ST_NAME[sel].toLowerCase()} · ${LB ? `${lostPk(o.p / FC_PICKS_PER_INCH)}` : `${f2(o.p / PICK_LAKH)} lakh`} picks not woven${ad}${ok(o.rs) ? ` · ${fxMoney(o.rs)}${ad}` : ''}`})),
+        {aria: `${ST_NAME[sel]} by loom, hours${ad}`, axis: LB ? 'Hours a day since its beam changeover' : 'Hours in the period', fmt: f1, labelW: 90, limit: 15, more: 'looms', nameLabel: 'Loom', sortLabel: `Hours${ad}`, sortId: 'st24-looms', ...(LB ? {sortBases: [bpSort]} : {})})
+        : el('p', {class: 'empty', text: `${sel === 'beam' ? 'A beam stop ends with the next beam, so there are none since a beam changeover' : `No loom has ${ST_NAME[sel].toLowerCase()} since its beam changeover`}. Next: pick the card's period.`}),
+      LB ? perBeamNote(LB) : null)
       : el('p', {class: 'note', text: 'Tap a part of a bar, or its name in the table, for the looms behind it.'}),
     T.ns > 0.5 ? el('p', {class: 'note', text: `${ST_NAME.ns}: ${f1(T.ns / 60)} h stopped on loom-days whose file has no warp or weft minutes, or more of them than it stopped. Next: check those looms' shift files on Data health.`}) : null,
     nb.length ? el('p', {class: 'note', text: `No beam balance file for ${nb.length > 4 ? `${nb.length} of these days` : nb.map(dfmt).join(', ')}, so a beam stop on ${nb.length === 1 ? 'that day' : 'those days'} sits inside warp, other stops and powered down. Next: ${beamSave()}.`}) : null,
@@ -1901,22 +1951,23 @@ function stLow(l, BH) {
   return {n: low.length, of: W0.length, on: low.length >= LIM('low_eff_days')};
 }
 function lostCard() {
-  const all = stDays(), days = lDays('ucal', all), f = hgf(), pr = (D.loomdays || []).filter((x) => days.includes(x.date) && inW(x.width)), fl = f ? hgfLooms(pr, f) : null, rows = stopDays(D, days, inW).filter((r) => !fl || fl.has(r.l));
-  const title = 'Other lost time', sub = `everything but weft, loom by loom · ${stSpan(days)} · ${wLabel()}`, bar = [el('div', {class: 'toolbar'}, hgfBar(pr)), lPerBar('ucal', all)];
-  if (!rows.length) return card(title, sub, ...bar, f ? hgfEmpty((n) => `No loom ran ${n} on these days`, {period: true}) : el('p', {class: 'empty', text: 'No loom record on these days. Next: pick another period above.'}));
+  // WD3: since each loom's own beam changeover (LB): hours a day of its own period
+  const all = stDays(), LB = lPer('ucal', true) === 'beam' ? perBeams() : null, days = LB ? LB.days : lDays('ucal', all), f = hgf(), pr = LB ? LB.on.flatMap((p) => beamRecs(D, p)) : (D.loomdays || []).filter((x) => days.includes(x.date) && inW(x.width)), fl = f ? hgfLooms(pr, f) : null, rows = (LB ? stopDaysBeam(D, LB.on, inW) : stopDays(D, days, inW)).filter((r) => !fl || fl.has(r.l));
+  const title = 'Other lost time', sub = `everything but weft, loom by loom · ${LB ? 'since each loom\'s beam changeover, hours a day' : stSpan(days)} · ${wLabel()}`, bar = [el('div', {class: 'toolbar'}, hgfBar(pr)), lPerBar('ucal', all, {lw: true, P: LB ? {days, beam: LB} : null})];
+  if (!rows.length) return card(title, sub, ...bar, f ? hgfEmpty((n) => `No loom ran ${n} on these days`, {period: true}) : LB ? perEmpty({beam: LB}) : el('p', {class: 'empty', text: 'No loom record on these days. Next: pick another period above.'}), LB ? perBeamNote(LB) : null);
   const by = new Map(), BH = beamHours(D), long = LIM('off_long_min'); for (const r of rows) { if (!by.has(r.l)) by.set(r.l, []); by.get(r.l).push(r); }
-  const L = [...by].map(([l, R]) => { const T = stopSum(R); return {l, R, T, tot: ST_LOST.reduce((a, k) => a + T[k], 0), off: R.filter((r) => r.P.off >= long).length, low: stLow(l, BH)}; }).filter((x) => x.tot > 0.5).sort((a, b) => b.tot - a.tot || a.l - b.l);
+  const L = [...by].map(([l, R]) => { const T = stopSum(R), bp = LB ? LB.by.get(l) : null; if (bp) for (const k of STOP_PARTS) T[k] /= bp.w; return {l, R, T, bp, tot: ST_LOST.reduce((a, k) => a + T[k], 0), off: R.filter((r) => r.P.off >= long).length, low: stLow(l, BH)}; }).filter((x) => x.tot > 0.5).sort((a, b) => b.tot - a.tot || a.l - b.l);
   const used = ST_LOST.filter((k) => L.some((x) => x.T[k] > 0.5)), h = (m) => f1(m / 60), mark = (x) => [x.off ? el('span', {class: 'pill warn', text: `off ${long / 60} h+ on ${x.off} day${x.off === 1 ? '' : 's'}`}) : null, x.low.on ? el('span', {class: 'pill bad', title: `Under ${f0(EFF_BAD())}% efficiency on ${x.low.n} of its last ${x.low.of} running days, days with a beam stop not counted`, text: `low ${x.low.n}/${x.low.of}`}) : null].filter(Boolean);
   const open = STLOOM != null ? L.find((x) => x.l === STLOOM) : null, lowN = L.filter((x) => x.low.on).length, offN = L.filter((x) => x.off).length;
   const pick = (l) => { STLOOM = STLOOM === l ? null : l; const h3 = [...document.querySelectorAll('#main .card h3')].find((x) => x.textContent.trim().startsWith(title)); redrawCard(h3); };
   return card(title, sub, ...bar,
-    hbars(L.map((x) => ({label: `Loom ${x.l}`, loom: x.l, v: x.tot / 60, text: `${h(x.tot)} h`, segs: used.map((k) => ({v: x.T[k] / 60, name: ST_NAME[k], color: ST_COL[k]})), ...Object.fromEntries(used.map((k) => [k, x.T[k]])), onClick: () => pick(x.l), title: `Loom ${x.l}: ${used.filter((k) => x.T[k] > 0.5).map((k) => `${ST_NAME[k].toLowerCase()} ${h(x.T[k])} h`).join(' · ')}`})),
-      {aria: 'Hours lost to anything but weft, by loom and cause', axis: 'Hours in the period', fmt: f1, labelW: 90, limit: 15, more: 'looms', nameLabel: 'Loom', sortLabel: 'All hours', sortId: 'st-lost', sortBases: used.map((k) => ({v: k, label: ST_NAME[k], get: (r) => r[k]}))}),
+    hbars(L.map((x) => ({label: `Loom ${x.l}`, loom: x.l, v: x.tot / 60, text: `${h(x.tot)} h`, ...(x.bp ? bpRow(x.bp) : {}), segs: used.map((k) => ({v: x.T[k] / 60, name: ST_NAME[k], color: ST_COL[k]})), ...Object.fromEntries(used.map((k) => [k, x.T[k]])), onClick: () => pick(x.l), title: `Loom ${x.l}${x.bp ? `, ${beamSince(x.bp)}, a day` : ''}: ${used.filter((k) => x.T[k] > 0.5).map((k) => `${ST_NAME[k].toLowerCase()} ${h(x.T[k])} h`).join(' · ')}`})),
+      {aria: 'Hours lost to anything but weft, by loom and cause', axis: LB ? 'Hours a day since its beam changeover' : 'Hours in the period', fmt: f1, labelW: 90, limit: 15, more: 'looms', nameLabel: 'Loom', sortLabel: 'All hours', sortId: 'st-lost', sortBases: [...(LB ? [bpSort] : []), ...used.map((k) => ({v: k, label: ST_NAME[k], get: (r) => r[k]}))]}),
     el('div', {class: 'legend'}, used.map((k) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:${ST_COL[k]}`}), ST_NAME[k]))),
     open ? el('div', {class: 'stby'}, el('p', {class: 'note'}, loomLinkQ(open.l, days[0], days[days.length - 1]), ': its hours lost day by day, weft left out. Tap a day for the loom on that day; tap its bar again to close.'),
       stackBars({dates: open.R.map((r) => r.d).sort(), layers: used.map((k) => ({name: ST_NAME[k], color: ST_COL[k], vals: open.R.slice().sort((a, b) => a.d.localeCompare(b.d)).map((r) => r.P[k] / 60)})), fmt: f1, aria: `${loomQ(open.l, days[0], days[days.length - 1])}: hours lost by day and cause`, onPick: (d) => openLoom(open.l, d), h: 190})) : el('p', {class: 'note', text: 'Tap a loom\'s bar for its days.'}),
-    actTable('lost', ['Loom', ['All', 'h'], ...used.map((k) => [ST_NAME[k], 'h']), 'Marks'], L.map((x) => [[loomLinkQ(x.l, days[0], days[days.length - 1]), h(x.tot), ...used.map((k) => h(x.T[k])), el('span', {}, mark(x).length ? mark(x) : '—')], [x.l, x.tot, ...used.map((k) => x.T[k]), (x.low.on ? 100 : 0) + x.off]]), [1, ...used.map((k, i) => i + 2)]),
-    el('p', {class: 'note', text: `${lowN} loom${lowN === 1 ? ' is' : 's are'} low on efficiency (under ${f0(EFF_BAD())}% on at least ${LIM('low_eff_days')} of the last ${LIM('low_eff_window')} running days to ${dfmt(D.latest)}, a day with a beam stop not counted); ${offN} ${offN === 1 ? 'was' : 'were'} off ${long / 60} h or more on a day of the period.${BH.ok ? '' : ' No beam balance file read yet, so beam stops are inside the other parts.'} A loom missing from a shift file counts as powered down for that shift. Next: ${lowN ? 'open the looms marked low first' : offN ? 'ask why the looms marked off were off' : 'nothing stands out; see Looms to fix first'}.`}));
+    actTable('lost', ['Loom', ['All', LB ? 'h a day' : 'h'], ...used.map((k) => [ST_NAME[k], LB ? 'h a day' : 'h']), 'Marks'], L.map((x) => [[x.bp ? el('span', {}, loomLinkQ(x.l, x.bp.days[0], D.latest), el('div', {class: 'note', text: beamSince(x.bp)})) : loomLinkQ(x.l, days[0], days[days.length - 1]), h(x.tot), ...used.map((k) => h(x.T[k])), el('span', {}, mark(x).length ? mark(x) : '—')], [x.l, x.tot, ...used.map((k) => x.T[k]), (x.low.on ? 100 : 0) + x.off]]), [1, ...used.map((k, i) => i + 2)]),
+    el('p', {class: 'note', text: `${lowN} loom${lowN === 1 ? ' is' : 's are'} low on efficiency (under ${f0(EFF_BAD())}% on at least ${LIM('low_eff_days')} of the last ${LIM('low_eff_window')} running days to ${dfmt(D.latest)}, a day with a beam stop not counted); ${offN} ${offN === 1 ? 'was' : 'were'} off ${long / 60} h or more on a day of ${LB ? 'its own period' : 'the period'}.${BH.ok ? '' : ' No beam balance file read yet, so beam stops are inside the other parts.'} A loom missing from a shift file counts as powered down for that shift. Next: ${lowN ? 'open the looms marked low first' : offN ? 'ask why the looms marked off were off' : 'nothing stands out; see Looms to fix first'}.`}), LB ? perBeamNote(LB) : null);
 }
 function pageUtil() {
   const s = el('section', {class: 'page', id: 'utilisation'}), all = stDays();
@@ -2247,25 +2298,29 @@ function pageWarp() {
   if (wf && !by.has(key(wf.w, wf.hg))) grp.append(card(`Loom-wise: ${wf.hg}, ${wf.w} cm`, WPER === 'range' ? rngNote(days0()) : wSpan(dates),
     el('div', {class: 'toolbar'}, hgfBar(L, {noAll: true})), hgfEmpty((n) => `No loom ran ${n} for ${MIN_RUN()} min or more ${WPER === 'day' ? 'on ' + dfmt(D.latest) : 'in this period'}`, {period: WPER !== 'day'})));
   else if (q) {
-    const byL = new Map();
-    for (const x of q.recs) { if (!byL.has(x.loom)) byL.set(x.loom, []); byL.get(x.loom).push(x); }
-    const rows = [...byL.entries()].map(([loom, recs]) => ({loom, recs, A: agg(recs), beams: [...new Set(recs.map((x) => x.beam).filter(Boolean))]})).sort((a, b) => b.A.warp - a.A.warp);
+    grp.append(cardFn(() => {
+    // WD3 (spec 6a): its looms on the tab's period, or each since its own beam changeover (the loom-days of this quality in it)
+    const LB = LPG['warp-looms'] === 'beam' ? perBeams() : null, byL = new Map();
+    for (const x of LB ? LB.on.flatMap((p) => beamRecs(D, p)).filter((y) => y.hg === q.hg && String(y.width) === String(q.w) && y.run >= MIN_RUN()) : q.recs) { if (!byL.has(x.loom)) byL.set(x.loom, []); byL.get(x.loom).push(x); }
+    const rows = [...byL.entries()].map(([loom, recs]) => ({loom, recs, A: agg(recs), bp: LB ? LB.by.get(loom) : null, beams: [...new Set(recs.map((x) => x.beam).filter(Boolean))]})).filter((r) => r.A).sort((a, b) => b.A.warp - a.A.warp);
     const med = (bench(q.w, q.hg) || {}).warp_med;
     const bm = q.bm, okB = ok(bm) && bm > 0; for (const r of rows) r.pl = bkLost(D, D.latest, r.recs, 'warp', null).rows[0];   // WD2: against the warp benchmark; the flag line stays on the median
     if (typeof wkPut === 'function') wkPut('I1', rows[0] ? {what: loomQ(rows[0].loom, rows[0].recs[0].date, rows[0].recs[rows[0].recs.length - 1].date), warp: rows[0].A.warp, picks: rows[0].A.picks, med, bm: okB ? bm : null} : null);   // Round J
     // Round C3 (audit #47): above the table, each loom's rate with its head group's median as a tick, red past the flag line
     // (S().warp_multiple × the median); with no median, the bar alone
     const mult = S().warp_multiple || 2, okM = ok(med) && med > 0;
-    grp.append(card(`Loom-wise: ${q.hg}, ${q.w} cm`, WPER === 'range' ? rngNote(days0()) : wSpan(dates),
-      el('div', {class: 'toolbar'}, hgfBar(L, {noAll: true, value: WQ, onPick: (v) => { WQ = v; }})),
-      rows.length ? hbars(rows.filter((r) => ok(r.A.warpRate)).map((r) => ({label: `Loom ${r.loom} · ${q.hg}`, loom: r.loom, v: r.A.warpRate, pl: r.pl && r.pl.lost, tick: okB ? bm : null, tol: okM ? mult * med : null, notol: true, past: 'var(--bad)', text: f2(r.A.warpRate) + (okB ? ` · ${f1(r.A.warpRate / bm)}×` : ''),
-        onClick: () => openLoom(r.loom, r.recs[r.recs.length - 1].date), title: `Loom ${r.loom} (${q.hg}): ${f0(r.A.warp)} breaks, ${f2(r.A.warpRate)} per 100k picks${okB ? ` · ${f1(r.A.warpRate / bm)}× the benchmark ${f2(bm)} · ${lostTxt(r.pl && r.pl.lost)}` : ' · no benchmark yet'}${okM ? ` · flag line ${f2(mult * med)}` : ''}`})),
-        {aria: `Warp break rate by loom, ${q.hg}`, axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 90, wideText: true, nameLabel: 'Loom', sortLabel: 'Rate per 100k picks', sortId: 'warp-loom-rate', sortBases: [{v: 'pl', label: 'Picks lost', get: (r) => r.pl}]}) : null,
+    return card(`Loom-wise: ${q.hg}, ${q.w} cm`, LB ? 'each loom since its own beam changeover' : WPER === 'range' ? rngNote(days0()) : wSpan(dates),
+      el('div', {class: 'toolbar'}, hgfBar(L, {noAll: true, value: WQ, onPick: (v) => { WQ = v; }}), bpSeg('warp-looms', 'the tab\'s period', 'Tab\'s period')),
+      LB && !rows.length ? el('p', {class: 'empty', text: `No loom has run ${q.hg} on ${q.w} cm for ${MIN_RUN()} minutes in a day since its beam changeover. Next: pick the tab's period, or see Beams on Actions.`}) : null,
+      rows.length ? hbars(rows.filter((r) => ok(r.A.warpRate)).map((r) => ({label: `Loom ${r.loom} · ${q.hg}`, loom: r.loom, v: r.A.warpRate, pl: r.pl && r.pl.lost, ...(r.bp ? bpRow(r.bp) : {}), tick: okB ? bm : null, tol: okM ? mult * med : null, notol: true, past: 'var(--bad)', text: f2(r.A.warpRate) + (okB ? ` · ${f1(r.A.warpRate / bm)}×` : ''),
+        onClick: () => openLoom(r.loom, r.recs[r.recs.length - 1].date), title: `Loom ${r.loom} (${q.hg}): ${r.bp ? `${beamSince(r.bp)}, ` : ''}${f0(r.A.warp)} breaks, ${f2(r.A.warpRate)} per 100k picks${okB ? ` · ${f1(r.A.warpRate / bm)}× the benchmark ${f2(bm)} · ${lostTxt(r.pl && r.pl.lost)}` : ' · no benchmark yet'}${okM ? ` · flag line ${f2(mult * med)}` : ''}`})),
+        {aria: `Warp break rate by loom, ${q.hg}`, axis: 'Warp breaks per 100k picks', fmt: f2, labelW: 90, wideText: true, nameLabel: 'Loom', sortLabel: 'Rate per 100k picks', sortId: 'warp-loom-rate', sortBases: [{v: 'pl', label: 'Picks lost', get: (r) => r.pl}, ...(LB ? [bpSort] : [])]}) : null,
       rows.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('tick'), 'the quality\'s warp benchmark'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), `past the flag line, ${mult}× the median`)) : null,
       rows.length && !okM ? el('p', {class: 'note', text: 'This quality has no median rate yet, so nothing is drawn in red. Next: it comes with more loom-days of this quality.'}) : null,
-      table(['Loom', ['Warp breaks', 'total'], ['Rate', 'per 100k picks'], ['Against the benchmark', 'times'], ['Picks lost', 'a day it ran'], ['Efficiency', '%'], ['Days', 'ran'], 'Beam'],
-        rows.map((r) => [el('span', {}, loomLink(r.loom, r.recs[r.recs.length - 1].date), el('div', {class: 'note', text: r.recs[0].type})), f0(r.A.warp), f2(r.A.warpRate), okB ? f1(r.A.warpRate / bm) + '×' : '—', sortAs(lostPk(r.pl && r.pl.lost), r.pl && r.pl.lost), f1(r.A.eff), new Set(r.recs.map((x) => x.date)).size, r.beams.join(', ') || '—']), [1, 2, 3, 4, 5, 6]),
-      el('p', {class: 'note', text: `${okB ? `Benchmark ${f2(bm)}: ${wpTxt(q.B)}. ` : 'No warp benchmark yet: it needs a loom with enough running at this width. '}${LOST_WHAT}, for a day it ran. Next: Break rate by beam shows whether a loom's beam is the cause.`})));
+      table(['Loom', ['Warp breaks', LB ? 'a day it ran' : 'total'], ['Rate', 'per 100k picks'], ['Against the benchmark', 'times'], ['Picks lost', 'a day it ran'], ['Efficiency', '%'], ['Days', 'ran'], 'Beam'],
+        rows.map((r) => [el('span', {}, loomLink(r.loom, r.recs[r.recs.length - 1].date), el('div', {class: 'note', text: r.recs[0].type + (r.bp ? ` · ${beamSince(r.bp)}` : '')})), r.bp ? f1(r.A.warp / [...new Set(r.recs.map((x) => x.date))].reduce((a, d) => a + bpWt(r.bp, d), 0)) : f0(r.A.warp), f2(r.A.warpRate), okB ? f1(r.A.warpRate / bm) + '×' : '—', sortAs(lostPk(r.pl && r.pl.lost), r.pl && r.pl.lost), f1(r.A.eff), new Set(r.recs.map((x) => x.date)).size, r.beams.join(', ') || '—']), [1, 2, 3, 4, 5, 6]),
+      el('p', {class: 'note', text: `${okB ? `Benchmark ${f2(bm)}: ${wpTxt(q.B)}. ` : 'No warp benchmark yet: it needs a loom with enough running at this width. '}${LOST_WHAT}, for a day it ran. Next: Break rate by beam shows whether a loom's beam is the cause.`}), LB ? perBeamNote(LB, (l) => rows.some((r) => r.loom === l) || loomQuals(D.loomdays, l, D.latest).qs.includes(q.hg)) : null);
+    }));
   }
   grp.append(...warpBeamCards(dates));
   s.append(cardFn(beamHistCard));   // BM3: outside the period group, since it reads every beam in the data

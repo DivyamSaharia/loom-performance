@@ -1140,6 +1140,16 @@ function fcReconcile(rows, costing) {
 // Round Y: the loom cost basis too. withU (default true): the rows are the whole floor or one width, so the loom cost of
 // their running loom-days that are not priced (unrec) is taken off profit_lc, and ₹ a loom a day divides by every running
 // loom-day with a loom cost (D3). withU false (By loom, By head group): priced rows only, never U.
+// WD3 (Divyam, 24 Dec 2026; spec claude/2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md 6a, docs branch): a loom-day of the period since its beam changeover that counts one
+// shift only: every rupee, metre and pick of the row × f, that shift's share of the loom-day's picks. part = it is half a loom-day in fcSum's averages; cmin = the shift's own
+// run + stopped minutes (fxRefRows)
+function fcShareRow(r, f, cmin) {
+  const sc = (v) => typeof v === 'number' && isFinite(v) ? v * f : v, o = fcScaleRow(r, f);
+  for (const k of ['lcost', 'lcost_gap', 'lpicks', 'profit_lc']) if (k in r) o[k] = sc(r[k]);
+  return Object.assign(o, {part: 0.5, cmin});
+}
+// How many loom-days a set of 'date|loom' keys is: a loom-day cut to one shift (part) is a half
+const fcLds = (rows) => { const h = new Map(); for (const r of rows || []) if (r.part) h.set(r.date + '|' + r.loom, r.part); return !h.size ? (S) => S.size : (S) => { let n = S.size; for (const [k, v] of h) if (S.has(k)) n -= 1 - v; return n; }; };
 function fcSum(rows, withU = true) {
   // Round E2: bgive = the sale value the priced rows' B grade gives up against A grade (sale and real are after it); bm = their
   // B grade metres valued; bnov_ld = priced loom-days whose B grade is not valued (no costing day yet: no B grade figures)
@@ -1165,10 +1175,11 @@ function fcSum(rows, withU = true) {
     if (r.profit_lc != null) { t.lc_costed += r.picks; t.lc_priced += r.profit_lc; t.lcost += r.lcost; t.lc_bgive += r.bgive || 0; lld.add(k); if (r.lrun) rld.add(k); if (r.lc_norun) nld.add(k); }
     else if (r.lc_gap) t.lc_gaps[r.lc_gap] = (t.lc_gaps[r.lc_gap] || 0) + r.picks;
   }
-  t.loomdays = ld.size; t.priced_ld = pld.size; t.costed_ld = cld.size; t.bnov_ld = bnov.size;
+  const sz = fcLds(rows);   // WD3
+  t.loomdays = sz(ld); t.priced_ld = sz(pld); t.costed_ld = sz(cld); t.bnov_ld = sz(bnov);
   // Round GL1 (design 3.4): gp = the priced picks resting on a guessed link, guess_ld their loom-days, guessed = their share of
   // the priced picks (0 with none); every figure worked from these rows carries it
-  t.guess_ld = gld.size; t.guessed = t.priced > 0 ? t.gp / t.priced : 0;
+  t.guess_ld = sz(gld); t.guessed = t.priced > 0 ? t.gp / t.priced : 0;
   t.coverage = t.picks ? t.priced / t.picks : null;
   t.cost_coverage = t.picks ? t.costed / t.picks : null;
   const pp = (rs, p) => p ? rs / p * 100 : null;
@@ -1176,16 +1187,16 @@ function fcSum(rows, withU = true) {
   // rupees per loom per day (Divyam, 10 Nov 2026): the period's rupees ÷ the loom-days they came from
   t.sale_ld = t.priced_ld ? t.sale / t.priced_ld : null; t.real_ld = t.priced_ld ? t.real / t.priced_ld : null;
   // the loom cost basis (Round Y): nothing priced with a loom cost = a gap (null), never ₹0
-  t.lc_ld = lld.size; t.unrec_ld = uld.size; t.norun_ld = nld.size;
-  t.nopick_ld = npld.size;   // Round A3 (risk D): the loom-days not priced that ran but wove no picks, named apart from those not priced
+  t.lc_ld = sz(lld); t.unrec_ld = sz(uld); t.norun_ld = sz(nld);
+  t.nopick_ld = sz(npld);   // Round A3 (risk D): the loom-days not priced that ran but wove no picks, named apart from those not priced
   if (!withU) { t.unrec = 0; t.unrec_ld = 0; t.nopick_ld = 0; }
-  t.lc_run_ld = withU ? new Set([...rld, ...[...lld].filter((k) => !nld.has(k))]).size : lld.size;
+  t.lc_run_ld = withU ? sz(new Set([...rld, ...[...lld].filter((k) => !nld.has(k))])) : sz(lld);
   t.profit_lc = t.lc_ld ? t.lc_priced - t.unrec : null;
   // Round A7: every per-pick realisation and profit is per A-grade folded pick (design 2026-11-25). real_pp stays the
   // realisation per woven pick (now after shrinkage), used inside the rupee valuations only (lost picks × it); no screen shows
   // it as "per pick". A ≤ 0 or no folding figures = a gap (null), never 0.
   const U = withU ? F.U : 0, fp = (v, a) => a > 0 ? v / a * 100 : null;
-  t.afold = F.A; t.fp_ld = F.ld.size; t.nofold_ld = F.nofold.size; t.afold_lc = F.lA; t.fl_ld = F.lld.size; t.unrec_fp = U;
+  t.afold = F.A; t.fp_ld = sz(F.ld); t.nofold_ld = sz(F.nofold); t.afold_lc = F.lA; t.fl_ld = sz(F.lld); t.unrec_fp = U;
   t.real_fp = F.ld.size ? fp(F.real, F.A) : null; t.sale_fp = F.ld.size ? fp(F.sale, F.A) : null;
   t.real_fp_lc = F.lld.size ? fp(F.lreal, F.lA) : null;
   t.cost_fp = F.lld.size ? fp(F.lcost + F.lb, F.lA) : null;
@@ -1747,7 +1758,8 @@ function fcCostBeside(rows, k) {
   if (k === 'pp') return t.fl_ld && typeof t.cost_fp === 'number' ? {real: t.real_fp_lc, cost: t.cost_fp, profit: t.profit_fp, n: t.fl_ld, of: t.fp_ld, out, part: out > 0} : gap;
   const ld = new Set(); let real = 0, cost = 0, prof = 0;
   for (const r of rows || []) if (!r.gap && r.profit_lc != null) { ld.add(r.date + '|' + r.loom); real += r.real; cost += r.lcost + (r.bleg ? r.bcharge || 0 : 0); prof += r.profit_lc; }
-  return ld.size ? {real: real / ld.size, cost: cost / ld.size, profit: prof / ld.size, n: ld.size, of: t.priced_ld, out, part: out > 0} : gap;
+  const n = fcLds(rows)(ld);
+  return ld.size ? {real: real / n, cost: cost / n, profit: prof / n, n, of: t.priced_ld, out, part: out > 0} : gap;
 }
 // Item 4a: one loom's (or one head group's) figure day by day, with the whole plant's figure that day and the cost beside it.
 // rows: the period's analysis rows (as run, or re-worked at a reference); dates: the period's days in order; keyOf(r) names

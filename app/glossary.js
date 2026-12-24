@@ -60,7 +60,7 @@ const GLOSS = [
   {t: 'Sized beam', also: ['Sized beams'], cs: true, src: 'conventions', to: ['g-warptype'], d: 'A warp type: a beam of sized yarn, read from the warp yarn\'s name holding "size", "sized" or "sizing". The first test of the four.'},
   {t: 'Sectional TPM', also: ['Sectional non-TPM'], cs: true, src: 'conventions', to: ['g-warptype'], d: 'Warp types made on sectional warping: Sectional TPM from a TPM (twisted) warp yarn; Sectional non-TPM from any other yarn that is neither sized nor mono.'},
   {t: 'Mono', cs: true, src: 'conventions', to: ['g-warptype'], d: 'A warp type: a single-filament warp yarn (one filament, "mono" in its name, or a count written like 20/1), when it is not sized.'},
-  {t: 'changeover', also: ['changed over'], src: 'guess', d: 'A loom moving to another quality (head group). Figures before the change belong to the old quality, so a chart draws them but does not judge them.'},
+  {t: 'changeover', also: ['changed over'], src: 'guess', d: 'A loom moving to another quality (head group). Figures before the change belong to the old quality, so a chart draws them but does not judge them. A beam changeover is a new beam going on the loom, on the same quality or another.'},
   // pressure, compressor and energy
   {t: 'main pressure', src: 'guide', to: ['g-pressure'], d: 'The air pressure at a loom\'s main supply, in kgf/cm², from its report. A reading of 0 is no reading, not a pressure. Lower is better.'},
   {t: 'floor pressure', src: 'working', to: ['g-pressure'], d: 'The highest main pressure any loom ran at that day, both widths: one compressor serves the whole floor, so it must supply at least that.'},

@@ -262,7 +262,7 @@ function lsKey(e, S) {
 // After a step the view is drawn again: put the focus back on the button that was used, so the next step is one press away.
 function lsRefocus(root, dir) { const b = root && root.querySelector(`.lstep [data-dir="${dir || 'next'}"]`); if (b) { try { b.focus({preventScroll: true}); } catch (e) { b.focus(); } } }
 function lsFigure(loom, date, m) {
-  if (!m || m === 'hours' || m === 'looms' || REAL_M.has(m) || !TM[m]) return null;   // never a money figure in the list
+  if (!m || m === 'hours' || m === 'looms' || REAL_M.has(m) || HRS_M[m] || !TM[m]) return null;   // never a money figure in the list
   const r = loomMain(D.loomdays, loom, date); const v = r ? slotVal({A: r}, m) : null;
   return ok(v) ? TM[m].fmt(v) : null;
 }
@@ -294,7 +294,7 @@ function loomStep(o) {
     else if (own && own.src === 'last') bits.push(`Next: press › for the next loom, or pick another day${o.where === 'card' ? ' with the date chip' : ''}`);
   }
   const list = el('div', {class: 'lslist', role: 'listbox', 'aria-label': `Looms of ${hgName || 'this head group'}`, hidden: true});
-  const mLabel = o.metric && TM[o.metric] && !REAL_M.has(o.metric) && o.metric !== 'hours' && o.metric !== 'looms' ? TM[o.metric].label : null;
+  const mLabel = o.metric && TM[o.metric] && !REAL_M.has(o.metric) && o.metric !== 'hours' && o.metric !== 'looms' && !HRS_M[o.metric] ? TM[o.metric].label : null;
   const fillList = () => {
     const rows = S.looms.map((l) => {
       const f = lsFigure(l, o.date, o.metric), mr = loomMain(D.loomdays, l, o.date), ran = !!mr;

@@ -58,6 +58,8 @@ function brBased(f, E) {
   const ev = (f.claims || []).map((c) => (E || {})[c]).filter((e) => e && e.base);
   if (!ev.length) return null;
   const w = ev.reduce((a, e) => (e.base.of || 0) > (a.base.of || 0) ? e : a);
+  const sb = ev.find((e) => e.since);   // WD3: a loom's own period
+  if (sb) return `Based on: ${bcLvName(sb.lv)} since its beam changeover (${sb.since})`;
   return `Based on: ${w.base.of} day${w.base.of === 1 ? '' : 's'}${w.base.n !== w.base.of ? `, ${w.base.n} with a figure` : ''}`;
 }
 
@@ -91,11 +93,12 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, WFO, WFB, GPDAY, BHV, BHLEN, BENCH: [BQ, BMET, BKIND]});
+const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, WFO, WFB, TR: Object.fromEntries(Object.entries(TR).map(([k, v]) => [k, {...v}])), TRP: {...TRP}, GPDAY, BHV, BHLEN, BENCH: [BQ, BMET, BKIND]});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
   STLOOM = x.STLOOM; WFVIEW = x.WFVIEW; WFALL = x.WFALL; WFO = x.WFO; WFB = x.WFB; GPDAY = x.GPDAY;   // BM2; CQ3: Stops' own switches
+  brPut(TR, x.TR); brPut(TRP, x.TRP);   // WD3: a Trend's subject, measure and period
   BHV = x.BHV; BHLEN = x.BHLEN;   // BM3
   if (x.BENCH) [BQ, BMET, BKIND] = x.BENCH;   // CQ5: Benchmarks' quality, figure and Benchmark or Best
   if (x.AP) [APVIEW, CPWPER, APFIT, APPICK.pow] = x.AP;   // CQ4: Air and compressor
@@ -165,6 +168,16 @@ function brOpen(k, from) {
     const m = BMET_LIST.find((x) => x[1] === (k.view || 'RPM')) || BMET_LIST[0], Q = hl ? (D.benchmarks || []).filter((x) => x.hg === String(hl.key)) : [], b = Q.find((x) => inW(x.width)) || Q[0];
     BMET = m[0]; BKIND = 'pct'; o.cards = [`${BMETA[BMET].label}: benchmark`]; o.noHl = true; bits.push(m[1]);
     if (b) { if (!inW(b.width)) { W = String(b.width); bits.push(W + ' cm'); } BQ = key(b.width, b.hg); } else if (hl) o.missHl = `${hl.key} has no benchmark, so another quality is shown. Next: pick a quality in the list`;   // never another quality under its name
+  }
+  // WD3: Stops → Trend on one measure, for the loom or the quality named; and any place that lists looms on each one's own beam changeover
+  if (pl.id === 'stops-trend') {
+    const m = ['eff', 'weft', 'warp', 'weft_hl', 'warp_hl', 'off_hl', 'hours'][Math.max(0, pl.view.indexOf(k.view))], st = TR.utilisation = {subj: (TR.utilisation || {}).subj || null, metric: m}; if (k.view) bits.push(k.view);
+    if (hl) { const c = hl.kind === 'hg' ? hgChoices(true).filter((x) => x.hg === String(hl.key)) : [], q = c.find((x) => inW(x.w)) || c[0], l = +hl.key, mc = hl.kind === 'loom' && (D.machine || {})[l]; o.noHl = true;
+      if (mc) { if (!inW(mc.width)) W = 'all'; st.subj = {kind: 'loom', loom: l}; } else if (q) { if (!inW(q.w)) W = String(q.w); st.subj = {kind: 'hg', w: q.w, hg: q.hg}; } else o.missHl = `${hl.key} has not run in the last 30 days, so another is shown. Next: search it in the card`; }
+  }
+  if (k.since === 'beam' && pl.since) {
+    ({'cfm-cmp': () => { LPG.cfmcmp = 'beam'; }, 'erpm-cmp': () => { LPG.erpmcmp = 'beam'; }, 'press-cmp': () => { LPG.presscmp = 'beam'; BVIEW.pressure = 'loom'; }, util: () => { LPG.ucal = 'beam'; }, 'warp-loom': () => { LPG['warp-looms'] = 'beam'; }, 'real-by': () => { FXSP.by = 'beam'; BVIEW['fx-by'] = 'loom'; }, 'stops-trend': () => { TRP.loom = 'beam'; }})[pl.id]();
+    bits.push('since beam changeover');
   }
   if (pl.id === 'gating' && hl && hl.kind === 'day') GPDAY = String(hl.key);
   if (pl.id === 'beam-rate') BVIEW.warp = 'loom';   // BM3: the card is the Loom-wise one

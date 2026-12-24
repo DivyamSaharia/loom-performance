@@ -2150,6 +2150,7 @@ function beamLossRows(L) {
 // the day has two records: they are taken off the one with the most warp minutes first, never below 0.
 function beamWarpNet(L, x) {
   if (!ok(x.warp_min) || x.warp_min < 0) return {min: null, out: 0};
+  if (x.only) return {min: x.warp_min, out: 0};   // WD3: the shift after a beam change holds none of its minutes
   const H = beamHours(L), r = H.ok && H.looms[x.loom] ? H.looms[x.loom][x.date] : null; if (!r || !(r.warp > 0)) return {min: x.warp_min, out: 0};
   let left = r.warp;
   const R = ((L && L.loomdays) || []).filter((y) => y.loom === x.loom && y.date === x.date && ok(y.warp_min) && y.warp_min > 0).sort((a, b) => b.warp_min - a.warp_min || (a.hg < b.hg ? -1 : 1));
@@ -2477,8 +2478,13 @@ function cqShifts(L) {
 }
 // ---- One loom-day on Running only: the record itself when nothing is taken out, a copy with its own figures worked again when
 // something is (cq: what was), null when nothing is left. The page's data without shift rows: every loom-day as it is.
+// WD3: a loom-day's slots; a record cut to one shift (shiftRec: x.only) keeps that shift's alone
+function cqOf(S, x) {
+  const I = S.ok ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null;
+  return I && x.only ? Object.assign({}, I, {slots: I.slots.filter((s) => s.k.slice(-1) === x.only)}) : I || null;
+}
 function cqRec(L, x) {
-  const S = cqShifts(L), I = S.ok ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null; if (!I) return x;
+  const S = cqShifts(L), I = cqOf(S, x); if (!I) return x;
   const drop = I.slots.filter((s) => s.box), keep = I.slots.filter((s) => !s.box), cut = keep.filter((s) => s.beam && s.parts.other + s.parts.warp > 0);
   if (!drop.length && !cut.length) return x;
   const R = keep.flatMap((s) => s.rows), sum = (i) => R.reduce((a, r) => a + (r[i] || 0), 0), gap = (i) => R.some((r) => !cqNo(r[i])) ? null : sum(i), whole = !drop.length;
@@ -2503,7 +2509,7 @@ const GAP_RPM = new WeakMap();
 function gapParts(L, x, E) {
   const M = (x.run || 0) + (x.stop || 0), p = pf(x.width, x.hg) / 39.37, W = (cqNo(x.fpicks) ? x.fpicks : x.picks) / 39.37;
   if (!cqNo(E) || !(M > 0) || !(W > 0)) return null;
-  const out = {f: E * M * p / W, chg: null, beam: null}, S = cqShifts(L), I = S.ok ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null; if (!I) return out;
+  const out = {f: E * M * p / W, chg: null, beam: null}, S = cqShifts(L), I = cqOf(S, x); if (!I) return out;
   const R = beamLossRows(L); let rp = GAP_RPM.get(R); if (!rp) { rp = new Map(); for (const r of R) if (!r.why && cqNo(r.rpm)) rp.set(r.loom + '|' + r.day, r.rpm); GAP_RPM.set(R, rp); }
   const own = rp.get(x.loom + '|' + x.date); out.chg = 0; out.beam = 0;
   for (const s of I.slots) {
@@ -2520,7 +2526,7 @@ const cqRecs = (L, recs) => (recs || []).map((x) => cqRec(L, x)).filter(Boolean)
 function cqOut(L, recs) {
   const S = cqShifts(L), o = {n: 0, beam_h: 0, chg: 0, chg_h: 0, shut: 0, su: 0, nobeam: 0, unk: 0, odd: 0, run: 0, stop: 0, picks: 0, warp: 0};
   for (const x of recs || []) {
-    o.n++; const I = S.ok ? S.by.get(`${x.date}|${x.loom}|${x.hg}`) : null; if (!I) { o.odd++; continue; }
+    o.n++; const I = cqOf(S, x); if (!I) { o.odd++; continue; }
     for (const s of I.slots) {
       const m = (i) => s.rows.reduce((a, r) => a + (r[i] || 0), 0);
       if (s.box) { if (s.box === 'change') { o.chg++; o.chg_h += (m(2) + m(3)) / 60; } else o.shut++; }
@@ -2622,6 +2628,64 @@ function cqDrift(L) {
     if (A1.apk > A0.apk * num('wow_apk_ratio', 1.03)) say(`${n}: air up week on week (${f1_(A0.apk)} → ${f1_(A1.apk)})`);
   }
   return out;
+}
+
+// ================================================================ WD chain WD3 (Divyam, 24 Dec 2026, 11:56): "Since beam changeover"
+// Spec claude/2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md section 6a (docs branch). A loom's own period: from the first shift after its present beam went on
+// (beamLives: on = the last shift of the change) to day T. The hours of the change are left out. One place for every card, the brief and the bot, so the same loom reads the
+// same everywhere. Every role, no money (a day's rupees go by the counted shift's share of its picks, share below).
+// ---- One loom-day cut to one of its shifts: the record worked again from that shift's rows, with only (the shift) and share (its picks ÷ the day's); null when the loom did not
+// run in it, or when the day's shift rows do not add up to it (cqShifts)
+function shiftRec(L, x, sh) {
+  const I = cqOf(cqShifts(L), x); if (!I) return null;
+  const R = I.slots.filter((s) => s.k.slice(-1) === sh).flatMap((s) => s.rows), sum = (i) => R.reduce((a, r) => a + (r[i] || 0), 0), gap = (i) => R.some((r) => !cqNo(r[i])) ? null : sum(i);
+  const run = sum(2), stop = sum(3), picks = sum(4), air = sum(5); if (!(run > 0)) return null;
+  const am = R.reduce((a, r) => a + (r[6] > 0 ? r[5] / r[6] : 0), 0), MR = cqNo((L.settings || {}).min_run_min) ? L.settings.min_run_min : 60, share = x.picks > 0 ? picks / x.picks : 0;
+  const o = Object.assign({}, x, {only: sh, share, run, stop, picks, air, warp: sum(8), warp_min: gap(10), weft: gap(9), weft_min: gap(11), rpm: picks / run, eff: 100 * run / (run + stop), erpm: picks / (run + stop), warp_rate: picks > 0 ? sum(8) / picks * 1e5 : null,
+    cfm: am > 0 ? air / am : 0, main: R.reduce((a, r) => a + r[7] * r[2], 0) / run, main_max: Math.max(0, ...R.filter((r) => r[2] >= MR).map((r) => r[7]))});
+  o.fpicks = cqNo(x.fpicks) && x.picks > 0 ? x.fpicks * picks / x.picks : picks; o.apk = o.fpicks > 0 ? 1000 * air / o.fpicks : null;
+  return o;
+}
+// ---- → {loom, state, b (its beam, beamLives), on ({day, sh}: the last shift of the change), from (the first day that counts), days (complete days from then to T), cut ({day, sh}: a
+// change over by the end of shift A: that day counts its shift B alone) | null, w (the days as whole days: a cut day and a day with a shut shift are a half), off ({day, sh}: the
+// stop it stands in)}. state: 'on' · 'before' (on since before the beam files start: from their first day) · 'new' (no whole shift since) · 'off' (no beam on: a beam fall not
+// yet over) · 'gone' (the loom is not in the beam files) · 'none' (no beam file read). days is empty in the last four: a gap, never another period instead.
+const BEAMP_MEMO = new WeakMap();
+function beamPeriod(L, loom, T) {
+  T = T || (L && L.latest) || ''; const V = beamLives(L), out = {loom: +loom, state: 'none', b: null, on: null, from: null, days: [], cut: null, w: 0, off: null}; if (!V.ok) return out;
+  let M = BEAMP_MEMO.get(V); if (!M || M.S !== cqShifts(L)) BEAMP_MEMO.set(V, M = {S: cqShifts(L), at: new Map()});
+  const key = `${loom}|${T}`; if (M.at.has(key)) return M.at.get(key);
+  M.at.set(key, out);
+  const G = V.by[loom] || [], E = beamEvents(L).looms[loom]; if (!G.length) { out.state = 'gone'; return out; }
+  const b = G.filter((x) => !x.on || x.on.day <= T).pop(); if (!b) { out.state = 'gone'; return out; }
+  out.b = b; out.on = b.on;
+  const fall = E.stops.filter((s) => s.kind === 'fall' && s.open && s.start.day <= T).pop(); out.off = b.off && b.off.day <= T ? b.off : fall ? fall.start : null;
+  if (out.off) { out.state = 'off'; return out; }
+  const all = (L.complete_days || []).filter((d) => d <= T).slice().sort();
+  if (!b.on) { out.state = 'before'; out.from = V.from; }
+  else {
+    out.state = 'on'; out.from = addDays(b.on.day, 1);
+    // shift B of the day the change ended in shift A: only when every record of that day can be told apart by shift
+    const R = lqOf(L, loom, b.on.day);
+    if (b.on.sh === 'A' && all.includes(b.on.day) && !cqShut(L).has(b.on.day + 'B') && M.S.ok && R.every((x) => cqOf(M.S, x))) { out.cut = {day: b.on.day, sh: 'B'}; out.from = b.on.day; }
+  }
+  out.days = all.filter((d) => d >= out.from); if (!out.days.length) { out.state = 'new'; out.cut = null; return out; }
+  if (out.cut && out.days[0] !== out.cut.day) out.cut = null;
+  out.w = out.days.reduce((a, d) => a + (out.cut && d === out.cut.day ? 0.5 : cqDayWt(L, d)), 0);
+  return out;
+}
+const lqOf = (L, loom, d) => (lqIndex((L && L.loomdays) || []).get(+loom) || []).filter((x) => x.date === d && x.run > 0);
+// Its loom-days: every record of those days, the change day's cut to the shift after it
+function beamRecs(L, p) {
+  const S = new Set(p.days);
+  return (lqIndex((L && L.loomdays) || []).get(p.loom) || []).filter((x) => S.has(x.date) && x.run > 0).map((x) => p.cut && x.date === p.cut.day ? shiftRec(L, x, p.cut.sh) : x).filter(Boolean);
+}
+// The words: since when, for a row or beside a period bar; and for a loom with no figure, why, with its next step (save: beamSave's words of the page)
+const beamSince = (p) => !p.days.length ? '' : `${p.state === 'before' ? `on since before ${dfmt(p.from)}` : `since ${dfmt(p.on.day)}`}, ${p.days.length} day${p.days.length === 1 ? '' : 's'}`;
+function beamNoWhy(p, save) {
+  const at = (x) => `${dfmt(x.day)}, shift ${x.sh}`;
+  return p.state === 'off' ? {why: `no beam on, waiting since ${at(p.off)}`, next: 'see Beams on Actions'} : p.state === 'new' ? {why: `its beam went on ${at(p.on)}; first figure tomorrow`, next: 'look again after the next daily run'}
+    : p.state === 'gone' ? {why: 'not in the beam balance files', next: save} : p.state === 'none' ? {why: 'no beam balance file read yet', next: save} : null;
 }
 
 // ================================================================ CQ chain CQ3 (Divyam, 23 Dec 2026): weft breaks and where the 24 hours went
@@ -2882,6 +2946,38 @@ function stopDays(L, days, inWidth = () => true) {
   return ((L && L.util) || []).filter((u) => S.has(u.date) && inWidth(u.width)).map((u) => ({l: u.loom, w: String(u.width), d: u.date, R: LD.get(u.loom + '|' + u.date) || [], P: stopParts(u, utilMins(LD.get(u.loom + '|' + u.date)), H.ok && H.looms[u.loom] ? H.looms[u.loom][u.date] : null)}));
 }
 const stopSum = (rows) => { const o = Object.fromEntries(STOP_PARTS.map((k) => [k, 0])); for (const r of rows) for (const k of STOP_PARTS) o[k] += r.P[k]; return o; };
+// ---- WD3: the same parts since each loom's present beam went on. periods: beamPeriod's, by loom. A change day has its shift B alone (the shift's own rows; no row = powered down
+// the whole shift), and none of the change's minutes
+function stopShift(L, u, sh) {
+  const R = ((((L && L.shifts) || {}).days || {})[u.date] || {})[sh]; if (!R) return null;
+  const A = R.filter((r) => r[0] === u.loom), t = (i) => A.reduce((a, r) => a + (r[i] || 0), 0), g = (i) => A.some((r) => !cqNo(r[i])) ? null : t(i), off = BEAM_SHIFT - t(2) - t(3), lim = cqNo((L.settings || {}).off_ignore_min) ? L.settings.off_ignore_min : 10;
+  return stopParts({run: t(2), stop: t(3), off: off < lim ? 0 : off}, {warp: g(10), weft: g(11)}, null);
+}
+function stopDaysBeam(L, periods, inWidth = () => true) {
+  const P = [...periods].filter((p) => p.days.length), by = new Map(P.map((p) => [p.loom, new Set(p.days)])), of = new Map(P.map((p) => [p.loom, p]));
+  return stopDays(L, new Set(P.flatMap((p) => p.days)), inWidth).filter((r) => by.has(r.l) && by.get(r.l).has(r.d)).map((r) => { const c = of.get(r.l).cut; if (!c || c.day !== r.d) return r; const Q = stopShift(L, {loom: r.l, date: r.d}, c.sh); return Q ? {...r, P: Q, only: c.sh, R: r.R.map((x) => shiftRec(L, x, c.sh)).filter(Boolean)} : null; }).filter(Boolean);
+}
+// ---- WD3 (spec 6): Stops → Trend's hours, day by day, for one loom or one quality of a width, in the parts above, so a day reads the same in both. s: {kind: 'loom', loom} or
+// {kind: 'hg', w, hg}. A loom's day counts whole under the quality it ran longest that day; a loom that did not run counts under its last quality of the 7 days before (loomQuals).
+// → Map day → {n (loom-days), wt (a day with a shut or cut shift a half), off (minutes powered down), last (looms counted under their last quality), k, kw (loom-days that ran with their minutes
+// told, and their weight), weft, warp (their minutes)}. A day with none told: weft and warp null, a gap, never 0. rows: stopDays' (a loom's own period cut already).
+function stopTrend(L, rows, s) {
+  const out = new Map();
+  for (const r of rows) {
+    let last = false;
+    if (s.kind === 'loom') { if (r.l !== +s.loom) continue; }
+    else {
+      if (r.w !== String(s.w)) continue;
+      if (r.q === undefined) { const A = r.R.filter((x) => x.run > 0).sort((a, b) => b.run - a.run)[0]; r.q = A ? A.hg : loomQuals(L.loomdays, r.l, r.d).qs[0] || null; r.ql = !A; }
+      if (r.q !== s.hg) continue; last = r.ql;
+    }
+    const wt = r.only ? 0.5 : cqDayWt(L, r.d), o = out.get(r.d) || {n: 0, wt: 0, off: 0, last: 0, k: 0, kw: 0, weft: null, warp: null}; out.set(r.d, o);
+    o.n++; o.wt += wt; o.off += r.P.off; if (last) o.last++;
+    if (r.R.some((x) => x.run > 0) && stopTold(r)) { o.k++; o.kw += wt; o.weft = (o.weft || 0) + r.P.weft; o.warp = (o.warp || 0) + r.P.warp; }
+  }
+  return out;
+}
+const stopTold = (r) => { const R = r.R.filter((x) => x.run > 0); return !(r.P.ns > 0) && R.every((x) => cqNo(x.warp_min) && cqNo(x.weft_min)); };
 // The fabric picks a minute a loom would weave on a day: that day's own RPM and panna (its longest run), else its latest day's before it. → (loom, day) → {ppm, hg, w, d} | null
 function stopPace(L) {
   const by = new Map(); for (const x of (L && L.loomdays) || []) if (x.run > 0 && x.picks > 0) { if (!by.has(x.loom)) by.set(x.loom, []); by.get(x.loom).push(x); }

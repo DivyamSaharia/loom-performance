@@ -33,8 +33,13 @@ function barLab(rows, o, W) {
   if (W < 480 && rows.some((r) => / · 190 \+ 280$/.test(String(r.label)))) for (const r of rows) { const m = !q.has(r) && String(r.label).match(/^(.*) · (190|280|190 \+ 280)$/); if (m) { q.set(r, m[2] + ' cm'); head.set(r, m[1]); } }
   const two = q.size > 0 && W < 480, one = q.size > 0 && !two;
   const longest = one ? Math.max(...[...q].map(([r, t]) => head.get(r).length + 3 + t.length)) : 0;
-  const L = Math.round(one ? Math.max(64, Math.min(Math.max(longest * 6.3 + 10, o.labelW || 0), 290, W * 0.4)) : two ? Math.max(96, W * 0.38) : Math.max(64, Math.min(o.labelW || 170, W * (o.labelShare || (W < 480 ? 0.38 : 0.32)))));
+  let L = Math.round(one ? Math.max(64, Math.min(Math.max(longest * 6.3 + 10, o.labelW || 0), 290, W * 0.4)) : two ? Math.max(96, W * 0.38) : Math.max(64, Math.min(o.labelW || 170, W * (o.labelShare || (W < 480 ? 0.38 : 0.32)))));
+  const sn = q.size > 0 && rows.some((r) => r.since);
+  if (one && sn) L = Math.min(Math.max(L, Math.round(Math.max(...rows.map((r) => String(r.since || '').length)) * 5.3 + 12)), 290);
   const chars = Math.floor((L - 8) / 6.3);
+  // WD3 (spec 6a): on Since beam changeover a loom's row says since when (r.since: "since 19 Dec, 5 days", r.sdays): a second small line on a laptop, "Loom 27 · 5 d" on a phone
+  if (sn) return {L, rowH: 36, dy: 6, lab: (r) => !q.has(r) ? [clip(r.label, chars), r.since || null] : two ? [clip(`${head.get(r)}${r.sdays ? ` · ${r.sdays} d` : ''}`, chars), fitQ(q.get(r), Math.floor((L - 8) / 5.6))]
+    : [`${head.get(r)} · ${fitQ(q.get(r), Math.max(6, chars - head.get(r).length - 3))}`, r.since || null]};
   return {L, rowH: two ? 36 : 24, dy: two ? 6 : 0,
     lab: (r) => !q.has(r) ? [clip(r.label, chars), null] : two ? [clip(head.get(r), chars), fitQ(q.get(r), Math.floor((L - 8) / 5.6))] : [`${head.get(r)} · ${fitQ(q.get(r), Math.max(6, chars - head.get(r).length - 3))}`, null]};
 }

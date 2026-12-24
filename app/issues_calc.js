@@ -81,7 +81,7 @@ function isLevels(settings) {
 // value never printed), the figures it feeds (the brief's BC_FIGS names), where it is read from (path) and how its
 // series is keyed (per: day | loom | line | quality | entry). Every field gets the generic scans of section 4.
 // tests/test_issues.py fails the build when the pipeline's outputs carry a key that is neither here nor in ISSUE_NOT_ENTRIES.
-const IS_LOOMF = ['picks', 'eff', 'rpm', 'erpm', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'looms', 'profit', 'real', 'profit_fp', 'real_fp', 'cost_fp', 'beam_h', 'beam_rs', 'eff_nb'];   // BM2: a loom missing from a file reads as standing
+const IS_LOOMF = ['weft_hl', 'warp_hl', 'off_hl', 'picks', 'eff', 'rpm', 'erpm', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'off_h', 'lost_h', 'looms', 'profit', 'real', 'profit_fp', 'real_fp', 'cost_fp', 'beam_h', 'beam_rs', 'eff_nb'];   // BM2: a loom missing from a file reads as standing
 // B chain WT: the figures a warp issue questions (on the Not known warp level, 'wt|unknown': isDoubt), and the rows behind
 // W1-W3: the warp_links rows the engine's links use on running loom-days of the last 7 days that pred keeps, one entry per
 // fabric (its on-screen name, else the link key), with its loom-days and the picks in Not known because of it
@@ -119,11 +119,11 @@ const ISSUE_FIELDS = [
   isF('loom.main', 'loom', 'Main pressure', 'loomdays[].main', {kind: 'meter', unit: 'kgf/cm²', zero: false, lo: 0, hi: 8, per: 'loom', figs: ['main', 'floor_p'], steady: true, minMove: 0.3}),
   isF('loom.main_max', 'loom', 'Highest main pressure', 'loomdays[].main_max', {kind: 'meter', unit: 'kgf/cm²', zero: false, lo: 0, hi: 8, per: 'loom', figs: ['main', 'floor_p'], steady: true, band: false}),
   isF('loom.warp', 'loom', 'Warp stops', 'loomdays[].warp', {kind: 'count', unit: 'stops', lo: 0, per: 'loom', figs: ['warp', 'warp_rate'], band: false}),
-  isF('loom.warp_min', 'loom', 'Warp stop minutes', 'loomdays[].warp_min', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', figs: ['warp', 'warp_rate'], band: false, occ: true}),
+  isF('loom.warp_min', 'loom', 'Warp stop minutes', 'loomdays[].warp_min', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', figs: ['warp', 'warp_rate', 'warp_hl'], band: false, occ: true}),
   isF('loom.weft_min', 'loom', 'Weft stop minutes', 'loomdays[].weft_min', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', band: false, occ: true}),   // Round U-V
   isF('loom.beam', 'loom', 'Beam number', 'loomdays[].beam', {kind: 'name', per: 'loom', band: false, steady: true, occ: true}),
   isF('loom.styles', 'loom', 'Style text', 'loomdays[].styles', {kind: 'name', per: 'loom', figs: IS_LOOMF, band: false, steady: true}),
-  isF('loom.off', 'loom', 'Powered down minutes', 'util[].off', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', figs: ['off_h', 'lost_h'], band: false, occ: true}),
+  isF('loom.off', 'loom', 'Powered down minutes', 'util[].off', {kind: 'count', unit: 'minutes', lo: 0, hi: 1445, per: 'loom', figs: ['off_h', 'off_hl', 'lost_h'], band: false, occ: true}),
   isF('loom.weft', 'loom', 'Weft stops', 'store.shifts[].weft', {kind: 'count', unit: 'stops', lo: 0, per: 'loom', band: false, occ: true}),
   // BM chain BM1 (22 Dec 2026): the beam balance file (pipeline/beams.py), and the shift files' metres it is followed with
   isF('loom.metres', 'loom', 'Metres woven', 'store.shifts[].metres', {kind: 'count', unit: 'm', lo: 0, per: 'loom', band: false, occ: true}),

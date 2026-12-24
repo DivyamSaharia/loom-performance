@@ -228,9 +228,25 @@ function botFind(P, a) {
   const m = out.slice(0, BOT_LIM.find);
   return {text, matches: m, count: out.length, more: out.length > m.length, next: m.length ? null : 'Nothing matched: try fewer words, or the figure list in the context.'};
 }
+// WD chain WD3 (24 Dec 2026; claude/2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md section 6a): since: 'beam' = a loom's own period since its present beam went on (bcSince,
+// the screens' own). → {P, from, to, since (what the answer says)} or {no: {why, next}}
+function botSince(P, lv, fig) {
+  if (fig && !BC_SINCE.includes(fig)) return {no: {why: `${(botFigDef(P, fig) || {name: fig}).name} is not worked since a beam changeover.`, next: 'Ask it over dates, or ask another figure.'}};
+  const S = bcSince(P, lv); if (!S.P) return {no: {why: `${botLvName(P, String(lv))}: ${S.why}.`, next: `${S.next.charAt(0).toUpperCase()}${S.next.slice(1)}.`}};
+  if (!BOT_SRC.has(S.P)) BOT_SRC.set(S.P, BOT_SRC.get(P) || {recs: [], loom: {}, briefs: []});
+  return {P: S.P, from: S.from, to: S.to, since: {shown: S.txt, first_day: S.from, days: S.n, note: `From the first shift after its present beam went on; the hours of the change are left out${S.half ? `, and ${botDm(S.half)} counts one shift only, half a day` : ''}${S.state === 'before' ? '. The beam was on before the beam files start, so it is counted from their first day' : ''}.`}};
+}
+const BOT_SINCE_BAD = {why: 'since is beam: since the loom\'s present beam went on.', next: 'Ask with since beam, or with from and to.'};
 // figure: one figure over a window, with vs and a statistic
 function botFigure(P, a) {
   a = a || {};
+  if (a.since != null) {
+    if (a.since !== 'beam') return Object.assign({fig: a.fig, lv: a.lv, v: null, shown: 'no figure'}, BOT_SINCE_BAD);
+    const S = botSince(P, a.lv, a.fig); if (S.no) return Object.assign({fig: a.fig, lv: a.lv, v: null, shown: 'no figure'}, S.no);
+    const r = botRec(S.P, a.fig, a.lv, S.from, S.to), F = botFigDef(P, a.fig); r.since = S.since;
+    if (a.vs && botVsCheck(a.vs)) { const b = botRec(P, a.fig, a.lv, a.vs.from, a.vs.to); Object.assign(r, {vs: {from: a.vs.from, to: a.vs.to, v: b.v, shown: b.shown, n: b.n, of: b.of}}, b.why ? {vs_why: b.why} : {}, botMove(P, F, r.v, b.v)); }
+    return r;
+  }
   const r = botRec(P, a.fig, a.lv, a.from, a.to), F = botFigDef(P, a.fig);
   if (r.v == null && r.why && !r.of) return r;
   if (a.vs) {
@@ -253,6 +269,10 @@ function botFigure(P, a) {
 // daily: one value a day (62 days at most)
 function botDaily(P, a) {
   a = a || {};
+  if (a.since != null) {   // WD3
+    const S = a.since === 'beam' ? botSince(P, a.lv, a.fig) : {no: BOT_SINCE_BAD}; if (S.no) return Object.assign({fig: a.fig, lv: a.lv, days: []}, S.no);
+    return Object.assign(botDaily(S.P, Object.assign({}, a, {since: null, from: botNDays(S.from, S.to) > BOT_LIM.daily ? bcAdd(S.to, 1 - BOT_LIM.daily) : S.from, to: S.to})), {since: S.since});
+  }
   const F = botFigDef(P, a.fig), no = botNoWhy(P, F, a.fig, a.lv, a.from, a.to);
   if (no) return Object.assign({fig: a.fig, lv: a.lv, days: []}, no);
   if (botNDays(a.from, a.to) > BOT_LIM.daily) return {fig: a.fig, lv: a.lv, days: [], why: `A day-by-day list is ${BOT_LIM.daily} days at most.`, next: 'Ask for a shorter window, or for the window\'s figure.'};
@@ -266,8 +286,31 @@ function botDaily(P, a) {
 const botRoFig = (P, fig, k, basis) => !P.ro || !['quality', 'loom'].includes(k) ? fig : basis === 'as_run' ? BC_ASRUN[fig] || fig : BC_RO[fig] || fig;
 const BOT_RO_NOTE = 'Running only: changeover shifts, the minutes stood for a beam and shifts the plant was shut are taken out. basis as_run gives every shift. Picks and money are always As run.';
 const BOT_AR_NOTE = 'As run: every shift counts, changeovers and beam stops too.';
+// WD3: every loom on one figure, each since its own beam changeover: ranked, no change against days before (their days are not the same), those with no figure named with why
+function botCompareSince(P, a) {
+  const kind = a.kind; if (a.since !== 'beam') return Object.assign({rows: []}, BOT_SINCE_BAD);
+  if (kind !== 'loom') return {rows: [], why: 'Since beam changeover is a loom\'s own period: it goes with kind loom only.', next: 'Ask with kind loom, or with from and to.'};
+  if (a.basis != null && !['running_only', 'as_run'].includes(a.basis)) return {rows: [], why: 'basis is running_only or as_run.', next: 'Ask again with one of those, or leave it out.'};
+  const fig = botRoFig(P, a.fig, 'loom', a.basis), F = botFigDef(P, fig), Q = a.quality != null ? (P.levels || {})[a.quality] : null;
+  if (!F || !(F.lv || []).includes('loom') || !BC_SINCE.includes(fig)) return {rows: [], why: F ? `${F.name} is not worked for a loom since its beam changeover.` : `There is no figure "${a.fig}".`, next: 'Use find (kind figure) for a figure of a loom.'};
+  if (a.quality != null && (!Q || Q.kind !== 'quality')) return {rows: [], why: `There is no quality "${a.quality}" in the data.`, next: 'Use find (kind quality) to get its id.'};
+  const rows = [], out = [], recs = (BOT_SRC.get(P) || {recs: []}).recs;
+  for (const lv of bcLvOf(P, 'loom')) {
+    if (a.width && (P.levels[lv] || {}).width !== String(a.width)) continue;
+    const S = botSince(P, lv, fig), q = (d0, d1) => loomQuals(recs, lv.slice(2), d0, d1).qs;
+    if (S.no) { if (!Q || q(P.day, P.day).includes(Q.hg)) out.push({id: lv, level: botLvName(P, lv), why: S.no.why, next: S.no.next}); continue; }
+    if (Q && !(q(S.from, S.to).includes(Q.hg) && (P.levels[lv] || {}).width === Q.width)) continue;
+    const r = Object.assign({id: lv}, botRec(S.P, fig, lv, S.from, S.to), {since_shown: S.since.shown, first_day: S.from}), o = Q ? q(S.from, S.to).filter((h) => h !== Q.hg) : []; if (o.length) r.also_ran = o.map((h) => h === 'Unassigned' ? 'no head group' : h); rows.push(r);
+  }
+  if (!rows.length && !out.length) return {rows: [], why: 'No loom matches.', next: 'Ask without the quality or the width.'};
+  botRanks(rows, F.good || 0); rows.sort((x, y) => (x.rank ?? 1e9) - (y.rank ?? 1e9));
+  const kept = rows.slice(0, BOT_LIM.rows);
+  return {kind, fig, name: F.name, unit: F.unit, since: 'beam', to: P.day, width: a.width || null, ...(BC_ASRUN[fig] ? {basis_note: BOT_RO_NOTE} : BC_RO[fig] ? {basis_note: BOT_AR_NOTE} : {}), ...(Q ? {quality: a.quality} : {}), since_note: 'Each loom from the first shift after its own present beam went on (since_shown), so the looms cover different days: only rates, averages and amounts a day compare. No total, and no change against the days before.',
+    rows: kept.map((r) => botSlim(r, false, true)), checks: botChecksOf(kept), levels: rows.length, more: rows.length > kept.length, no_figure: out.slice(0, 20)};
+}
 function botCompare(P, a) {
   a = a || {};
+  if (a.since != null) return botCompareSince(P, a);
   const kind = {'warp type': 'warptype', 'warp yarn': 'warpyarn'}[a.kind] || a.kind, vs = a.vs || (botIsDay(a.from) && botIsDay(a.to) ? botVsOf(a.from, a.to) : null);
   if (!['quality', 'loom', 'width', 'line', 'warptype', 'warpyarn'].includes(kind)) return {rows: [], why: 'kind must be quality, loom, width, line, warp type or warp yarn.', next: 'Ask again with one of those.'};
   if (!botVsCheck(vs)) return {rows: [], why: 'vs needs from ≤ to, as YYYY-MM-DD.', next: 'Ask with dates.'};
@@ -307,10 +350,16 @@ function botCompare(P, a) {
     notable_count: rows.filter((x) => x.notable).length, rule: BOT_RULE};
 }
 // review: one level's whole bundle
-const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'weft_x', 'weft_gain', 'warp_lost', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'chg_h', 'comp_kwh', 'comp_air', 'comp_base', 'comp_over', 'comp_over_rs'];
+const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'weft_x', 'weft_gain', 'warp_lost', 'weft_hl', 'warp_hl', 'off_hl', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'chg_h', 'comp_kwh', 'comp_air', 'comp_base', 'comp_over', 'comp_over_rs'];
 const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'profit_ld_b', 'profit_ld_t', 'gap_rs', 'gap_run', 'gap_beam', 'gap_chg', 'beam_rs', 'weft_rs', 'coverage'];
 function botReview(P, a) {
   a = a || {};
+  if (a.since != null) {   // WD3: a loom's whole set since its beam changeover, with no change against days before
+    const S = a.since === 'beam' ? botSince(P, a.lv) : {no: BOT_SINCE_BAD}; if (S.no) return Object.assign({lv: a.lv}, S.no);
+    const rec = (f) => botSlim(botRec(S.P, f, a.lv, S.from, S.to), true), of = (L) => L.filter((f) => BC_SINCE.includes(f));
+    const loom = of([...new Set(BOT_REV_LOOM.map((f) => botRoFig(P, f, 'loom', a.basis)))]).filter((f) => BC_FIGS[f].lv.includes('loom')).map(rec), money = P.money ? of(BOT_REV_MONEY).filter((f) => BC_FIGS[f].lv.includes('loom')).map(rec) : [];
+    return {lv: a.lv, level: botLvName(S.P, a.lv, S.from, S.to), from: S.from, to: S.to, since: S.since, basis_note: a.basis === 'as_run' ? BOT_AR_NOTE : BOT_RO_NOTE, loom, money, events: botEventsOf(P, a.lv, S.from, S.to), checks: botChecksOf(loom.concat(money))};
+  }
   const lv = a.lv, k = bcLvKind(String(lv || ''));
   if (!k || (k !== 'floor' && !(P.levels || {})[lv])) return {lv, why: `There is no level "${lv}" in the data.`, next: 'Use find to get the id of a quality, loom or width.'};
   if (!botIsDay(a.from) || !botIsDay(a.to) || a.from > a.to) return {lv, why: 'The window needs from ≤ to, as YYYY-MM-DD.', next: 'Ask with dates.'};
@@ -521,9 +570,9 @@ function botContext(P) {
   const ld = botSpanOf(P, 'loom'), cd = botSpanOf(P, 'cost'), q = bcLvOf(P, 'quality'), lo = bcLvOf(P, 'loom');
   const figs = Object.keys(BC_FIGS).map((k) => `${k}: ${BC_FIGS[k].name} (${BC_FIGS[k].unit}; ${BC_FIGS[k].lv.join(', ')})`).concat(Object.entries(BOT_XFIGS).map(([k, f]) => `${k}: ${f.name} (${f.unit}; ${f.lv.join(', ')})`));
   // CQ5: a card with nothing to set but the width is one short entry of its tab's line, so the whole list still fits
-  const plain = (p) => !p.hl.length && !['period', 'qperiod', 'ref', 'view', 'sort', 'wt'].some((x) => p[x]), byTab = {}; for (const p of BRIEF_PLACES.filter(plain)) (byTab[p.tab] || (byTab[p.tab] = [])).push(`${p.id} ${p.card}`);
+  const plain = (p) => !p.hl.length && !['period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].some((x) => p[x]), byTab = {}; for (const p of BRIEF_PLACES.filter(plain)) (byTab[p.tab] || (byTab[p.tab] = [])).push(`${p.id} ${p.card}`);
   const cards = Object.entries(byTab).map(([t, L]) => `${t}: ${L.join('; ')}`);
-  const places = BRIEF_PLACES.filter((p) => !plain(p)).map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
+  const places = BRIEF_PLACES.filter((p) => !plain(p)).map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
   const lines = [
     `Latest loom day: ${P.day || 'none'}. Loom data: ${ld.a || '—'} to ${ld.b || '—'} (${(P.days || []).length} days). Costing days: ${cd.a || '—'} to ${cd.b || '—'} (${Object.keys(P.cost || {}).length} days).`,
     `Money figures: ${P.money ? 'on (As sold, the loom cost basis, costs on Actual)' : 'off (the fabric masters are not loaded on this page)'}.`,

@@ -1195,7 +1195,8 @@ function compTrendBlock(s, dates) {
   const P = (D.power && D.power.days) || {};
   const ds = dates.filter((d) => P[d]).map((d) => ({d, c: compDay(d)})).filter((r) => r.c && r.c.exact);
   if (!ds.length) return card('Compressor cost of this air', 'compressor readings from 5 Nov 2026', el('p', {class: 'note', text: 'No day in this period has a compressor reading yet.'}));
-  const mine = (d) => (D.loomdays || []).filter((x) => x.date === d && x.run > 0 && (s.kind === 'loom' ? x.loom === s.loom : String(x.width) === String(s.w) && x.hg === s.hg));
+  const cutR = dates.beam ? beamRecs(D, dates.beam) : null;   // WD3: since its beam went on: the change day has the shift after it alone
+  const mine = (d) => (cutR || D.loomdays || []).filter((x) => x.date === d && x.run > 0 && (s.kind === 'loom' ? x.loom === s.loom : String(x.width) === String(s.w) && x.hg === s.hg));
   const air = ds.map((r) => mine(r.d).reduce((a, x) => a + x.cfm * x.run, 0));
   if (typeof wkPut === 'function') { const i = ds.length - 1; wkPut('E6', {date: dfmt(ds[i].d), ft3: air[i], rsFt3: ds[i].c.rsFt3, what: s.kind === 'loom' ? 'loom' : 'head group'}); }   // Round J
   return card('Compressor cost of this air', 'Whole-floor compressor energy per ft³ × this ' + (s.kind === 'loom' ? 'loom' : 'head group') + '\'s air, per day',
