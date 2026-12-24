@@ -8,7 +8,7 @@ const BMETA = {
   apk: {label: 'Air per 1,000 picks', unit: 'ft³ / 1,000 picks', fmt: (x) => f1(x), best: 'low'},
   main_max: {label: 'Main pressure (day max)', unit: 'kgf/cm²', fmt: (x) => f2(x), best: 'low'},
   main: {label: 'Main pressure (run-weighted avg)', unit: 'kgf/cm²', fmt: (x) => f2(x), best: 'low'},
-  warp_rate: {label: 'Warp break rate (median)', unit: 'per 100k picks', fmt: (x) => f2(x), best: 'low'}};
+  warp_rate: {label: 'Warp break rate, middle loom-day', unit: 'per 100k picks', fmt: (x) => f2(x), best: 'low'}};
 const pkey = (b) => b && ok(b.main_max) ? 'main_max' : 'main';
 const stopKey = (e) => e.stopPropagation();
 const pctText = (p) => p === 50 ? 'median' : `${f0(p)}th percentile`;
@@ -115,6 +115,13 @@ function runTable(recs, w, hg, opts = {}) {
   return el('div', {class: 'tablebox'}, t);
 }
 
+// WD2 (spec 6c): the warp benchmark in one line, above the middle loom-day's own detail
+function wpLead(w, hg) {
+  const B = wpBench(D, D.latest), b = B.of(w, hg), mv = wfMoveTxt(w, hg, 'warp');
+  if (!b) return el('p', {class: 'note', text: 'No warp benchmark yet: no loom at this width has 3 clean days and 20 lakh picks in 14 days. Next: nothing to do, it comes with more running.'});
+  return el('div', {}, el('div', {class: 'lead'}, 'Warp benchmark ', el('b', {text: `${f2(b.v)} per 100k picks`}), ` · ${wpTxt(b)}${mv ? ` · ${mv}` : ''}`),
+    el('p', {class: 'note', text: `Each loom's lowest ${WF.win}-day average in the last ${WF.hold} days (${stSpan([B.from, B.to])}, ${WF.days} clean days and ${WF.lakh} lakh picks or more in it); the benchmark is the level the best quarter of them reached, since one good beam can make one loom look best. Under ${WF.looms} looms it is estimated from every loom at the width, or its own best loom if lower.${wfPast()}`}));
+}
 // Benchmark (percentile) or best loom-day for one metric of one quality: the content of the panel and of the Benchmarks tab.
 function bmDetail(w, hg, m, kind, opts = {}) {
   const b = bench(w, hg); const R = b && b.runs && b.runs[m]; const M = BMETA[m];
@@ -125,7 +132,7 @@ function bmDetail(w, hg, m, kind, opts = {}) {
   const cfmNote = (v, label) => asCfm ? el('p', {class: 'scopenote', text: `CFM figures on the page are this air figure converted at each loom's own speed: ${label} CFM = ${M.fmt(v)} × RPM ÷ 1,000${pf(w, hg) === 2 ? ' × 2 (double panna)' : ''}.${ok(opts.rpm) ? ` At ${f0(opts.rpm)} RPM that is ${f1(cfmOf(v, w, hg, opts.rpm))} CFM.` : ''} The loom-days below set the air figure; their own CFM is in the CFM column.`}) : null;
   if (kind === 'best') {
     const r = bestRec(w, hg, m);
-    if (!r) return [el('div', {class: 'empty', text: m === 'warp_rate' ? 'The warp benchmark is a median, so there is no best loom-day for it.' : 'No loom-day to show.'})];
+    if (!r) return [el('div', {class: 'empty', text: m === 'warp_rate' ? 'Warp breaks have no best loom-day: the benchmark is what the best quarter of looms reached over 14 days.' : 'No loom-day to show.'})];
     const gap = ok(R.value) ? (M.best === 'high' ? r[m] - R.value : R.value - r[m]) : null;
     out.push(el('div', {class: 'lead'}, `Best ${m === 'rpm' ? 'RPM' : m === 'erpm' ? 'effective RPM' : M.label.charAt(0).toLowerCase() + M.label.slice(1)} `, el('b', {text: `${M.fmt(r[m])} ${M.unit}`}),
       ok(gap) ? ` · ${M.fmt(Math.abs(gap))} ${M.best === 'high' ? 'faster than' : 'below'} the ${pctTxt} benchmark of ${M.fmt(R.value)}` : '',
@@ -134,13 +141,14 @@ function bmDetail(w, hg, m, kind, opts = {}) {
     out.push(runTable([r], w, hg, {hl: m}));
     return out;
   }
+  if (m === 'warp_rate') out.push(wpLead(w, hg));
   const tie = R.hi && Math.abs(R.hi[m] - R.lo[m]) < 1e-9;
-  out.push(el('div', {class: 'lead'}, `${asCfm ? 'Air per 1,000 picks (shown as CFM on the page)' : M.label} benchmark `, el('b', {text: `${M.fmt(R.value)} ${M.unit}`}),
+  out.push(el('div', {class: 'lead'}, `${asCfm ? 'Air per 1,000 picks (shown as CFM on the page)' : M.label}${m === 'warp_rate' ? '' : ' benchmark'} `, el('b', {text: `${M.fmt(R.value)} ${M.unit}`}),
     ` · ${pctTxt} of ${R.of} counted loom-days${R.local ? ' kept on this page' : ''} · `, benchTag(b)));
   if (m === 'erpm') out.push(el('p', {class: 'scopenote', text: `Effective RPM = RPM × efficiency ÷ 100, the picks a loom makes per minute of run plus stop time. Target effective RPM = ${f0(erpmTgt() * 100)}% of the target RPM.`}));
   out.push(cfmNote(R.value, 'benchmark'));
   const pair = [[R.lo, R.lo_w], [R.hi, R.hi_w]].filter((p) => p[0]);
-  out.push(el('div', {}, el('h3', {text: R.hi && !tie ? 'The two loom-days either side of the benchmark' : 'The loom-day at the benchmark'}),
+  out.push(el('div', {}, el('h3', {text: R.hi && !tie ? 'The two loom-days either side of ' + (m === 'warp_rate' ? 'the middle' : 'the benchmark') : 'The loom-day at ' + (m === 'warp_rate' ? 'the middle' : 'the benchmark')}),
     el('p', {class: 'note', text: R.hi && !tie ? `The ${pctTxt} falls at position ${f2(R.pos + 1)} of ${R.of} counted loom-days, between these two. Weight = how much each contributes.` : `The ${pctTxt} lands on this loom-day.`}),
     runTable(pair.map((p) => Object.assign({}, p[0], {__w: p[1]})), w, hg, {hl: m, lead: [['Weight', null, (x) => R.hi ? `${f0(x.__w * 100)}%` : '100%']]}),
     el('div', {class: 'formula', text: R.hi && !tie ? `${M.fmt(R.lo[m])} × ${f2(R.lo_w)} + ${M.fmt(R.hi[m])} × ${f2(R.hi_w)} = ${M.fmt(R.value)} ${M.unit}`
@@ -151,7 +159,7 @@ function bmDetail(w, hg, m, kind, opts = {}) {
       el('p', {class: 'note', text: `These make up the best ${f0(M.best === 'high' ? 100 - R.pct : R.pct)}% that the benchmark is drawn from, ${M.best === 'high' ? 'fastest' : 'lowest'} first.${B.list.length < B.n ? ` Showing the best ${B.list.length}.` : ''}${B.local ? ' From the 60 days kept in detail on this page.' : ''}`}),
       B.list.length ? runTable(B.list, w, hg, {hl: m}) : el('div', {class: 'empty', text: 'None.'})));
   } else {
-    out.push(el('p', {class: 'note', text: 'The warp break benchmark is the median loom-day of this head group, so half the loom-days are on each side of it.'}));
+    out.push(el('p', {class: 'note', text: 'The middle loom-day (the median): half the loom-days are on each side of it. The beam line and the beam alerts are worked from it, never from the benchmark.'}));
   }
   return out;
 }
@@ -189,11 +197,16 @@ function benchSummary(w, hg, A, nowLabel, opts = {}) {
     ['Main pressure', 'kgf/cm², day max', A && nowCell(A.main_max, f2, worse(A.main_max, b[pk], false, LIM('pressure_tol_kgf'))), btn(b[pk], pk, f2), btn(bestVal(w, hg, pk), pk, f2, {kind: 'best'}), 'the best', G ? '—' : null],   // Round A2: the pressure target is the best
     ['Efficiency', '%', A && nowCell(A.eff, f1, A.eff < EFF_BAD(), true), `line ${f0(EFF_BAD())}`, '—', '—', gw('eff')],
     ['Warp breaks', 'per 100k picks', A && f2(A.warpRate), btn(b.warp_med, 'warp_rate', f2), '—', '—', G ? '—' : null]];
+  // WD2: warp breaks against the warp benchmark, the middle loom-day (the median) beside it, and the picks lost above the benchmark
+  const wb = wpBench(D, D.latest).of(w, hg), wr = rows[rows.length - 1], wd = opts.date || D.latest, wL = (D.loomdays || []).filter((x) => x.date === wd && String(x.width) === String(w) && x.hg === hg && (opts.loom ? x.loom === opts.loom : x.run >= MIN_RUN()));
+  const wl = wb && A ? bkLost(D, D.latest, !opts.loom && cqBasis() === 'run' ? cqRecs(D, wL) : wL, 'warp', [wd]) : null;
+  if (wl) wr[2] = el('span', {}, f2(A.warpRate), el('div', {class: 'note wpn', text: `${wb.v > 0 ? `${f2(A.warpRate / wb.v)}× · ` : ''}${wl.v == null ? 'picks lost —' : opts.loom ? lostTxt(wl.rows[0].lost) : wl.v > 0 ? `${lostLk(wl.v)} lakh picks lost` : 'no picks lost'}`}));
+  wr[3] = el('span', {}, wb ? f2(wb.v) : '—', wb ? el('div', {class: 'note wpn', text: wpTxt(wb)}) : null, ok(b.warp_med) ? el('div', {class: 'note wpn'}, 'middle loom-day ', btn(b.warp_med, 'warp_rate', f2)) : null);
   const t2 = el('table');
   // Round C3 (audit #23): a Range column, the Targets tab's small bar (now, benchmark tick, best dot, target diamond)
   const rcfm = (v) => ok(rpm) ? cfmOf(v, w, hg, rpm) : null;
   const rv = [[A && A.rpm, b.rpm, bestVal(w, hg, 'rpm'), t.rpm, f0], [A && A.erpm, b.erpm, bestVal(w, hg, 'erpm'), tgtE(w, hg), f0], [A && A.cfm, rcfm(b.apk), rcfm(bestVal(w, hg, 'apk')), t.cfm, f1],
-    [A && A.apk, b.apk, bestVal(w, hg, 'apk'), null, f1], [A && A.main_max, b[pk], bestVal(w, hg, pk), null, f2], [A && A.eff, EFF_BAD(), null, null, f1], [A && A.warpRate, b.warp_med, null, null, f2]];
+    [A && A.apk, b.apk, bestVal(w, hg, 'apk'), null, f1], [A && A.main_max, b[pk], bestVal(w, hg, pk), null, f2], [A && A.eff, EFF_BAD(), null, null, f1], [A && A.warpRate, wb ? wb.v : null, null, null, f2]];
   const rb = (i) => { const [now, bm, best, tg, fmt] = rv[i]; return typeof rangeBar === 'function' ? rangeBar({now, bm, best, tg, fmt, w: 110, aria: `${rows[i][0]}: now, benchmark${i === 5 ? ' (the line)' : ''}, best and target`, title: i === 5 ? `now ${ok(now) ? fmt(now) : '—'} · the ${f0(bm)}% line` : null}) : null; };
   t2.append(el('thead', {}, el('tr', {}, th('Metric'), th(nowLabel || 'This day', null, true), th('Benchmark', null, true), th('Best', 'single loom-day', true), th('Target', null, true), th('Range', 'now · bm · best · tgt'), G ? th('Gap worth', '₹ a day, to benchmark', true) : null)));
   const tb = el('tbody');

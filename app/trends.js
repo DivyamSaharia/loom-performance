@@ -74,7 +74,7 @@ function trRefs(w, hg, m, rpm) {
   if (m === 'apk') return {bm: b.apk, best: lbest(b, 'apk'), tg: null, pct: 'P10'};
   if (m === 'cfm') return {bm: cfmOf(b.apk, w, hg, rpm), best: cfmOf(lbest(b, 'apk'), w, hg, rpm), tg: t.cfm, pct: 'Bm'};
   if (m === 'main_max') { const pk = pkey(b); return {bm: b[pk], best: lbest(b, pk), tg: null, pct: 'P10'}; }   // Round A2: no pressure target
-  if (m === 'warp') { const med = b.warp_med; return {med, line: ok(med) ? Math.max((S().warp_multiple || 2) * med, S().warp_min_rate || 3) : null}; }
+  if (m === 'warp') { const med = b.warp_med, src = LATEST || D, B = wpBench(src, src.latest).of(w, hg); return {bm: B ? B.v : null, line: ok(med) ? Math.max((S().warp_multiple || 2) * med, S().warp_min_rate || 3) : null}; }
   return none;
 }
 
@@ -338,7 +338,7 @@ function trChart(T, o = {}) {
   vi.forEach((i) => {
     const p = pts.at(i), X = x(i), Y = y(p.v);
     const col = p.short ? cGrey : p.worse === true ? cWarn : p.worse === false ? cGood : cGrey;
-    const g = svgEl('g', {class: 'trpt', tabindex: '0', role: 'button', 'aria-label': `${dfmt(p.d)}: ${M.fmt(p.v)} ${M.unit}`});
+    const g = svgEl('g', {class: 'trpt', tabindex: '0', role: 'button', 'aria-label': `${dfmt(p.d)}: ${M.fmt(p.v)} ${M.unit}${((t) => t ? `, ${t}` : '')(trLost(T, p))}`});
     g.append(svgEl('circle', {cx: X, cy: Y, r: 14, fill: 'transparent'}));
     const dot = svgEl('circle', {cx: X, cy: Y, r: rDot, fill: p.short ? panel : col, stroke: p.short ? cGrey : panel, 'stroke-width': p.short ? 1.6 : 1.2});
     g.append(dot);
@@ -373,6 +373,12 @@ function trChart(T, o = {}) {
   }
   return wrap;
 }
+// WD2 (spec 6b): a day's picks lost to warp breaks above the benchmark line drawn, in words ('' when the point is not held to it)
+function trLost(T, p) {
+  if (T.m !== 'warp' || p.other || !ok(p.R.bm) || !(p.recs || []).length) return '';
+  const L = bkLost(D, D.latest, p.recs.filter((x) => x.hg === p.hg && (T.s.kind === 'loom' || x.run >= MIN_RUN())), 'warp', [p.d], () => p.R.bm);
+  return L.v == null ? `picks lost not known: ${L.why}` : `${T.s.kind === 'loom' ? lostPk(L.rows[0].lost) : L.v > 0 ? `${lostLk(L.v)} lakh` : 'none'} picks lost to breaks above the benchmark`.replace(/^none/, 'no');
+}
 // The detail strip under a chart for one day.
 function detail(T, i) {
   const p = T.pts.at(i), M = T.M, out = [];
@@ -380,7 +386,8 @@ function detail(T, i) {
   out.push(el('span', {}, el('b', {text: M.fmt(p.v)}), ' ', M.unit));
   const R = p.R;
   if (T.m === 'eff') out.push(el('span', {text: `line ${f0(R.line)}`}));
-  else if (T.m === 'warp') { if (ok(R.med)) out.push(el('span', {text: `median ${f2(R.med)} · beam line ${f2(R.line)}`})); if (p.A && ok(p.A.warp)) out.push(el('span', {text: `${f0(p.A.warp)} breaks`})); }
+  else if (T.m === 'warp') { const rr = [ok(R.bm) ? `benchmark ${f2(R.bm)}` : '', ok(R.line) ? `beam line ${f2(R.line)}` : ''].filter(Boolean); if (rr.length) out.push(el('span', {text: rr.join(' · ')}));
+    const lt = trLost(T, p); if (lt) out.push(el('span', {text: lt})); if (p.A && ok(p.A.warp)) out.push(el('span', {text: `${f0(p.A.warp)} breaks`})); }
   else {
     const refs = [['benchmark', R.bm], ['best', R.best], ['target', R.tg]].filter((r) => ok(r[1])).map((r) => `${r[0]} ${M.fmt(r[1])}`);
     if (refs.length) out.push(el('span', {text: refs.join(' · ')}));

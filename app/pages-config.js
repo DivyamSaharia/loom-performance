@@ -421,7 +421,7 @@ const BMET_LIST = [['rpm', 'RPM'], ['erpm', 'Effective RPM'], ['apk', 'Air & CFM
 function pageBench() {
   const s = el('section', {class: 'page', id: 'benchmarks'});
   s.append(el('div', {}, el('h2', {text: `Benchmarks, ${wLabel()}`}),
-    el('p', {class: 'lead', text: 'Pick a quality to see its benchmark (90th percentile for RPM and effective RPM, 10th for air and pressure, over the days the app holds, Running only) and its single best loom-day, with the loom-days behind each. Click a loom number to open that loom.'})));
+    el('p', {class: 'lead', text: 'Pick a quality to see its benchmark (90th percentile for RPM and effective RPM, 10th for air and pressure, over the days the app holds, Running only; for warp breaks, what the best quarter of its looms reached over 14 days in the last 60) and its single best loom-day, with the loom-days behind each. Click a loom number to open that loom.'})));
   const list = (D.benchmarks || []).filter((b) => inW(b.width)).slice().sort((a, b) => a.hg.localeCompare(b.hg) || String(a.width).localeCompare(String(b.width)));
   if (!list.length) { s.append(card('No benchmarks yet', null, el('div', {class: 'empty', text: 'Benchmarks appear once head groups have complete days of running.'}))); return s; }
   if (!BQ || !list.some((b) => key(b.width, b.hg) === BQ)) BQ = key(list[0].width, list[0].hg);
@@ -459,7 +459,7 @@ function pageBench() {
     const kindSeg = el('div', {class: 'segmented', role: 'group', 'aria-label': 'Benchmark or best', style: 'min-width:260px'},
       el('button', {type: 'button', 'aria-pressed': kind === 'pct' ? 'true' : 'false', text: 'Benchmark', onclick: (e) => { BKIND = 'pct'; redrawCard(e.currentTarget); }}),
       el('button', {type: 'button', 'aria-pressed': kind === 'best' ? 'true' : 'false', text: 'Best', disabled: BEST_OK[BMET] ? null : true,
-        title: BEST_OK[BMET] ? 'The single best loom-day' : 'Warp breaks are benchmarked on the median, so there is no best', onclick: (e) => { BKIND = 'best'; redrawCard(e.currentTarget); }}));
+        title: BEST_OK[BMET] ? 'The single best loom-day' : 'Warp breaks have no best loom-day: the benchmark is the best quarter of looms over 14 days', onclick: (e) => { BKIND = 'best'; redrawCard(e.currentTarget); }}));
     if (typeof wkPut === 'function') wkPut('D1', kind === 'best' ? null : wkBench(w, hg, BMET));   // Round J
     return el('div', {id: 'bdetail', style: 'display:grid;gap:16px;min-width:0;scroll-margin-top:12px'},
       el('div', {class: 'card'},

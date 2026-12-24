@@ -163,6 +163,13 @@ const tickEvery = (labels, gap) => Math.max(1, Math.ceil((Math.max(1, ...labels.
 // rows: {label, v, tol (a tick at this row's tolerance; the part past it is drawn strong), color, text, title, onClick}
 // (B chain WT: hollow, the bar outlined in its colour rather than filled)
 // o: {aria, fmt, axis (unit under the axis), ref: {v, label} (one line across every row), labelW}
+// WD2: a row that opens something under its chart (r.sel true = open, false = closed): marked while open, and reached by keyboard and by its label too
+function hsel(r, hit, lab, band, svg) {
+  if (r.sel) svg.insertBefore(band, svg.firstChild);
+  for (const [k, v] of Object.entries({tabindex: '0', role: 'button', 'aria-expanded': r.sel ? 'true' : 'false', 'aria-label': r.say || r.label})) hit.setAttribute(k, v);
+  hit.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); r.onClick(e); } });
+  lab.style.cursor = 'pointer'; lab.addEventListener('click', r.onClick);
+}
 function hbars0(rows0, o = {}) {
   const fmt = o.fmt || pn, G = gbqLay(rows0, {...o, gqId: o.sortId || o.aria || 'hbars', gqDef: {b: 'val', d: o.sortDir || 'd'}, fmt}), rows = G.rows;   // Round V1
   const tq = (r, t) => lqTip(r, t, o);   // K chain R2 (6.1): the quality in brackets in a loom row's hover text, never on its label
@@ -193,6 +200,7 @@ function hbars0(rows0, o = {}) {
       if (ok(r.tick)) svg.append(svgEl('rect', {x: x(r.tick) - 1, y: y + 2, width: 2, height: 20, class: 'htick', style: 'fill:var(--barline)'}));   // Round C3 (#47): a reference tick
       const hit = svgEl('rect', {x: L, y: y - dy, width: W - L - R, height: rowH, style: `fill:transparent;${r.onClick ? 'cursor:pointer' : ''}`});
       tip(hit, tq(r, r.title || `${r.label}: ${fmt(r.v)}`)); if (r.onClick) hit.addEventListener('click', r.onClick); svg.append(hit);
+      if (r.sel != null) hsel(r, hit, lt, svgEl('rect', {x: 0, y: y - dy, width: W, height: rowH, rx: 4, class: 'hsel', style: 'fill:var(--soft)'}), svg);
       const te = Math.max(v, r.notol ? 0 : r.tol || 0, r.tick || 0);
       svg.append(tx({x: Math.min(W - 2, x(te) + 6), y: y + 16, 'text-anchor': x(te) + 6 > W - R + 30 ? 'end' : 'start'}, r.text != null ? r.text : fmt(r.v), 'fill:var(--ink);font-size:11px;font-weight:600'));
     });

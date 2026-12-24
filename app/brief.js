@@ -91,11 +91,11 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, GPDAY, BHV, BHLEN, BENCH: [BQ, BMET, BKIND]});
+const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, WFO, WFB, GPDAY, BHV, BHLEN, BENCH: [BQ, BMET, BKIND]});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
-  STLOOM = x.STLOOM; WFVIEW = x.WFVIEW; WFALL = x.WFALL; GPDAY = x.GPDAY;   // BM2; CQ3: Stops' own switches
+  STLOOM = x.STLOOM; WFVIEW = x.WFVIEW; WFALL = x.WFALL; WFO = x.WFO; WFB = x.WFB; GPDAY = x.GPDAY;   // BM2; CQ3: Stops' own switches
   BHV = x.BHV; BHLEN = x.BHLEN;   // BM3
   if (x.BENCH) [BQ, BMET, BKIND] = x.BENCH;   // CQ5: Benchmarks' quality, figure and Benchmark or Best
   if (x.AP) [APVIEW, CPWPER, APFIT, APPICK.pow] = x.AP;   // CQ4: Air and compressor
@@ -155,6 +155,9 @@ function brOpen(k, from) {
   // CQ3: Looms to fix first opens whole when a loom is to be outlined; Other lost time opens that loom's days; the view of What is behind it
   if (pl.id === 'weft-fix' && hl) WFALL = true; if (pl.id === 'util') STLOOM = hl && hl.kind === 'loom' ? +hl.key : null;
   if (pl.id === 'weft-why' && k.view) { WFVIEW = WF_VIEWS.find((x) => x[1] === k.view)[0]; bits.push(k.view); }
+  // WD2: a yarn opens its looms; a quality with a grade opens that grade's looms (of two widths, the one it runs most on)
+  if (pl.id === 'weft-why') { WFB = null; if (hl) { WFVIEW = 'yarn'; const y = wfBehind(D, D.latest, 'yarn', (r) => inW(r.w)).rows.filter((r) => brNorm(r.name) === brNorm(hl.key)).sort((a, b) => b.p - a.p)[0]; if (y) WFB = {v: 'yarn', k: y.k}; } }
+  if (pl.id === 'weft-q') { WFO = null; if (hl && k.view) { const q = wfQuals(wfGrades(D, D.latest), (r) => inW(r.w) && r.hg === String(hl.key)).sort((a, b) => b.rows.length - a.rows.length)[0], g = k.view === 'No grade' ? 'no' : k.view === 'All looms' ? 'all' : k.view.slice(-1); if (q) WFO = {k: `${q.w}|${q.hg}`, g}; bits.push(k.view.toLowerCase().replace(/ ([a-e])$/, (m) => m.toUpperCase())); } }
   // CQ4: Compressor power opens on Energy per air, day by day, against what was expected
   if (pl.id === 'cfm-air' && k.view) { APVIEW = AP_VIEWS.find((x) => x[1] === k.view)[0]; if (APVIEW === 'pow') { APPICK.pow = 'kwhAir'; APFIT = 'day'; } bits.push(k.view); }
   // CQ5: Benchmarks opens on the figure of the view and on the quality outlined (its card is that quality's, so nothing is outlined in it)
@@ -200,6 +203,7 @@ function brFindKey(c, hl) {
   if (hl.kind === 'day') { const m = c.querySelector(`[data-day="${CSS.escape(key)}"]`); if (m) return m; }   // BM2: the Gating plan's day
   if (hl.kind === 'hg') { const m = [...c.querySelectorAll('[data-hg]')].find((x) => brNorm(x.dataset.hg) === want); if (m) return m.closest('tr') || m; }
   if (hl.kind === 'warptype' || hl.kind === 'warpyarn') { const m = [...c.querySelectorAll('[data-wt]')].find((x) => brNorm(x.dataset.wt) === want || brNorm(x.dataset.wtk) === want); if (m) return m; }   // B chain WT
+  if (hl.kind === 'weftyarn') { const m = [...c.querySelectorAll('[data-wy]')].find((x) => brNorm(x.dataset.wy) === want); if (m) return m; }   // WD2: the looms behind it
   if (hl.kind === 'name') { const m = [...c.querySelectorAll('[data-name]')].find((x) => brNorm(x.dataset.name) === want || brNorm(x.dataset.name).startsWith(want)); if (m) return m; }   // B chain GL2: a guessed name
   const tr = [...c.querySelectorAll('tbody > tr')].find((r) => r.children[0] && okText(r.children[0].textContent));
   if (tr) return tr;
