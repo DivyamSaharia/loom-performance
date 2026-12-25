@@ -250,7 +250,7 @@ function fixPlurals(root) {
 // Section bar (every tab with 3+ sections, laptop and phone): one sticky row that never needs scrolling. It names the
 // section on screen, shows as many chips as fit (Costing: its groups; other tabs: the sections), and "All sections" opens
 // every section at once, grouped. Costing groups follow the page order; JMOVE puts a section into another group.
-const JGROUPS = [['Why cost per pick moved', 'Today'], ['Fixed against variable cost', 'Today'], ['Cost per pick', 'Trends'], ['Any single expense line', 'Expenses'],
+const JGROUPS = [['Why cost per pick made moved', 'Today'], ['Fixed against variable cost', 'Today'], ['Cost per pick made', 'Trends'], ['Any single expense line', 'Expenses'],
   ['Production by quality head group', 'Production'], ['B grade and cut pieces', 'B grade'], ['Month to date', 'Month'], ['File health', 'Files']];
 const JMOVE = {'Stock and dispatch': 'Production'};
 const jshort = (t) => t.replace(/\s·\s\d[\d,]*\s\w+$/, '').replace(/^Current vs benchmark(, best and target| and best), by loom$/, 'By loom')
@@ -357,6 +357,7 @@ function applyFilter() {
     tr.hidden = !hit; if (hit) shown++;
     const nx = tr.nextElementSibling; if (nx && nx.classList.contains('drillrow')) nx.hidden = !hit;
   }
+  for (const d of main.querySelectorAll('details.digrp')) d.open = q ? !!d.querySelector('tbody > tr:not([hidden])') : typeof DIGRP !== 'undefined' && DIGRP.has(d.dataset.k) ? DIGRP.get(d.dataset.k) : d.querySelectorAll('.dirow').length === 1;   // MB1: a cause with a match opens while the filter is on
   for (const b of main.querySelectorAll('.qrow')) { const hit = !q || rowMatches(b, q); b.hidden = !hit; }
   collapseTables(main, !!q);
   const fn = $('#fnote');

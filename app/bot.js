@@ -346,7 +346,7 @@ function botVisDraw(v, id) {
     const g = gone(d.rows); if (g) box.append(g);
   } else {
     const num = d.cols.map((_, i) => i + 1);
-    box.append(el('div', {class: 'botscroll'}, table(['', ...d.cols], d.rows.map((r) => [r.name, ...r.cells.map((c) => c.v == null ? el('span', {class: 'note', text: 'no figure', title: c.why || null}) : c.shown.replace(/ (RPM|CFM|kgf\/cm²|ft³|paise per folded pick|paise|lakh|a day|per 100k picks|loom-h a day|looms|metres a day)$/, ''))]), num)));
+    box.append(el('div', {class: 'botscroll'}, table(['', ...d.cols], d.rows.map((r) => [r.name, ...r.cells.map((c) => c.v == null ? el('span', {class: 'note', text: 'no figure', title: c.why || null}) : c.shown.replace(/ (RPM|CFM|kgf\/cm²|ft³|paise per folded pick|paise|lakh|a day|per 100k machine picks|loom-h a day|looms|metres a day)$/, ''))]), num)));
     const w = [...new Set(d.rows.flatMap((r) => r.cells.filter((c) => c.v == null && c.why).map((c) => c.why)))];
     if (w.length) box.append(el('p', {class: 'note', text: `${w.slice(0, 3).join(' ')} Next: set or ask for what is missing, or pick days with a figure.`}));
   }

@@ -177,7 +177,7 @@ function moreButton(id, total, shown) {
 const TMAX = 8, TOPEN = new Set();
 function tableKey(t) {
   const c = t.closest('.card,dialog'), h = c && c.querySelector('h3,h2');
-  return ((h ? h.textContent : '') + '|' + [...t.querySelectorAll(':scope>thead th')].map((x) => x.textContent).join('/')).replace(/\d+/g, '#');
+  return nameBase((h ? h.textContent : '') + '|' + [...t.querySelectorAll(':scope>thead th')].map((x) => x.textContent).join('/')).replace(/\d+/g, '#');
 }
 // ---------------------------------------------------------------- sorting (Divyam, 12 Nov 2026)
 // Every table with 3+ rows and every ranked bar chart gets a "Sorting basis" picker (searchable) and an Ascending /
@@ -195,7 +195,7 @@ const sortGet = (k) => brSortOver(k) || sortAll()[k] || null;
 // Round D1: a link from the Daily Brief sorts its card's tables for the visit only (VISIT.sort: a column heading), never saved
 function brSortOver(k) {
   if (typeof VISIT === 'undefined' || !VISIT || !VISIT.sort || !k.startsWith('t:')) return null;
-  const [card, hs] = k.slice(2).split('|'), nm = (t) => String(t || '').trim().toLowerCase();
+  const [card, hs] = k.slice(2).split('|'), nm = (t) => nameBase(t || '').trim().toLowerCase();
   if (!VISIT.cards.some((n) => nm(card).startsWith(nm(n).replace(/\d+/g, '#')))) return null;
   const i = (hs || '').split('/').findIndex((h) => nm(h).startsWith(nm(VISIT.sort.basis).replace(/\d+/g, '#')));
   return i < 0 ? null : {b: String(i), d: VISIT.sort.d};
@@ -352,12 +352,12 @@ const SORT_DEFS = [
   [/^Powered down on /, 'Powered down:d'], [/^Consistently low efficiency/, 'Below line:d'],
   [/^By quality$/, 'Rate:d'], [/^Loom-wise: /, 'Rate:d'], [/^Flagged looms/, 'Rate:d'], [/^Qualities breaking/, 'Median rate:d'],
   [/^Break rate by beam|^Realisation lost on each beam/, 'Realisation lost:d', 'Warp stops:d'],
-  [/^Why cost per pick moved/, 'Effect:d'], [/^Fixed against variable cost/, 'Amount:d'],
+  [/^Why cost per pick made moved/, 'Effect:d'], [/^Fixed against variable cost/, 'Amount:d'],
   [/^Production by quality head group/, 'Total:d'], [/^B grade by head group$/, 'B grade:d'], [/^B grade share by head group/, 'Period:d'],
   [/^Loom-wise B grade/, 'B-grade metres produced:d'], [/^B-grade reasons/, 'B grade where named:d', 'B grade:d'],
   [/^Month to date$/, 'Month total:d'], [/^By loom$|^By head group$/, 'Profit (loom cost)#₹/loom/day:a', 'Realisation#paise/pick:a'],   // Round Y: the loom cost basis first; Round A3: the only profit
   [/^Realisation targets/, 'Now vs target:a'], [/^Coverage$/, 'Picks:d'], [/^Files$/, 'Checked:d'],
-  [/^Where the saving is$/, 'Effect on cost per pick:a'],   // Round F: the biggest saving (most negative effect) first
+  [/^Where the saving is$/, 'Effect on cost per pick made:a'],   // Round F: the biggest saving (most negative effect) first
 ];
 const headLabel = (h) => (h.firstChild && h.firstChild.nodeType === 3 ? h.firstChild.textContent : h.textContent).trim();
 function sortTables(root) {
@@ -488,8 +488,8 @@ function collapseTables(root, off) {
 // starts folded; every other card starts open. While the Filter tables box filters a page, every card shows. Wired on each redraw
 // by the same observer as collapseTables (gapSoon in nav.js).
 const FOLD_DEF = {'Coverage': true, 'Also noted': true, 'Not covered in this brief': true,   // Round D1: the brief's two lists start folded
-  // Round D3 push 2: the Data issues view's sections V3–V8 start folded (V1 and V2 open)
-  'Standing, elsewhere': true, 'Solution given, waiting for the fix': true, 'Already corrected by the app': true, 'Known': true, 'Resolved': true, 'Could not check': true};
+  // Round D3 push 2: the Data issues view's sections V3–V8 start folded; MB1 (app audit change 23): and V2, so only the new ones stand open
+  'Standing, and it affects this day': true, 'Standing, elsewhere': true, 'Solution given, waiting for the fix': true, 'Already corrected by the app': true, 'Known': true, 'Resolved': true, 'Could not check': true};
 function foldMap() {
   const v = typeof prefGet === 'function' ? prefGet('fold') : null;
   if (v && typeof v === 'object' && !Array.isArray(v)) return v;
@@ -500,7 +500,10 @@ const foldName = (h) => h.textContent.trim();
 // K3 (K chain R1, audit F2): the key also drops month names and a ", by loom" / ", by head group" ending, so a fold survives
 // the month and the by loom / by head group switch ("Powered down on 3 Dec" and "… on 2 Jan" are one card)
 const FOLD_MON = /\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec)\b/g;
-const foldStem = (t) => t.replace(/,\s*by (?:loom|head group)$/, '').replace(/\d[\d,.]*/g, '#').replace(FOLD_MON, '').replace(/\s+/g, ' ').trim();
+// MB1 (Divyam, 25 Dec 2026; app audit change 35): "made" or "folded" now follows every "cost per pick" and the loom's own count is "machine picks". A place, a fold or a sort kept under the name without the
+// word stays the same place: every saved key is made from the name with these words left out
+const nameBase = (t) => String(t).replace(/(\bper pick) (?:made|folded)\b/gi, '$1').replace(/\b([Mm])achine picks\b/g, (m, c) => c === 'M' ? 'Picks' : 'picks');
+const foldStem = (t) => nameBase(t).replace(/,\s*by (?:loom|head group)$/, '').replace(/\d[\d,.]*/g, '#').replace(FOLD_MON, '').replace(/\s+/g, ' ').trim();
 const foldKey = (c, h) => (c.closest('dialog') ? 'panel' : TAB) + '|' + foldStem(foldName(h));
 const foldShut = (c, h) => { if (typeof VISIT !== 'undefined' && VISIT && TAB === VISIT.tab && brIsVisited(h)) return false;   // Round D1: the visited card opens, never saved
   const k = foldKey(c, h), F = foldMap(); return k in F ? !!F[k] : !!FOLD_DEF[foldName(h)]; };
@@ -528,12 +531,13 @@ function foldCards(root, off) {
   }
 }
 const collapseAll = () => { const q = !!(typeof QF === 'string' && QF.trim()); collapseTables($('#main'), q); foldCards($('#main'), q); if (dlg && dlg.open) { collapseTables(dlg, false); foldCards(dlg, false); } if (typeof wkDecorate === 'function') wkDecorate(); };
+// MB1 (Divyam, 25 Dec 2026; app audit change 9): a change that rounds to zero at the decimals shown is no change: grey, no arrow and no sign, on every tile. shown = the change as it would be written
+const chgNone = (shown) => !/[1-9]/.test(String(shown)), noChg = (vs) => el('span', {class: 'delta flat', text: 'no change' + (vs ? ' ' + vs : '')});
 function delta(cur, prev, goodUp, fmt = (x) => x.toFixed(1), unit = '') {
   if (!ok(cur) || !ok(prev)) return el('span', {class: 'delta flat', text: 'no prior days'});
   const d = cur - prev;
-  if (Math.abs(d) < 1e-9) return el('span', {class: 'delta flat', text: '±0 vs prior days'});
   const good = goodUp ? d > 0 : d < 0;
-  if (!/[1-9]/.test(fmt(Math.abs(d)))) return el('span', {class: 'delta flat', text: '±0' + unit + ' vs prior-days avg'});   // rounds to zero: no arrow, no '−0'
+  if (chgNone(fmt(Math.abs(d)))) return noChg('vs prior-days avg');
   return el('span', {class: 'delta ' + (good ? 'up-good' : 'up-bad'), text: (d > 0 ? '▲ +' : '▼ −') + fmt(Math.abs(d)) + unit + ' vs prior-days avg'});
 }
 function benchTag(b) {
@@ -606,9 +610,9 @@ function wkPill(c, o) {
       `. The comparison shows once both weeks have a day: pick a later day${typeof wkNext === 'function' ? ' with ' + wkNext('{day}') : ''}, or check again after the daily run (it updates the app every hour, 10:40 to 16:40 IST). ` +
       (typeof fxIsOwner === 'function' && fxIsOwner() ? 'If a week stays empty, see Files per day on Data health for the missing days.' : 'If a week stays empty, tell the owner.'));
   }
-  const ad = Math.abs(c.d), zero = !/[1-9]/.test(o.fmt(ad));
+  const ad = Math.abs(c.d), zero = chgNone(o.fmt(ad));
   const cls = zero || c.good == null ? 'flat' : c.good ? 'up-good' : 'up-bad';
-  const chg = zero ? '±0' : (c.d > 0 ? '▲ +' : '▼ −') + o.fmt(ad) + dunit;
+  const chg = zero ? 'no change' : (c.d > 0 ? '▲ +' : '▼ −') + o.fmt(ad) + dunit;
   return el('div', {class: 'wkcmp', 'data-wk': c.dir, title: tip},
     el('b', {text: o.what}), ', this week', dd(c.cur), ` ${o.fmt(c.cur.v)}${unit}${cov(c.cur)} vs last week`, dd(c.prev), ` ${o.fmt(c.prev.v)}${unit}${cov(c.prev)} `,
     el('span', {class: 'delta ' + cls, text: chg}), basis,
@@ -648,7 +652,7 @@ function navRecentAdd(list, item) {
 }
 // A card's place id ignores the figures in its heading ("RPM · 18 looms" and "RPM · 20 looms" are one place).
 const navCardName = (t) => String(t).trim().replace(/\s·\s[^·]*\d[^·]*$/, '');
-const navNorm = (t) => navCardName(t).toLowerCase().replace(/\d[\d,.]*/g, '#');
+const navNorm = (t) => nameBase(navCardName(t)).toLowerCase().replace(/\d[\d,.]*/g, '#');
 // Matches every word of Q against an item's label (and its tab or group, `sub`), best first: the whole label, the label's
 // start, a word's start, inside the label, then only through `sub`. Ties keep the items' own order (tab order).
 function navMatch(items, q) {

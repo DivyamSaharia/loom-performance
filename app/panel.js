@@ -3,12 +3,12 @@
 'use strict';
 // ---------------------------------------------------------------- Drill-down panel (benchmark, best, loom, head group)
 const BMETA = {
-  rpm: {label: 'RPM', unit: 'picks/min', fmt: (x) => f0(x), best: 'high'},
-  erpm: {label: 'Effective RPM', unit: 'picks/min of run + stop time', fmt: (x) => f0(x), best: 'high'},
+  rpm: {label: 'RPM', unit: 'machine picks/min', fmt: (x) => f0(x), best: 'high'},
+  erpm: {label: 'Effective RPM', unit: 'machine picks/min of run + stop time', fmt: (x) => f0(x), best: 'high'},
   apk: {label: 'Air per 1,000 picks', unit: 'ft³ / 1,000 picks', fmt: (x) => f1(x), best: 'low'},
   main_max: {label: 'Main pressure (day max)', unit: 'kgf/cm²', fmt: (x) => f2(x), best: 'low'},
   main: {label: 'Main pressure (run-weighted avg)', unit: 'kgf/cm²', fmt: (x) => f2(x), best: 'low'},
-  warp_rate: {label: 'Warp break rate, middle loom-day', unit: 'per 100k picks', fmt: (x) => f2(x), best: 'low'}};
+  warp_rate: {label: 'Warp break rate, middle loom-day', unit: 'per 100k machine picks', fmt: (x) => f2(x), best: 'low'}};
 const pkey = (b) => b && ok(b.main_max) ? 'main_max' : 'main';
 const stopKey = (e) => e.stopPropagation();
 const pctText = (p) => p === 50 ? 'median' : `${f0(p)}th percentile`;
@@ -87,8 +87,8 @@ function drawPanel(keepScroll) {
 const closePanel = () => { if (dlg && dlg.open) dlg.close(); if (typeof ldDrop === 'function') ldDrop(); };
 
 // One table layout for loom-day records everywhere in the panel and the Benchmarks tab.
-const RCOLS = [['Date'], ['Loom'], ['Head group'], ['RPM', 'picks/min', 'rpm'], ['Eff', '%', 'eff'], ['Eff. RPM', 'RPM × eff', 'erpm'], ['CFM', 'ft³/min running', 'cfm'], ['Air', 'ft³/1,000 picks', 'apk'],
-  ['Main max', 'kgf/cm²', 'main_max'], ['Warp', 'breaks', 'warp'], ['Warp rate', '/100k picks', 'warp_rate'], ['Picks', 'lakh', 'picks'],
+const RCOLS = [['Date'], ['Loom'], ['Head group'], ['RPM', 'machine picks/min', 'rpm'], ['Eff', '%', 'eff'], ['Eff. RPM', 'RPM × eff', 'erpm'], ['CFM', 'ft³/min running', 'cfm'], ['Air', 'ft³/1,000 picks', 'apk'],
+  ['Main max', 'kgf/cm²', 'main_max'], ['Warp', 'breaks', 'warp'], ['Warp rate', '/100k machine picks', 'warp_rate'], ['Picks', 'lakh', 'picks'],
   ['Beam'], ['Run', 'h'], ['Style as uploaded']];
 function runTable(recs, w, hg, opts = {}) {
   const hl = opts.hl, cols = RCOLS.filter((c) => (opts.hgCol || c[0] !== 'Head group') && (!opts.noLoom || c[0] !== 'Loom'));
@@ -119,9 +119,9 @@ function runTable(recs, w, hg, opts = {}) {
 // WD2 (spec 6c): the warp benchmark in one line, above the middle loom-day's own detail
 function wpLead(w, hg) {
   const B = wpBench(D, D.latest), b = B.of(w, hg), mv = wfMoveTxt(w, hg, 'warp');
-  if (!b) return el('p', {class: 'note', text: 'No warp benchmark yet: no loom at this width has 3 clean days and 20 lakh picks in 14 days. Next: nothing to do, it comes with more running.'});
-  return el('div', {}, el('div', {class: 'lead'}, 'Warp benchmark ', el('b', {text: `${f2(b.v)} per 100k picks`}), ` · ${wpTxt(b)}${mv ? ` · ${mv}` : ''}`),
-    el('p', {class: 'note', text: `Each loom's lowest ${WF.win}-day average in the last ${WF.hold} days (${stSpan([B.from, B.to])}, ${WF.days} clean days and ${WF.lakh} lakh picks or more in it); the benchmark is the level the best quarter of them reached, since one good beam can make one loom look best. Under ${WF.looms} looms it is estimated from every loom at the width, or its own best loom if lower.${wfPast()}`}));
+  if (!b) return el('p', {class: 'note', text: 'No warp benchmark yet: no loom at this width has 3 clean days and 20 lakh machine picks in 14 days. Next: nothing to do, it comes with more running.'});
+  return el('div', {}, el('div', {class: 'lead'}, 'Warp benchmark ', el('b', {text: `${f2(b.v)} per 100k machine picks`}), ` · ${wpTxt(b)}${mv ? ` · ${mv}` : ''}`),
+    el('p', {class: 'note', text: `Each loom's lowest ${WF.win}-day average in the last ${WF.hold} days (${stSpan([B.from, B.to])}, ${WF.days} clean days and ${WF.lakh} lakh machine picks or more in it); the benchmark is the level the best quarter of them reached, since one good beam can make one loom look best. Under ${WF.looms} looms it is estimated from every loom at the width, or its own best loom if lower.${wfPast()}`}));
 }
 // Benchmark (percentile) or best loom-day for one metric of one quality: the content of the panel and of the Benchmarks tab.
 function bmDetail(w, hg, m, kind, opts = {}) {
@@ -190,14 +190,14 @@ function benchSummary(w, hg, A, nowLabel, opts = {}) {
   const worse = (now, ref, hi, tol) => ok(now) && ok(ref) && (hi ? now < ref - tol : now > ref + tol);
   const nowCell = (v, fmt, bad, hi) => el('span', {style: bad ? 'color:var(--bad);font-weight:700' : null, text: fmt(v) + (bad ? (hi ? ' ▼' : ' ▲') : '')});
   const rows = [
-    ['RPM', 'picks/min', A && nowCell(A.rpm, f0, worse(A.rpm, b.rpm, true, tolRpm(b.rpm || 0)), true), btn(b.rpm, 'rpm', f0), btn(bestVal(w, hg, 'rpm'), 'rpm', f0, {kind: 'best'}), f0(t.rpm), gw('rpm')],
+    ['RPM', 'machine picks/min', A && nowCell(A.rpm, f0, worse(A.rpm, b.rpm, true, tolRpm(b.rpm || 0)), true), btn(b.rpm, 'rpm', f0), btn(bestVal(w, hg, 'rpm'), 'rpm', f0, {kind: 'best'}), f0(t.rpm), gw('rpm')],
     ['Effective RPM', `RPM × eff · target ${f0(erpmTgt() * 100)}% of target RPM`, A && nowCell(A.erpm, f0, worse(A.erpm, b.erpm, true, tolRpm(b.erpm || 0)), true), btn(b.erpm, 'erpm', f0), btn(bestVal(w, hg, 'erpm'), 'erpm', f0, {kind: 'best'}), f0(tgtE(w, hg)), gw('erpm')],
     ['CFM', 'ft³/min running, at this RPM', A && nowCell(A.cfm, f1, worse(A.cfm, cfmOf(b.apk, w, hg, rpm), false, tolAir(cfmOf(b.apk, w, hg, rpm) || 0))),
       ok(rpm) ? btn(cfmOf(b.apk, w, hg, rpm), 'apk', f1, {view: 'cfm', rpm}) : '—', ok(rpm) ? btn(cfmOf(bestVal(w, hg, 'apk'), w, hg, rpm), 'apk', f1, {kind: 'best', view: 'cfm', rpm}) : '—', f1(t.cfm), gw('cfm')],
     ['Air', 'ft³/1,000 picks' + (pf(w, hg) === 2 ? ', double panna' : ''), A && nowCell(A.apk, f1, worse(A.apk, b.apk, false, tolAir(b.apk || 0))), btn(b.apk, 'apk', f1), btn(bestVal(w, hg, 'apk'), 'apk', f1, {kind: 'best'}), '—', gw('apk')],
     ['Main pressure', 'kgf/cm², day max', A && nowCell(A.main_max, f2, worse(A.main_max, b[pk], false, LIM('pressure_tol_kgf'))), btn(b[pk], pk, f2), btn(bestVal(w, hg, pk), pk, f2, {kind: 'best'}), 'the best', G ? '—' : null],   // Round A2: the pressure target is the best
     ['Efficiency', '%', A && nowCell(A.eff, f1, A.eff < EFF_BAD(), true), `line ${f0(EFF_BAD())}`, '—', '—', gw('eff')],
-    ['Warp breaks', 'per 100k picks', A && f2(A.warpRate), btn(b.warp_med, 'warp_rate', f2), '—', '—', G ? '—' : null]];
+    ['Warp breaks', 'per 100k machine picks', A && f2(A.warpRate), btn(b.warp_med, 'warp_rate', f2), '—', '—', G ? '—' : null]];
   // WD2: warp breaks against the warp benchmark, the middle loom-day (the median) beside it, and the picks lost above the benchmark
   const wb = wpBench(D, D.latest).of(w, hg), wr = rows[rows.length - 1], wd = opts.date || D.latest, wL = (D.loomdays || []).filter((x) => x.date === wd && String(x.width) === String(w) && x.hg === hg && (opts.loom ? x.loom === opts.loom : x.run >= MIN_RUN()));
   const wl = wb && A ? bkLost(D, D.latest, !opts.loom && cqBasis() === 'run' ? cqRecs(D, wL) : wL, 'warp', [wd]) : null;
@@ -351,7 +351,7 @@ function loomBeams(loom) {
   const qOf = (b) => [...new Set(b.xs.length ? b.xs.map((x) => x.hg).filter(Boolean) : b.hgs)], chgd = (b, i) => { const p = G[i + 1] && qOf(G[i + 1]), q = qOf(b); return !!(p && p.length && q.length && q[0] !== p[p.length - 1]); };
   if (!G.length) return {note: null, body: [el('div', {class: 'empty', text: V.ok ? 'This loom is not in the beam balance files. Next: check the monitor\'s sheet for it.' : `No beam balance file read yet. Next: ${beamSave()}.`})]};
   return {note: `${G.length} since ${dfmt(V.from)}, newest first`, body: [
-    actTable('loombeams', ['Beam', 'Quality', 'On', 'Off', ['Woven', 'm'], ['Change', 'h'], ['Warp breaks', 'per 100k picks']],
+    actTable('loombeams', ['Beam', 'Quality', 'On', 'Off', ['Woven', 'm'], ['Change', 'h'], ['Warp breaks', 'per 100k machine picks']],
       G.map((b, i) => [[el('span', {}, b.no || 'no number', b.same ? el('div', {class: 'note', text: 'number not changed'}) : null), el('span', {}, (b.xs.some((x) => x.hg) ? [...new Set(b.xs.map((x) => x.hg).filter(Boolean))] : b.hgs.length ? b.hgs : ['—']).map((h) => h === 'Unassigned' ? 'no head group' : h).join(', then ').replace(/^—$/, 'not known'), chgd(b, i) ? el('span', {class: 'pill warn ldqc', text: 'quality changed'}) : null), b.on ? wh(b.on) : `before ${dfmt(V.from)}`, b.off ? wh(b.off) : 'on now',
         b.m == null ? '—' : f0(b.m), b.h != null ? f1(b.h) : '—', b.rate != null ? f2(b.rate) : '—'], [b.no, b.hg || '', b.on ? b.on.day + b.on.sh : '', b.off ? b.off.day + b.off.sh : '9', b.m, b.h, b.rate]]), [4, 5, 6]),
     el('p', {class: 'note', text: `A beam is told by the day it went on, not by its number. Change = the hours the loom stood before it wove on this beam. Woven${G.some((b) => !b.on) ? `: for the beam on before ${dfmt(V.from)}, only since then` : ' = the metres on this beam'}. "—" = not known, never 0.${G.some((b) => b.pg) ? ' ' + beamGapNote() : ''} Next: Warp breaks, Beam history compares each with its quality.`})]};

@@ -61,7 +61,7 @@ function pageTargets() {
       // pressure target stays in the database; Save keeps it as it is, num('main') reads it back)
       ...(W === '190' ? [] : [String(w) === '280' ? pannaSwitch(w, hg) : el('span', {class: 'note', text: 'single panna'})]), el('div', {}, btn, msg)];
   });
-  const tb = table(['Head group', ['Target CFM', 'ft³/min while running'], ['Target RPM', 'picks/min'], ...(W === '190' ? [] : [['Panna', '280 cm: double unless switched']]), ''], rows);
+  const tb = table(['Head group', ['Target CFM', 'ft³/min while running'], ['Target RPM', 'machine picks/min'], ...(W === '190' ? [] : [['Panna', '280 cm: double unless switched']]), ''], rows);
   tb.classList.add('tg');
   // Save all: saves every head group whose boxes differ from what is saved, one after another, and reports the count.
   // The saved targets are reloaded and the page redrawn once, after the last save (17 Nov 2026: a redraw after each save
@@ -104,7 +104,7 @@ function pageData() {
   s.append(card('Days', null, table(['Date', 'Status'], (D.days || []).slice().reverse().slice(0, 30).map((d) => [dfmt(d.date), el('span', {class: 'pill ' + (d.status === 'complete' ? 'good' : 'bad'), text: d.status})]))));
   s.append(card('Files', 'Most recent first', table(['Checked', 'Folder', 'File', 'Header date', 'Shift', ['Looms', 'count'], 'Status', 'Note'],
     (D.files || []).slice().reverse().map((f) => [f.checked_at, f.folder_date, f.file_name, f.date, f.shift, f.looms,
-      el('span', {class: 'pill ' + ({ingested: 'good', quarantined: 'bad', duplicate: 'muted', skipped: 'muted', superseded: 'muted'}[f.status] || 'muted'), text: f.status}), f.reason]), [5])));
+      el('span', {class: 'pill ' + ({ingested: 'good', quarantined: 'bad', duplicate: 'muted', skipped: 'muted', superseded: 'muted', beam: 'good'}[f.status] || 'muted'), text: f.status === 'beam' ? 'beam balance' : f.status}), f.reason]), [5])));
   const info = (D.alerts || []).filter((a) => a.level !== 'Critical');
   s.append(card('Other alerts', 'Warnings and info items from the daily run', info.length ? el('ul', {class: 'alerts'}, info.map((a) => el('li', {}, el('span', {class: 'pill ' + (a.level === 'Warning' ? 'warn' : 'info'), text: a.scope}), el('span', {}, linkify(a.msg, null, true))))) : el('div', {class: 'empty', text: 'None.'})));
   const st = S();
@@ -357,7 +357,7 @@ function dataHealthVisuals() {
     cal.map((c) => el('div', {class: 'dc ' + c.status, role: 'gridcell', title: `${dfmt(c.date)}: ${NAME[c.status]}${c.raw && c.raw !== 'complete' ? ` (${c.raw})` : ''} · ${nF(c.date)} file${nF(c.date) === 1 ? '' : 's'} looked at`},
       String(+c.date.slice(8, 10)), el('small', {text: c.status === 'complete' ? 'ok' : c.status === 'missing' ? 'missing' : c.status === 'later' ? 'not in' : '—'}))));
   const n = (k) => cal.filter((c) => c.status === k).length, nb = n('before');
-  const ST = [['ingested', 'Read', 'var(--good)'], ['quarantined', 'Set aside', 'var(--bad)'], ['duplicate', 'Duplicate', 'var(--muted)'], ['superseded', 'Superseded', 'var(--muted-2)'], ['skipped', 'Skipped', 'var(--warn)']];
+  const ST = [['ingested', 'Read', 'var(--good)'], ['quarantined', 'Set aside', 'var(--bad)'], ['duplicate', 'Duplicate', 'var(--muted)'], ['superseded', 'Superseded', 'var(--muted-2)'], ['skipped', 'Skipped', 'var(--warn)'], ['beam', 'Beam balance', 'var(--info)']];   // MB1: a beam balance first set aside as a shift file, read since
   const known = new Set(ST.map((x) => x[0]));
   const dates = cal.map((c) => c.date);
   const layers = [...ST.map(([k, name, color]) => ({name, color, vals: dates.map((d) => (F[d] || {})[k] || 0)})),
@@ -371,7 +371,7 @@ function dataHealthVisuals() {
       layers.length ? stackBars({dates, layers, fmt: f0, h: 220, int: true, aria: 'Files the daily run looked at, per day, by what it did with them'}) : el('div', {class: 'empty', text: 'No file on record for these days.'}),
       layers.length ? stackKey(layers) : null,
       el('p', {class: 'note', text: 'Two shift files a day is the normal day. Set aside means the run could not use the file (the table below says why); duplicates and superseded files are copies or older versions of a file already read.'}),
-      beamFileNotes(), costPickNotes(dates)));
+      beamFileNotes(), costPickNotes(dates), typeof powerNotes === 'function' ? powerNotes() : null));
 }
 // BM chain BM1 (22 Dec 2026; beam balance design 5.8 and 6): the beam balance file of each day shown (pipeline/beams.py): the
 // latest one read and, over the 30 days up to the latest loom day, the days with none, not read, behind the looms or in another day's folder, each with its next step.
@@ -383,6 +383,7 @@ function beamFileNotes() {
   if (miss.length) L.push(`No beam balance file for ${miss.map(dfmt).join(', ')}. Next: ask the plant for it in that day's folder (a file saved within 7 days is read by itself).`);
   for (const [d, why] of bad) if (on(d)) L.push(`${dfmt(d)}: the beam balance file could not be read (${why}). Next: ask the plant to save the monitor's "Yarn Inventory and Forecast" sheet again, whole.`);
   for (const x of B.moved || []) if (on(x.day)) L.push(`The beam balance file in the folder of ${dfmt(x.folder)} is the close of ${dfmt(x.day)} by its title, and is used for that day. Next: ask the plant to move it to its own day's folder.`);
+  for (const x of B.named || []) if (on(x.day)) L.push(`${dfmt(x.day)}: the beam balance was read from ${x.name}, known by its sheet and columns. Next: nothing to do; BEAM BALANCE is the usual name.`);   // MB1
   if (lag.length) L.push(`Behind the looms: ${lag.map(([d, v]) => `${dfmt(d)} by about ${f0(Math.abs(v))} m`).join(', ')}; the balances are moved by that much. Next: ask the plant to refresh the monitor before saving.`);
   if (B.waiting) L.push(`${B.waiting} day${B.waiting === 1 ? '\'s' : 's\''} shift files are still to be read again for their metres. Next: nothing to do; each hourly run reads up to 40.`);
   return el('div', {class: 'beamfile'}, el('p', {class: 'note', text: `Beam balance file: read for ${have.filter(on).length} of the last 30 days${have.includes(T) ? `, the latest day (${dfmt(T)}) included` : `; not in yet for the latest day (${dfmt(T)})`}. Used by the Beams and Gating plan cards on Actions, Where the 24 hours went and Other lost time on Stops, and Work on these first.`}),

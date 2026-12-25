@@ -880,7 +880,7 @@ function fcLoomCost(rows, cost, running, picksOf, inp) {
           const share = P > 0 ? r.picks / P : (i === 0 ? 1 : 0);   // no picks at all: the whole loom part on its first record
           const parts = {loom: L.per * share, comp: cpart * share, pick: (r.picks || 0) * L.pp}, lc = parts.loom + parts.comp + parts.pick;
           r.lrun = true; r.lc = parts; if (noAir) r.noair = true;   // Round A3: its compressor part is unknown (fcFoldByQuality makes its quality a gap)
-          if (!r.gap && r.costed && noAir) { r.lc_gap = 'no CFM reading for the loom'; r.lc_noair = lc; }
+          if (!r.gap && r.costed && noAir) { r.lc_gap = FC_NOAIR; r.lc_noair = lc; }
           else if (!r.gap && r.costed) { r.lcost = lc; r.profit_lc = r.real - lc - (r.bleg ? r.bcharge : 0); }   // Round E2: no B grade on the cost side
           else { r.lcost_gap = lc; u += lc; }
         });
@@ -1095,7 +1095,7 @@ function fcTargetFoldByQuality(days, s, key) {
       const cfm = o ? o.cfm * f : 0, press = o && A1 > 0 ? Sp * o.a1 / A1 * f : 0, ad = o ? o.add * f : 0, E = o ? o.E * f : 0;
       const tc = lc - cut - cfm - press + ad, g = add(...(key || fcFqWidth)(r)), ldk = r.date + '|' + r.loom;
       g.names.add(r.hg); g.ws.add(String(r.width)); tot += tc;
-      const gaps = o ? o.gaps : r.lrun ? ['not on Target cost per pick that day'] : [];
+      const gaps = o ? o.gaps : r.lrun ? ['not on Target cost per pick made that day'] : [];
       if (gaps.length) { g.lo.add(ldk); for (const x of gaps) (g.why[x] = g.why[x] || new Set()).add(ldk); lo += tc; continue; }
       g.ld.add(ldk); g.picks += p; g.E += E; g.pfE += (p + E) * (1 - fcSOf(s, r)); g.lc += lc; g.cut += cut; g.cfm += cfm; g.press += press; g.add += ad;
     }
@@ -1185,13 +1185,14 @@ function fcShareRow(r, f, cmin) {
 }
 // How many loom-days a set of 'date|loom' keys is: a loom-day cut to one shift (part) is a half
 const fcLds = (rows) => { const h = new Map(); for (const r of rows || []) if (r.part) h.set(r.date + '|' + r.loom, r.part); return !h.size ? (S) => S.size : (S) => { let n = S.size; for (const [k, v] of h) if (S.has(k)) n -= 1 - v; return n; }; };
+const FC_NOAIR = 'no CFM reading for the loom';
 function fcSum(rows, withU = true) {
   // Round E2: bgive = the sale value the priced rows' B grade gives up against A grade (sale and real are after it); bm = their
   // B grade metres valued; bnov_ld = priced loom-days whose B grade is not valued (no costing day yet: no B grade figures)
   const t = {picks: 0, priced: 0, costed: 0, metres: 0, sale: 0, real: 0, bgive: 0, bm: 0, loomdays: 0, priced_ld: 0, costed_ld: 0, gaps: {},
-             lc_priced: 0, lcost: 0, lc_costed: 0, lc_bgive: 0, unrec: 0, unrec_ld: 0, lc_ld: 0, lc_gaps: {}, norun_ld: 0, nopick_ld: 0, lc_metres: 0, fmetres: 0, gp: 0};
+             lc_priced: 0, lcost: 0, lc_costed: 0, lc_bgive: 0, unrec: 0, unrec_ld: 0, lc_ld: 0, lc_gaps: {}, norun_ld: 0, nopick_ld: 0, noair_ld: 0, lc_real: 0, lc_metres: 0, fmetres: 0, gp: 0};
   const bnov = new Set(), gld = new Set();
-  const ld = new Set(), pld = new Set(), cld = new Set(), lld = new Set(), uld = new Set(), rld = new Set(), nld = new Set(), npld = new Set();
+  const ld = new Set(), pld = new Set(), cld = new Set(), lld = new Set(), uld = new Set(), rld = new Set(), nld = new Set(), npld = new Set(), ald = new Set();
   // Round A7: the folded basis. fp: priced rows with A-grade folded picks; fl: of those, the rows with a loom cost profit (the
   // identity realisation − folded cost = profit holds on them exactly); U on the days that have A-grade folded picks only
   const F = {A: 0, real: 0, sale: 0, ld: new Set(), lA: 0, lreal: 0, lcost: 0, lb: 0, lg: 0, lprof: 0, lld: new Set(), U: 0, nofold: new Set(), days: new Set()};   // lb: the method before E2's own B grade (a legacy run) only; lg: B grade below A rate (E2)
@@ -1207,8 +1208,8 @@ function fcSum(rows, withU = true) {
     if (r.guess) { t.gp += r.picks; gld.add(k); }   // Round GL1: priced on a guessed link
     t.bgive += r.bgive || 0; t.bm += r.bv ? r.bmv || 0 : 0; if (!r.costed && !r.bleg) bnov.add(k);
     if (r.costed) { t.costed += r.picks; cld.add(k); }
-    if (r.profit_lc != null) { t.lc_costed += r.picks; t.lc_priced += r.profit_lc; t.lcost += r.lcost; t.lc_bgive += r.bgive || 0; lld.add(k); if (r.lrun) rld.add(k); if (r.lc_norun) nld.add(k); }
-    else if (r.lc_gap) t.lc_gaps[r.lc_gap] = (t.lc_gaps[r.lc_gap] || 0) + r.picks;
+    if (r.profit_lc != null) { t.lc_costed += r.picks; t.lc_priced += r.profit_lc; t.lcost += r.lcost; t.lc_real += r.real; t.lc_bgive += r.bgive || 0; lld.add(k); if (r.lrun) rld.add(k); if (r.lc_norun) nld.add(k); }
+    else if (r.lc_gap) { t.lc_gaps[r.lc_gap] = (t.lc_gaps[r.lc_gap] || 0) + r.picks; if (r.lc_gap === FC_NOAIR) ald.add(k); }
   }
   const sz = fcLds(rows);   // WD3
   t.loomdays = sz(ld); t.priced_ld = sz(pld); t.costed_ld = sz(cld); t.bnov_ld = sz(bnov);
@@ -1226,6 +1227,9 @@ function fcSum(rows, withU = true) {
   t.nopick_ld = sz(npld);   // Round A3 (risk D): the loom-days not priced that ran but wove no picks, named apart from those not priced
   if (!withU) { t.unrec = 0; t.unrec_ld = 0; t.nopick_ld = 0; }
   t.lc_run_ld = withU ? sz(new Set([...rld, ...[...lld].filter((k) => !nld.has(k))])) : sz(lld);
+  // MB1: noair_ld = the priced loom-days that ran with no CFM reading and so are in neither side of the profit (their loom cost is not known);
+  // lc_real = the realisation of the loom-days the profit is on
+  t.noair_ld = sz(new Set([...ald].filter((k) => !rld.has(k) && !lld.has(k))));
   t.profit_lc = t.lc_ld ? t.lc_priced - t.unrec : null;
   // Round A7: every per-pick realisation and profit is per A-grade folded pick (design 2026-11-25). real_pp stays the
   // realisation per woven pick (now after shrinkage), used inside the rupee valuations only (lost picks × it); no screen shows
@@ -1476,6 +1480,30 @@ function fcRealSeries(rows, dates, keep, withU = true) {
 // Break-even realisation per loom per day (Divyam, 12 Nov 2026): the day's cost ÷ the looms running; the cost is fcBeCost's
 // (OPEX + cut piece loss on the chosen basis, Round Y D1 a; Round B2; Round E2: no net B grade), the looms those with any run time.
 function fcBreakEven(cost, looms) { return typeof cost === 'number' && isFinite(cost) && looms > 0 ? cost / looms : null; }
+// Over break-even (MB1, Divyam 25 Dec 2026, app audit change 2; it replaces "over the priced looms only" of 28 Nov): the profit (loom
+// cost) a loom a day over EVERY loom that ran, so the gap × those looms is the Profit tile, on every screen, in the brief and in the
+// bot. A loom with no price still costs money: it brings no realisation and its cost counts; it is named beside the figure (np).
+// A priced loom with no CFM reading has no loom cost profit (Round Y), so it is in neither the profit nor the looms it is shared over,
+// here as on the Profit tile; it is named too (na), and its realisation is left out of real with it.
+// t = fcSum of the day's (or period's) rows, both widths; running = the looms running (loom-days over a period), used only where no
+// loom has a loom cost profit. real = the realisation shared over the same looms (n), for the line drawn beside break-even: real − the
+// cost of those looms = over, and with na 0 that cost a loom is the break-even. Nothing priced = a gap (null), never ₹0.
+function fcOverBe(t, running) {
+  if (!t) return {over: null, real: null, n: 0, np: 0, na: 0};
+  const n = t.lc_ld ? t.lc_run_ld : running > 0 ? running : 0;
+  return {over: t.profit_lc_ld, real: t.priced_ld && n > 0 ? (t.lc_ld ? t.lc_real : t.real) / n : null, n, np: t.unrec_ld, na: t.lc_ld ? t.noair_ld : 0};
+}
+// what the gap is shared over, in one wording on every screen, in the brief and in the bot: "all 72 looms that ran, 3 looms not priced";
+// "71 of the 72 looms that ran, 1 loom with no CFM reading left out". day: one day (looms), else a period (loom-days)
+function fcOverTxt(t, day) {
+  const u = day ? 'loom' : 'loom-day', r = (v) => Math.round(v), n = t ? t.lc_run_ld : 0, a = t ? t.noair_ld || 0 : 0, np = fcNpTxt(t, day);
+  return `${a ? `${r(n)} of the ${r(n + a)}` : `all ${r(n)}`} ${u}s that ran${np ? `, ${np}` : ''}${a ? `, ${a} ${u}${a === 1 ? '' : 's'} with no CFM reading left out` : ''}`;
+}
+// "3 looms not priced" (one day) / "3 loom-days not priced" (a period); the looms that wove no picks named apart, as on the Profit tile; '' for none
+function fcNpTxt(t, day) {
+  const u = day ? 'loom' : 'loom-day', n = t ? t.unrec_ld : 0, z = t ? t.nopick_ld || 0 : 0, s = (k) => `${k} ${u}${k === 1 ? '' : 's'}`;
+  return !n ? '' : !z ? `${s(n)} not priced` : n > z ? `${s(n)}: ${n - z} not priced, ${z} with no picks woven` : `${s(z)} with no picks woven`;
+}
 // Round Y, D1 a (Divyam, 23 Nov 2026): the break-even's cost is the loom cost basis's own, on the day passed (Round B2: the
 // chosen basis). Round E2 (29 Nov 2026, design section 3): OPEX + cut piece loss (the loom cost method's pool); net B grade
 // leaves it (B grade is valued in sale value). bnet stays as information. null when the day has no such costing.

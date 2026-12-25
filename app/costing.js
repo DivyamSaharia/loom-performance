@@ -29,7 +29,13 @@ function fnMap() { const L = bDays(); if (!FNC || FNC.L !== L) FNC = {L, m: fold
 const fnDay = (d) => d ? fnMap().get(d.date) || null : null;
 const fnV = (d) => { const x = fnDay(d); return x ? x.v : null; };
 const fnWk = (d) => { const x = fnDay(d), bg = (d && d.bgrade) || {}; return x && x.v != null ? {rs: x.rs, picks: x.picks, s: x.s, n: x.n, cut: d.cut, bl: bg.loss, brev: bg.rev} : null; };   // the Working's line (J2)
-const fnTxt = (x) => `on picks made, after normal folding shortage (${pn(x.s * 100, 1)}%${x.thin ? `, from only ${x.n} costing day${x.n === 1 ? '' : 's'}` : ''})`;
+// MB1 (app audit change 35): the plant's measured folding shortage, month to date as at a costing day (the Folding shortage tile's own figure, foldDays), said beside the normal one wherever that is used
+let FMC = null;
+function fnMeas(date) {
+  const L = foldSrc(); if (!FMC || FMC.L !== L) { const bq = COST.bq || {}; FMC = {L, m: new Map(foldDays(L, bq.reg || [], (bq.days || []).filter((d) => d.reg).map((d) => d.date)).map((r) => [r.date, r]))}; }
+  const r = FMC.m.get(date); return r && r.mtdDays ? r.mtd : null;
+}
+const fnTxt = (x) => { const m = fnMeas(x.date); return `on picks made, after the normal folding shortage (${pn(x.s * 100, 1)}%, ${x.thin ? `from only ${x.n} costing day${x.n === 1 ? '' : 's'}` : `the last ${x.n} costing days'`}; measured this month to date: ${ok(m) ? pn(m * 100, 1) + '%' : 'not known yet'})`; };
 // CQF (Divyam, 23 Dec 2026, spec 13.2): the costing file's names the app could not match to a head group for sure (pipeline/cost_names.py), for
 // Needs a head group on Actions, the one list. old: costNameOld (calc.js).
 const MATCH_BY = {code: 'by its code', name: 'by its name', production: 'by its looms, RPM and metres'};
@@ -83,8 +89,7 @@ function pickDay(d) { CDATE = d; render(); window.scrollTo(0, 0); }
 function kpiC(label, big, unit, note) { return el('div', {}, el('div', {class: 'kpi'}, el('div', {class: 'label', text: label}), el('div', {class: 'big'}, big, unit ? el('small', {text: unit}) : null), note ? (note.nodeType ? note : el('div', {class: 'note', text: note})) : null)); }
 function dlt(cur, prev, goodUp, fmt, unit = '') {
   if (!ok(cur) || !ok(prev)) return el('span', {class: 'delta flat', text: 'no prior day'});
-  const d = cur - prev; if (Math.abs(d) < 1e-9) return el('span', {class: 'delta flat', text: '±0 vs previous day'});
-  if (!/[1-9]/.test(fmt(Math.abs(d)))) return el('span', {class: 'delta flat', text: '±0' + unit + ' vs previous day'});
+  const d = cur - prev; if (chgNone(fmt(Math.abs(d)))) return noChg('vs previous day');   // MB1 (change 9)
   return el('span', {class: 'delta ' + ((goodUp ? d > 0 : d < 0) ? 'up-good' : 'up-bad'), text: (d > 0 ? '▲ +' : '▼ −') + fmt(Math.abs(d)) + unit + ' vs previous day'});
 }
 // K chain R2 (K2 part 1): the period groups whose period only their own card reads redraw that card alone (cardFn /
@@ -110,12 +115,12 @@ const cLinePP = (d) => { const l = d.lines.find((x) => x.n === CLINE); return l 
 const cPowPP = (d) => d.power && ok(d.power.amount) && d.picks ? d.power.amount / (d.picks * 1e5) * 100 : null;
 const cHgM = (d) => { const h = d.hg.find((x) => x.hg === CHSEL); return h ? h.tm : null; };
 const C_WK = {
-  cpp: {what: 'Cost per pick', get: (d) => d.cpp, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
-  types: {what: 'Cost per pick', get: (d) => d.cpp, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
+  cpp: {what: 'Cost per pick made', get: (d) => d.cpp, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
+  types: {what: 'Cost per pick made', get: (d) => d.cpp, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
   trends: {what: 'Picks a day', get: (d) => d.picks, unit: 'lakh picks', fmt: (v) => pn(v, 1), better: 'up'},
   line: {what: () => `${CLINE}, paise per pick`, get: cLinePP, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
-  power: {what: 'Power cost per pick', get: cPowPP, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
-  labour: {what: 'Labour cost per pick', get: (d) => d.labour ? d.labour.per_pick : null, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
+  power: {what: 'Power cost per pick made', get: cPowPP, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
+  labour: {what: 'Labour cost per pick made', get: (d) => d.labour ? d.labour.per_pick : null, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
   hg: {what: () => `${CHSEL}, metres a day`, get: cHgM, unit: 'm', fmt: f0, better: 'up'},
   stock: {what: 'Closing stock, average a day', get: (d) => d.stock ? d.stock.closing : null, unit: 'm', fmt: f0, better: null}};
 function cWk(g) {
@@ -213,7 +218,7 @@ let BMODE = 'mtd', BPICK = '';
 // Divyam's names on a laptop; plain words on a phone, where a "V" shorthand is easy to misread (fresh-eyes review, 16 Nov).
 const BMODES = [['prev', 'V yesterday', 'Yesterday'], ['mtd', 'V yesterday avg', 'Avg till yesterday'], ['month', 'V running avg', 'Month avg'], ['date', 'Select date', 'Date']];
 function moveCard(cur) {
-  const D = cDays(), ttl = 'Why cost per pick moved';
+  const D = cDays(), ttl = 'Why cost per pick made moved';
   if (BMODE === 'date' && (!BPICK || BPICK === cur.date || !D.some((d) => d.date === BPICK))) {
     const i = D.findIndex((d) => d.date === cur.date); BPICK = (D[i - 1] || D[i + 1] || {}).date || '';
   }
@@ -261,10 +266,10 @@ function moveCard(cur) {
   const vs = m.vol_split, who = avg ? 'the average day' : dfmt(B.label);
   const sw = (c, t, o) => el('span', {class: 'lg'}, el('i', {style: `display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:${c}${o ? ';opacity:.75' : ''}`}), t);
   return card(ttl, `${refName} → ${dfmt(cur.date)} · paise per pick${bTxt()}`, bar,
-    waterfall(steps, `Bridge of cost per pick from ${refName} to ${dfmt(cur.date)}`),
-    el('div', {class: 'legend'}, sw('var(--bad)', 'pushed cost per pick up'), sw('var(--good)', 'pulled it down'), sw('var(--muted-2)', avg ? 'average and day totals' : 'day totals', true)),
+    waterfall(steps, `Bridge of cost per pick made from ${refName} to ${dfmt(cur.date)}`),
+    el('div', {class: 'legend'}, sw('var(--bad)', 'pushed cost per pick made up'), sw('var(--good)', 'pulled it down'), sw('var(--muted-2)', avg ? 'average and day totals' : 'day totals', true)),
     (() => { const t = table(['Driver', ['Change', `₹ vs ${avg ? 'the average day' : dfmt(B.label)}`], ['Effect', 'paise per pick'], 'Type'], rows, [2]); t.classList.add('bridge'); return t; })(),
-    el('p', {class: 'note', text: `The effects add up exactly to the change (each shown to 2 decimals, rounded so the figures shown add up too). Volume is what ${who}'s total cost would have been per pick at ${dfmt(cur.date)}'s picks; each line is its change in rupees divided by ${dfmt(cur.date)}'s picks.${avg ? ` The average day is each line's rupees, the cut piece loss and the picks averaged over ${span}, so its cost per pick is the picks-weighted average: total cost ÷ total picks over those days.${BMODE === 'month' ? ` It includes ${dfmt(cur.date)} and every costing day of ${mon} uploaded so far.` : ''}` : ''}`}),
+    el('p', {class: 'note', text: `The effects add up exactly to the change (each shown to 2 decimals, rounded so the figures shown add up too). Volume is what ${who}'s total cost would have been per pick at ${dfmt(cur.date)}'s picks; each line is its change in rupees divided by ${dfmt(cur.date)}'s picks.${avg ? ` The average day is each line's rupees, the cut piece loss and the picks averaged over ${span}, so its cost per pick made is the picks-weighted average: total cost ÷ total picks over those days.${BMODE === 'month' ? ` It includes ${dfmt(cur.date)} and every costing day of ${mon} uploaded so far.` : ''}` : ''}`}),
     vs ? el('p', {class: 'scopenote', text: `Volume, in two parts: looms running ${pn(vs.looms0, 2)} → ${pn(vs.looms1, 2)} accounts for ${sg(vs.picks_looms, 2)} lakh picks, and picks per running loom ${f0(vs.ppl0)} → ${f0(vs.ppl1)} for ${sg(vs.picks_perloom, 2)} lakh. Together ${sg(vs.picks_change, 2)} lakh${Math.abs(vs.picks_change) > 0.005 ? `, so ${Math.round(Math.abs(vs.picks_looms / vs.picks_change) * 100)}% of the change in picks came from the number of looms running` : ''}.`}) : null);
 }
 // Cost per pick split by cost type, day by day (weekly on request): fixed per day, follows attendance, follows output, lumpy,
@@ -277,13 +282,13 @@ function costTypeCard() {
   const T = Bk.map((L) => costTypesOf(L));
   const names = {...COST.types, cut: 'Cut-piece loss'};
   const layers = [...COST_TYPES, 'cut'].map((k) => ({name: names[k] || k, color: CT_COLS[k], vals: T.map((t) => t ? t[k] : null)}));
-  const line = {name: 'Cost per pick', color: 'var(--ink)', vals: Bk.map((L) => aggDays(L, {get: (d) => d.cpp, agg: 'w', w: (d) => d.picks}))};
+  const line = {name: 'Cost per pick made', color: 'var(--ink)', vals: Bk.map((L) => aggDays(L, {get: (d) => d.cpp, agg: 'w', w: (d) => d.picks}))};
   const last = T.at(-1);
-  return card('Cost per pick by cost type', `paise per pick${bTxt()}${wk ? ' · week by week' : ''}`, perBar('types'),
+  return card('Cost per pick made by cost type', `paise per pick${bTxt()}${wk ? ' · week by week' : ''}`, perBar('types'),
     P.length ? hlStack({dates: Bk.map((L) => L[0].date), xlabels: wk ? Bk.map((L) => shortRange(L[0].date, L.at(-1).date)) : null, tips: wk ? Bk.map((L) => shortRange(L[0].date, L.at(-1).date)) : null,
-      pickDates: Bk.map((L) => L.at(-1).date), layers, line, h: 280, fmt: (v) => pn(v, 2), aria: 'Cost per pick by cost type', onPick: pickDay}, 'cost-types',
-      [el('span', {class: 'lg'}, el('i', {style: 'display:inline-block;width:14px;border-top:2px dashed var(--ink)'}), 'cost per pick (the figure on top of each bar)')]) : el('div', {class: 'empty', text: NA + ' for this period.'}),
-    last ? el('p', {class: 'note', text: `${wk ? 'Last week' : dfmt(P.at(-1).date)}: ${[...COST_TYPES, 'cut'].map((k) => `${(names[k] || k).toLowerCase()} ${pn(last[k], 2)}`).join(', ')} = ${pn(last.sum, 2)} paise. Each line is tagged once, as in "Fixed against variable cost"; a type's layer is its lines' rupees ÷ picks. Fixed lines move cost per pick only through volume, so a taller purple block on a low-picks day is volume, not spending. Hover any block for its figure; click a cost type in the legend to highlight it; click a bar to open the day.`}) : null);
+      pickDates: Bk.map((L) => L.at(-1).date), layers, line, h: 280, fmt: (v) => pn(v, 2), aria: 'Cost per pick made by cost type', onPick: pickDay}, 'cost-types',
+      [el('span', {class: 'lg'}, el('i', {style: 'display:inline-block;width:14px;border-top:2px dashed var(--ink)'}), 'cost per pick made (the figure on top of each bar)')]) : el('div', {class: 'empty', text: NA + ' for this period.'}),
+    last ? el('p', {class: 'note', text: `${wk ? 'Last week' : dfmt(P.at(-1).date)}: ${[...COST_TYPES, 'cut'].map((k) => `${(names[k] || k).toLowerCase()} ${pn(last[k], 2)}`).join(', ')} = ${pn(last.sum, 2)} paise. Each line is tagged once, as in "Fixed against variable cost"; a type's layer is its lines' rupees ÷ picks. Fixed lines move cost per pick made only through volume, so a taller purple block on a low-picks day is volume, not spending. Hover any block for its figure; click a cost type in the legend to highlight it; click a bar to open the day.`}) : null);
 }
 
 // ---------------------------------------------------------------- B grade and cut pieces (from November)
@@ -461,6 +466,9 @@ function bgradeSection(cur) {
   return out;
 }
 
+// MB1 (app audit change 24): the days of a list still new enough for a note at the top of a page (under NOTE_DAYS days old), and Data health's own line for every such day
+const NOTE_DAYS = 7, notesNew = (days) => (days || []).filter((d) => ageDays(d) < NOTE_DAYS);
+const powerNotes = () => { const L = !isPlant() && COST && COST.pfix && COST.pfix.below || []; return L.length ? el('p', {class: 'note pownote', text: `POWER units, as Actual counts them, below the compressor's own units on ${L.map(dfmt).join(', ')}. Next: check the POWER and Power (Compressor) entries of ${L.length === 1 ? 'that day' : 'those days'} with the plant. (Costing shows this at its top for ${NOTE_DAYS} days after the day.)`}) : null; };
 // BM4: the days inside a period with no costing (or no picks): not in its figures, named
 const noCost = (L) => L.length ? el('p', {class: 'note', text: `No costing, so not in these figures (never counted as 0): ${L.length > 8 ? `${L.length} days` : L.map(dfmt).join(', ')}. Next: ${tcOwner() ? 'see Files per day on Data health' : 'tell the owner'}.`}) : null;
 function pageCosting() {
@@ -479,20 +487,22 @@ function pageCosting() {
   const sel = el('select', {id: 'cday', 'aria-label': 'Costing day'}, D0.slice().reverse().map((d) => el('option', {value: d.date, text: (d.date === last.date ? 'Latest · ' : '') + dfmt(d.date), selected: d.date === cur.date ? true : null})));
   sel.addEventListener('change', () => { CDATE = sel.value === last.date ? '' : sel.value; render(); });
   s.append(el('div', {}, el('h2', {text: `Costing, ${dfmt(cur.date)}${bTxt()}`}),   // Round B1: the heading names the basis for the tiles under it
-    el('p', {class: 'lead', text: isPlant() ? 'Why cost per pick moved, what the plant produced by quality head group, and the lines that drive cost, from the plant\'s costing file. Click any point on a chart to open that day.' : `Why cost per pick moved, what the plant produced by quality head group, and the lines that drive cost. Built from Unit 2\'s costing on the basis chosen at the top (Actual or Plant file). It runs on its own and is not reconciled with the loom tabs: metres, picks and looms running can differ, because this tab uses the plant\'s production block and the loom tabs use the Toyota reports. Click any point on a chart to open that day.`})));
+    el('p', {class: 'lead', text: isPlant() ? 'Why cost per pick made moved, what the plant produced by quality head group, and the lines that drive cost, from the plant\'s costing file. Click any point on a chart to open that day.' : `Why cost per pick made moved, what the plant produced by quality head group, and the lines that drive cost. Built from Unit 2\'s costing on the basis chosen at the top (Actual or Plant file). It runs on its own and is not reconciled with the loom tabs: metres, picks and looms running can differ, because this tab uses the plant\'s production block and the loom tabs use the Toyota reports. Click any point on a chart to open that day.`})));
   s.append(el('div', {class: 'toolbar cdayrow'}, el('label', {for: 'cday', text: 'Day'}), sel,   // Round C1 (#20): on a phone the Day list and the switch share the first row
     el('span', {class: 'pill lime', text: `Costing: up to ${dfmt(last.date)}`}), D && !isPlant() ? el('span', {class: 'pill muted', text: `Looms: up to ${dfmt(D.latest)}`}) : null,
     cur.date !== last.date ? el('button', {class: 'ghost', type: 'button', text: 'Back to latest', onclick: () => { CDATE = ''; render(); }}) : null, basisSeg()));
   // CQ2: a day the plant was shut for a shift is costed whole (its fixed cost was real) and says so
-  if (D && cqShutOn(D, cur.date).length) s.append(el('p', {class: 'note shutnote', text: `Plant shut on ${dfmt(cur.date)}, shift ${cqShutOn(D, cur.date).join(' and ')}: a half day's production carries the whole day's fixed cost, so cost per pick is high for that reason. The day is kept in costing.`}));
+  if (D && cqShutOn(D, cur.date).length) s.append(el('p', {class: 'note shutnote', text: `Plant shut on ${dfmt(cur.date)}, shift ${cqShutOn(D, cur.date).join(' and ')}: a half day's production carries the whole day's fixed cost, so cost per pick made is high for that reason. The day is kept in costing.`}));
   // Round B1: no Power units switch here any more; the app-wide basis switch sits in the Day row above
-  if (!isPlant() && !bPlant() && COST.pfix && COST.pfix.below && COST.pfix.below.length) s.append(el('p', {class: 'note', text: `On ${COST.pfix.below.length} day${COST.pfix.below.length === 1 ? '' : 's'} the Actual POWER units fall below the compressor's own units: check the plant's entry (${COST.pfix.below.slice(-3).map(dfmt).join(', ')}).`}));
+  // MB1 (Divyam, 25 Dec 2026; app audit change 24): a note about a day leaves the top of the page NOTE_DAYS after that day; Data health keeps it (powerNotes)
+  const pfb = !isPlant() && !bPlant() && COST.pfix ? notesNew(COST.pfix.below) : [];
+  if (pfb.length) s.append(el('p', {class: 'note', text: `On ${pfb.map(dfmt).join(', ')} the Actual POWER units fall below the compressor's own units. Next: check the plant's entry with the plant.`}));
 
   // ---- headline numbers
   const pk = prev ? (cur.picks / prev.picks - 1) : null;
   if (typeof wkPut === 'function') {   // Round J: the figures the tiles and cards below are drawn with, for their Working
     wkPut('J1', {total: cur.total, cut: cur.cut, picks: cur.picks}); wkPut('J2', fnWk(cur));
-    wkPut('J3:picks', {picks: cur.picks, prev: prev && prev.picks, prevDate: prev && dfmt(prev.date)}); wkPut('J3:total', {total: cur.total}); wkPut('J3:m', {metres: cur.metres, picks: cur.picks, looms: cur.looms});
+    wkPut('J3:picks', {picks: cur.picks, prev: prev && prev.picks, prevDate: prev && dfmt(prev.date)}); wkPut('J3:total', {total: cur.total, cut: cur.cut, bl: ((cur.lines || []).find((l) => l.n === 'B GRADE') || {}).a, picks: cur.picks, cpp: cur.cpp}); wkPut('J3:m', {metres: cur.metres, picks: cur.picks, looms: cur.looms});
     wkPut('J4', {fixed: cur.fixed_amt, total: cur.total}); wkPut('J5', {amount: cur.mtd.amount, cut: cur.mtd.cut || 0, picks: cur.mtd.picks, days: cur.mtd.days});
     wkPut('J6', cur.ly ? {ly: cur.ly.cpp, lyDate: dfmt(cur.ly.date), cpp: cur.cpp} : null);
     const T = {}; for (const l of cur.lines) T[l.t] = (T[l.t] || 0) + l.a;
@@ -503,11 +513,12 @@ function pageCosting() {
     wkPut('J15', cur.stock ? {closing: cur.stock.closing, produced: cur.stock.produced, dispatch: cur.stock.dispatch} : null);
   }
   s.append(el('div', {class: 'kpis'},
-    kpiC('Cost per pick (incl. cut piece loss)', pn(cur.cpp, 2), 'paise', dlt(cur.cpp, prev && prev.cpp, false, (x) => x.toFixed(2), ' paise')),
+    kpiC('Cost per pick made (incl. cut piece loss)', pn(cur.cpp, 2), 'paise', dlt(cur.cpp, prev && prev.cpp, false, (x) => x.toFixed(2), ' paise')),
     kpiC('Folded cost per pick', ok(fnV(cur)) ? pn(fnV(cur), 2) : NA, ok(fnV(cur)) ? 'paise' : '', ok(fnV(cur)) ? el('div', {}, dlt(fnV(cur), prev && fnV(prev), false, (x) => x.toFixed(2), ' paise'), el('div', {class: 'note', text: fnTxt(fnDay(cur))}))
       : `the day's file has no folded cost or OPEX figure. Next: ${tcNext()}`),
-    kpiC('Picks', pn(cur.picks, 2), 'lakh', ok(pk) ? el('span', {class: 'delta ' + (pk >= 0 ? 'up-good' : 'up-bad'), text: `${pk >= 0 ? '▲ +' : '▼ −'}${Math.abs(pk * 100).toFixed(1)}% vs previous day`}) : null),
-    kpiC('Total cost', rs(cur.total), '', dlt(cur.total, prev && prev.total, false, rs)),
+    kpiC('Picks', pn(cur.picks, 2), 'lakh', ok(pk) ? chgNone(Math.abs(pk * 100).toFixed(1)) ? noChg('vs previous day') : el('span', {class: 'delta ' + (pk >= 0 ? 'up-good' : 'up-bad'), text: `${pk >= 0 ? '▲ +' : '▼ −'}${Math.abs(pk * 100).toFixed(1)}% vs previous day`}) : null),
+    // MB1 (app audit change 4): the total the cost per pick is made of, so the one ÷ the Picks tile is the other; the file's smaller total and the difference are in its Working
+    kpiC('Total cost (incl. cut piece loss)', rs(costTot(cur)), '', dlt(costTot(cur), prev && costTot(prev), false, rs)),
     kpiC('Metres produced', f0(cur.metres), 'm', `${pn(cur.looms, 1)} looms running · ${f0(cur.ppl)} picks per loom`),
     kpiC('Fixed per day', pc(cur.fixed_share), '', `${rs(cur.fixed_amt)} of the day's cost does not change with output`),
     kpiC('Month to date', pn(cur.mtd.cpp, 2), 'paise', `as folded ${pn(cur.mtd.fcpp, 2)}: ÷ the picks folded this month`),
@@ -531,10 +542,10 @@ function pageCosting() {
     const one = FP.flatMap((d) => d.lines.filter((l) => l.spike && l.a > (l.avg || 0)).map((l) => `${dfmt(d.date)} ${l.n} ${rs(l.a)}`)), nw = [...new Set(FP.flatMap((d) => d.lines.filter((l) => l.new).map((l) => l.n)))];
     return card('Fixed against variable cost', `${a0 === a1 ? dfmt(a0) : `${dfmt(a0)} – ${dfmt(a1)}`} · ${X.n} costing day${X.n === 1 ? '' : 's'} · each line is tagged once${bTxt()}`, perBar('fixvar'),
       segBar(X.split.map((o) => ({label: COST.types[o.t] || o.t, v: o.pp, color: CT_COLS[o.t] || 'var(--muted)', text: `${pn(o.pp, 2)} paise · ${pc(o.share)}`})),
-        {aria: 'The period\'s cost per pick split by cost type', total: `${pn(sum, 2)} paise a pick before the cut piece loss`, empty: 'No expense line in this period. Next: see Files per day on Data health.'}),
+        {aria: 'The period\'s cost per pick made split by cost type', total: `${pn(sum, 2)} paise a pick before the cut piece loss`, empty: 'No expense line in this period. Next: see Files per day on Data health.'}),
       table(['Type', ['Amount', '₹ in the period'], ['Share', '% of cost'], ['Per pick', 'paise'], 'Largest lines'],
         X.split.map((o) => [COST.types[o.t], rs(o.a), pc(o.share), pn(o.pp, 2), o.lines.slice(0, 3).map((l) => `${l.n} ${rs(l.a)}`).join(' · ')]), [1, 2, 3]),
-      el('p', {class: 'note', text: `Per pick = the type's rupees over the period ÷ the period's ${pn(X.picks, 2)} lakh picks, not an average of daily figures. Fixed lines move cost per pick only through volume, so this separates "we spent more" from "we made less". Lumpy lines are a bill on some days and nothing on others, so a longer period evens them out.`}),
+      el('p', {class: 'note', text: `Per pick = the type's rupees over the period ÷ the period's ${pn(X.picks, 2)} lakh picks, not an average of daily figures. Fixed lines move cost per pick made only through volume, so this separates "we spent more" from "we made less". Lumpy lines are a bill on some days and nothing on others, so a longer period evens them out.`}),
       one.length ? el('p', {class: 'scopenote', text: `One-off lines in the period: ${one.slice(0, 6).join('; ')}${one.length > 6 ? `; and ${one.length - 6} more` : ''}. Read them as timing, not a trend.`}) : null,
       nw.length ? el('p', {class: 'scopenote', text: `New expense line${nw.length === 1 ? '' : 's'} in the period: ${nw.join(', ')}. Shown as lumpy until ${nw.length === 1 ? 'it is' : 'they are'} tagged.`}) : null,
       noCost(no));
@@ -543,11 +554,11 @@ function pageCosting() {
   const spikes = cur.lines.filter((l) => l.spike), newL = cur.lines.filter((l) => l.new);
   return card('Fixed against variable cost', `${dfmt(cur.date)} · each line is tagged once${bTxt()}`, perBar('fixvar'),
     segBar(CTS.map((o) => ({label: COST.types[o.t] || o.t, v: o.pp, color: CT_COLS[o.t] || 'var(--muted)', text: `${pn(o.pp, 2)} paise · ${pc(o.share)}`})),
-      {aria: 'The day\'s cost per pick split by cost type', total: `${pn(ctSum, 2)} paise a pick before the cut piece loss`, empty: 'No expense line on this day. Next: see Files per day on Data health.'}),
+      {aria: 'The day\'s cost per pick made split by cost type', total: `${pn(ctSum, 2)} paise a pick before the cut piece loss`, empty: 'No expense line on this day. Next: see Files per day on Data health.'}),
     table(['Type', ['Amount', '₹'], ['Share', '% of cost'], ['Per pick', 'paise'], 'Largest lines'],
       CTS.map((o) => [COST.types[o.t], rs(o.a), pc(o.share), pn(o.pp, 2), o.lines.slice(0, 3).map((l) => `${l.n} ${rs(l.a)}`).join(' · ')]), [1, 2, 3]),
-    el('p', {class: 'note', text: 'Fixed lines move cost per pick only through volume, so this separates "we spent more" from "we made less". Lumpy lines are a bill on some days and nothing on others.'}),
-    spikes.length ? el('p', {class: 'scopenote', text: `One-off day: ${spikes.map((l) => `${l.n} ${rs(l.a)} against a ${rs(l.avg)} daily average`).join('; ')}. Read a jump in these lines as timing, not a trend. With lumpy lines spread over the month, cost per pick is ${pn(cur.cpp_smooth, 2)} paise against ${pn(cur.cpp, 2)}.`}) : el('p', {class: 'note', text: `With lumpy lines spread over the month, cost per pick is ${pn(cur.cpp_smooth, 2)} paise against ${pn(cur.cpp, 2)} as booked.`}),
+    el('p', {class: 'note', text: 'Fixed lines move cost per pick made only through volume, so this separates "we spent more" from "we made less". Lumpy lines are a bill on some days and nothing on others.'}),
+    spikes.length ? el('p', {class: 'scopenote', text: `One-off day: ${spikes.map((l) => `${l.n} ${rs(l.a)} against a ${rs(l.avg)} daily average`).join('; ')}. Read a jump in these lines as timing, not a trend. With lumpy lines spread over the month, cost per pick made is ${pn(cur.cpp_smooth, 2)} paise against ${pn(cur.cpp, 2)}.`}) : el('p', {class: 'note', text: `With lumpy lines spread over the month, cost per pick made is ${pn(cur.cpp_smooth, 2)} paise against ${pn(cur.cpp, 2)} as booked.`}),
     newL.length ? el('p', {class: 'scopenote', text: `New expense line${newL.length === 1 ? '' : 's'} today: ${newL.map((l) => l.n).join(', ')}. Shown as lumpy until it is tagged.`}) : null);
   }));
 
@@ -560,11 +571,11 @@ function pageCosting() {
   const first = cDays()[0] ? cDays()[0].date : ym0 + '-01', fy = +first.slice(0, 4), fm = +first.slice(5, 7);
   const lyFrom = dfmt(`${fm === 12 ? fy + 1 : fy}-${String(fm === 12 ? 1 : fm + 1).padStart(2, '0')}-01`);
   const lyOff = M.some((d) => d.ly && ok(d.ly.cpp)) ? null : (M.every((d) => d.date.slice(0, 7) === first.slice(0, 7)) ? `no data until ${lyFrom}, because this tab holds data from ${monthName(first)} onward.` : 'not available for this period.');
-  s.append(cardFn(() => card('Cost per pick', `paise, incl. cut piece loss${bTxt()}`, perBar('cpp'),
-    dayChart('cpp', M, mPre, {id: 'cpp', w: Math.round(Math.max(340, Math.min(1000, (document.documentElement.clientWidth || 1000) - (document.documentElement.clientWidth >= 1024 ? 300 : 64)))), h: (document.documentElement.clientWidth || 1000) < 700 ? 260 : 280, aria: 'Cost per pick', fmt: (v) => pn(v, 1), onPick, fine: (document.documentElement.clientWidth || 1000) < 700 ? 5 : 8, spikes: true}, [
-      {key: 'cpp', name: 'Cost per pick', get: (d) => d.cpp, agg: 'w', w: wPk, color: CSL.cpp, avg: true},
+  s.append(cardFn(() => card('Cost per pick made', `paise, incl. cut piece loss${bTxt()}`, perBar('cpp'),
+    dayChart('cpp', M, mPre, {id: 'cpp', w: Math.round(Math.max(340, Math.min(1000, (document.documentElement.clientWidth || 1000) - (document.documentElement.clientWidth >= 1024 ? 300 : 64)))), h: (document.documentElement.clientWidth || 1000) < 700 ? 260 : 280, aria: 'Cost per pick made', fmt: (v) => pn(v, 1), onPick, fine: (document.documentElement.clientWidth || 1000) < 700 ? 5 : 8, spikes: true}, [
+      {key: 'cpp', name: 'Cost per pick made', get: (d) => d.cpp, agg: 'w', w: wPk, color: CSL.cpp, avg: true},
       {key: 'fcpp', name: 'Folded', get: fnV, agg: 'w', w: wFpk, color: CSL.fcpp, dash: true, avg: true},
-      {key: 'mtd', name: 'Month-to-date cost per pick', get: (d) => d.mtd.cpp, agg: 'last', color: 'var(--muted)', dash: true, avg: false, per: false},
+      {key: 'mtd', name: 'Month-to-date cost per pick made', get: (d) => d.mtd.cpp, agg: 'last', color: 'var(--muted)', dash: true, avg: false, per: false},
       {key: 'mtdf', name: 'Month-to-date folded, as folded', get: (d) => d.mtd.fcpp, agg: 'last', color: CSL.mtdf, dash: true, avg: false, per: false},
       {key: 'ly', name: 'Same day last month', get: (d) => d.ly ? d.ly.cpp : null, agg: 'w', w: (d) => d.ly ? d.ly.picks : null, color: CSL.ly, off: lyOff, avg: false}], ['cpp', 'fcpp']))));   // K chain R2: its chart boxes redraw this card alone (cardFn); its period stays on render()
   if (typeof fxCostChart === 'function') { const fc = cardFn(() => fxCostChart(M, mPre)); if (fc) s.append(fc); }   // R2: realisation against cost per pick (owner, analysis on)
@@ -572,7 +583,7 @@ function pageCosting() {
   { const {P, pre} = per('trends'), wkNote = cWeekly('trends', P.length) ? ', weekly: average a day' : '';
     s.append(el('div', {class: 'stack'}, perBar('trends'), el('div', {class: 'trgrid'},
       card('Picks per day', 'lakh picks, whole plant' + wkNote, dayChart('trends', P, pre, {aria: 'Picks per day', fmt: (v) => pn(v, 1), onPick}, [{name: 'Picks', get: wPk}])),
-      card('Fixed-cost absorption', 'fixed cost per pick against picks: each extra lakh picks spreads the fixed cost thinner', dayChart('trends', P, pre, {aria: 'Fixed cost per pick', fmt: (v) => pn(v, 1), onPick, spikes: true}, [{name: 'Fixed cost per pick (paise)', get: (d) => d.picks ? d.fixed_amt / (d.picks * 1e5) * 100 : null, agg: 'w', w: wPk}]))))); }
+      card('Fixed-cost absorption', 'fixed cost per pick made against picks: each extra lakh picks spreads the fixed cost thinner', dayChart('trends', P, pre, {aria: 'Fixed cost per pick made', fmt: (v) => pn(v, 1), onPick, spikes: true}, [{name: 'Fixed cost per pick made (paise)', get: (d) => d.picks ? d.fixed_amt / (d.picks * 1e5) * 100 : null, agg: 'w', w: wPk}]))))); }
 
   // single expense line
   const names = [...new Set(cDays().slice(-30).flatMap((d) => d.lines.map((l) => l.n)))].sort();
@@ -606,20 +617,20 @@ function pageCosting() {
   const pfx = !isPlant() && cHasFix() ? ((COST.days || []).find((x) => x.date === cur.date) || {}).pfix || null : null;
   const powPP = (d) => d.power && ok(d.power.amount) && d.picks ? d.power.amount / (d.picks * 1e5) * 100 : null;
   s.append(el('div', {class: 'trgrid'},
-    cardFn(() => { const {P: PP, pre: pPre} = per('power'); return card('Power', `POWER line of the costing: units, rate and cost per lakh picks${bTxt()}`, table(['', 'Today'], [['Units', f0(cur.power.units)], ['Units per lakh picks', pn(cur.power.per_lakh, 0)], ['Rate per unit', '₹ ' + pn(cur.power.rate, 2)], ['Amount', rs(cur.power.amount)], ['Power cost per pick', ok(powPP(cur)) ? pn(powPP(cur), 2) + ' paise' : NA], ['₹ per lakh picks', rs(cur.power.rs_lakh)]], [1]),
+    cardFn(() => { const {P: PP, pre: pPre} = per('power'); return card('Power', `POWER line of the costing: units, rate and cost per lakh picks${bTxt()}`, table(['', 'Today'], [['Units', f0(cur.power.units)], ['Units per lakh picks', pn(cur.power.per_lakh, 0)], ['Rate per unit', '₹ ' + pn(cur.power.rate, 2)], ['Amount', rs(cur.power.amount)], ['Power cost per pick made', ok(powPP(cur)) ? pn(powPP(cur), 2) + ' paise' : NA], ['₹ per lakh picks', rs(cur.power.rs_lakh)]], [1]),
       perBar('power'),
-      el('h4', {class: 'trh', text: 'Power cost per pick, paise'}),
-      dayChart('power', PP, pPre, {aria: 'Power cost per pick', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: 'Power cost per pick (paise)', get: powPP, agg: 'w', w: wPk}]),
+      el('h4', {class: 'trh', text: 'Power cost per pick made, paise'}),
+      dayChart('power', PP, pPre, {aria: 'Power cost per pick made', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: 'Power cost per pick made (paise)', get: powPP, agg: 'w', w: wPk}]),
       el('h4', {class: 'trh', text: 'Units per lakh picks'}),
       dayChart('power', PP, pPre, {aria: 'Power units per lakh picks', fmt: f0, onPick}, [{name: 'Units per lakh picks', get: (d) => d.power.per_lakh, agg: 'w', w: wPk}]),
       pfx ? el('p', {class: 'scopenote', text: !bPlant() ? `Actual: ${f0(pfx.units_entered)} units entered, less ${f0(pfx.units)} (${pn(COST.pfix && COST.pfix.paise, 0)} paise × ${pn(cur.picks, 2)} lakh picks ÷ ₹${pn(cur.power.rate, 2)}) = ${f0(cur.power.units)} units.` : `Plant file: as entered. On Actual the units would be ${f0(pfx.units_entered - pfx.units)}, ${f0(pfx.units)} fewer.`}) : null,
       pfx && pfx.below ? el('p', {class: 'err', text: `On Actual the units (${f0(pfx.units_entered - pfx.units)}) are below the compressor's own units for the day: the POWER or Power (Compressor) entry in the plant's file needs a look.`}) : null,
       !isPlant() && cHasFix() && !pfx ? el('p', {class: 'note', text: 'No POWER correction on this day: both bases agree.'}) : null,
       el('p', {class: 'note', text: 'The power line here is the plant\'s whole electricity bill. The compressor share of it is analysed on the CFM and Pressure tabs.'})); }),
-    cardFn(() => { const {P: PL, pre: lPre} = per('labour'); return card('Labour', 'attendance and cost from the costing\'s labour lines', table(['', 'Today'], [['Headcount on salary lines', f0(cur.labour.head)], ['Labour cost', rs(cur.labour.cost)], ['Labour cost per pick', pn(cur.labour.per_pick, 2) + ' paise'], ['Labour cost per running loom', rs(cur.labour.per_loom)]], [1]),
+    cardFn(() => { const {P: PL, pre: lPre} = per('labour'); return card('Labour', 'attendance and cost from the costing\'s labour lines', table(['', 'Today'], [['Headcount on salary lines', f0(cur.labour.head)], ['Labour cost', rs(cur.labour.cost)], ['Labour cost per pick made', pn(cur.labour.per_pick, 2) + ' paise'], ['Labour cost per running loom', rs(cur.labour.per_loom)]], [1]),
       perBar('labour'),
-      el('h4', {class: 'trh', text: 'Labour cost per pick, paise'}),
-      dayChart('labour', PL, lPre, {aria: 'Labour cost per pick', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: 'Labour cost per pick (paise)', get: (d) => d.labour.per_pick, agg: 'w', w: wPk}]),
+      el('h4', {class: 'trh', text: 'Labour cost per pick made, paise'}),
+      dayChart('labour', PL, lPre, {aria: 'Labour cost per pick made', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: 'Labour cost per pick made (paise)', get: (d) => d.labour.per_pick, agg: 'w', w: wPk}]),
       PL.some((d) => ok(d.labour && d.labour.head)) ? el('div', {}, el('h4', {class: 'trh', text: 'Headcount on salary lines'}), dayChart('labour', PL, lPre, {aria: 'Headcount', fmt: f0, onPick}, [{name: cWeekly('labour', PL.length) ? 'Headcount (average a day)' : 'Headcount', get: (d) => d.labour.head}])) : null); })));
 
   // ---- 5. production by head group
@@ -660,7 +671,7 @@ function pageCosting() {
   return card('Production by quality head group', `${dfmt(cur.date)} · whole plant, both widths together · sorted by metres${bTxt()}`, perBar('prodhg'), prodChart(hgRows),
     table(['Head group', ['Metres', 'day / night'], ['Total', 'm'], ['vs previous day', 'm'], ['Picks', 'lakh'], ['Share', '% of picks'], ['Looms', 'running'], ['Metres per loom', 'm'], ['Converting cost', '₹ per metre'], ...fqH],
       hgRows.map((h) => [el('span', {}, el('b', {text: gw(h)}), autoTag(h.names), el('div', {class: 'note', text: h.names.join(', ')})), `${f0(h.dm)} / ${f0(h.nm)}`, f0(h.tm), pv[h.hg] ? ((h.tm - pv[h.hg].tm) >= 0 ? '+' : '−') + f0(Math.abs(h.tm - pv[h.hg].tm)) : 'new', pn(h.pp, 2), pc(h.share), pn(h.looms, 2), f0(h.mpl), ok(h.conv) ? pn(h.conv, 2) : '—', ...(FQ ? FQ.cells(h.hg) : [])]), fqN([1, 2, 3, 4, 5, 6, 7, 8])), unmNote(hgRows.find((h) => h.hg === 'Unassigned'), hgRows.reduce((a, h) => a + (h.tm || 0), 0)), fqNote(),
-    el('p', {class: 'note', text: `Converting cost per metre = the day's cost per pick (${pn(cur.cpp, 2)} paise) × the quality's picks per inch, so it differs between groups only through picks per inch. The width beside a name is where it ran in the loom data; a quality on both widths (190 + 280) counts once. Click a point on a chart below to open another day.`}),
+    el('p', {class: 'note', text: `Converting cost per metre = the day's cost per pick made (${pn(cur.cpp, 2)} paise) × the quality's picks per inch, so it differs between groups only through picks per inch. The width beside a name is where it ran in the loom data; a quality on both widths (190 + 280) counts once. Click a point on a chart below to open another day.`}),
     (() => { const R = hgRows.filter((h) => ok(h.conv) && h.hg !== 'Unassigned').sort((a, c) => c.conv - a.conv || a.hg.localeCompare(c.hg));
       return R.length ? el('div', {}, el('h4', {class: 'trh', text: 'Converting cost per metre'}),
         hbars(R.map((h) => ({label: gw(h), v: h.conv, color: 'var(--bar)', text: '₹' + pn(h.conv, 2), title: `${h.hg}: ₹${pn(h.conv, 2)} a metre = ${pn(cur.cpp, 2)} paise × ${pn(h.ppi, 1)} picks per inch · ${f0(h.tm)} m today`})),
@@ -730,7 +741,7 @@ function pageCosting() {
   const H = D0.slice(-14).reverse();
   s.append(card('File health', 'One line per day. It reports and never corrects; full validation stays with the costing analysis task.',
     table(['Day', 'Layout', 'Own checks', ['Checks not agreeing', 'count'], 'Error cells', 'New lines', ['Corrected vs plant file', '₹, month total']],
-      H.map((d) => { const ck = d.health.checks || {}; const bad = Object.keys(ck).filter((k) => !ck[k].ok); const names = {lines: 'lines ≠ total', cpp: 'total ÷ picks ≠ cost per pick', prog: 'progressive ≠ previous total'};
+      H.map((d) => { const ck = d.health.checks || {}; const bad = Object.keys(ck).filter((k) => !ck[k].ok); const names = {lines: 'lines ≠ total', cpp: 'total ÷ picks ≠ cost per pick made', prog: 'progressive ≠ previous total'};
         return [el('span', {style: 'white-space:nowrap', text: dfmt(d.date)}), el('span', {class: 'pill good', text: 'recognised'}),
           !Object.keys(ck).length ? '—' : bad.length ? el('span', {class: 'pill warn', title: bad.map((k) => ck[k].note).join(' | '), text: bad.map((k) => names[k] || k).join(', ')}) : el('span', {class: 'pill good', title: Object.values(ck).map((c) => c.note).join(' | '), text: `${Object.keys(ck).length} agree`}),
           d.health.mismatch == null ? '—' : String(d.health.mismatch), d.health.errors && d.health.errors.length ? el('span', {class: 'pill warn', title: d.health.errors.join(' | '), text: d.health.errors.length + ' flagged'}) : el('span', {class: 'pill good', text: 'none'}),
@@ -814,7 +825,7 @@ function sheetCheckCards(cur) {
           V.gap ? el('span', {class: 'pill muted', text: `${V.gap} not in one of the two`}) : null, el('span', {class: 'note', text: `${V.agree} agree`})),
         table(['Line', 'Figure', 'Plant file', 'Recomputed', 'Difference', ...(xc ? ['Expected', 'Unexplained'] : [])], V.rows.map((r) => [r.line === 'COST PER PICK' ? 'COST PER PICK (sheet row, excl. cut piece loss)' : r.line, `${r.fig}${r.unit === 'rs' ? '' : ', ' + SC_UNIT[r.unit]}`, scFmt(r.plant, r.unit), scFmt(r.corr, r.unit), scDiffCell(r, r.unit),
           ...(xc ? [scExpCell(r, r.unit), scLeftCell(r, r.unit)] : [])]), xc ? [2, 3, 4, 5, 6] : [2, 3, 4])),
-    el('p', {class: 'note', text: `Difference = plant file − recomputed. Day = AMOUNT, Progressive = PROGRESSIVE, Month = TOTAL column. Lines with the same name are added together. COST PER PICK here is the sheet's own row (TOTAL AMOUNT ÷ PICK), without the cut piece loss that the tab's headline cost per pick adds. Realisation and profit use Recomputed with ${fix}, which this card does not compare.${xc ? ' Expected = the day rules\' adjustment (days left out of costing, the correct double pay; see Day rules above) and, on TOTAL AMOUNT, the plant\'s POWER (COMPRESSOR) counted again (it is inside POWER). Unexplained = difference − expected.' : ''}`})));
+    el('p', {class: 'note', text: `Difference = plant file − recomputed. Day = AMOUNT, Progressive = PROGRESSIVE, Month = TOTAL column. Lines with the same name are added together. COST PER PICK here is the sheet's own row (TOTAL AMOUNT ÷ PICK), without the cut piece loss that the tab's headline cost per pick made adds. Realisation and profit use Recomputed with ${fix}, which this card does not compare.${xc ? ' Expected = the day rules\' adjustment (days left out of costing, the correct double pay; see Day rules above) and, on TOTAL AMOUNT, the plant\'s POWER (COMPRESSOR) counted again (it is inside POWER). Unexplained = difference − expected.' : ''}`})));
   // (c) month to date, file vs correct
   const M = day && day.plant ? sheetMtd(day.plant, scRecomputed(), d, adj, R) : null;
   const ttl = 'Month to date: file vs correct', sub = `1–${dfmt(d)} · the plant file's TOTAL column against the sum of the recomputed day amounts`;
@@ -835,14 +846,14 @@ function sheetCheckCards(cur) {
       el('div', {class: 'kpis sc sc4'}, kpiC('File, month total', rs(T.file), '', 'TOTAL AMOUNT, TOTAL column'), kpiC('Correct', rs(T.correct), '', M.missing.length ? 'days missing' : `${M.days} day${M.days === 1 ? '' : 's'} added`),
         kpiC('File minus correct', T.state === 'gap' ? '—' : T.state === 'agree' ? 'agrees' : sgn(T.d), '', T.state === 'differ' ? (T.d > 0 ? 'the file shows more' : 'the file shows less') : T.state === 'expected' ? 'all of it expected' : ''),
         xm ? kpiC('Beyond the expected part', !ok(T.left) || T.state === 'gap' ? '—' : Math.abs(T.left) < SC_TOL.rs ? 'none' : sgn(T.left), '', ok(T.exp) ? `expected ${sgn(T.exp)}` : 'expected part —')
-          : kpiC('Cost per pick, month', pn(M.cpp.file, 2), 'paise', ok(M.cpp.correct) ? `correct ${pn(M.cpp.correct, 2)} · excl. cut piece loss` : 'correct —')),
+          : kpiC('Cost per pick made, month', pn(M.cpp.file, 2), 'paise', ok(M.cpp.correct) ? `correct ${pn(M.cpp.correct, 2)} · excl. cut piece loss` : 'correct —')),
       M.missing.length ? el('p', {class: 'err', text: `— Correct month to date not worked out: no recomputed costing for ${M.missing.map(dfmt).join(', ')}. A missing day is never counted as zero.`}) : null,
       M.missing.length ? null : (M.lines.length || M.expected.length || M.gaps.length || (ok(M.rest) && M.rest !== 0) || Math.abs(M.comp || 0) >= SC_TOL.rs || T.state === 'differ')
         ? table(['Line', ['File', '₹'], ['Correct', '₹'], 'Difference', ...(xm ? ['Expected', 'Unexplained'] : [])], rows, xm ? [1, 2, 3, 4, 5] : [1, 2, 3])
         : el('p', {class: 'empty', text: 'Every line\'s month total in the file matches the sum of its day amounts.'}),
       el('p', {class: 'note', text: 'Lines responsible: lines whose month total in the file differs from the sum of their day amounts, biggest first. "TOTAL AMOUNT itself" is the part of the difference no line explains: the file\'s TOTAL column does not add up its own lines. A line missing from a day\'s statement counts nothing for that day.' +
         (xm ? ' Expected = the day rules\' adjustment (see Day rules) and the plant\'s POWER (COMPRESSOR) counted again in TOTAL AMOUNT (it is inside POWER, never a cost). Unexplained = difference − expected.' : '') +
-        (xm ? ` Month cost per pick: file ${pn(M.cpp.file, 2)} paise, correct ${ok(M.cpp.correct) ? pn(M.cpp.correct, 2) : '—'} (excl. cut piece loss).` : '')})));
+        (xm ? ` Month cost per pick made: file ${pn(M.cpp.file, 2)} paise, correct ${ok(M.cpp.correct) ? pn(M.cpp.correct, 2) : '—'} (excl. cut piece loss).` : '')})));
   }
   return out;
 }
@@ -1036,7 +1047,7 @@ function apFigs() {
       {k: 'overApk', id: 'E8:tapk', label: `Air over ${w}`, unit: 'ft³ per 1,000 picks', fmt: f1, get: (a) => R(a).overApk, gap: 'apk', w: (a) => a.fpicks, wu: 'ft³ per 1,000 picks',
         note: (a) => !ok(R(a).overApk) ? noRef() : `${f1(R(a).apk)} ft³ at ${w}, same picks${noneNote(a)}`, put: (a) => ({air: a.air, rair: R(a).air, none: R(a).none, fpicks: a.fpicks, w})},
       {k: 'kwhLakh', id: 'E8:kwh', label: 'Energy per lakh picks', unit: 'kWh', fmt: f0, get: (a) => a.kwhLakh, line: (a) => R(a).kwhLakh, w: (a) => a.picks, wu: 'kWh', comp: true, note: () => 'compressor kWh · picks = fabric picks ÷ 39.37, as on Costing', put: (a) => ({kwh: a.kwh, fpicks: a.fpicks})},
-      {k: 'ppPick', id: 'E8:pp', label: 'Compressor cost per pick', unit: 'paise', fmt: f2, get: (a) => a.ppPick, line: (a) => R(a).ppPick, w: (a) => a.picks, wu: 'paise', comp: true, note: () => 'picks = fabric picks ÷ 39.37, as on Costing', put: (a) => ({rupees: a.rupees, fpicks: a.fpicks})}],
+      {k: 'ppPick', id: 'E8:pp', label: 'Compressor cost per pick made', unit: 'paise', fmt: f2, get: (a) => a.ppPick, line: (a) => R(a).ppPick, w: (a) => a.picks, wu: 'paise', comp: true, note: () => 'picks = fabric picks ÷ 39.37, as on Costing', put: (a) => ({rupees: a.rupees, fpicks: a.fpicks})}],
     pow: [
       {k: 'kwh', id: 'E3:kwh', label: 'Compressor energy', unit: 'kWh', fmt: f0, get: (a) => a.kwh, line: (a) => R(a).kwh, w: () => 1, wu: 'kWh', comp: true, note: (a, d) => compSrc(d).replace(/^the /, ''), put: (a, d) => ({date: d, kwh: a.kwh, src: compSrc(d)})},
       {k: 'rupees', id: 'E3:cost', label: 'Cost', unit: '', fmt: rs, get: (a) => a.rupees, line: (a) => R(a).rupees, w: () => 1, wu: '', comp: true, note: (a, d) => `₹${f2(a.rate)} a unit × ${f0(a.kwh)} kWh, ${compSrc(d).replace(/^the /, '')}`, put: (a, d) => ({date: d, kwh: a.kwh, rate: a.rate, rupees: a.rupees, src: compSrc(d)})},
@@ -1091,7 +1102,7 @@ function airCard() {
   const rb = (v, t) => el('button', {type: 'button', 'aria-pressed': APREF === v ? 'true' : 'false', 'aria-label': `Reference line: ${t}`, text: t, onclick: () => { APREF = v; vcSet('w2-air-ref', v); render(); }});
   const refs = el('div', {class: 'toolbar'}, el('span', {class: 'note', text: 'Reference line'}), el('div', {class: 'seg', role: 'group', 'aria-label': 'Reference line'}, ...AP_REFS.map(([v, t]) => rb(v, t))));
   const lastR = rows.length ? rows.at(-1).a.ref[APREF] : null, gapOf = pick.gap ? figs.find((f) => f.k === pick.gap) : null;
-  const refNote = pick.line ? (lineVals.some(ok) ? `Dashed line, At ${refW}: ${pick.label} with every loom above its ${refW} CFM brought down to it, the rest as they ran${lastR && lastR.none ? ` (${dfmt(rows.at(-1).d)}: ${lastR.none} loom${lastR.none === 1 ? '' : 's'} with no ${refW} CFM)` : ''}.${pick.comp ? ` The compressor's kWh fall by the air taken off × the energy rate for the CFM saving (${f2(erRateOf(rows.at(-1).d))} kWh per 1,000 ft³ on ${dfmt(rows.at(-1).d)}: ${erWord(erDay(rows.at(-1).d))}), and the rupees at the day's ₹ a unit, as in step 1 of Target cost per pick.` : ''}`
+  const refNote = pick.line ? (lineVals.some(ok) ? `Dashed line, At ${refW}: ${pick.label} with every loom above its ${refW} CFM brought down to it, the rest as they ran${lastR && lastR.none ? ` (${dfmt(rows.at(-1).d)}: ${lastR.none} loom${lastR.none === 1 ? '' : 's'} with no ${refW} CFM)` : ''}.${pick.comp ? ` The compressor's kWh fall by the air taken off × the energy rate for the CFM saving (${f2(erRateOf(rows.at(-1).d))} kWh per 1,000 ft³ on ${dfmt(rows.at(-1).d)}: ${erWord(erDay(rows.at(-1).d))}), and the rupees at the day's ₹ a unit, as in step 1 of Target cost per pick made.` : ''}`
       : `No At ${refW} line: ${APREF === 'tg' ? `no loom has a target CFM yet (${typeof canEdit === 'function' && canEdit() ? 'set them on Targets' : 'tell the owner'})` : `no loom has a ${refW} CFM on these days: pick a longer period, or another day with the date chip at the top of the page`}.`)
     : gapOf ? `${pick.label} is ${gapOf.label} less its At ${refW} line; tap ${gapOf.label} to see both lines.`
     : AP_FIT.includes(pick.k) ? `${pick.label} rises on a day with less air, with nothing wrong: part of the compressor's power (its base load) stays the same whatever air the looms draw.${own && APVIEW !== 'pow' ? ' Compressor power above shows it against what was expected.' : ''}`
@@ -1214,9 +1225,9 @@ function powerRuleCard() {
     catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save'); }
     btn.disabled = false;
   }});
-  return card('Compressor power rule', 'Used on the Pressure tab and the Target cost per pick tile on Actions',
+  return card('Compressor power rule', 'Used on the Pressure tab and the Target cost per pick made tile on Actions',
     el('div', {class: 'toolbar'}, el('label', {text: 'Energy saved per 1 kgf/cm² of lower pressure'}), inp, el('span', {text: '%'}), btn, msg),
-    el('p', {class: 'note', text: 'Rule of thumb: about 7% of compressor power per 1 kgf/cm² (about 1 bar) of pressure. Set the figure for your compressor; the Pressure tab and the Target cost per pick tile on Actions use it for every pressure saving.'}));
+    el('p', {class: 'note', text: 'Rule of thumb: about 7% of compressor power per 1 kgf/cm² (about 1 bar) of pressure. Set the figure for your compressor; the Pressure tab and the Target cost per pick made tile on Actions use it for every pressure saving.'}));
 }
 // ================================================================ Round F (Divyam, 18 Nov 2026): Target cost per pick
 // The Actions tiles (Target cost per pick, Folding shortage) and the "Where the saving is" card. Same day as Actions
@@ -1278,20 +1289,20 @@ function tcGapText(tc) {
 }
 function tcActionTiles(kpi) {
   if (!COST) { const why = `costing not loaded yet: press Refresh (the round arrow); if it stays, ${tcNext()}`;
-    return [kpi('Target cost per pick', '—', '', null, why), kpi('Folding shortage', '—', '', null, why)]; }
+    return [kpi('Target cost per pick made', '—', '', null, why), kpi('Folding shortage', '—', '', null, why)]; }
   const date = D.latest, tc = tcRun(date), out = [];
   if (typeof wkPut === 'function') {   // Round J: the five steps, for the Working of the tile and the card
     const NM = {cfm: 'every loom at its target CFM', press: 'every loom at its best pressure', picks: 'every loom at its target effective RPM', added: 'costs that grow with the extra picks', quality: 'no B grade and no cut pieces'};
     wkPut('B3', tc.ok ? {c0: tc.c0, steps: tc.steps.map((x) => ({pp: x.pp, name: NM[x.id] || x.id})), left: tc.steps.filter((x) => !ok(x.pp)).map((x) => NM[x.id] || x.id).join(', ')} : null);
   }
   const t = tc.ok
-    ? kpi('Target cost per pick', pn(tc.cpp, 2), 'paise', el('span', {class: 'delta ' + (tc.cpp < tc.c0 ? 'up' : 'flat'), text: `now ${pn(tc.c0, 2)} · ${tcPp(tc.cpp - tc.c0)} paise`}),
+    ? kpi('Target cost per pick made', pn(tc.cpp, 2), 'paise', el('span', {class: 'delta ' + (tc.cpp < tc.c0 ? 'up' : 'flat'), text: `now ${pn(tc.c0, 2)} · ${tcPp(tc.cpp - tc.c0)} paise`}),
       `${bName() ? bName() + ' · ' : ''}${tc.cover.full} of ${tc.cover.looms} looms with every target${tcGapText(tc).length ? ' · ' + tcGapText(tc).length + ' part' + (tcGapText(tc).length === 1 ? '' : 's') + ' left out' : ''}`)
-    : kpi('Target cost per pick', '—', '', null, `${tcUnavail(date)}. Next: ${tcNext()}.`);
+    : kpi('Target cost per pick made', '—', '', null, `${tcUnavail(date)}. Next: ${tcNext()}.`);
   // Round C2b (audit #28): the note stays within 3 lines on a laptop; the lag note and the parts left out are at the top of
   // Where the saving is (tcFull), and on pointing at the note
   if (tc.ok) kpiCap(t, tcFull(tc));
-  t.classList.add('tap'); t.setAttribute('role', 'button'); t.setAttribute('tabindex', '0'); t.setAttribute('aria-label', 'Target cost per pick: open Where the saving is');
+  t.classList.add('tap'); t.setAttribute('role', 'button'); t.setAttribute('tabindex', '0'); t.setAttribute('aria-label', 'Target cost per pick made: open Where the saving is');
   tapTip(t, 'Tap to see Where the saving is: the five steps and every loom\'s part');   // Round A1: the hover note
   const go = () => navGoCard('actions', TC_CARD);
   t.addEventListener('click', go); t.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
@@ -1305,19 +1316,19 @@ function tcActionTiles(kpi) {
   return out;
 }
 // Round C2b (audit #28): the Target cost per pick tile's note in full, at the top of Where the saving is
-const tcFull = (tc) => `The Target cost per pick tile in full: ${bName() ? bName() + ', ' : ''}${tc.cover.full} of ${tc.cover.looms} looms with every target${tcGapText(tc).length ? `; left out: ${tcGapText(tc).join('; ')}` : ''}. Folding, beams and dispatch lag the looms: this assumes they catch up within the month.`;
+const tcFull = (tc) => `The Target cost per pick made tile in full: ${bName() ? bName() + ', ' : ''}${tc.cover.full} of ${tc.cover.looms} looms with every target${tcGapText(tc).length ? `; left out: ${tcGapText(tc).join('; ')}` : ''}. Folding, beams and dispatch lag the looms: this assumes they catch up within the month.`;
 // Round C2b (audit #8): the five steps as a bridge, the short names under the bars (the table names them in full)
 const TC_BR = {cfm: '1. Target CFM', press: '2. Pressure', picks: '3. Effective RPM', added: '4. Growing costs', quality: '5. No B grade or cut'};
 function tcBridgeChart(tc) {
-  const W = tcBridge(tc, TC_BR, 'Cost per pick now', 'Target cost per pick');
+  const W = tcBridge(tc, TC_BR, 'Cost per pick made now', 'Target cost per pick made');
   if (!W) return null;
-  return [waterfall(W.map((it) => it.gap ? {...it, tip: `${it.label}: left out, no figure (the table says why)`} : it), `Cost per pick now to the target cost per pick, step by step, ${dfmt(tc.date)}`, null, {dec: 2}),
-    el('p', {class: 'note', text: `Each bar is a step of the table below, in paise per pick: green lowers the cost per pick, red raises it; a step left out reads "—" (the table says why and what to do). The last bar is the Target cost per pick tile, ${pn(tc.cpp, 2)} paise.`})];
+  return [waterfall(W.map((it) => it.gap ? {...it, tip: `${it.label}: left out, no figure (the table says why)`} : it), `Cost per pick made now to the target cost per pick made, step by step, ${dfmt(tc.date)}`, null, {dec: 2}),
+    el('p', {class: 'note', text: `Each bar is a step of the table below, in paise per pick: green lowers the cost per pick made, red raises it; a step left out reads "—" (the table says why and what to do). The last bar is the Target cost per pick made tile, ${pn(tc.cpp, 2)} paise.`})];
 }
 function tcCard() {
   if (!COST) return null;
   const date = D.latest, tc = tcRun(date);
-  if (!tc.ok) return card(TC_CARD, `${dfmt(date)} · target cost per pick, step by step`,
+  if (!tc.ok) return card(TC_CARD, `${dfmt(date)} · target cost per pick made, step by step`,
     el('p', {class: 'empty', text: `${tcUnavail(date)}. Next: ${tcNext()}. This card never uses another day's costing.`}));
   const hgTab = (name) => () => navGoCard('quality', name);
   const go = (t, name) => el('button', {class: 'link', type: 'button', text: name ? `${TITLES[t]}: ${name}` : TITLES[t], onclick: () => name ? navGoCard(t, name) : setTab(t)});
@@ -1335,13 +1346,13 @@ function tcCard() {
   const stepRow = (label, sub, x, link, rsText) => [el('div', {}, el('div', {text: label}), sub ? el('div', {class: 'note', text: sub}) : null, link ? el('div', {}, link) : null),
     x && x.pp != null ? tcPp(x.pp) : el('span', {class: 'pill muted', text: 'left out'}), x && x.rs != null ? (rsText ? el('span', {class: 'tcsame', text: rsText}) : rsC(x.rs)) : '—'];
   const steps = el('div', {class: 'nosort tcsteps'}, table(['Step', ['Per pick', 'paise'], ['The day', '₹']], [
-    [el('b', {text: 'Cost per pick now'}), pn(tc.c0, 2), rsC(tc.c0 / 100 * tc.P)],
+    [el('b', {text: 'Cost per pick made now'}), pn(tc.c0, 2), rsC(tc.c0 / 100 * tc.P)],
     stepRow('1. Every loom at its target CFM', why('cfm') || `${ok(tc.Sc) ? f0(tc.Sc / tc.rate) : '—'} kWh less at ₹${f2(tc.rate)} a unit (Power (Compressor) for the day)`, st.cfm, go('cfm', 'Current vs benchmark, best and target, by loom')),
     stepRow('2. Every loom at its best main pressure, the compressor turned down by the same amount', why('press') || (tc.floorN > tc.floorT + 1e-9 ? `the highest main pressure ${f2(tc.floorN)} → ${f2(tc.floorT)} kgf/cm² (for pressure the target is the best, whatever the Pressure tab's Reference switch shows), on the air left after step 1` : `the highest main pressure stays at ${f2(tc.floorT)} kgf/cm² with every loom at its best: nothing to save`) + (tc.noTgtP ? ` · ${tc.noTgtP} of ${tc.nPress} looms have no best pressure yet and stay where they run` : ''), st.press, go('pressure')),
     stepRow('3. Every loom at its target effective RPM', `+${lk(tc.E)} lakh picks, looms that ran only; a loom already above its target adds nothing; the same fixed costs are shared over ${lk(tc.P + tc.E)} lakh picks`, st.picks, go('erpm'), SAME_RS),
     stepRow('4. Costs that grow with the extra picks', `+${f0(tc.dM)} m: compressor power ${rsC(A.power)} · warping ${at(A.warping, tc.rates.warping, 2, 'no rate on the day\'s file')} · transport ${at(A.transport, tc.rates.transport, 2, 'no rate on the day\'s file')} · packing ${at(A.packing, tc.rates.packing, 3, 'no packing amount this month yet')}. Every other expense line stays the same.`, st.added, toCosting('Power')),
     stepRow('5. No B grade and no cut pieces', `the B grade expense line ${rs(st.quality.bgrade)} and the cut piece loss ${rs(st.quality.cut)} both taken as 0`, st.quality, toCosting('B grade and cut pieces')),
-    [el('b', {text: 'Target cost per pick'}), el('b', {text: pn(tc.cpp, 2)}), rsC(tc.cpp / 100 * (tc.P + tc.E))]], [1, 2]));
+    [el('b', {text: 'Target cost per pick made'}), el('b', {text: pn(tc.cpp, 2)}), rsC(tc.cpp / 100 * (tc.P + tc.E))]], [1, 2]));
   // the loom-wise / head-group-wise table, gaps last with the next step
   const hg = bv('tc') === 'hg';
   // Round L1: the head group filter, Loom-wise only (rule 8): a loom is in when one of its qualities that day is the one picked
@@ -1362,22 +1373,22 @@ function tcCard() {
   const phone = window.matchMedia('(max-width: 560px)').matches;
   const tot = R.reduce((a, o) => ({cfm: a.cfm + (o.cfmRs || 0), E: a.E + (o.E || 0), dM: a.dM + (o.dM || 0), ef: a.ef + o.effect}), {cfm: 0, E: 0, dM: 0, ef: 0});
   const top = [el('p', {class: 'note tcfull', text: tcFull(tc)}), ...(tcBridgeChart(tc) || [])];
-  if (!(hg ? R : tc.rows).length) return card(TC_CARD, `${dfmt(date)} · target cost per pick, step by step`, ...top, steps, el('p', {class: 'empty', text: `No loom ran on ${dfmt(date)}, so there is no loom to bring to its targets. Pick another day with the date chip at the top of the page.`}));
-  const heads = [hg ? 'Head group' : 'Loom', hg ? ['Looms', 'ran'] : null, ['CFM saving', '₹'], ['Extra picks', 'lakh'], ['Extra metres', 'm'], ['Effect on cost per pick', 'paise']].filter(Boolean);
+  if (!(hg ? R : tc.rows).length) return card(TC_CARD, `${dfmt(date)} · target cost per pick made, step by step`, ...top, steps, el('p', {class: 'empty', text: `No loom ran on ${dfmt(date)}, so there is no loom to bring to its targets. Pick another day with the date chip at the top of the page.`}));
+  const heads = [hg ? 'Head group' : 'Loom', hg ? ['Looms', 'ran'] : null, ['CFM saving', '₹'], ['Extra picks', 'lakh'], ['Extra metres', 'm'], ['Effect on cost per pick made', 'paise']].filter(Boolean);
   const body = phone
     ? sortableChart('tc-' + (hg ? 'hg' : 'loom'), R, [{v: 'name', label: hg ? 'Head group' : 'Loom', get: (o) => hg ? o.hgs[0] : o.loom, d: 'a'}, ...(hg ? [{v: 'looms', label: 'Looms', get: (o) => o.looms.length}] : []),
-      {v: 'cfm', label: 'CFM saving', get: (o) => o.cfmRs}, {v: 'E', label: 'Extra picks', get: (o) => o.E}, {v: 'dM', label: 'Extra metres', get: (o) => o.dM}, {v: 'ef', label: 'Effect on cost per pick', get: (o) => o.effect, d: 'a'}],
+      {v: 'cfm', label: 'CFM saving', get: (o) => o.cfmRs}, {v: 'E', label: 'Extra picks', get: (o) => o.E}, {v: 'dM', label: 'Extra metres', get: (o) => o.dM}, {v: 'ef', label: 'Effect on cost per pick made', get: (o) => o.effect, d: 'a'}],
       (RR) => el('div', {}, RR.map((o) => el('div', {style: 'padding:10px 0;border-top:1px solid var(--line, #ddd)'}, name(o),
         hg ? el('div', {text: `Looms: ${o.looms.length}`}) : null,
         el('div', {text: `CFM saving: ${cell(o.cfmRs, rs)} · Extra picks: ${cell(o.E, (v) => pn(v / 1e5, 3))} lakh · Extra metres: ${cell(o.dM, f0)} m`}),
-        el('div', {text: `Effect on cost per pick: ${tcPp(o.effect)} paise`}), o.gap ? gapCell(o) : null))), {b: 'ef', d: 'a'})
+        el('div', {text: `Effect on cost per pick made: ${tcPp(o.effect)} paise`}), o.gap ? gapCell(o) : null))), {b: 'ef', d: 'a'})
     : table(heads, [...R.map((o) => [el('div', {}, name(o), o.gap ? gapCell(o) : null), ...(hg ? [o.looms.length] : []), cell(o.cfmRs, rs), cell(o.E, (v) => pn(v / 1e5, 3)), cell(o.dM, f0), sortAs(el('span', {text: tcPp(o.effect)}), o.none ? null : o.effect)]),
       [el('b', {text: hf ? hgfTot() : 'Total'}), ...(hg ? [R.reduce((a, o) => a + o.looms.length, 0)] : []), rs(tot.cfm), pn(tot.E / 1e5, 3), f0(tot.dM), tcPp(tot.ef)]], hg ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]);
-  return card(TC_CARD, `${dfmt(date)} · headline cost per pick${bName() ? ', ' + bName() : ''} · whole plant, both widths`,
+  return card(TC_CARD, `${dfmt(date)} · headline cost per pick made${bName() ? ', ' + bName() : ''} · whole plant, both widths`,
     ...top, steps,
     el('p', {class: 'note', text: `Coverage: ${tc.cover.full} of ${tc.cover.looms} looms that ran have a target CFM, a target RPM and a picks-per-metre figure for their quality on the day's costing; the rest count only the parts they have and are listed below as gaps, never as 0.${left.length ? ' ' + left.join('. ') + '.' : ''}`}),
     el('div', {class: 'toolbar'}, bvSeg('tc'), hgfBar(hx, {hgView: hg})), hf && !R.length ? hgfEmpty() : body,
-    el('p', {class: 'note', text: `Effect on cost per pick = (− the CFM saving + the added costs − today's cost per pick × the extra picks) ÷ the target day's ${lk(tc.P + tc.E)} lakh picks. The pressure step (${tcPp(tc.floorPp.press)} paise on that footing) and step 5 (${tcPp(tc.floorPp.quality)} paise) are whole-floor and not split by ${hg ? 'head group' : 'loom'}; with them ${hf ? 'every loom\'s rows (clear the filter to see them all)' : 'the rows'} add up to the change on the tile.`}),
+    el('p', {class: 'note', text: `Effect on cost per pick made = (− the CFM saving + the added costs − today's cost per pick made × the extra picks) ÷ the target day's ${lk(tc.P + tc.E)} lakh picks. The pressure step (${tcPp(tc.floorPp.press)} paise on that footing) and step 5 (${tcPp(tc.floorPp.quality)} paise) are whole-floor and not split by ${hg ? 'head group' : 'loom'}; with them ${hf ? 'every loom\'s rows (clear the filter to see them all)' : 'the rows'} add up to the change on the tile.`}),
     el('p', {class: 'note', text: 'Folding, beams and dispatch lag the looms. Valuing warping, transport and packing on metres woven assumes they catch up within the month. Extra metres are worked out loom by loom: extra picks ÷ the picks per metre of its quality on the day\'s costing.'}));
 }
 // Round A1 (Divyam, 24 Nov 2026): Folding shortage by day, opened from the Folding shortage tile (owner for now). Each

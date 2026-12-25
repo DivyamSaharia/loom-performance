@@ -90,7 +90,7 @@ function botRec(P, fig, lv, from, to) {
   const no = botNoWhy(P, F, fig, lv, from, to);
   if (no) return Object.assign(base, {v: null, shown: 'no figure', unit: F ? F.unit : null, n: 0, of: 0, doubt: []}, no);
   const r = botVal(P, fig, lv, from, to);
-  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {});
+  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {}, bcOk(r.v) && r.np_txt ? {not_priced: `${r.np_txt}: their cost counts, their realisation is not known`} : {}, bcOk(r.v) && r.na ? {left_out: `${r.na} loom${from === to ? '' : '-day'}${r.na === 1 ? '' : 's'} with no CFM reading: no loom cost, so in neither the profit nor the looms`} : {});   // MB1: Over break-even
   if (BOT_GAPF[fig]) {
     const G = bcGapSides(P, fig, lv, from, to);
     if (!bcOk(r.v)) return r.of ? Object.assign(o, botGapWhy(P, fig, lv, from, to, G)) : Object.assign(o, {why: `There is no loom day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
@@ -351,7 +351,7 @@ function botCompare(P, a) {
 }
 // review: one level's whole bundle
 const BOT_REV_LOOM = ['picks', 'looms', 'eff', 'eff_nb', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'weft_x', 'weft_gain', 'warp_lost', 'weft_hl', 'warp_hl', 'off_hl', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'chg_h', 'comp_kwh', 'comp_air', 'comp_base', 'comp_over', 'comp_over_rs'];
-const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'cost_lf', 'profit_fp', 'profit', 'real_ld', 'profit_ld', 'profit_ld_b', 'profit_ld_t', 'gap_rs', 'gap_run', 'gap_beam', 'gap_chg', 'beam_rs', 'weft_rs', 'coverage'];
+const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'cost_lf', 'profit_fp', 'profit', 'cost_lc', 'real_ld', 'profit_ld', 'profit_ld_b', 'profit_ld_t', 'gap_rs', 'gap_run', 'gap_beam', 'gap_chg', 'beam_rs', 'weft_rs', 'coverage'];
 // WD chain LD (24 Dec 2026; spec section 9): what the loom dashboard says at its top: since when the loom runs its quality and the one before it, and where its 24 hours went over the window, in
 // %, beside the average of the looms on the quality (calc.js loomDash: only its days on that quality, the same days for all, or on since beam each from its own beam)
 function botLoomPage(P, lv, per, to) {
@@ -483,7 +483,7 @@ function botBeams(P, a) {
     .sort((x, y) => (y.end || '9').localeCompare(x.end || '9') || x.loom - y.loom);
   // BM3: every beam this loom has had in the data, newest first (a beam is told by the day it went on, not its number)
   if (k === 'loom') out.beams = (beamLives(L).by[lv.slice(2)] || []).slice().reverse().slice(0, BOT_LIM.events).map((b) => ({beam_shown: b.no || 'no number', number_not_changed: b.same || undefined, qualities: b.hgs, on: b.on ? b.on.day : null, on_note: b.on ? undefined : 'on before the beam data starts',
-    off: b.off ? b.off.day : null, now: b.off ? undefined : true, woven_shown: botM(b.m), change_shown: b.h != null ? botH(b.h) : 'not known', rate_shown: b.rate != null ? fwN(b.rate, 2) + ' breaks per 100k picks' : 'not known'}));
+    off: b.off ? b.off.day : null, now: b.off ? undefined : true, woven_shown: botM(b.m), change_shown: b.h != null ? botH(b.h) : 'not known', rate_shown: b.rate != null ? fwN(b.rate, 2) + ' breaks per 100k machine picks' : 'not known'}));
   if (k === 'loom') { const x = N.looms.find((y) => 'l|' + y.loom === lv); if (x) out.now = st(x); else Object.assign(out, N.file ? {why: 'This loom is not in the latest beam balance file.', next: 'Check the monitor\'s sheet for it.'} : BOT_NOBEAM); }
   else if (!N.file) Object.assign(out, BOT_NOBEAM);
   else {
@@ -520,7 +520,7 @@ function botWeft(P, a) {
       : {why: `Under ${WF.days} clean days or ${WF.lakh} lakh picks in the ${WF.win} days, so no grade.`, next: 'Ask again once it has run longer.'}),
     ...(bcOk(r.v) ? {average_rpm_shown: `${fwN(r.v, 0)} RPM`, rpm_deviation_shown: bcOk(r.s) ? `${fwN(r.s, 1)} RPM day to day` : `no figure under ${WF.sdn} days`, breaks_a_day_shown: `${fwN(r.k, 1)} weft breaks a day`, ...(bcOk(r.j) ? {benchmark_breaks_a_day_shown: `${fwN(r.j, 1)} a day at the benchmark`} : {})} : {})});
   const setBy = (q) => { const o = (now[q] || {}).weft; if (!o) return {}; return {...(o.l ? {set_by_shown: `loom ${o.l} (${q.split('|').slice(2).join('|')}), ${botDm(o.a)} to ${botDm(o.z)}${o.d < WF.few ? `, on ${o.d} days` : ''}`} : {}), ...(o.m ? {benchmark_moved_shown: `${botShow(W, o.m.from)} the day before: ${o.m.why}`} : {})}; };
-  const out = {lv, level: botLvName(P, lv, from, d), from, to: d, rule: `Rate = weft breaks per 100k picks over the ${WF.win} days, without changeover shifts and the first ${CQ_START} shifts after a new beam. Grades against the quality's benchmark: A ${WF_WORD.A}, B ${WF_WORD.B}, C ${WF_WORD.C}, D ${WF_WORD.D}, E ${WF_WORD.E}. Consistent = D or E, and over ${WF.often} times it on ${WF.need} of the last ${WF.of} days. Picks lost = what the loom would have woven, at its own RPM, in the time its breaks above the benchmark took.`,
+  const out = {lv, level: botLvName(P, lv, from, d), from, to: d, rule: `Rate = weft breaks per 100k machine picks over the ${WF.win} days, without changeover shifts and the first ${CQ_START} shifts after a new beam. Grades against the quality's benchmark: A ${WF_WORD.A}, B ${WF_WORD.B}, C ${WF_WORD.C}, D ${WF_WORD.D}, E ${WF_WORD.E}. Consistent = D or E, and over ${WF.often} times it on ${WF.need} of the last ${WF.of} days. Picks lost = what the loom would have woven, at its own RPM, in the time its breaks above the benchmark took.`,
     benchmark_rule: `The lowest ${WF.win}-day average one loom of the quality reached in the last ${WF.hold} days${d === P.day && P.wfb ? ` (${botDm(P.wfb.from)} to ${botDm(P.wfb.to)})` : ''}, worked again every day; a loom needs ${WF.days} clean days and ${WF.lakh} lakh picks; under ${WF.looms} looms an estimate.`};
   if (!R.length) return Object.assign(out, {why: 'It did not run in these days.', next: 'Ask about another loom or day.'});
   out.grades_shown = WF_LET.map((g) => `${g}: ${G.filter((r) => r.g === g).length}`).join(', ') + ` (looms on a quality; ${R.length - G.length} with too little running)`; out.consistent_shown = `${G.filter((r) => r.c).length} consistent`;
@@ -542,7 +542,7 @@ function botWeftYarn(P, a, d) {
   if (!all.length) return {yarn: a.yarn, why: 'No weft yarn is known for the looms of these 14 days.', next: 'The weft yarn comes from each quality\'s fabric link; ask the weft tool by quality instead.'};
   const line = (y) => ({yarn: y.name, width: y.w, rate_shown: botShow(W, y.wb / y.p * 1e5), average_at_width_shown: botShow(W, y.own), breaks_shown: `${fwN(y.wb, 0)} weft breaks`, looms_shown: `${new Set(y.rows.map((r) => r.l)).size} looms`, picks_lost_shown: bcOk(y.pl) ? (y.pl > 0 ? `${botShow(BC_FIGS.weft_gain, y.pl)} above the width's average` : 'none') : 'no figure'});
   const n = String(a.yarn).trim().toLowerCase(), hit = n === 'all' ? [] : all.filter((y) => y.name.toLowerCase() === n), M = hit.length ? hit : n === 'all' ? [] : all.filter((y) => y.name.toLowerCase().includes(n));
-  const out = {from, to: P.day, rule: `Weft breaks per 100k picks over the ${WF.win} days, the first ${CQ_START} shifts after a new beam counted (the grades leave them out).`};
+  const out = {from, to: P.day, rule: `Weft breaks per 100k machine picks over the ${WF.win} days, the first ${CQ_START} shifts after a new beam counted (the grades leave them out).`};
   if (!M.length) return Object.assign(out, {yarns: all.slice(0, BOT_WFROWS).map(line), more: all.length > BOT_WFROWS, ...(n === 'all' ? {} : {why: `No weft yarn named "${a.yarn}" ran in these days.`, next: 'Use one of the names listed.'})});
   out.yarns = M.slice(0, 3).map((y) => { const by = new Map(); for (const r of y.rows) { const o = by.get(r.hg) || {n: 0, wb: 0, p: 0}; o.n++; o.wb += r.wb; o.p += r.p; by.set(r.hg, o); }
     return Object.assign(line(y), {qualities: [...by].map(([q, o]) => ({quality: `${q} · ${y.w}`, rate_shown: botShow(W, o.wb / o.p * 1e5), looms_shown: `${o.n} loom${o.n === 1 ? '' : 's'}`, breaks_shown: `${fwN(o.wb, 0)} weft breaks`})),

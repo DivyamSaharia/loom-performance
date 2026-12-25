@@ -380,7 +380,7 @@ let FABSHOW = 'flagged';
 const FAB_BAD = new Set(['no_price', 'price', 'no_ppi', 'ppi', 'no_warp', 'no_weft', 'no_rate', 'unreadable', 'duplicate', 'line']);
 function pageFabric() {
   const s = el('section', {class: 'page', id: 'fabric'});
-  s.append(el('div', {}, el('p', {class: 'lead', text: "What the dashboard last read from the fabric database app for Weavelon 2. The read is view-only: nothing here changes the fabric app, and no figure in this app uses these values yet."})));
+  s.append(el('div', {}, el('p', {class: 'lead', text: "What the dashboard last read from the fabric database app for Weavelon 2. The read is view-only: nothing here changes the fabric app. Its values feed this app's fabric masters: the sale rate, the yarn cost and the picks per inch (PPI) of each quality, and so Realisation and Profit. A wrong value there gives a wrong figure here, so correct it in the fabric app with care."})));
   if (!isAdmin() && !isOwnerRole()) { s.append(el('p', {class: 'note', text: 'Only an admin can see this screen.'})); return s; }
   const ctl = isAdmin();   // N chain N4: the Owner role reads this screen; Check now and "These changes are right" stay the admin's
   const box = el('div', {class: 'loading', text: 'Loading…'});

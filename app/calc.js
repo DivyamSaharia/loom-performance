@@ -479,7 +479,7 @@ function sheetChecks(c, mode) {
     unlisted: kn ? Math.max(0, kn[mode] - pick[mode].length) : null, headline: c.headline || ''};
 }
 // What a Sheet checks finding can change, as the card names it under the message (fig: the validator's labels, ", "-joined).
-const SC_FIG = {'cost chain': 'cost per pick, folded cost and profit', 'file side': 'the Plant file figures in Plant file vs recomputed and Month to date',
+const SC_FIG = {'cost chain': 'cost per pick made, folded cost and profit', 'file side': 'the Plant file figures in Plant file vs recomputed and Month to date',
   'production': 'production by quality, looms and picks', 'B grade': 'B grade % and rupee impact', 'stock': 'the Stock card',
   'whole day': 'every figure of this day', 'day rules': 'the Day rules card',
   'not classified': 'possibly any figure: this check is new and not yet sorted, so treat it as one that can'};
@@ -1135,6 +1135,8 @@ const wkTerms = (xs, f, n = 3) => xs.slice(0, n).map(f).join(' + ') + (xs.length
 const wkPn = (pf) => pf === 2 ? ' × 2 panels' : '';
 // The result with its unit, as the Result row shows it ("83.3%", "10.14 lakh", "₹2,135 a day")
 const wkShown = (res, unit) => !unit ? res : unit === '%' ? res + '%' : `${res} ${unit}`;
+// MB1 (Divyam, 25 Dec 2026; app audit change 4): a costing day's total cost as its cost per pick has it: the file's total expenses (its B grade line inside) + the cut piece loss
+const costTot = (d) => !d || !ok(d.total) ? null : d.total + (ok(d.cut) ? d.cut : 0);
 // {line, res, unit, v}: the line is `pre`, then sep (" = " unless the result is read, not worked), then the result and unit
 const wkOut = (pre, res, unit, v, sep = ' = ') => ({line: pre + sep + wkShown(res, unit), res, unit: unit || '', v});
 const WKL = {
@@ -1143,7 +1145,7 @@ const WKL = {
     return wkOut(`${wkN(d.fpicks)} fabric picks ÷ 39.37 = ${wkN(p)} picks${d.days > 1 ? ` over ${d.days} days` : ''}`, wkF(v, 2), 'lakh', v); },
   A6: (d) => { if (!d || !ok(d.now) || !ok(d.prev)) return null; const v = d.now - d.prev, zero = !/[1-9]/.test(Math.abs(v).toFixed(d.dp));
     return wkOut(`${wkF(d.now, d.dp)} ${d.unit} on the day − ${wkF(d.prev, d.dp)} ${d.unit}, the average of the ${d.n} day${d.n === 1 ? '' : 's'} before`,
-      zero ? '±0' : (v > 0 ? '▲ +' : '▼ −') + Math.abs(v).toFixed(d.dp), d.unit, v); },
+      zero ? 'no change' : (v > 0 ? '▲ +' : '▼ −') + Math.abs(v).toFixed(d.dp), d.unit, v); },
   A2e: (d) => { if (!d || !(d.tot > 0)) return null; const v = 100 * d.run / d.tot; return wkOut(`${wkN(d.run)} minutes run ÷ ${wkN(d.tot)} minutes run and stopped × 100`, wkF(v, 1), '%', v); },
   A2r: (d) => { if (!d || !(d.run > 0)) return null; const v = d.picks / d.run; return wkOut(`${wkN(d.picks)} machine picks ÷ ${wkN(d.run)} minutes run`, f0(v), 'RPM', v); },
   A2x: (d) => { if (!d || !(d.tot > 0)) return null; const v = d.picks / d.tot; return wkOut(`${wkN(d.picks)} machine picks ÷ ${wkN(d.tot)} minutes run and stopped`, f0(v), 'effective RPM', v); },
@@ -1156,14 +1158,14 @@ const WKL = {
   A7: (d) => { if (!d || !ok(d.cur) || !ok(d.prev)) return null; const v = d.cur - d.prev, zero = !/[1-9]/.test(d.fmt(Math.abs(v)));
     const of = d.of || 7, u = d.unit || '', du = String(d.dunit != null ? d.dunit : u).trim();
     return wkOut(`this week ${d.fmt(d.cur)}${u}${d.cn < of ? ` (${d.cn} of ${of} days)` : ''} − last week ${d.fmt(d.prev)}${u}${d.pn < of ? ` (${d.pn} of ${of} days)` : ''}`,
-      zero ? '±0' : (v > 0 ? '▲ +' : '▼ −') + d.fmt(Math.abs(v)), du, v); },
+      zero ? 'no change' : (v > 0 ? '▲ +' : '▼ −') + d.fmt(Math.abs(v)), du, v); },
   A8: (d) => { if (!d || !ok(d.rs) || !(d.picks > 0)) return null; const v = 100 * d.rs / d.picks;
     return wkOut(`${wkR(d.rs)} saved a day ÷ ${wkN(d.picks)} picks × 100`, wkPz(v), 'paise per pick', v); },
   // ---- B. Actions
   B1c: (d) => { if (!d || !(d.run > 0)) return null; const v = d.air / d.run; return wkOut(`${wkN(d.air)} ft³ of air ÷ ${wkN(d.run)} minutes run`, wkF(v, 1), 'CFM', v); },
   B1t: (d) => { if (!d || !ok(d.air)) return null; const v = d.air / 1440; return wkOut(`${wkN(d.air)} ft³ of air in the day ÷ 1,440 minutes`, f0(v), 'CFM', v); },
   B1o: (d) => { if (!d || !ok(d.min)) return null; const v = d.min / 60; return wkOut(`${wkN(d.min)} loom-minutes powered down (24 h less run and stopped, loom by loom) ÷ 60`, wkF(v, 1), 'loom-h', v); },
-  B1w: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.wb / d.picks * 1e5; return wkOut(`${wkN(d.wb)} weft breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
+  B1w: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.wb / d.picks * 1e5; return wkOut(`${wkN(d.wb)} weft breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k machine picks', v); },
   B1f: (d) => { if (!d || !ok(d.floor)) return null; return wkOut(`the highest main pressure of any loom that day, on loom ${d.loom} (${d.hg})`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': '); },
   B3: (d) => { if (!d || !ok(d.c0)) return null; const S = d.steps.filter((s) => ok(s.pp)), v = d.c0 + wkSum(S, (s) => s.pp);
     return wkOut(`${wkF(d.c0, 2)} paise now ${S.map((s) => `${s.pp < 0 ? '−' : '+'} ${Math.abs(s.pp).toFixed(Math.abs(s.pp) < 0.1 && s.pp !== 0 ? 3 : 2)} (${s.name})`).join(' ')}${d.left ? ` (left out: ${d.left})` : ''}`, wkF(v, 2), 'paise', v); },
@@ -1184,7 +1186,7 @@ const WKL = {
   C7: (d) => { if (!d || !ok(d.now) || !(d.ref > 0)) return null; const v = (d.now - d.ref) / d.ref * 100;
     return wkOut(`this week, ${d.n} loom-day${d.n === 1 ? '' : 's'}: ${wkF(d.now, 1)} effective RPM against the ${d.nm} ${wkF(d.ref, 1)} (each loom-day's weighted by its minutes): (${wkF(d.now, 1)} − ${wkF(d.ref, 1)}) ÷ ${wkF(d.ref, 1)} × 100`, wkS(v, 1), '%', v); },
   B6: (d) => { if (!d) return null; const parts = [];
-    if (ok(d.rsPicks)) parts.push(`lost picks ${wkN(d.picks)} × ${wkF(d.pp, 2)} paise ${d.by === 'realisation' ? 'of realisation per pick (the owner\'s valuation, in place of the cost per pick)' : 'of cost per pick (the lines paid whether or not the loom weaves)'} = ${wkR(d.rsPicks)}`);
+    if (ok(d.rsPicks)) parts.push(`lost picks ${wkN(d.picks)} × ${wkF(d.pp, 2)} paise ${d.by === 'realisation' ? 'of realisation per pick (the owner\'s valuation, in place of the cost per pick made)' : 'of cost per pick made (the lines paid whether or not the loom weaves)'} = ${wkR(d.rsPicks)}`);
     if (ok(d.rsAir) && d.ft3 > 0) parts.push(`extra air ${wkN(d.ft3)} ft³ × ₹${wkF(d.rsFt3 * 1000, 2)} per 1,000 ft³ = ${wkR(d.rsAir)}`);
     if (ok(d.rsPress) && d.press > 0) parts.push(`its step of the floor ladder (the compressor saving when its pressure comes down to its reference) ${wkR(d.rsPress)}`);
     if (!parts.length) return null; const v = (ok(d.rsPicks) ? d.rsPicks : 0) + (ok(d.rsAir) ? d.rsAir : 0) + (ok(d.rsPress) ? d.rsPress : 0);
@@ -1255,15 +1257,15 @@ const WKL = {
   // ---- H, I. Stops (CQ3) and Warp breaks
   H1: (d) => { if (!d || !(d.tot > 0)) return null; const v = wkSum(d.parts, (p) => p.m) / 60; return wkOut(`${d.span}: ${d.parts.map((p) => `${p.n.toLowerCase()} ${wkN(p.m / 60, 1)}`).join(' + ')} loom-hours`, wkN(v, 1), 'loom-h, every loom\'s 24 hours', v); },
   H3: (d) => { if (!d || !(d.p > 0) || !(d.b > 0)) return null; const v = d.wb / d.p * 1e5, x = v / d.b;
-    return wkOut(`${d.name || `Loom ${d.loom}`}: ${wkN(d.wb)} weft breaks ÷ ${wkN(d.p)} machine picks × 1,00,000 = ${wkF(v, 2)} per 100k picks; ÷ its ${d.est ? 'estimated ' : ''}benchmark ${wkF(d.b, 2)}`, wkF(x, 2), 'times the benchmark', x); },
+    return wkOut(`${d.name || `Loom ${d.loom}`}: ${wkN(d.wb)} weft breaks ÷ ${wkN(d.p)} machine picks × 1,00,000 = ${wkF(v, 2)} per 100k machine picks; ÷ its ${d.est ? 'estimated ' : ''}benchmark ${wkF(d.b, 2)}`, wkF(x, 2), 'times the benchmark', x); },
   H4: (d) => { if (!d) return null; const A = {run: d.run, stop: d.stop, p: d.p, rate: d.rate, mpb: d.mpb, fp: d.p * d.pf}, W = wfGain(A, d.b); if (!W) return null; const v = W.fp / 39.37 / d.nd;
     return wkOut(`Loom ${d.loom}${d.q || ''}: on for ${wkN(d.run + d.stop)} minutes, ran ${wkN(d.run)}; (${wkF(d.rate, 2)} − ${wkF(d.b, 2)}) ÷ 1,00,000 × ${wkN(d.p)} picks × ${wkF(d.mpb, 2)} minutes a stop = ${wkN((d.rate - d.b) / 1e5 * d.p * d.mpb)} minutes saved; run at the benchmark ${wkN(d.run + W.min)}, ${wkF((W.k - 1) * 100, 1)}% more; effective RPM ${wkN(W.erpm0)} → ${wkN(W.erpm1)}; ${wkN(W.fp)} fabric picks ÷ 39.37 ÷ ${wkN(d.nd, d.nd % 1 ? 1 : 0)} days it ran`, wkN(v), 'picks lost a day', v); },
   H5: (d) => { if (!d || !(d.P > 0)) return null; const N = d.now * d.P / 100, v = 100 * (N + d.add + d.cut) / (d.P + d.E);
     return wkOut(`${d.date}: (${wkR(N)} + ${wkR(d.add)} of the lines that grow + ${wkR(d.cut)} of cut pieces) ÷ (${wkN(d.P)} + ${wkN(d.E)} picks) × 100, against ${wkF(d.now, 2)} now`, wkF(v, 2), 'paise', v); },
   I1: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
-    return wkOut(`${d.what}${ok(d.bm) && d.bm > 0 ? ` (${wkF(v / d.bm, 1)}× its quality's warp benchmark of ${wkF(d.bm, 2)})` : ''}: ${wkN(d.warp)} warp breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
+    return wkOut(`${d.what}${ok(d.bm) && d.bm > 0 ? ` (${wkF(v / d.bm, 1)}× its quality's warp benchmark of ${wkF(d.bm, 2)})` : ''}: ${wkN(d.warp)} warp breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k machine picks', v); },
   I2: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
-    return wkOut(`Beam ${d.beam} on loom ${d.loom} (${d.q ? d.q.slice(2, -1) + '; ' : ''}its beam line is ${wkF(d.line, 2)}): ${wkN(d.warp)} breaks ÷ ${wkN(d.picks)} machine picks over its ${d.days} day${d.days === 1 ? '' : 's'} × 1,00,000`, wkF(v, 2), 'per 100k picks', v); },
+    return wkOut(`Beam ${d.beam} on loom ${d.loom} (${d.q ? d.q.slice(2, -1) + '; ' : ''}its beam line is ${wkF(d.line, 2)}): ${wkN(d.warp)} breaks ÷ ${wkN(d.picks)} machine picks over its ${d.days} day${d.days === 1 ? '' : 's'} × 1,00,000`, wkF(v, 2), 'per 100k machine picks', v); },
 };
 // ---- J. Costing (picks in lakh, as the costing days carry them)
 Object.assign(WKL, {
@@ -1276,7 +1278,9 @@ Object.assign(WKL, {
     return wkOut(`(OPEX ${wkR(opex)}, the costing sheet's operating expenses row, + B grade loss ${wkR(bl)} + cut piece loss ${wkR(cut)} − B grade revenue ${wkR(br)}) ÷ (${wkN(d.picks)} production picks × (1 − ${wkF(d.s * 100, 2)}% normal folding shortage, from ${d.n} costing day${d.n === 1 ? '' : 's'}) = ${wkN(nf)}) × 100`, wkF(v, 2), 'paise', v); },
   J3p: (d) => { if (!d || !ok(d.picks)) return null; const pk = ok(d.prev) && d.prev > 0 ? (d.picks / d.prev - 1) * 100 : null;
     return wkOut(`${ok(pk) ? `${wkS(pk, 1)}% against ${wkF(d.prev, 2)} lakh on ${d.prevDate} ((${wkF(d.picks, 2)} ÷ ${wkF(d.prev, 2)} − 1) × 100); ` : ''}the costing file's production picks (metres × picks per inch)`, wkF(d.picks, 2), 'lakh', d.picks, ': '); },
-  J3t: (d) => d && ok(d.total) ? wkOut(`the costing file's total expenses (its total row, TOTAL AMOUNT), without the cut piece loss`, wkR(d.total), '', d.total, ': ') : null,
+  // MB1 (app audit change 4): the total cost the cost per pick is made of; the file's own total (its B grade line inside) and the cut piece loss it leaves out are the steps
+  J3t: (d) => { if (!d || !ok(d.total)) return null; const v = d.total + (d.cut || 0);
+    return wkOut(`the costing file's total expenses ${wkR(d.total)} (its total row, TOTAL AMOUNT${ok(d.bl) ? `, its B grade line ${wkR(d.bl)} inside` : ''}) + cut piece loss ${wkR(d.cut || 0)}, which that row leaves out`, wkR(v), '', v); },
   J3m: (d) => d && ok(d.metres) ? wkOut(`picks per loom = ${wkN(d.picks * 1e5)} picks ÷ ${wkN(d.looms, 1)} looms running = ${wkN(d.picks * 1e5 / d.looms)}; the costing file's metres produced`, f0(d.metres), 'm', d.metres, ': ') : null,
   J4: (d) => { if (!d || !(d.total > 0)) return null; const v = d.fixed / d.total; return wkOut(`${wkR(d.fixed)} on lines that are fixed per day ÷ ${wkR(d.total)} total expenses × 100`, wkF(v * 100, 1) + '%', '', v); },
   J5: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * (d.amount + (d.cut || 0)) / (d.picks * 1e5);
@@ -1290,7 +1294,7 @@ Object.assign(WKL, {
   J10: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * d.fixed / (d.picks * 1e5); return wkOut(`${d.date}: fixed lines ${wkR(d.fixed)} ÷ ${wkN(d.picks * 1e5)} picks × 100`, wkF(v, 2), 'paise', v); },
   J11: (d) => { if (!d || !(d.picks > 0) || !ok(d.a)) return null; const v = 100 * d.a / (d.picks * 1e5); return wkOut(`${d.date}: ${d.n} ${wkR(d.a)} ÷ ${wkN(d.picks * 1e5)} picks × 100`, wkF(v, 2), 'paise', v); },
   J12: (d) => { if (!d || !(d.picks > 0) || !ok(d.units)) return null; const v = d.units / d.picks;
-    return wkOut(`power cost per pick ${wkR(d.amount)} ÷ ${wkN(d.picks * 1e5)} picks × 100 = ${wkF(100 * d.amount / (d.picks * 1e5), 2)} paise; ${wkN(d.units)} units ÷ ${wkF(d.picks, 2)} lakh picks`, wkF(v, 0), 'units per lakh picks', v); },
+    return wkOut(`power cost per pick made ${wkR(d.amount)} ÷ ${wkN(d.picks * 1e5)} picks × 100 = ${wkF(100 * d.amount / (d.picks * 1e5), 2)} paise; ${wkN(d.units)} units ÷ ${wkF(d.picks, 2)} lakh picks`, wkF(v, 0), 'units per lakh picks', v); },
   J13: (d) => { if (!d || !(d.picks > 0) || !ok(d.cost)) return null; const v = 100 * d.cost / (d.picks * 1e5);
     return wkOut(`${wkR(d.cost)} ÷ ${wkN(d.looms, 1)} looms running = ${wkR(d.cost / d.looms)} a loom; labour lines ${wkR(d.cost)} ÷ ${wkN(d.picks * 1e5)} picks × 100`, wkF(v, 2), 'paise', v); },
   J14: (d) => { if (!d || !ok(d.ppi) || !ok(d.cpp)) return null; const v = d.cpp / 100 * d.ppi;
@@ -2840,7 +2844,7 @@ function wfGrades(L, T) {
   const from = addDays(T, 1 - WF.win), days = ((L && L.complete_days) || []).filter((d) => d >= from && d <= T), nd = days.reduce((a, d) => a + cqDayWt(L, d), 0), B = wfBench(L, T), C = wpBench(L, T), rows = [];
   const put = (o, R, Bn, cause) => {
     const A = wfSum(R, cause), b = Bn.of(o.w, o.hg); Object.assign(o, {A, ok: false, why: null, B: b, b: b ? b.v : null, est: !!(b && b.est), x: null, W: null, gain: null, lost: null});
-    if (!wfEnough(A)) o.why = cause === 'warp' && !(A.p > 0) ? 'no warp breaks in its loom files' : `${A.days} day${A.days === 1 ? '' : 's'} and ${(A.p / 1e5).toFixed(1)} lakh picks in the 14 days: ${cause === 'warp' ? 'it' : 'a grade'} needs ${WF.days} days and ${WF.lakh} lakh`;
+    if (!wfEnough(A)) o.why = cause === 'warp' && !(A.p > 0) ? 'no warp breaks in its loom files' : `${A.days} day${A.days === 1 ? '' : 's'} and ${(A.p / 1e5).toFixed(1)} lakh machine picks in the 14 days: ${cause === 'warp' ? 'it' : 'a grade'} needs ${WF.days} days and ${WF.lakh} lakh`;
     else if (!b) o.why = 'no loom at this width has run enough for a benchmark yet';
     else { o.ok = true; o.x = b.v > 0 ? A.rate / b.v : null; o.W = wfGain(A, b.v); if (o.W) { o.gain = o.W.fp / PICK_LAKH / nd; o.lost = o.W.fp / 39.37 / o.dq; } else o.why = `no ${cause} minutes in its loom files`; }
     return o;

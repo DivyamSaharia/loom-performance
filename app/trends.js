@@ -13,15 +13,15 @@ function svgText(attrs, text) { const t = svgEl('text', attrs); t.textContent = 
 // Metrics a trend can show. hi = higher is better; tol = tolerance before a point counts as worse than its reference.
 const TM = {
   erpm: {label: 'Effective RPM', unit: 'RPM × eff', fmt: f0, hi: true, tol: (r) => tolRpm(r)},
-  rpm: {label: 'RPM', unit: 'picks/min', fmt: f0, hi: true, tol: (r) => tolRpm(r)},
+  rpm: {label: 'RPM', unit: 'machine picks/min', fmt: f0, hi: true, tol: (r) => tolRpm(r)},
   eff: {label: 'Efficiency', unit: '%', fmt: f1, hi: true},
   cfm: {label: 'CFM', unit: 'ft³/min running', fmt: f1, hi: false, tol: (r) => tolAir(r)},
   apk: {label: 'Air per 1,000 picks', unit: 'ft³ / 1,000 picks', fmt: f1, hi: false, tol: (r) => tolAir(r)},
   main_max: {label: 'Main pressure', unit: 'kgf/cm², day max', fmt: f2, hi: false, tol: () => tolP()},
-  warp: {label: 'Warp breaks', unit: 'per 100k picks', fmt: f2, hi: false},
+  warp: {label: 'Warp breaks', unit: 'per 100k machine picks', fmt: f2, hi: false},
   // WD chain WD3 (Divyam, 24 Dec 2026; spec claude/2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md section 6, docs branch): Stops' own measures. The three hours are the
   // parts of Where the 24 hours went (stopTrend, calc.js), so a day reads the same in both
-  weft: {label: 'Weft breaks', unit: 'per 100k picks', fmt: f2, hi: false, tol: () => 0},
+  weft: {label: 'Weft breaks', unit: 'per 100k machine picks', fmt: f2, hi: false, tol: () => 0},
   weft_hl: {label: 'Hours lost to weft', unit: 'h a loom a day', fmt: f1, hi: false},
   warp_hl: {label: 'Hours lost to warp', unit: 'h a loom a day', fmt: f1, hi: false},
   off_hl: {label: 'Hours powered down', unit: 'h a loom a day', fmt: f1, hi: false},
@@ -438,7 +438,7 @@ function trSummary(T) {
   return el('div', {class: 'trsum'},
     el('span', {}, 'Latest ', el('b', {text: M.fmt(last.v)})),
     el('span', {}, T.m === 'looms' || T.m === 'hours' || HRS_M[T.m] ? 'Average ' : 'Period ', el('b', {text: M.fmt(T.per)})),
-    P.length > 1 ? el('span', {}, 'Change ', el('b', {class: Math.abs(ch) < 1e-9 ? 'flat' : better ? 'up-good' : 'up-bad', text: `${ch >= 0 ? '+' : '−'}${M.fmt(Math.abs(ch))} ${ch > 0 ? '▲' : ch < 0 ? '▼' : ''}`})) : null,
+    P.length > 1 ? el('span', {}, 'Change ', chgNone(M.fmt(Math.abs(ch))) ? el('b', {class: 'flat', text: 'no change'}) : el('b', {class: better ? 'up-good' : 'up-bad', text: `${ch >= 0 ? '+' : '−'}${M.fmt(Math.abs(ch))} ${ch > 0 ? '▲' : ch < 0 ? '▼' : ''}`})) : null,
     judged.length ? el('span', {}, `Days worse than ${refName} `, el('b', {text: `${worse} of ${judged.length}`})) : null);
 }
 // Run / stopped / powered-down hours per day: stacked 24-hour bars, run hours labelled (loom). A head group gets looms per day.
@@ -607,7 +607,7 @@ function trHrsNote(m, s) {
 // main pressure the average of the day maxima, as D3 compares averages), over the 7 complete days to the day shown and the 7 before.
 // Plain units on the line (the chart units carry shorthand such as "RPM × eff").
 const TR_WK = {erpm: {unit: 'RPM'}, rpm: {unit: 'RPM'}, eff: {unit: '%', dunit: 'points'}, cfm: {unit: 'ft³ a minute'}, apk: {unit: 'ft³ per 1,000 picks'},
-  main_max: {what: 'Main pressure, average of the day maxima', unit: 'kgf/cm²'}, warp: {what: 'Warp breaks', unit: 'per 100k picks'}, weft: {what: 'Weft breaks', unit: 'per 100k picks'},
+  main_max: {what: 'Main pressure, average of the day maxima', unit: 'kgf/cm²'}, warp: {what: 'Warp breaks', unit: 'per 100k machine picks'}, weft: {what: 'Weft breaks', unit: 'per 100k machine picks'},
   weft_hl: {unit: 'h a loom a day'}, warp_hl: {unit: 'h a loom a day'}, off_hl: {unit: 'h a loom a day'},
   hours: {what: 'Hours run', unit: 'hours a day'}, looms: {what: 'Looms running', unit: 'a day'}, real_ld: {unit: 'per loom per day'}, real_tot: {unit: 'a day'}};
 function trWk(s, m, mode) {
@@ -711,7 +711,7 @@ function trendsView(s, st, ctx) {
     const by = new Map(); for (const x of L) { if (!by.has(x.loom)) by.set(x.loom, []); by.get(x.loom).push(x); }
     const rows = [...by.entries()].map(([loom, R]) => ({loom, R, A: agg(R), days: new Set(R.map((x) => x.date)).size})).filter((r) => r.A).sort((a, c) => c.A.cfm - a.A.cfm);
     recs = card(`Looms on ${s.hg} in this period · ${rows.length}`, `Period figures per loom (loom-days of ${MIN_RUN()} min or more). Open a loom for its own trends.`,
-      table(['Loom', ['Days', 'ran'], ['RPM', 'picks/min'], ['Eff', '%'], ['Eff. RPM', 'RPM × eff'], ['CFM', 'ft³/min running'], ['Air', 'ft³/1,000 picks'], ['Main max', 'kgf/cm²'], ['Warp rate', '/100k picks']],
+      table(['Loom', ['Days', 'ran'], ['RPM', 'machine picks/min'], ['Eff', '%'], ['Eff. RPM', 'RPM × eff'], ['CFM', 'ft³/min running'], ['Air', 'ft³/1,000 picks'], ['Main max', 'kgf/cm²'], ['Warp rate', '/100k machine picks']],
         rows.map((r) => [el('span', {}, el('button', {type: 'button', class: 'lk', 'data-loom': String(r.loom), text: String(r.loom), onclick: (e) => openTrends({kind: 'loom', loom: r.loom}, st.mode, lsListCtx({hg: s.hg, w: s.w}, e.currentTarget))}), el('div', {class: 'note', text: r.R[0].type || ''})),
           r.days, f0(r.A.rpm), f1(r.A.eff), f0(r.A.erpm), f1(r.A.cfm), f1(r.A.apk), f2(Math.max(...r.R.map((x) => x.main_max || 0)) || null), f2(r.A.warpRate)]), [1, 2, 3, 4, 5, 6, 7, 8]));
   }

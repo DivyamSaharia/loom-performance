@@ -103,7 +103,7 @@ function isWarpRows(X, pred, what) {
   return [...by.entries()].map(([k, e]) => ({entry: `fabric ${isTxt(k)}`, days: [...e.days].sort(), looms: [...e.looms].sort((a, b) => a - b),
     what: what(e.r, {ld: e.ld, n: `${e.ld} loom-day${e.ld === 1 ? '' : 's'} (${(e.p / 1e5).toFixed(2)} lakh picks) in Not known in the last 7 days`})}));
 }
-const IS_COSTF = ['cpp', 'fcpp', 'cost_rs', 'profit', 'profit_fp', 'cost_fp', 'be', 'over_be'];
+const IS_COSTF = ['cpp', 'fcpp', 'cost_rs', 'cost_lc', 'profit', 'profit_fp', 'cost_fp', 'be', 'over_be'];
 const IS_FOLDF = ['fold_s', 'fold_mtd', 'fold_behind', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp', 'real', 'profit'];
 const IS_AIRF = ['cfm', 'air_cfm', 'apk'];
 const IS_COMPF = IS_AIRF.concat(['comp_kwh']);   // CQ4: the compressor's own figures follow a doubt on its kWh (bcDoubtOf)
@@ -594,7 +594,7 @@ const ISSUE_CHECKS = [
    }},
   {id: 'C6', src: 'costing', title: 'The statement\'s arithmetic does not add up', sure: 'likely', who: 'plant', route: 'plant', figs: IS_COSTF, lvl: 'floor', needs: ['costing'],
    next: 'See Sheet checks on Costing; ask the plant to correct the total',
-   run(X) { return Object.entries(X.C.checks_failed || {}).map(([d, ks]) => ({entry: 'day ' + d, days: [d], what: `${isDm(d)}: ${(ks || []).map((k) => ({lines: 'the lines do not add up to TOTAL AMOUNT', cpp: 'TOTAL ÷ PICK is not the sheet\'s cost per pick', prog: 'PROGRESSIVE is not the previous day\'s TOTAL column'}[k] || k)).join('; ')}`})); }},
+   run(X) { return Object.entries(X.C.checks_failed || {}).map(([d, ks]) => ({entry: 'day ' + d, days: [d], what: `${isDm(d)}: ${(ks || []).map((k) => ({lines: 'the lines do not add up to TOTAL AMOUNT', cpp: 'TOTAL ÷ PICK is not the sheet\'s cost per pick made', prog: 'PROGRESSIVE is not the previous day\'s TOTAL column'}[k] || k)).join('; ')}`})); }},
   {id: 'C7', src: 'costing', title: 'A line\'s progressive is not the previous day\'s month total', sure: 'likely', who: 'plant', route: 'plant', figs: IS_COSTF, lvl: 'floor', needs: ['costing'],
    next: 'Ask the plant to check the line\'s PROGRESSIVE column',
    run(X, c) {
@@ -1050,7 +1050,7 @@ const ISSUE_CHECKS = [
      for (const [q, o] of Object.entries(Q.by || {})) if (o.src === 'own' && isOk(o.s) && (100 * o.s < c.lv.x1_lo || 100 * o.s > c.lv.x1_hi)) out.push({entry: `quality ${q}`, days: [last], what: `${q}: its own folding % is ${(100 * o.s).toFixed(1)}% month to date`});
      return out;
    }},
-  {id: 'X2', src: 'costing', title: 'The month\'s best or worst cost per pick by far', sure: 'look', who: 'plant', route: 'plant', figs: IS_COSTF, lvl: 'floor', needs: ['costing'],
+  {id: 'X2', src: 'costing', title: 'The month\'s best or worst cost per pick made by far', sure: 'look', who: 'plant', route: 'plant', figs: IS_COSTF, lvl: 'floor', needs: ['costing'],
    next: 'Check the named line with the plant before the day is believed',
    run(X, c) {
      const E = isEntered(X).filter((d) => !c.cal.dropped.has(d.date) && isOk(d.cpp)), out = [];
@@ -1060,12 +1060,12 @@ const ISSUE_CHECKS = [
        for (const d of ds) {
          if (Math.abs(d.cpp - m) <= c.lv.x2_sd * sd) continue;
          let top = null; for (const l of d.lines || []) { const pv = ds.filter((x) => x !== d).map((x) => ((x.lines || []).find((y) => y.n === l.n) || {}).pp).filter(isOk), lm = isMed(pv); if (lm != null && isOk(l.pp)) { const z = l.pp - lm; if (!top || Math.abs(z) > Math.abs(top.z)) top = {n: l.n, z}; } }
-         out.push({entry: 'day ' + d.date, days: [d.date], what: `${isDm(d.date)}: cost per pick ${d.cpp.toFixed(2)} paise, the month's ${d.cpp < m ? 'best' : 'worst'} by far (usual ${m.toFixed(2)})${top ? `; most of it is ${isTxt(top.n)} (${top.z > 0 ? '+' : ''}${top.z.toFixed(2)} paise a pick)` : ''}`});
+         out.push({entry: 'day ' + d.date, days: [d.date], what: `${isDm(d.date)}: cost per pick made ${d.cpp.toFixed(2)} paise, the month's ${d.cpp < m ? 'best' : 'worst'} by far (usual ${m.toFixed(2)})${top ? `; most of it is ${isTxt(top.n)} (${top.z > 0 ? '+' : ''}${top.z.toFixed(2)} paise a pick)` : ''}`});
        }
      }
      return out;
    }},
-  {id: 'X4', src: 'system', title: 'An announced day\'s realisation or profit moved (Corrections)', sure: 'look', who: 'divyam', route: 'known', figs: ['sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'real_ld', 'profit_ld', 'unrec', 'coverage', 'be', 'over_be'], lvl: 'floor', needs: ['corrections'],
+  {id: 'X4', src: 'system', title: 'An announced day\'s realisation or profit moved (Corrections)', sure: 'look', who: 'divyam', route: 'known', figs: ['sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'cost_lc', 'real_ld', 'profit_ld', 'unrec', 'coverage', 'be', 'over_be'], lvl: 'floor', needs: ['corrections'],
    next: 'See Corrections on Realisation',
    run(X) { return (X.corrections || []).map((c) => ({entry: 'correction ' + c.id, days: (c.days || []).map((x) => x && x.date).filter(Boolean), what: 'the realisation or profit of an announced day moved'})).filter((x) => x.days.length); }},
   {id: 'X5', src: 'system', title: 'Data not up to yesterday, or the backup late', sure: 'likely', who: 'code', route: 'code', figs: [], lvl: null, needs: [],
@@ -1375,6 +1375,13 @@ const isRsOf = (imp) => imp && imp.method && isOk(imp.rs) ? Math.abs(imp.rs) : n
 const IS_GEN_TITLES = {'G-missing': 'Missing: blank where the entry usually has a value', 'G-repeated': 'Repeated: the same to the last digit on consecutive days', 'G-range': 'Out of range: outside the hard limits',
   'G-sign': 'Wrong sign', 'G-band': 'Out of range: far off its own last 30 days', 'G-jump': 'Jump: a one-day move that comes back', 'G-slip': 'Slip of the hand: 10×, 100× or a tenth of its usual level'};
 const IS_NOT_RUN_TITLES = {F4: 'A sale rate below the standard yarn cost', F5: 'A rate change over 25%, or dated far off', F6: 'Realisation per pick moving with no rate approval near it'};
+// MB1 (app audit change 23): standing issues grouped by cause = the check that finds them. rows in their section's order, so the groups stand by their largest issue; → [{check, title, rows, rs}], rs = the largest
+// known impact in the group in rupees (null = none sized; impacts are estimates of the same days, so they are never added up)
+function isGroups(rows) {
+  const m = new Map();
+  for (const r of rows || []) { const g = m.get(r.check) || {check: r.check, title: isCheckTitle(r.check), rows: [], rs: null}, v = isRsOf(r.impact); g.rows.push(r); if (v != null && (g.rs == null || v > g.rs)) g.rs = v; m.set(r.check, g); }
+  return [...m.values()];
+}
 function isCheckTitle(id) { const k = ISSUE_CHECKS.find((c) => c.id === id); return k ? k.title : IS_GEN_TITLES[id] || id; }
 // The next step for a check that did not run, from its reason
 function isNotRunNext(why) {
@@ -1407,7 +1414,7 @@ function isView(rows, notes, sweeps, day, now, o) {
     else if ((!r.first_day || r.first_day < day) && isAffects(r, day, o.fitDays)) v = 'V2';
     else v = 'V3';
     if (!v) continue;
-    if (v === 'V1' || v === 'V2' || (v === 'V4' && r.still)) count += 1;
+    if (v === 'V1') count += 1;   // MB1 (Divyam, 25 Dec 2026; app audit change 23): the badge counts the new ones only; the standing ones are in their section, by cause
     if (v === 'V4') { r.unsent = isUnsent(r, n); if (r.unsent.length) ready.push(r); }   // Round D3 push 3: a solution not in a prompt yet
     if ((o.src && r.src !== o.src) || (o.who && r.who !== o.who)) continue;
     r.sec = v; sec[v].push(r);

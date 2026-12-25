@@ -124,7 +124,7 @@ const BR_REF = {Benchmark: 'bm', Best: 'best', Target: 'tgt'};
 function brOpen(k, from) {
   const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place));
   if (!pl) return;
-  if (pl.page) { if (k.hl) ldOpen(+k.hl.key, k.day || D.latest, null, {m: LD_MS[pl.view.indexOf(k.view)] || 'weft'}); return; }   // LD: a page over this tab; Back closes it
+  if (pl.page) { if (k.hl) ldOpen(+k.hl.key, k.day || D.latest, null, {m: LD_MS[pl.view.indexOf(bpView(pl, k.view))] || 'weft'}); return; }   // LD: a page over this tab; Back closes it
   const view0 = VISIT && VISIT.view0 != null ? VISIT.view0 : VIEW;   // a visit that follows another keeps the first one's day to go back to
   brVisitEnd(false, true);
   const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' ? 'bot' : TB_TABS.includes(from) ? from : 'brief', view0: null, waitView: null};
@@ -269,7 +269,7 @@ function brBoard(board) {
     const big = !ok(t.v) ? '—' : rs ? brNum(t.v, '₹', 0) : brNum(t.v, '', t.dp), unit = rs ? String(t.unit).split(' (')[0].slice(1).trim() : u0.replace('paise per folded pick', 'p/folded pick');
     const d = ok(t.v) && ok(t.prev) ? t.v - t.prev : null, good = d == null || !t.good ? null : d * t.good > 0;
     const dl = !ok(t.v) ? null : d == null ? el('span', {class: 'delta flat', text: 'no earlier day with a figure yet'})
-      : Math.abs(d) < Math.pow(10, -t.dp) / 2 ? el('span', {class: 'delta flat', text: `±0 vs ${dfmt(t.prev_day)}`})
+      : chgNone(Math.abs(d).toFixed(t.dp)) ? noChg(`vs ${dfmt(t.prev_day)}`)   // MB1 (change 9)
       : el('span', {class: 'delta ' + (good == null ? 'flat' : good ? 'up-good' : 'up-bad'), text: `${d > 0 ? '▲ +' : '▼ −'}${rs ? brNum(Math.abs(d), '₹', 0) : brNum(Math.abs(d), '', t.dp)} vs ${dfmt(t.prev_day)}`});
     const why = t.fig === 'erpm_gap_t' ? 'no figure: no quality that ran has a target RPM. Next: set targets on Targets'
       : t.money ? 'no figure: the day is not priced or its costing is not in. Next: see Coverage on Realisation'
@@ -278,7 +278,7 @@ function brBoard(board) {
     const pl = BRIEF_PLACES.find((x) => x.id === t.place), opens = pl ? `Opens ${pl.card}${pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : ''}` : '';
     const tile = el('div', {class: 'card kpi brtile', role: 'button', tabindex: 0, title: opens},
       el('div', {class: 'label', text: t.name + ' ›'}), el('div', {class: 'val'}, el('span', {class: 'brbig', text: big}), ok(t.v) && unit ? el('small', {text: unit}) : null),
-      ok(t.v) ? null : el('div', {class: 'note', text: why}),
+      ok(t.v) ? (t.note ? el('div', {class: 'note', text: t.note}) : null) : el('div', {class: 'note', text: why}),   // MB1: the looms Over break-even counts
       dl, el('div', {class: 'note onph', text: opens}), vals.filter(ok).length > 1 ? spark(vals, {aria: `${t.name}, this month`, title: (t.spark || []).map((x) => `${dfmt(x[0])} ${ok(x[1]) ? brNum(x[1], '', t.dp) : '—'}`).join(' · ')}) : null);
     const go = () => brOpen({place: t.place});
     tile.addEventListener('click', go); tile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
@@ -360,7 +360,7 @@ function pageBrief() {
     vs.length > 1 ? el('button', {type: 'button', class: 'link', onclick: () => { BR_EARLIER = BR_EARLIER === day ? '' : day; render(); }, text: r === vs[0] ? 'Earlier version of this brief ›' : 'Latest version of this brief ›'}) : null));
   if (!cv.costing) s.append(el('p', {class: 'note brwait', text: 'Costing is not in yet, so the money findings are missing. Next: nothing to do; this brief is written again once the costing lands, so check back after the next hour.'}));
   if (r.withdrawn) { s.append(el('div', {class: 'card attn'}, el('p', {text: `This brief was withdrawn: ${r.withdrawn}`}), el('p', {class: 'note', text: vs[1] ? 'Next: see the earlier version, or pick another day with the date chip.' : 'Next: pick another day with the date chip.'}))); return s; }
-  if (shutTxt([day])) s.append(el('p', {class: 'note shutnote', text: `${shutTxt([day])}. Lower picks and a higher cost per pick on this day are the closed shift, not the looms.`}));   // CQ2
+  if (shutTxt([day])) s.append(el('p', {class: 'note shutnote', text: `${shutTxt([day])}. Lower picks and a higher cost per pick made on this day are the closed shift, not the looms.`}));   // CQ2
   s.append(el('div', {class: 'card brbottom'}, ...(B.bottom || []).map((t) => el('p', {}, brText(t, B, E)))));
   const also = tbAlso(B);   // CQ5: the tabs whose own brief has a finding this one does not carry
   if (also.length) s.append(el('p', {class: 'note bralsotabs'}, 'Also on the tabs: ', ...also.flatMap((x, i) => [i ? ' · ' : null, el('button', {type: 'button', class: 'link', onclick: () => { setTab(x.tab); window.scrollTo(0, 0); }, text: `${TB_NAME[x.tab]} (${x.n}) ›`})])));
@@ -438,12 +438,12 @@ const diDayHas = (day) => ({loom: (D.loomdays || []).some((x) => x.date === day)
 // The days of this day's energy rate fit (erDay, the CFM tab's fit): a compressor kWh issue on one of them touches the day
 const diFit = (day) => { try { return ((typeof erDay === 'function' && erDay(day)) || {}).days ? erDay(day).days.map((x) => x.d) : []; } catch (e) { return []; } };
 const diViewOf = (day, o) => isView(ISSUES.rows || [], ISSUES.notes, ISSUES.sweeps, day, new Date().toISOString(), Object.assign({dayHas: diDayHas(day), fitDays: diFit(day)}, o || {}));
-// The switch: Brief · Data issues, the count = open issues that touch the day (V1 + V2) and fixes still found 3 days after a prompt
+// The switch: Brief · Data issues, the count = the issues new on the day (V1; MB1, app audit change 23)
 function brSwitch(day) {
   const n = ISSUES.rows ? diViewOf(day).count : null;
   const b = (v, ...kids) => el('button', {type: 'button', 'aria-pressed': BRVIEW === v ? 'true' : 'false', onclick: () => { if (BRVIEW !== v) brView(v); }}, ...kids);
   return el('div', {class: 'toolbar brswbar'}, el('div', {class: 'seg brsw', role: 'group', 'aria-label': 'Daily Brief view'}, b('brief', 'Brief'),
-    b('issues', 'Data issues', n ? el('span', {class: 'dicount', 'aria-label': `${n} open issue${n === 1 ? '' : 's'} touch this day`, text: String(n)}) : null),
+    b('issues', 'Data issues', n ? el('span', {class: 'dicount', 'aria-label': `${n} new issue${n === 1 ? '' : 's'} on this day`, text: String(n)}) : null),
     b('cmp', 'Fabric comparison')));
 }
 // IST time, as the brief's written line
@@ -570,6 +570,14 @@ function diTable(rows, sec) {
   t.append(tb);
   return el('div', {class: 'tablebox'}, t);
 }
+// MB1 (app audit change 23): the standing sections by cause: a fold a check, its issues' table inside; a cause with one issue stands open. DIGRP: the folds opened by hand, while the page is open
+const DIGRP = new Map();
+function diGroups(rows, sec) {
+  return isGroups(rows).map((g) => { const k = sec + '|' + g.check, one = g.rows.length === 1;
+    const d = el('details', {class: 'digrp', 'data-k': k, open: (DIGRP.has(k) ? DIGRP.get(k) : one) ? '' : null}, el('summary', {}, el('b', {text: g.title}), el('span', {class: 'note', text: ` · ${g.rows.length} issue${one ? '' : 's'}${g.rs != null ? ` · ${one ? '' : 'largest '}${isImpactShort({method: 'both', rs: g.rs})}` : ''}`})), diTable(g.rows, sec));
+    d.querySelector('summary').addEventListener('click', () => DIGRP.set(k, !d.open));
+    return d; });
+}
 const DI_EMPTY = {V1: 'Nothing new was found in this day\'s entries. Next: read Standing, and it affects this day.', V2: 'No standing issue touches this day\'s figures. Next: nothing to do for this day.',
   V3: 'No other standing issue. Next: nothing to do.', V4: 'No solution is waiting for its fix. Next: nothing to do.', V6: 'Nothing is marked Known. Next: nothing to do.',
   V7: `Nothing closed in the last ${IS_RESOLVED_DAYS} days. Next: nothing to do.`};
@@ -611,13 +619,14 @@ function pageIssues(day) {
     // K chain R3: a section is one build function; opening or closing an issue redraws its section alone
     out.append(cardFn(() => {
       const rows = V.sec[id];
-      const note = rows.length ? `${rows.length} issue${rows.length === 1 ? '' : 's'}${id === 'V4' && rows.some((r) => r.still) ? ` · ${rows.filter((r) => r.still).length} still found` : ''}` : 'none';
+      const std = id === 'V2' || id === 'V3', ng = std ? isGroups(rows).length : 0;
+      const note = rows.length ? `${rows.length} issue${rows.length === 1 ? '' : 's'}${std ? ` · ${ng} cause${ng === 1 ? '' : 's'}` : ''}${id === 'V4' && rows.some((r) => r.still) ? ` · ${rows.filter((r) => r.still).length} still found` : ''}` : 'none';
       const empty = DIF.src || DIF.who ? 'None with these filters. Next: Clear the filters to see every issue.' : DI_EMPTY[id];
-      return card(name, note, rows.length ? diTable(rows, id) : el('p', {class: 'note', text: empty}), id === 'V4' ? diKept() : null);
+      return card(name, note, ...(rows.length && std ? diGroups(rows, id) : [null]), rows.length ? (std ? null : diTable(rows, id)) : el('p', {class: 'note', text: empty}), id === 'V4' ? diKept() : null);
     }));
   }
   out.append(diGenBar(all, 'bottom'));
-  out.append(el('p', {class: 'note', text: 'Tap an issue to open it. Within a section the largest impact comes first, then "size not known"; Likely wrong (●) before Worth a look (◐); the other marks: … a solution given, ! still found after its prompt, ↺ covered by a correction, ○ Known, ✓ resolved. The count on the Data issues button is the open issues that touch this day (the first two sections) and any fix still found 3 days after its prompt.'}));
+  out.append(el('p', {class: 'note', text: 'Tap an issue to open it. Within a section the largest impact comes first, then "size not known"; Likely wrong (●) before Worth a look (◐); the other marks: … a solution given, ! still found after its prompt, ↺ covered by a correction, ○ Known, ✓ resolved. The standing sections are grouped by cause, the check that finds them: tap a cause for its issues. The count on the Data issues button is the new issues of this day only.'}));
   return out;
 }
 
