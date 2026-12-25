@@ -388,7 +388,7 @@ function trLost(T, p) {
 // WD3: why a chart has nothing to draw, with the next step
 function trNone(T) {
   const h = (T.pts || []).some((p) => p.h && p.h.n), nx = typeof tcNext === 'function' ? tcNext() : 'tell the owner';   // Data health is the owner's: the plant is told to tell him
-  return HRS_M[T.m] && T.m !== 'off_hl' && h ? `No ${HRS_M[T.m]} minutes in the loom files of these days. Next: ${nx}.` : T.m === 'weft' && T.pts.some((p) => p.A) ? `No weft breaks in the loom files of these days. Next: ${nx}.` : 'No running record in this period. Next: pick another period or day.';
+  return HRS_M[T.m] && T.m !== 'off_hl' && h ? `No ${HRS_M[T.m]} minutes in the loom files of these days. Next: ${nx}.` : T.m === 'weft' && T.pts.some((p) => p.A) ? `The loom files of these days hold no count of weft breaks. Next: ${nx}.` : 'No running record in this period. Next: pick another period or day.';
 }
 // The detail strip under a chart for one day.
 function detail(T, i) {

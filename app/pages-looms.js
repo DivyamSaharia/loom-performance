@@ -343,7 +343,7 @@ function actTap(k, id) {
   return k;
 }
 // CQ3: the Weft breaks tile opens the Stops tab, for every role; WD2: with what the breaks above the benchmark lose, the 14 days' own figure of Weft by quality
-function wfTileLost() { const v = wfGrades(D, D.latest).rows.filter((r) => inW(r.w) && ok(r.gain)); return v.length ? ` · 14 days to it: ${lostLk(v.reduce((a, r) => a + r.gain, 0))} lakh picks lost a day above the benchmark` : ''; }
+function wfTileLost() { const v = wfGrades(D, D.latest).rows.filter((r) => inW(r.w) && ok(r.gain)); return v.length ? ` · last 14 days: ${lostLk(v.reduce((a, r) => a + r.gain, 0))} lakh picks lost a day above the benchmark` : ''; }
 function stopsTap(k) {
   k.classList.add('tap'); k.setAttribute('role', 'button'); k.setAttribute('tabindex', '0'); k.setAttribute('aria-label', 'Weft breaks: open Stops'); tapTip(k, 'Tap for the qualities and looms behind it, on Stops');
   k.addEventListener('click', (e) => { if (!e.target.closest('.wkb, a, button, input, select')) setTab('utilisation'); });
@@ -1845,13 +1845,13 @@ function wfMix(q) {
 }
 // The looms of a quality at one grade (or 'all', or 'no' = without one), a row a loom: its RPM, and its weft breaks a day and per 100k picks beside the benchmark's (calc.js wfLoomDay)
 function wfGradeTable(q, g) {
-  const R = q.rows.filter((r) => g === 'all' || (g === 'no' ? !r.g : r.g === g)).sort((a, b) => (b.lost ?? -1) - (a.lost ?? -1) || (b.x ?? -1) - (a.x ?? -1) || b.A.rate - a.A.rate), all = g === 'all', no = R.some((r) => !r.g), n = `${R.length} loom${R.length === 1 ? '' : 's'}`;
+  const R = q.rows.filter((r) => g === 'all' || (g === 'no' ? !r.g : r.g === g)).sort((a, b) => (b.lost ?? -1) - (a.lost ?? -1) || (b.x ?? -1) - (a.x ?? -1) || b.A.rate - a.A.rate), all = g === 'all', no = g === 'no', n = `${R.length} loom${R.length === 1 ? '' : 's'}`;
   const hd = ['Loom', ...(all ? ['Grade'] : []), ['Average RPM', 'picks/min'], ['RPM deviation', 'day to day'], ['Benchmark breaks', 'a day'], ['Average breaks', 'a day'], ['Benchmark', 'per 100k picks'], ['Average', 'per 100k picks'], ['Picks lost', 'a day it ran'], ...(no ? ['Why no grade'] : [])];
   const num = hd.map((h, i) => i).filter((i) => Array.isArray(hd[i])), gone = (why) => el('span', {title: why, text: '—'}), sum = wfLoomDay(R), known = R.filter((r) => ok(r.gain));
   const rows = R.map((r) => { const d = wfLoomDay(r);
-    return [[el('span', {title: wfTip(r)}, loomLink(r.l, r.last, 'Loom ' + r.l), el('div', {class: 'note', text: `${fwN(d.n, d.n % 1 ? 1 : 0)} day${d.n === 1 ? '' : 's'}`})), ...(all ? [r.g ? wfBadge(r.g) : el('span', {class: 'gr gn', text: '–', title: `No grade: ${r.why}`})] : []), f0(d.rpm), ok(d.sd) ? f1(d.sd) : gone(`${d.sdn} day${d.sdn === 1 ? '' : 's'} of over ${WF.sd} run minutes: a deviation needs ${WF.sdn}`),
-      ok(d.bm) ? f1(d.bm) : gone(r.why || 'no benchmark yet'), f1(d.brk), ok(r.b) ? el('span', {}, f2(r.b), r.est ? el('div', {class: 'note', text: 'estimated'}) : null) : gone(r.why || 'no benchmark yet'), el('span', {}, f2(r.A.rate), r.x != null ? el('div', {class: 'note', text: `${f2(r.x)}×`}) : null), ok(r.lost) ? sortAs(lostPk(r.lost), r.lost) : gone(r.why), ...(no ? [el('span', {class: 'note', text: r.g ? '' : r.why})] : [])],
-    [r.l, ...(all ? [r.g || 'Z'] : []), d.rpm, d.sd, d.bm, d.brk, r.b, r.A.rate, r.lost, ...(no ? [r.g ? '' : r.why] : [])]]; });
+    return [[el('span', {title: wfTip(r)}, loomLink(r.l, r.last, 'Loom ' + r.l), el('div', {class: 'note', text: `${fwN(d.n, d.n % 1 ? 1 : 0)} day${d.n === 1 ? '' : 's'}`})), ...(all ? [r.g ? wfBadge(r.g) : el('span', {}, el('span', {class: 'gr gn', text: '–'}), el('div', {class: 'note wfwhy', text: r.why}))] : []), f0(d.rpm), ok(d.sd) ? f1(d.sd) : gone(`${d.sdn} day${d.sdn === 1 ? '' : 's'} of over ${WF.sd} run minutes: a deviation needs ${WF.sdn}`),
+      ok(d.bm) ? f1(d.bm) : gone(r.why || 'no benchmark yet'), f1(d.brk), ok(r.b) ? el('span', {}, f2(r.b), r.est ? el('div', {class: 'note', text: 'estimated'}) : null) : gone(r.why || 'no benchmark yet'), el('span', {}, f2(r.A.rate), r.x != null ? el('div', {class: 'note', text: `${f2(r.x)}×`}) : null), ok(r.lost) ? sortAs(lostPk(r.lost), r.lost) : gone(r.why), ...(no ? [el('div', {class: 'note wfwhy', text: r.why})] : [])],
+    [r.l, ...(all ? [r.g || 'Z'] : []), d.rpm, d.sd, d.bm, d.brk, r.b, r.A.rate, r.lost, ...(no ? [r.why] : [])]]; });
   const tot = R.length > 1 ? [el('b', {text: `${n} together`}), ...(all ? [''] : []), f0(sum.rpm), '—', ok(sum.bm) ? f1(sum.bm) : '—', f1(sum.brk), ok(q.b) ? f2(q.b) : '—', f2(R.reduce((a, r) => a + r.A.wb, 0) / R.reduce((a, r) => a + r.A.p, 0) * 1e5), known.length ? el('span', {}, `${lostLk(known.reduce((a, r) => a + r.gain, 0))}`, el('div', {class: 'note', text: 'lakh a day, over the 14 days'})) : '—', ...(no ? [''] : [])] : null;
   return el('div', {class: 'wfg'}, el('p', {class: 'note'}, el('b', {text: all ? `All ${n}` : no ? `${n} with no grade` : `${n} at grade ${g}, ${WF_WORD[g]}`}), ` · ${q.hg} · ${q.w} cm · most picks lost first`),
     actTable('weftgrade', hd, rows, num, tot),
@@ -1863,7 +1863,7 @@ function weftQCard() {
   if (typeof wkPut === 'function') { const q = Q.find((x) => x.b); wkPut('H3', q ? {name: `${q.hg}, ${q.w} cm, all its looms`, wb: q.rows.reduce((a, r) => a + r.A.wb, 0), p: q.rows.reduce((a, r) => a + r.A.p, 0), b: q.b, est: q.est} : null); }
   const hd = ['Quality', 'Looms by grade', ['Rate', 'weft breaks per 100k picks'], ['Benchmark', 'per 100k picks'], ['Picks lost', 'lakh a day'], ...(money ? [['Realisation', '₹ a day lost']] : []), ''], t = el('table'), tb = el('tbody');
   t.append(el('thead', {}, el('tr', {}, hd.map((h, i) => Array.isArray(h) ? th(h[0], h[1], i > 1) : th(h, null, false)))));
-  const more = (q) => { const k = `${q.w}|${q.hg}`, open = wfOpen(q) === 'all'; return el('button', {class: 'drill', type: 'button', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Hide looms' : 'Looms ▸', onclick: wfTap(k, 'all')}); };
+  const more = (q) => { const k = `${q.w}|${q.hg}`, open = wfOpen(q) === 'all'; return el('button', {class: 'drill', type: 'button', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Hide ▾' : 'Looms ▸', onclick: wfTap(k, 'all')}); };
   const nq = (q) => el('div', {class: 'note', text: `${q.w} cm · ${q.rows.length} loom${q.rows.length === 1 ? '' : 's'}`});
   // what stands under a benchmark: estimated or the loom and days that set it, and a move since the day before
   const set = (q) => [q.est ? el('div', {class: 'note', text: 'estimated'}) : null, q.B && q.B.loom != null ? el('div', {class: 'note wfset', text: `set by ${wfSetTxt(q.B)}`}) : null, ((m) => m ? el('div', {class: 'note wfset', text: m}) : null)(wfMoveTxt(q.w, q.hg))];

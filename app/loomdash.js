@@ -198,10 +198,10 @@ function ldLine(o, m, F, bm, bad) {
 const ldPath = (v, X, Y) => { let d = '', up = true; v.forEach((x, i) => { if (!ok(x)) { up = true; return; } d += `${up ? 'M' : 'L'}${X(i)} ${Y(x)}`; if (up && !ok(v[i + 1])) d += 'h0.01'; up = false; }); return d; };   // a gap is a gap: the line starts again after it
 // The sheet behind Benchmark, best and target: the table the loom's half sheet had, on the day picked, and its weft grade on each quality of the 14 days
 function ldBenchView(o) {
-  const l = o.loom, d = o.day.get(LD.day), R = d && d.R.length && d.r ? d.R.filter((x) => x.hg === d.r.hg) : o.recs.slice(-1), x0 = R[0];
-  return {title: loomQ(l, x0.date), sub: `${x0.width} cm · benchmark, best and target on ${dfmt(x0.date)}`, body: [
-    x0.hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No head group, so no benchmark. Next: assign one on Actions.'}) : card(`Benchmark for ${x0.hg} · ${x0.width} cm`, null, el('div', {class: 'toolbar'}, hgLink(x0.hg, x0.width, x0.date, `${x0.hg}: all looms on ${dfmt(x0.date)} ›`)), wtLine(R), benchSummary(x0.width, x0.hg, agg(R), `Loom ${l}, ${dfmt(x0.date)}`, {date: x0.date, loom: l})),
-    loomWeft(l, D.latest)]};
+  const l = o.loom, d = o.day.get(LD.day), all = d && d.R.length && d.r ? d.R : o.recs.slice(-1), x0 = all[0], type = ((D.machine || {})[l] || {}).type;
+  // WR: a table for each quality it ran that day, and the loom's type, as the half sheet had them
+  const table1 = (hg) => { const R = all.filter((x) => x.hg === hg); return hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No head group, so no benchmark. Next: assign one on Actions.'}) : card(`Benchmark for ${hg} · ${x0.width} cm`, null, el('div', {class: 'toolbar'}, hgLink(hg, x0.width, x0.date, `${hg}: all looms on ${dfmt(x0.date)} ›`)), wtLine(R), benchSummary(x0.width, hg, agg(R), `Loom ${l}, ${dfmt(x0.date)}`, {date: x0.date, loom: l})); };
+  return {title: loomQ(l, x0.date), sub: `${x0.width} cm${type ? ' ' + type : ''} · benchmark, best and target on ${dfmt(x0.date)}`, body: [...[...new Set(all.map((x) => x.hg))].map(table1), loomWeft(l, D.latest)]};
 }
 
 // 5: day by day, the measure over the stopped share of each day
@@ -242,7 +242,7 @@ function ldCostParts(o, g, F) {
   const T = ldRows(o), r = T && T.t.real_fp, p = (v) => `${f1(v)} p`;
   return el('div', {class: 'ldcp'}, el('div', {class: 'ldfs'}, ldFact('Running costs', p(g.t.run), 'its share, spread over its picks'), ldFact('Compressor air', p(g.t.comp), 'by the air it used'), ldFact('Grows with picks', p(g.t.pick), 'the same on every pick'),
     ldFact('Cost per pick', p(g.v), ok(r) ? `against realisation of ${p(r)}` : `realisation not known: ${ldGap(T)}. Next: see Coverage on the Realisation tab`)),
-    el('p', {class: 'ldn'}, el('b', {text: 'Benchmark'}), ` = this loom's cost per pick if it ran at the benchmark effective RPM, its loom cost held. Loom cost ÷ A-grade folded picks${fxBOn()}, over ${g.t.n} loom-days. Admin and Owner only.`));
+    el('p', {class: 'ldn'}, el('b', {text: 'Benchmark'}), ` = this loom's cost per pick if it ran at the benchmark effective RPM, its loom cost held. Loom cost ÷ A-grade folded picks${fxBOn()}, over ${g.t.n} loom-days. p = paise. Admin and Owner only.`));
 }
 
 // 6: the day picked
@@ -253,8 +253,8 @@ function ldDay(o, F) {
     r && r.run < MIN_RUN() ? `It ran under ${MIN_RUN()} minutes, so its rates count nowhere.` : '', !sh.length && r && ran('A') && ran('B') ? 'Both shifts ran.' : !sh.length && r && sd && ran('A') !== ran('B') ? `Only shift ${ran('A') ? 'A' : 'B'} ran.` : ''].filter(Boolean).join(' ');
   const mx = y.P ? Math.max(...STOP_PARTS.filter((k) => k !== 'run').map((k) => y.P[k]), 1) : 1, c = stMoney() && r ? (F ? ldFold(F, [r]) : null) : null, fp = r ? (ok(r.fpicks) ? r.fpicks : r.picks) / 39.37 : null;
   const facts = !r ? null : [['Efficiency', LDM.eff.f(r.eff)], ['RPM', f0(r.rpm)], ['Weft breaks', ok(r.weft) ? f0(r.weft) : '—'], ['Warp breaks', ok(r.warp) ? f0(r.warp) : '—'], ['Effective RPM', f0(r.erpm)], ['CFM', r.cfm > 0 ? f1(r.cfm) : '—'],
-    ...(stMoney() ? [['Cost per pick', c && ok(c.pp) ? `${f1(c.pp)} p` : '—', !F ? 'loading…' : c && !ok(c.pp) ? ((c.left[0] || {}).why === 'no costing day' ? 'costing not in' : (c.left[0] || {}).why || 'no folded picks') : null]] : []), ['Picks', fwN(fp)], ['Picks lost, weft', L('weft')], ['Picks lost, warp', L('warp')]];
-  return ldCard('ldday', `${wk} ${dfmt(d)}`, null, el('span', {class: 'ldn sub', text: r ? `Loom ${o.loom} on ${ldQ(r.hg)}${y.on ? '' : ', an earlier quality'}` : `Loom ${o.loom} (${ldQ(y.hg)}) did not run`}), facts ? el('div', {class: 'ldfs two'}, facts.map((f) => ldFact(...f))) : null,
+    ...(stMoney() ? [['Cost per pick', c && ok(c.pp) ? `${f1(c.pp)} p` : '—', !F ? 'loading…' : c && ok(c.pp) ? 'paise per folded pick' : c ? ((c.left[0] || {}).why === 'no costing day' ? 'costing not in' : (c.left[0] || {}).why || 'no folded picks') : null]] : []), ['Picks', fwN(fp)], ['Picks lost, weft', L('weft')], ['Picks lost, warp', L('warp')]];
+  return ldCard('ldday', `${wk} ${dfmt(d)}`, null, el('span', {class: 'ldn sub', text: r ? `Loom ${o.loom} on ${ldQ(r.hg)}${y.on ? '' : ', an earlier quality'}` : `Loom ${o.loom} (${ldQ(y.hg)}) did not run. Next: ${y.P ? 'see what it stood for below, or ' : ''}tap another day.`}), facts ? el('div', {class: 'ldfs two'}, facts.map((f) => ldFact(...f))) : null,
     y.P ? el('div', {class: 'ldmin'}, el('h3', {text: 'Minutes stopped'}), STOP_PARTS.filter((k) => k !== 'run' && (k !== 'ns' || y.P.ns > 0.5)).map((k) => el('div', {class: 'ldmr'}, el('span', {text: LD_NAME[k]}), el('span', {class: 'b'}, el('i', {style: `width:${(100 * y.P[k] / mx).toFixed(1)}%;background:${LD_COL[k]}`})), el('b', {text: y.P[k] >= 0.5 ? `${f0(y.P[k])} min` : 'none'})))) : el('p', {class: 'ldn', text: `No record of its hours that day. Next: ${tcNext()}.`}),
     note ? el('p', {class: 'ldn', text: note}) : null);
 }
@@ -268,7 +268,7 @@ function ldRank(o, F) {
   const row = (r) => el('li', {class: 'ldr' + (r.me ? ' me' : ''), 'data-l': r.l, 'aria-current': r.me ? 'true' : null}, el('span', {class: 'q'}, r.me ? el('b', {text: `Loom ${r.l}`}) : el('button', {type: 'button', class: 'lk', 'data-loom': String(r.l), 'aria-label': `Loom ${r.l} (${q}): open it`, text: `Loom ${r.l}`, onclick: () => ldOpen(r.l, LD.day, ctx)}), el('small', {text: q})),
     el('span', {class: 'b', title: `${M.f(r.v)}${ok(r.bm) ? `, ${m === 'eff' ? 'line' : 'benchmark'} ${M.f(r.bm)}` : ''}, over ${r.days} days`}, el('i', {style: `width:${pc(r.v)}`}), ok(r.bm) ? el('u', {style: `left:${pc(r.bm)}`}) : null), el('b', {class: 'v', text: M.f(r.v).replace('%', '')}), M.br ? el('b', {class: 'x' + (r.lost > 0 ? ' bad' : ''), text: lostPk(r.lost)}) : null);
   return ldCard('ldrk' + (M.br ? ' br' : ''), title, null, el('span', {class: 'ldn sub', text: at < 0 ? `${M.n}: this loom has no figure, ${K.length} others on ${q}, best first${ldEach(o)}` : `${M.n}: ${ldLast(at + 1)} of ${K.length} looms on ${q}, best first${ldEach(o)}`}),
-    el('div', {class: 'ldr hd', 'aria-hidden': 'true'}, el('span', {text: 'Loom'}), el('span'), el('span', {text: M.br ? 'Per 100k' : m === 'eff' ? '%' : m === 'cost' ? 'Paise' : ''}), M.br ? el('span', {class: 'bad', text: 'Picks lost a day'}) : null),
+    el('div', {class: 'ldr hd', 'aria-hidden': 'true'}, el('span', {text: 'Loom'}), el('span'), el('span', {text: {eff: '%', rpm: 'RPM', erpm: 'RPM', cfm: 'CFM', cost: 'Paise'}[m] || 'Per 100k'}), M.br ? el('span', {class: 'bad', text: 'Picks lost a day'}) : null),
     el('ul', {class: 'ldrl'}, S.map(row)), K.length > LIMN + 2 ? el('button', {type: 'button', class: 'link', text: LD.allr ? 'Show the first 10' : `Show all ${K.length} looms`, onclick: () => ldSet({allr: !LD.allr})}) : null,
     el('p', {class: 'ldn', text: `Upright line: ${m === 'eff' ? `the ${f0(EFF_BAD())}% line` : m === 'cfm' ? 'benchmark, at each loom\'s own RPM' : m === 'cost' ? 'each loom\'s own cost at the benchmark effective RPM' : 'benchmark'}${none.length ? `. No figure: ${none.slice(0, 6).map((r) => `loom ${r.l} (${q}): ${r.why}`).join('; ')}${none.length > 6 ? ` and ${none.length - 6} more` : ''}` : ''}.${M.hi ? ' The bars do not start at 0, so small differences show.' : ''}`}));
 }

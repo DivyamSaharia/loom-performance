@@ -2806,6 +2806,8 @@ function wfGain(A, b) {
 }
 // Loom-days of a card, on that card's own basis (recs: loomdays, as run or cqRec'd), against the benchmarks of day T. Rates are the card's; the minutes a break leave a beam's
 // standing minutes out. One row a loom and quality: {l, w, hg, A, b, est, x (times), W, dq (days it ran, a shut shift's day a half), lost (picks a day it ran | null), why}.
+// WR: one day on its own (a Trend's point, the day picked on the loom dashboard, a card on Last day) is that day's picks lost as they were, never doubled on a half day; over more days a
+// record cut to one shift (only, since a beam changeover) is half a day, as its breaks a day are.
 // v = the looms' picks lost ÷ the card's days, lakh a day (a loom below its benchmark counts 0, never netted off); null with why when no loom can be told. line: another
 // line to hold them to, (w, hg, l) → rate
 function bkSum(L, recs, cause) {
@@ -2819,10 +2821,10 @@ function bkSum(L, recs, cause) {
   return o;
 }
 function bkLost(L, T, recs, cause, days, line = null) {
-  const B = line ? null : wfBench(L, T, cause), by = new Map(), wt = (ds) => ds.reduce((a, d) => a + cqDayWt(L, d), 0);
+  const B = line ? null : wfBench(L, T, cause), by = new Map(), one = !!days && days.length === 1, wt = (ds, cut) => one ? 1 : ds.reduce((a, d) => a + (cut && cut.has(d) ? 0.5 : cqDayWt(L, d)), 0);
   for (const x of recs || []) { if (!x.hg || x.hg === 'Unassigned') continue; const k = `${x.loom}|${x.width}|${x.hg}`; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
   const rows = [...by.values()].map((R) => {
-    const x = R[0], A = bkSum(L, R, cause), r = line ? {v: line(String(x.width), x.hg, x.loom), est: false} : B.of(String(x.width), x.hg), b = r && cqNo(r.v) ? r.v : null, dq = wt([...new Set(R.map((y) => y.date))]);
+    const x = R[0], A = bkSum(L, R, cause), r = line ? {v: line(String(x.width), x.hg, x.loom), est: false} : B.of(String(x.width), x.hg), b = r && cqNo(r.v) ? r.v : null, dq = wt([...new Set(R.map((y) => y.date))], new Set(R.filter((y) => y.only).map((y) => y.date)));
     const W = b == null || A.rate == null ? null : wfGain(A, b);
     return {l: x.loom, w: String(x.width), hg: x.hg, A, b, est: !!(r && r.est), x: b > 0 && A.rate != null ? A.rate / b : null, W, dq, lost: W && dq > 0 ? W.fp / 39.37 / dq : null,
       why: A.rate == null ? `no ${cause} breaks in its files` : b == null ? 'no benchmark yet' : W ? null : `no ${cause} minutes in its files`};
