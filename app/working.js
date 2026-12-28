@@ -372,6 +372,8 @@ function wkAllowed(id) {
   if (e.own === 'own') return wkOwner();
   return true;
 }
+// Does an entry's text speak of money (the plant sees none on a new page)
+const wkRs = (id) => { const e = WK[id] || {}; return /₹|rupee|paise/i.test([e.t, e.wp || e.w, e.x, e.g].join(' ')); };
 const wkAtTab = (a, tab) => a.tab === tab || (a.tab === '*' && !WK_AT.some((b) => b !== a && b.tab === tab && b.card === a.card));
 const wkMatch = (want, text) => want instanceof RegExp ? want.test(text) : want === text;
 // The line with the day's own figures and its result: null when the figures are not there (a gap) or the entry is a rule.
@@ -408,13 +410,16 @@ function wkDecorate() {
 function wkDecorate0() {
   const roots = [[$('#main'), TAB]];
   if (typeof dlg !== 'undefined' && dlg && dlg.open) roots.push([dlg, 'panel']);
+  // MB8: a card drawn under All analysis of a new page keeps its marks: it is looked up as on the tab it comes from
+  if (npIs()) for (const b of document.querySelectorAll('#main .anb.own')) { const c = NP_BY.get(b.id.slice(3)); for (const t of new Set(c ? c.now.map(([t]) => t) : [])) roots.push([b, t]); }
+  const noRs = npIs() && isPlant() && npPage() !== 'money';   // the plant's new pages have no rupees, in a Working neither; Money (MB12) is its Costing, which shows it the cost figures as before
   for (const [root, tab] of roots) wkScan(root, tab, (a, host, name) => {
     const box = host.parentElement; if (box.querySelector(':scope > .wkb')) return;
-    const ids = (a.shown ? a.shown() : a.ids).filter(wkAllowed); if (!ids.length) return;   // MB4: shown = the ids the card's view draws a figure for, where that is not all of them
+    const ids = (a.shown ? a.shown() : a.ids).filter((id) => wkAllowed(id) && !(noRs && wkRs(id))); if (!ids.length) return;   // MB4: shown = the ids the card's view draws a figure for, where that is not all of them
     const m = wkMark(ids, name, wkSnap(ids), a.tile ? 'tile' : a.chart ? 'chart' : 'card');
     if (a.loose) m.dataset.wkLoose = '1'; if (a.chart) m.dataset.wkChart = '1';
     host.after(m); if (a.tile) box.classList.add('wkhas');
-  }, tab !== 'panel' && typeof NAV_STATIC === 'object' && !NAV_STATIC[tab]);
+  }, root === $('#main') && typeof NAV_STATIC === 'object' && !NAV_STATIC[tab]);
 }
 // ---------------------------------------------------------------- names: one source
 // A mark is named by what its tile or card says on this role's own screen: the tile's label, or the card's title as the

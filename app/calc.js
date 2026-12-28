@@ -523,6 +523,8 @@ function cppBridge(ref, r) {
   }
   return {prev_cpp: Np / Pp * 100, now_cpp: (r.total + cut(r)) / P * 100, volume: (Np / P - Np / Pp) * 100, picks0: ref.picks, picks1: r.picks, lines, vol_split: vs};
 }
+// MB12: what a day's total holds and none of its lines does (REST_LINE), against the day or average day it is compared with, in paise of the day's own picks like cppBridge's lines: 0 when every line is there on both sides
+function bridgeOff(ref, r) { const off = (d) => d.total - (d.lines || []).reduce((a, l) => a + (ok(l.a) ? l.a : 0), 0); return 100 * (off(r) - off(ref)) / (r.picks * 1e5); }
 // bridgeBasis: what the day `date` is compared with. mode:
 //   'prev'  V yesterday: the last costing day before it (excluded days are not in `days`, so 10 Nov meets 7 Nov);
 //   'mtd'   V yesterday avg: the average day of its month from the 1st costing day up to the day before;
@@ -2618,6 +2620,50 @@ function costPrior(days, wt = () => 1) {
   const U = (days || []).filter((d) => d.picks > 0 && costTot(d) != null), p = U.reduce((a, d) => a + d.picks, 0), t = U.reduce((a, d) => a + costTot(d), 0);
   return {n: U.length, cpp: p > 0 ? 100 * t / (p * 1e5) : null, picks: priorMean(U.map((d) => [d.picks, wt(d.date)])).v, total: U.length ? t / U.length : null};
 }
+// MB8 (Today): the cost per pick made of these days, line by line, in paise: each line's rupees ÷ the picks made, over the days that have a cost and picks; the cut piece loss is a line of its own, and
+// what the file's total holds beyond its lines, so they add up to the cost per pick made (pageCost's cpp) → {n (days), cpp, lines: Map name → paise} | null
+const CUT_LINE = 'CUT PIECE LOSS', REST_LINE = 'NOT ON ANY LINE';
+function costLinesPp(days) {
+  const U = (days || []).filter((d) => d.picks > 0 && costTot(d) != null), P = U.reduce((a, d) => a + d.picks, 0) * 1e5; if (!(P > 0)) return null;
+  const lines = new Map(), add = (n, v) => lines.set(n, (lines.get(n) || 0) + 100 * v / P), tot = U.reduce((a, d) => a + costTot(d), 0); let on = 0;
+  for (const d of U) { for (const l of d.lines || []) if (ok(l.a) && l.a) { add(l.n, l.a); on += l.a; } if (ok(d.cut) && d.cut) { add(CUT_LINE, d.cut); on += d.cut; } }
+  if (Math.abs(100 * (tot - on) / P) >= 0.005) add(REST_LINE, tot - on);
+  return {n: U.length, cpp: 100 * tot / P, lines};
+}
+// The lines of one day (A) beside those of the days before (B; null: none to compare with), both of costLinesPp. Every line of either side: one paid before and not on the day has its fall too, so the changes add up
+// to the total's. Shown: the 6 biggest (the larger of its two sides), then the 2 that moved most of what is left; the others together → {rows: [{n, v, c (null: nothing before)}], rest: {n (lines), v, c} | null, v, c}
+function costLinesMove(A, B, big = 6, moved = 2) {
+  const L = [...new Set([...A.lines.keys(), ...(B ? B.lines.keys() : [])])].map((n) => { const v = A.lines.get(n) || 0, w = B ? B.lines.get(n) || 0 : null; return {n, v, c: B ? v - w : null, top: Math.max(Math.abs(v), Math.abs(w || 0))}; });
+  const by = L.sort((x, y) => y.top - x.top || (x.n < y.n ? -1 : 1)), S = by.slice(0, big), R = by.slice(big).sort((x, y) => Math.abs(y.c || 0) - Math.abs(x.c || 0) || y.top - x.top), rest = R.slice(moved), sum = (k) => rest.reduce((a, x) => a + x[k], 0);
+  return {rows: [...S, ...R.slice(0, moved)].sort((x, y) => y.v - x.v || y.top - x.top).map(({n, v, c}) => ({n, v, c})), rest: rest.length ? {n: rest.length, v: sum('v'), c: B ? sum('c') : null} : null, v: A.cpp, c: B ? A.cpp - B.cpp : null};
+}
+// ---- MB12 (Money): the cost figures of its own cards. The total cost and the picks of these days, over those that have both → {rs, pk (lakh), n (days)}; ÷ each other they are the cost per pick made
+function costSum(days) { const U = (days || []).filter((d) => d.picks > 0 && costTot(d) != null); return {rs: U.reduce((a, d) => a + costTot(d), 0), pk: U.reduce((a, d) => a + d.picks, 0), n: U.length}; }
+// Rupees of a day → paise a pick made (null: no picks, or no rupees)
+const costPp = (d, rs) => cqNo(rs) && d.picks > 0 ? 100 * rs / (d.picks * 1e5) : null;
+// A day's rupees on one line of the picker: 'all' (the total cost), 'cut' (the cut piece loss), 't:<type>' (every line of a cost type) or 'l:<name>' (a line; two of one name are added). null: not in the day's file
+function costLineRs(d, k) {
+  if (k === 'cut') return ok(d.cut) ? d.cut : null; if (k === 't:fixed') return ok(d.fixed_amt) ? d.fixed_amt : null; if (!/^[tl]:/.test(k)) return costTot(d);
+  const T = k[0] === 't', n = k.slice(2), L = (d.lines || []).filter((l) => (T ? l.t : l.n) === n && ok(l.a)); return L.length || (T && (d.lines || []).length) ? L.reduce((a, l) => a + l.a, 0) : null;
+}
+// Where one day's paise go: its lines (costLinesPp), the largest first, rounded so that what is shown adds up to the cost per pick made as shown. Past top + 1 lines the smaller ones are one row with their number;
+// what is on no line (REST_LINE) keeps its own row, last → {cpp, n (lines), rows: [{n, p, no}], rest: {n (how many), p} | null} | null: no cost, no picks or no line in the day's file
+function costGoes(d, top = 11, all = false) {
+  const X = d && costLinesPp([d]), L = X ? [...X.lines].filter(([n]) => n !== REST_LINE).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)) : []; if (!L.length) return null;
+  const off = X.lines.get(REST_LINE), Z = off == null ? L : [...L, [REST_LINE, off]], B = balanced(Z.map((z) => z[1])), R = Z.map(([n], i) => ({n, p: B[i], no: n === REST_LINE})), S = R.filter((r) => !r.no), cut = all || S.length < top + 2 ? S : S.slice(0, top), rest = S.slice(cut.length);
+  return {cpp: X.cpp, n: L.length, rows: [...cut, ...R.filter((r) => r.no)], rest: rest.length ? {n: rest.length, p: rest.reduce((a, r) => a + r.p, 0)} : null};
+}
+// The looms that ran on each quality on two days (a loom that wove two counts on both), the quality that gained the most first; looms with no head group left out → [{k ('<width>|<head group>'), n0, n1}]
+function loomsGained(rows, d0, d1) {
+  const on = (d) => { const m = new Map(); for (const x of rows || []) if (x.date === d && x.run > 0 && x.hg && x.hg !== 'Unassigned') { const k = `${x.width}|${x.hg}`; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(+x.loom); } return m; }, A = on(d0), B = on(d1), n = (m, k) => (m.get(k) || new Set()).size;
+  return [...new Set([...B.keys(), ...A.keys()])].map((k) => ({k, n0: n(A, k), n1: n(B, k)})).sort((x, y) => (y.n1 - y.n0) - (x.n1 - x.n0) || y.n1 - x.n1 || (x.k < y.k ? -1 : 1));
+}
+// Two days side by side, line by line, in paise a pick made: every line of either day, the biggest change first, what is on no line among them, so each column and the changes add up to the cost per pick made →
+// [{n, a, b (null: not in that day's file), c (the change; a line only one day has counts whole)}]
+function costTwoDays(d0, d1) {
+  const at = (d) => { const m = new Map(), add = (n, v) => m.set(n, (m.get(n) || 0) + costPp(d, v)); for (const l of d.lines || []) if (ok(l.a)) add(l.n, l.a); if (ok(d.cut)) add(CUT_LINE, d.cut); const X = costLinesPp([d]); if (X && X.lines.has(REST_LINE)) m.set(REST_LINE, X.lines.get(REST_LINE)); return m; }, A = at(d0), B = at(d1), g = (m, n) => m.has(n) ? m.get(n) : null;
+  return [...new Set([...A.keys(), ...B.keys()])].map((n) => ({n, a: g(A, n), b: g(B, n), c: (g(B, n) || 0) - (g(A, n) || 0)})).sort((x, y) => Math.abs(y.c) - Math.abs(x.c) || (x.n < y.n ? -1 : 1));
+}
 // MB5 (app audit change 29): how many times its benchmark a break rate is: the small figure beside the picks lost, and past 10 it says only that (a benchmark close to 0 makes any rate 40 times it)
 const BK_XMAX = 10;
 const BK_TB = 'times the benchmark';
@@ -2950,7 +2996,7 @@ function beamRecs(L, p) {
   return (lqIndex((L && L.loomdays) || []).get(p.loom) || []).filter((x) => S.has(x.date) && x.run > 0).map((x) => p.cut && x.date === p.cut.day ? shiftRec(L, x, p.cut.sh) : x).filter(Boolean);
 }
 // The words: since when, for a row or beside a period bar; and for a loom with no figure, why, with its next step (save: beamSave's words of the page)
-const beamSince = (p) => !p.days.length ? '' : `${p.state === 'before' ? `on since before ${dfmt(p.from)}` : `since ${dfmt(p.on.day)}`}, ${p.days.length} day${p.days.length === 1 ? '' : 's'}`;
+const beamSince = (p) => !p.days.length ? '' : `${p.state === 'before' ? `on${p.q ? ' it' : ''} since before ${dfmt(p.from)}` : `since ${dfmt(p.on.day)}`}, ${p.days.length} day${p.days.length === 1 ? '' : 's'}`;
 function beamNoWhy(p, save) {
   const at = (x) => `${dfmt(x.day)}, shift ${x.sh}`;
   return p.state === 'off' ? {why: `no beam on, waiting since ${at(p.off)}`, next: 'see Beams on Actions'} : p.state === 'new' ? {why: `its beam went on ${at(p.on)}; first figure tomorrow`, next: 'look again after the next daily run'}

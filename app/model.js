@@ -84,6 +84,7 @@ function bestRec(w, hg, m) {
   if (!L.length) return null;
   return L.reduce((a, x) => (hi ? x[m] > a[m] : x[m] < a[m]) ? x : a);
 }
+const pkey = (b) => b && ok(b.main_max) ? 'main_max' : 'main';
 const bestVal = (w, hg, m) => { const r = bestRec(w, hg, m); return r ? r[m] : null; };
 // Loom-days at or better than the benchmark, best first.
 function betterRecs(w, hg, m) {
@@ -109,7 +110,7 @@ function pfSay(loom, d) {
   const sh = [...new Set(F.flatMap((x) => [...x.sh]))].sort(), q = [...new Set(F.map((x) => x.hg === 'Unassigned' ? `${x.name}, no head group yet` : x.hg))].join(' and ');
   return `${sh.length === 2 ? 'Its reading is missing in both shifts' : `Its shift ${sh[0]} reading is missing`}; the costing file gives it ${f0(F.reduce((a, x) => a + (x.metres || 0), 0))} m of ${q}, counted in the totals as a plant figure.`;
 }
-const latestRecs = (minRun = MIN_RUN()) => (D.loomdays || []).filter((x) => x.date === D.latest && x.run >= minRun && inW(x.width));
+const latestRecs = (minRun = MIN_RUN(), keep = inW) => (D.loomdays || []).filter((x) => x.date === D.latest && x.run >= minRun && keep(x.width));   // keep: by loom width, the one picked unless a list is for every loom (MB8)
 // MB5 (app audit change 34): the 7 plant days before a day (calc.js priorPlant): what every tile's arrow is set against; priorDates: those with loom data
 // From the newest loom data, not the date chip's day: Costing has a Day list of its own, which can stand on a later day than the chip
 const newestL = () => (typeof LATEST !== 'undefined' && LATEST) || D;
@@ -140,6 +141,7 @@ function redrawCard(ctrl, fall) {
   if (!c || !c.isConnected || !main || !main.contains(c) || c.closest('dialog') || c.closest('.pg-wait')) return back();
   const place = placeTake(), n = c.__build();
   if (!n || n.nodeType !== 1) return back();
+  if (typeof pmOn === 'function' && pmOn()) pmWords(n);   // MB12: on Money the card keeps the page's words
   n.__build = c.__build; n.dataset.cardfn = '1';
   if (c.id && !n.id) n.id = c.id;
   c.replaceWith(n);
@@ -547,7 +549,7 @@ function foldCards(root, off) {
   if (!root) return;
   for (const hd of root.querySelectorAll('.card>.cardhead')) {
     const c = hd.parentElement, h = hd.querySelector(':scope>h3');
-    if (!h || !foldName(h) || c.closest('tr.drillrow')) continue;
+    if (!h || !foldName(h) || c.closest('tr.drillrow') || c.closest('.anb')) continue;   // MB8: a card under All analysis folds with its row
     if (!hd.dataset.fold) {
       hd.dataset.fold = '1'; hd.classList.add('fold'); h.setAttribute('role', 'button'); h.tabIndex = 0;
       hd.addEventListener('click', (e) => { if (e.target.closest('a,button,input,select,textarea,label,[role="link"]') && !e.target.closest('h3')) return; foldSet(c, !c.classList.contains('shut')); });

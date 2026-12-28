@@ -9,7 +9,6 @@ const BMETA = {
   main_max: {label: 'Main pressure (day max)', unit: 'kgf/cm²', fmt: (x) => f2(x), best: 'low'},
   main: {label: 'Main pressure (run-weighted avg)', unit: 'kgf/cm²', fmt: (x) => f2(x), best: 'low'},
   warp_rate: {label: 'Warp break rate, middle loom-day', unit: 'per 100k machine picks', fmt: (x) => f2(x), best: 'low'}};
-const pkey = (b) => b && ok(b.main_max) ? 'main_max' : 'main';
 const stopKey = (e) => e.stopPropagation();
 const pctText = (p) => p === 50 ? 'median' : `${f0(p)}th percentile`;
 // A benchmark or best figure that opens the loom-days behind it. view 'cfm' shows the air figure as CFM.

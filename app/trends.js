@@ -593,6 +593,7 @@ function trSub(c, head, s, dates, mode, notes) {
 // WD3: under a loom's chart on Since beam changeover: which shift the change day counts, or why there is nothing yet and the next step
 function trBeamNote(s, dates) {
   const p = s.kind === 'loom' ? dates.beam : null; if (!p) return null;
+  if (p.q) return el('p', {class: 'note trbeam', text: p.state === 'before' ? `It has run one quality on every day held, so it is drawn from the first, ${dfmt(p.from)}.` : `Its days since it last changed quality, on ${dfmt(p.from)}: the days on its earlier quality are left out.`});   // MB12: since its quality changeover, on Money
   const no = dates.length ? null : beamNoWhy(p, typeof beamSave === 'function' ? beamSave() : 'save the beam balance file');
   if (no) return el('p', {class: 'empty', text: `${loomQ(s.loom, D.latest)}: ${no.why}. Next: ${no.next}.`});
   return el('p', {class: 'note trbeam', text: p.state === 'before' ? `Its beam was on before the beam files start (${dfmt(p.from)}), so the days since then are drawn.`

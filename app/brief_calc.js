@@ -238,6 +238,7 @@ function bcPack(inp) {
   P.tabs = tbScan(P, all, inp.tab_last);   // CQ5: the tab briefs' own lists
   P.last = (inp.last || []).slice(0, 7);
   if (typeof nbPack === 'function') nbPack(P, inp);   // MB7: the new brief's part (brief_new.js), under a key of its own
+  if (BRIEF_JOBS_ON && typeof dayJobs === 'function') { const j = bcJobs(P, inp, inp.costing || {}); if (j) P.jobs = j; }   // MB8
   return P;
 }
 // B chain BOT-1 (21 Dec 2026; design 2026-12-21_ask-bot-design.md section 4): the pack's base, split out of bcPack so the ask
@@ -269,6 +270,20 @@ function bcBase(inp) {
   P.places = BRIEF_PLACES;
   P.covers = {loom: !!T, costing: !!(T && P.cost[T]), money: !!(T && P.money && P.money.priced[T])};
   return P;
+}
+// ---- MB8 (Divyam, 25 Dec 2026; app audit change 41): the day's five jobs in one line for the morning notice, the jobs Today shows on "Do today" (jobs.js, one list for both). Loom numbers with
+// their quality, no rupees. Off until the new brief goes live (MB7b turns it on): the pack then has no `jobs` and its id is what it was. Worked last, on the pack's own loom data (D), saved
+// benchmarks (BM), costing and money rows; a day with no loom data: null.
+let BRIEF_JOBS_ON = false;
+function bcJobs(P, inp, C) {
+  if (!P.day || D !== inp.loom) return null; const was = [...BM], pw = (inp.targets || []).map((t) => String((t && t.id) || '').startsWith('power__') ? Number(t.main) : NaN).find((n) => n >= 1 && n <= 30), pct = pw || ((D.power || {}).rule_pct ?? 7);
+  try {
+    BM.clear(); for (const b of D.benchmarks || []) BM.set(key(b.width, b.hg), b);
+    const R = P.money ? bcMoneyAt(P, P.day, P.day) : null, V = new Map(); for (const r of R || []) if (!r.gap && r.picks > 0 && !r.plant) { const k = r.loom + '|' + r.hg, o = V.get(k) || [0, 0]; V.set(k, [o[0] + r.real, o[1] + r.picks]); }   // a loom's own rows of the day together, as fxLd on screen
+    const at = new Map([...V].map(([k, [rs, pk]]) => [k, 100 * rs / pk])), cds = (C.days || []).filter((d) => d.date <= P.day), ser = cpSeries(D);
+    const src = {cd: cds[cds.length - 1] || null, cc: compDayOf(P.day, (d) => cpFit(ser, d)), saving: (a, b) => pressFrac(a, b, pct), real: (x) => at.get(x.loom + '|' + x.hg) ?? null};
+    const beams = dayGate(); return jobsLine(dayJobs({names: dayNames(R), beams, work: priorityList(5, {keep: () => true, all: true, src}).rows}), beams.file) || null;
+  } finally { BM.clear(); for (const [k, b] of was) BM.set(k, b); }
 }
 // ---- BM chain BM1 part B (22 Dec 2026; beam balance design section 8): the beams at the day's close, by the app's own rules
 // (beamNow, beamDue in calc.js): each loom's state, metres left (null = not known, never 0), days left and hours standing in an

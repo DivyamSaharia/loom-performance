@@ -1022,6 +1022,36 @@ function fcDayRs(rows) {
   for (const g of fcGroup(rows, (r) => r.date, true)) o[g.key] = {sale: g.priced_ld ? g.sale : null, real: g.priced_ld ? g.real : null, profit: g.lc_ld ? g.profit_lc : g.unrec_only ? -g.unrec : null};
   return o;
 }
+// ---- MB8 (Divyam, 25 Dec 2026; app audit change 10; money, Admin and Owner only): what one day's Profit (loom cost) is made of, and what moved it from the day before.
+// rows: fcAnalyse rows of one day. real = the realisation of the loom-days with a loom cost, cost = their loom cost + the loom cost not recovered, so real − cost = profit to the rupee, the Profit tile's
+// own figure. quals = each quality's profit, none = the looms that ran with no price (their cost, no realisation beside it): Σ quals + none = profit. left = the priced looms with no loom cost, in neither
+// side, with why. A day with no loom cost profit: null figures, never ₹0, and off = the loom cost not recovered on it (Risk C, 24 Nov 2026), which any adding up of days still takes off. rec = the day's loom cost not recovered, {none (looms with no price), idle (looms that wove nothing)}. idle = the looms that ran and wove nothing, named apart from those with no price (Risk D, 24 Nov 2026): Σ quals + none + idle = profit.
+const fcIdle = (r) => r.gap === 'no picks' || r.gap === 'no picks woven', fcNoPrice = (r) => !!r.gap && !fcIdle(r) && (r.picks > 0 || r.lcost_gap > 0);
+// The loom cost these rows ran up with no price beside it (lcost_gap), in rupees; none known: null, never ₹0. The cost beside "Give … a head group" on Today too
+function fcOffCost(rows) { const C = (rows || []).filter((r) => r.lcost_gap > 0); return C.length ? C.reduce((a, r) => a + r.lcost_gap, 0) : null; }
+function fcDayMoney(rows) {
+  const R = rows || [], t = fcSum(R), C = R.filter((r) => !r.gap && r.profit_lc != null), N = R.filter(fcNoPrice), I = R.filter((r) => fcIdle(r) && r.lcost_gap > 0), P = R.filter((r) => !r.gap && r.profit_lc == null), sum = (L, f) => L.reduce((a, r) => a + f(r), 0), n = (L) => new Set(L.map((r) => +r.loom)).size;
+  const o = {real: null, cost: null, profit: null, off: t.unrec_only ? t.unrec : null, rec: {none: fcOffCost(N) || 0, idle: fcOffCost(I) || 0}, quals: [], none: null, idle: null, left: P.length ? {looms: n(P), why: (P.find((r) => r.lc_gap) || {}).lc_gap || null} : null, priced: n(R.filter((r) => !r.gap))};
+  if (t.profit_lc == null) return o;
+  const by = new Map(); for (const r of C) { const k = String(r.width) + '|' + r.hg; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+  o.quals = [...by.values()].map((L) => ({w: String(L[0].width), hg: L[0].hg, looms: n(L), profit: sum(L, (r) => r.profit_lc)})).sort((a, b) => Math.abs(b.profit) - Math.abs(a.profit) || a.hg.localeCompare(b.hg));
+  const off = (L) => L.length ? {looms: n(L), profit: 0 - (fcOffCost(L) || 0)} : null; o.none = off(N); o.idle = off(I);
+  return Object.assign(o, {real: sum(C, (r) => r.real), profit: t.profit_lc, cost: sum(C, (r) => r.real) - t.profit_lc});
+}
+// What each did to the profit, the day less the day before: real + cost = profit (cost: a dearer day takes off, so it is below 0). null when either day has no loom cost profit
+function fcDayMove(a, b) {
+  if (!a || !b || a.profit == null || b.profit == null) return null;
+  return {real: a.real - b.real, cost: b.cost - a.cost, profit: a.profit - b.profit};
+}
+// The average profit a day over days ([fcDayMoney]), so that n × it is the profit of the days together, as the month to date's: a day with a profit counts with it, a day with none but a loom cost not
+// recovered (off) with that cost taken off (Risk C); any other day counts neither in the sum nor in what it is divided by. n = the days counted, off = how many of them had no profit of their own; none, idle = the loom cost not recovered inside it, ₹ a day, of looms with no price and of looms that wove nothing (Risk D). No day
+// with a profit: null, never ₹0
+function fcDaysProfit(M) {
+  const V = (M || []).filter((x) => x && (x.profit != null || x.off != null)), off = V.filter((x) => x.profit == null).length, avg = (f) => V.reduce((a, x) => a + f(x), 0) / V.length; if (V.length === off) return {v: null, n: 0, off: 0, none: 0, idle: 0};
+  return {v: avg((x) => x.profit != null ? x.profit : -x.off), n: V.length, off, none: avg((x) => x.rec ? x.rec.none : 0), idle: avg((x) => x.rec ? x.rec.idle : 0)};
+}
+// Rupees as they are shown: whole, and adding up to their total as shown (what rounding leaves over goes on the largest)
+function fcWhole(V, tot) { const R = V.map(Math.round), i = R.reduce((b, v, k) => Math.abs(v) > Math.abs(R[b]) ? k : b, 0); if (R.length) R[i] += Math.round(tot) - R.reduce((a, v) => a + v, 0); return R; }
 // ---- Round A3, item 8 (Divyam, 24 Nov 2026): the folded cost per pick of each quality (head group × width), on the loom
 // cost method. Each quality carries its own loom cost (the compressor by its air, the rest of POWER (on the chosen basis) + cut piece
 // loss per pick, other heads per loom running; fcLoomCost's parts r.lc). Round E2 (29 Nov 2026): no B grade in it any more
