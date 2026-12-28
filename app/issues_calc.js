@@ -104,7 +104,7 @@ function isWarpRows(X, pred, what) {
     what: what(e.r, {ld: e.ld, n: `${e.ld} loom-day${e.ld === 1 ? '' : 's'} (${(e.p / 1e5).toFixed(2)} lakh picks) in Not known in the last 7 days`})}));
 }
 const IS_COSTF = ['cpp', 'fcpp', 'cost_rs', 'cost_lc', 'profit', 'profit_fp', 'cost_fp', 'be', 'over_be'];
-const IS_FOLDF = ['fold_s', 'fold_mtd', 'fold_behind', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp', 'real', 'profit'];
+const IS_FOLDF = ['fold_s', 'fold_mtd', 'fold_used', 'fold_behind', 'fcpp', 'real_fp', 'profit_fp', 'cost_fp', 'real', 'profit'];
 const IS_AIRF = ['cfm', 'air_cfm', 'apk'];
 const IS_COMPF = IS_AIRF.concat(['comp_kwh']);   // CQ4: the compressor's own figures follow a doubt on its kWh (bcDoubtOf)
 const isF = (id, src, label, path, o) => Object.assign({id, src, label, path, kind: 'amount', unit: '', zero: true, lo: null, hi: null, steady: false, occ: false, rate: false, figs: [], per: 'day', band: true, minMove: 0}, o);
@@ -1055,8 +1055,16 @@ const ISSUE_CHECKS = [
    run(X, c) {
      const last = (X.C.days || []).map((d) => d.date).sort().pop(); if (!last) return [];
      const Q = fcShortQ(c.fold, X.L.loomdays || [], last), out = [];
-     for (const [q, o] of Object.entries(Q.by || {})) if (o.src === 'own' && isOk(o.s) && (100 * o.s < c.lv.x1_lo || 100 * o.s > c.lv.x1_hi)) out.push({entry: `quality ${q}`, days: [last], what: `${q}: its own folding % is ${(100 * o.s).toFixed(1)}% month to date`});
+     for (const [q, o] of Object.entries(Q.by || {})) if (o.src === 'own' && isOk(o.s) && (100 * o.s < c.lv.x1_lo || 100 * o.s > c.lv.x1_hi)) out.push({entry: `quality ${q}`, days: [last], what: `${q}: its own folding % is ${(100 * o.s).toFixed(1)}% ${Q.held ? `over ${o.n} costing days` : 'month to date'}`});
      return out;
+   }},
+  // MB3 (rebuild spec 3.F, point 2): no day within the limit for over fold_held_max (10) costing days, or on none of more than that many, so the folding % is held at the nearest one. It tags no figure (figs []): the held % is the rule at work
+  {id: 'X7', src: 'costing', title: 'Folding has been off its normal for many costing days', sure: 'look', who: 'plant', route: 'plant', figs: [], lvl: null, needs: ['costing'],
+   next: 'If it is behind, ask the plant to fold the waiting cloth; if not, to check the folded metres typed on the last days. See Folding shortage by day on Actions',
+   run(X, c) {
+     const last = c.fold.filter((x) => !x.why).map((x) => x.date).pop(), H = last ? foldHeld(c.fold, last) : null;
+     const n = !H || !H.forced ? 0 : H.since != null ? H.since : c.fold.filter((x) => !x.why && isOk(x.fbd)).length;
+     return n > LIM('fold_held_max') ? [{entry: 'folding off its normal', days: [last], what: `folding has been ${H.behind < 0 ? 'ahead of its normal' : 'behind'} for ${n} costing days; the folding % is held at ${isDm(H.day)}, the day nearest to normal`}] : [];
    }},
   {id: 'X2', src: 'costing', title: 'The month\'s best or worst cost per pick made by far', sure: 'look', who: 'plant', route: 'plant', figs: IS_COSTF, lvl: 'floor', needs: ['costing'],
    next: 'Check the named line with the plant before the day is believed',
@@ -1176,7 +1184,7 @@ function isSweep(inp) {
     masters: 'the fabric masters were not read (the realisation analysis is off or the tables are missing)', targets: 'the targets were not read', corrections: 'the corrections were not read', figcheck: 'the figures check did not run before this sweep'};
   const cal = isCalendar(X, lv), series = isSeries(X, cal);
   const cd = isEntered(X), bq = X.C.bq || {};
-  const fold = cd.length ? foldDays(cd, bq.reg || [], (bq.days || []).filter((d) => d.reg).map((d) => d.date), null) : [];
+  const fold = cd.length ? foldDays(cd, bq.reg || [], (bq.days || []).filter((d) => d.reg).map((d) => d.date), null, X.C.fold_early) : [];
   const ctx = {lv, cal, series, fold};
   const checks = [], found = [];
   const gen = isGeneric(series, lv, cal);

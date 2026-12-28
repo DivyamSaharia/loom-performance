@@ -512,7 +512,7 @@ function fcBSpread(rows, bday) {
 // ---- Round E2 (design section 2; call 1: always on Actual; call 4: the fallbacks). The folded cost per pick a B grade metre
 // is valued at: each quality's (head group × width) own month-to-date folded cost per pick (fcFoldByQuality: loom cost ÷
 // A-grade folded picks, no B grade) as at `date`, at the quality figures s; for a quality with none (the first days of a
-// month), its final figure of last month (at sprev, else s), named; else the floor's month to date (Both widths), named;
+// month), its figure of last month (at sprev, as closed or held, else s), named; else the floor's month to date (Both widths), named;
 // else none (a gap with its next step). rows: fcAnalyse rows on Actual (with rows.lday), from the 1st of last month.
 // → {date, m0, by: {key: pp}, last: {key: pp}, floor: pp | null, why}
 function fcBFold(rows, reg, fold, s, date, sprev) {
@@ -530,7 +530,7 @@ function fcBFold(rows, reg, fold, s, date, sprev) {
   return out;
 }
 // The figure one row's B grade is valued at (paise per A-grade folded pick), with its source: 'own' (its quality, month to
-// date), 'last' (its quality's final figure last month), 'floor' (the floor's month to date × its PPI); null = a gap.
+// date), 'last' (its quality's figure last month), 'floor' (the floor's month to date × its PPI); null = a gap.
 function fcBFoldOf(bfc, r) {
   if (!bfc) return {pp: null, src: null, why: 'no folded cost per pick yet'};
   const k = r.hg + '|' + r.width;
@@ -556,7 +556,7 @@ const FC_BGAP = 'no folded cost for its B grade yet';
 // Round E2 push 2 (design call 4: a figure from last month or the floor's is named; a gap names its reason): how a set of
 // rows' B grade was valued, for the line under the Realisation tiles. Priced rows only. → {m (B grade metres valued), give
 // (₹ below A grade's rate), ld (loom-days with B grade valued), last / floor (the qualities, 'head group width cm', valued at
-// last month's final figure / the floor's month to date), gap_ld and gap_why (FC_BGAP rows), nov_ld (priced loom-days on a day
+// last month's figure / the floor's month to date), gap_ld and gap_why (FC_BGAP rows), nov_ld (priced loom-days on a day
 // with no costing yet: B grade not valued), leg (a run on the method before E2)}
 function fcBSrc(rows) {
   const o = {m: 0, give: 0, ld: 0, last: [], floor: [], gap_ld: 0, gap_why: null, nov_ld: 0, leg: false};
@@ -585,7 +585,7 @@ function fcBWords(B, day, nxt) {
   const parts = [], next = [];
   if (B.ld) parts.push(`${Math.round(B.m).toLocaleString('en-IN')} m on ${pl(B.ld, 'loom-day', 'loom-days')}, each metre worth the lower of its quality's cost a metre this month and A grade's realisation a metre: ${rs(B.give)} below A grade's rate, taken off sale value and realisation`);
   else if (!B.gap_ld && !B.nov_ld) parts.push('no B grade metres on the priced loom-days');
-  if (B.last.length) parts.push(`${q(B.last)} at last month's final cost a metre (no figure of its own this month yet)`);
+  if (B.last.length) parts.push(`${q(B.last)} at last month's cost a metre (no figure of its own this month yet)`);
   if (B.floor.length) parts.push(`${q(B.floor)} at the whole floor's cost this month (no figure of its own this month or last)`);
   if (B.gap_ld) { parts.push(`${pl(B.gap_ld, 'loom-day', 'loom-days')} left out: ${B.gap_why || FC_BGAP}`); next.push('see Coverage on this tab'); }
   if (B.nov_ld) { parts.push(`${pl(B.nov_ld, 'priced loom-day', 'priced loom-days')} on a day with no costing yet: B grade counted as A grade for now, valued once the costing is in`); next.push(nxt); }
@@ -672,8 +672,46 @@ function fcQOwn(fd, loomdays, m, upto) {
 //    ps, plant (fcShortAt), at, fallback, why, date, m, lm, min, mdays, readd, diff, back, unas, lp, cp, key}
 // readd = the qualities' figures used, re-added by their picks on the month's days with a figure (Unassigned picks at the
 // plant's): the check line against the plant's month to date (diff). Nothing is forced to tie (D3).
+// ---- MB3 (Divyam, 25 Dec 2026; rebuild spec 3.F): late folding must not move realisation or profit. Each quality's figure is worked over
+// the last fold_own_days (45) costing days with a figure, ending on the day's held day (foldHeld, calc.js: the last day folding was
+// within 0.1 day of normal), across month ends: Σ (each day's own plant shortage × the quality's loom picks that day) ÷ Σ its
+// loom picks. Ran on fewer than FC_FQ_MIN of them: the plant's own over the same days, 1 − Σ (A + B + C) ÷ Σ production picks.
+// It replaced the month to date and the "last month's own" fallback (Round A10), which stay only (a) while no day can say how
+// far folding is behind (the first costing days; packs and test data made before MB3 carry no fbd) and (b) for the notice's
+// like-for-like check of a day told under the old rule (opt.mtd).
+// → the map of the old rule (below) with held: {day, forced, since, behind, from, n}; at = the held day; mdays = the days it is worked over.
+function fcShortHeld(fd, loomdays, date, H, min) {
+  const ds = fd.filter((x) => x.date <= H.day && !x.why && typeof x.s === 'number' && isFinite(x.s)).slice(-LIM('fold_own_days')), S = new Map(ds.map((x) => [x.date, x.s]));
+  const cp = ds.reduce((a, x) => a + x.P, 0), ps = cp > 0 ? 1 - ds.reduce((a, x) => a + x.A + x.B + x.C, 0) / cp : null, acc = {}, by = {};
+  let lp = 0, un = 0;
+  for (const x of loomdays || []) {
+    const d = String(x.date), p = (x.fpicks || 0) / FC_PICKS_PER_INCH, f = S.has(d);
+    if (!(p > 0) || !(f || (d > H.day && d <= date))) continue;   // after the held day: only so that a quality new since then is named
+    const q = fcQKey(x);
+    if (f) lp += p;
+    if (q == null) { if (f) un += p; continue; }
+    const o = acc[q] || (acc[q] = {num: 0, pf: 0, days: new Set(), ws: new Set(), names: new Set()});
+    o.ws.add(String(x.width)); if (x.hg) o.names.add(x.hg);
+    if (f) { o.num += S.get(d) * p; o.pf += p; o.days.add(d); }
+  }
+  let num = 0, den = 0;
+  const back = [];
+  for (const [q, o] of Object.entries(acc)) {
+    const n = o.days.size, own = o.pf > 0 ? o.num / o.pf : null, e = n >= min && own != null ? {s: own, src: 'own'} : {s: ps, src: ps != null ? 'plant' : 'none', at: H.day};
+    by[q] = Object.assign(e, {n, own, num: o.num, picks: o.pf, pf: o.pf, late: !n, ws: [...o.ws].sort(), names: [...o.names].sort()});
+    if (!(o.pf > 0)) continue;
+    num += e.s * o.pf; den += o.pf;
+    if (e.src !== 'own') back.push({q, src: e.src, pf: o.pf, n, names: e.names});
+  }
+  num += ps * un; den += un;
+  const readd = ps != null && den > 0 ? num / den : null, m = String(date).slice(0, 7);
+  return {by, ps, plant: {s: ps, at: H.day, fallback: false, why: null}, at: H.day, fallback: false, why: ps == null ? 'no folding shortage yet' : null, date, m, lm: fcPrevMonth(m), min, mdays: ds.length, readd, diff: readd != null ? readd - ps : null,
+          back: back.sort((a, b) => b.pf - a.pf), unas: un, lp, cp, held: Object.assign({}, H, {from: ds.length ? ds[0].date : null, n: ds.length}), key: 'q|' + date};
+}
 function fcShortQ(fd, loomdays, date, opt) {
-  const min = opt && opt.min > 0 ? opt.min : FC_FQ_MIN(), m = String(date).slice(0, 7), lm = fcPrevMonth(m);
+  const min = opt && opt.min > 0 ? opt.min : FC_FQ_MIN(), H = opt && opt.mtd ? null : foldHeld(fd, date);
+  if (H) return fcShortHeld(fd, loomdays, date, H, min);
+  const m = String(date).slice(0, 7), lm = fcPrevMonth(m);
   const plant = fcShortAt(fd, date), ps = plant.s;
   const cur = fcQOwn(fd, loomdays, m, date), prev = fcQOwn(fd, loomdays, lm, lm + '-31');
   const by = {};
@@ -704,11 +742,35 @@ function fcShortQ(fd, loomdays, date, opt) {
 // the period in m) ÷ its loom picks of the period, the months with no figure left out (as fcShortPeriod, which gives the
 // plant's period figure, ps); a quality that wove nothing in the period takes ps. → a map as fcShortQ (weighted: true,
 // months, out), or {by: {}, ps: null, why} when there is no figure.
+// MB3 (rebuild spec 3.F, point 5): a month closes on the first caught-up day on or after its last costing day, up to the date chip's day (the
+// figure as at that day; November 2026: 7 Dec); until then, and for the date chip's own month, the figure held as at the date chip's day.
+function fcMonthAt(fd, m, chip) {
+  if (m >= String(chip).slice(0, 7)) return {at: chip, closed: false};
+  const L = fd.filter((x) => x.date <= chip && !x.why), last = L.filter((x) => x.date.slice(0, 7) === m).pop();
+  if (!last) return null;
+  const c = L.find((x) => x.date >= last.date && foldCaught(x));
+  return c ? {at: c.date, closed: true} : {at: chip, closed: false};
+}
+function fcHeldPeriod(fd, loomdays, from, to, chip, picks, opt) {
+  const ym = (d) => String(d).slice(0, 7), Q = {}, months = [], out = [], ms = [];
+  for (let d = from; d <= to; d = fcAddDays(d, 1)) if (!ms.includes(ym(d))) ms.push(ym(d));
+  const fig = (m) => { const a = fcMonthAt(fd, m, chip), q = a && fcShortQ(fd, loomdays, a.at, opt); return q && q.ps != null ? (Q[m] = Object.assign(q, {month: m, closed: a.closed})) : null; };
+  if (ms.length === 1) return {Q: fig(ms[0]), P: {s: null, at: null, fallback: false, why: 'no folding shortage for ' + ms[0], months, out}};
+  for (const m of ms) {
+    const q = fig(m); let P = 0;
+    for (const [d, p] of Object.entries(picks || {})) if (ym(d) === m && d >= from && d <= to && typeof p === 'number' && isFinite(p)) P += p;
+    if (!q) out.push(m); else if (P > 0) months.push({m, s: q.ps, at: q.at, closed: q.closed, now: foldNow(q.held), fallback: false, P});
+  }
+  const T = months.reduce((a, x) => a + x.P, 0);
+  return {Q, P: T > 0 ? {s: months.reduce((a, x) => a + x.s * x.P, 0) / T, at: null, fallback: false, why: null, months, out, weighted: true} : {s: null, at: null, fallback: false, why: 'no folding shortage for the period', months, out}};
+}
 function fcShortQPeriod(fd, loomdays, from, to, chip, picks, opt) {
-  const P = fcShortPeriod(fd, from, to, chip, picks), ym = (d) => String(d).slice(0, 7), cm = ym(chip);
+  const H = !(opt && opt.mtd) && foldHeld(fd, chip) ? fcHeldPeriod(fd, loomdays, from, to, chip, picks, opt) : null;
+  if (H && H.Q && H.Q.by) return H.Q;   // within one month
+  const P = H ? H.P : fcShortPeriod(fd, from, to, chip, picks), ym = (d) => String(d).slice(0, 7), cm = ym(chip);
   if (P.s == null) return {by: {}, ps: null, plant: P, why: P.why, months: P.months || [], out: P.out || [], key: 'qp|' + from + '|' + to};
   if (!P.weighted) return fcShortQ(fd, loomdays, ym(from) === cm ? chip : P.at, opt);
-  const months = P.months.map((x) => ({m: x.m, Q: fcShortQ(fd, loomdays, x.m === cm ? chip : x.at, opt)})), acc = {};
+  const months = P.months.map((x) => ({m: x.m, Q: H ? H.Q[x.m] : fcShortQ(fd, loomdays, x.m === cm ? chip : x.at, opt)})), acc = {};
   for (const x of loomdays || []) {
     const d = String(x.date), mo = months.find((y) => y.m === ym(d));
     if (d < from || d > to || !mo) continue;
@@ -1674,7 +1736,7 @@ const fwBg = (d, a) => {
   if (!d || !(d.bm > 0) || !fwOk(d.bg)) return {v: 0, t: ''};
   const at = `; at A grade's rate ${fwR(a)}`;
   if (!(d.bg > 0)) return {v: 0, t: `${at}; its ${fwN(d.bm, 1)} B grade m give up nothing (its folded cost ₹${(d.bfc ?? 0).toFixed(2)} a metre is at or above A grade's realisation ₹${(d.rpm ?? 0).toFixed(2)}: so it is worth A grade's realisation)`};
-  return {v: d.bg, t: `${at} − B grade below A rate ${fwR(d.bg)} (${fwN(d.bm, 1)} B grade m × (A grade's realisation ₹${d.rpm.toFixed(2)} − its quality's folded cost ₹${d.bfc.toFixed(2)} a metre${d.src === 'last' ? ', last month\'s final figure' : d.src === 'floor' ? ', the floor\'s month to date' : ''}))`};
+  return {v: d.bg, t: `${at} − B grade below A rate ${fwR(d.bg)} (${fwN(d.bm, 1)} B grade m × (A grade's realisation ₹${d.rpm.toFixed(2)} − its quality's folded cost ₹${d.bfc.toFixed(2)} a metre${d.src === 'last' ? ', last month\'s figure' : d.src === 'floor' ? ', the floor\'s month to date' : ''}))`};
 };
 const fwOut = (pre, res, unit, v, sep = ' = ') => ({line: pre + sep + (unit ? `${res} ${unit}` : res), res, unit: unit || '', v});
 const WKLF = {

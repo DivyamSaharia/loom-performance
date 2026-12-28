@@ -24,18 +24,21 @@ const bTxt = () => isPlant() ? '' : ' · ' + bName();
 const cDays = () => bDays();
 // CQF (Divyam, 23 Dec 2026, spec 13.1): Folded cost per pick on the picks made, after the normal folding shortage (foldNorm, calc.js), for
 // every costing day of the chosen basis; one map per costing load and basis, so every screen reads the same figure.
+// MB3 (rebuild spec 3.F, point 6): the normal shortage is the one of the day's held day (foldHeld), so late folding does not move it.
 let FNC = null;
-function fnMap() { const L = bDays(); if (!FNC || FNC.L !== L) FNC = {L, m: foldNorm(L)}; return FNC.m; }
+function fnMap() { const L = bDays(), F = foldFd(); if (!FNC || FNC.L !== L || FNC.F !== F) FNC = {L, F, m: foldNorm(L, F)}; return FNC.m; }
 const fnDay = (d) => d ? fnMap().get(d.date) || null : null;
 const fnV = (d) => { const x = fnDay(d); return x ? x.v : null; };
 const fnWk = (d) => { const x = fnDay(d), bg = (d && d.bgrade) || {}; return x && x.v != null ? {rs: x.rs, picks: x.picks, s: x.s, n: x.n, cut: d.cut, bl: bg.loss, brev: bg.rev} : null; };   // the Working's line (J2)
 // MB1 (app audit change 35): the plant's measured folding shortage, month to date as at a costing day (the Folding shortage tile's own figure, foldDays), said beside the normal one wherever that is used
+// MB3: foldFd is the one list of folding days the Costing side reads (foldDays over every costing day held; the days before COST_FROM only for how far folding is behind)
 let FMC = null;
-function fnMeas(date) {
-  const L = foldSrc(); if (!FMC || FMC.L !== L) { const bq = COST.bq || {}; FMC = {L, m: new Map(foldDays(L, bq.reg || [], (bq.days || []).filter((d) => d.reg).map((d) => d.date)).map((r) => [r.date, r]))}; }
-  const r = FMC.m.get(date); return r && r.mtdDays ? r.mtd : null;
+function foldFd() {
+  const L = foldSrc(); if (!FMC || FMC.L !== L) { const bq = (COST && COST.bq) || {}, fd = foldDays(L, bq.reg || [], (bq.days || []).filter((d) => d.reg).map((d) => d.date), null, COST && COST.fold_early); FMC = {L, fd, m: new Map(fd.map((r) => [r.date, r]))}; }
+  return FMC.fd;
 }
-const fnTxt = (x) => { const m = fnMeas(x.date); return `on picks made, after the normal folding shortage (${pn(x.s * 100, 1)}%, ${x.thin ? `from only ${x.n} costing day${x.n === 1 ? '' : 's'}` : `the last ${x.n} costing days'`}; measured this month to date: ${ok(m) ? pn(m * 100, 1) + '%' : 'not known yet'})`; };
+function fnMeas(date) { foldFd(); const r = FMC.m.get(date); return r && r.mtdDays ? r.mtd : null; }
+const fnTxt = (x) => { const m = fnMeas(x.date); return `on picks made, after the normal folding shortage (${pn(x.s * 100, 1)}%, ${x.thin ? `from only ${x.n} costing day${x.n === 1 ? '' : 's'}` : x.held && !x.now ? `over ${x.n} costing days` : `the last ${x.n} costing days'`}${!x.held || (x.now && x.held === x.date) ? '' : `, ${x.now ? 'up to' : 'held at'} ${dfmt(x.held)}`}; measured this month to date: ${ok(m) ? pn(m * 100, 1) + '%' : 'not known yet'})`; };
 // CQF (Divyam, 23 Dec 2026, spec 13.2): the costing file's names the app could not match to a head group for sure (pipeline/cost_names.py), for
 // Needs a head group on Actions, the one list. old: costNameOld (calc.js).
 const MATCH_BY = {code: 'by its code', name: 'by its name', production: 'by its looms, RPM and metres'};
@@ -1287,6 +1290,15 @@ function tcGapText(tc) {
   if (g.includes('rate:PACKING')) out.push(`Packing left out: no packing amount on this month's costing days up to ${dfmt(tc.date)} yet, so there is no month-to-date rupees per metre (${tcNext()})`);
   return out;
 }
+// MB3 (rebuild spec 3.F, point 7): the held day beside the measured month to date. Realisation and profit use each quality's own folding % at it; the % said is the plant's at that
+// day, over the same costing days. Plant sees neither money figure, so it reads what the % is instead.
+function foldUsedTxt(date) {
+  const Q = typeof fxSQDay === 'function' ? fxSQDay(date) : null;
+  if (!Q || !Q.held || !ok(Q.ps)) return '';
+  const v = `${f1(Q.ps * 100)}%`, now = foldNow(Q.held), at = Q.at === date ? 'this day' : dfmt(Q.at), over = `over the ${Q.mdays} costing days to ${at}`;
+  if (isPlant()) return ` · folding shortage ${over}${now ? '' : Q.held.forced ? ', the day folding was nearest to normal' : ', the last day folding was caught up'}: ${v}`;
+  return ` · realisation and profit use each quality's own folding %${now ? ` ${over} (the plant's: ${v})` : `, held at ${dfmt(Q.at)} (the plant's over ${Q.mdays} costing days: ${v})`}`;
+}
 function tcActionTiles(kpi) {
   if (!COST) { const why = `costing not loaded yet: press Refresh (the round arrow); if it stays, ${tcNext()}`;
     return [kpi('Target cost per pick made', '—', '', null, why), kpi('Folding shortage', '—', '', null, why)]; }
@@ -1310,8 +1322,8 @@ function tcActionTiles(kpi) {
   const fs = tcShort(date);
   if (typeof wkPut === 'function') wkPut('B4', ok(fs.s) ? {A: fs.A, B: fs.B, C: fs.C, P: fs.P, days: fs.days, of: fs.of} : null);   // Round J
   out.push(ok(fs.s)
-    ? actTap(kpi('Folding shortage', f1(fs.s * 100), '%', null, `month to date, ${fs.days} of ${fs.of} days (${dfmt(fs.from)}–${dfmt(fs.to)}) · picks woven but not folded as A grade, B grade or cut pieces`), 'fold')   // Round A1: opens Folding shortage by day
-    : kpi('Folding shortage', '—', '', null, fs.of ? `no day this month has all its figures yet (${fs.out.map((o) => `${dfmt(o.date)}: ${o.why}`).slice(0, 2).join('; ')}). Next: ${tcNext()}.` : `no costing day this month up to ${dfmt(date)} yet. Next: ${tcNext()}.`));
+    ? actTap(kpi('Folding shortage', f1(fs.s * 100), '%', null, `month to date, ${fs.days} of ${fs.of} days (${dfmt(fs.from)}–${dfmt(fs.to)}) · picks woven but not folded as A grade, B grade or cut pieces${foldUsedTxt(date)}`), 'fold')   // Round A1: opens Folding shortage by day
+    : kpi('Folding shortage', '—', '', null, fs.of ? `no day this month has all its figures yet (${fs.out.map((o) => `${dfmt(o.date)}: ${o.why}`).slice(0, 2).join('; ')})${foldUsedTxt(date)}. Next: ${tcNext()}.` : `no costing day this month up to ${dfmt(date)} yet${foldUsedTxt(date)}. Next: ${tcNext()}.`));
   if (typeof fxTargetTiles === 'function') out.push(...fxTargetTiles(kpi, tc, fs));
   return out;
 }
@@ -1400,8 +1412,8 @@ const FOLD_WIN = 5;   // Round C2b (audit #9): points either side of the month t
 vcOne('w2-act-fold-period', ['7', '14', '30', 'mtd', 'range'], (v) => { TCFPER = v; });
 function tcFoldCard() {
   if (!COST) return null;
-  const title = ACTV.fold[0], bq = COST.bq || {}, sub = 'whole plant, both widths · 1 − (A-grade folded + B grade + cut piece picks) ÷ production picks';
-  const all = foldDays(foldSrc(), bq.reg || [], (bq.days || []).filter((d) => d.reg).map((d) => d.date), D.latest);
+  const title = ACTV.fold[0], sub = 'whole plant, both widths · 1 − (A-grade folded + B grade + cut piece picks) ÷ production picks';
+  const all = foldFd().filter((r) => r.date <= D.latest);
   if (!all.length) return card(title, sub, el('p', {class: 'empty', text: `No costing day up to ${dfmt(D.latest)} yet. Next: ${tcNext()}.`}));
   const ds = all.map((r) => r.date), inR = TCFPER === 'range' ? new Set(rngDays(ds)) : null, ym = D.latest.slice(0, 7);
   const per = TCFPER === 'mtd' ? all.filter((r) => r.date.slice(0, 7) === ym) : inR ? all.filter((r) => inR.has(r.date)) : all.slice(-(+TCFPER));
@@ -1424,11 +1436,20 @@ function tcFoldCard() {
       : [[dfmt(r.date), lk(r.P), lk(r.A), lk(r.B), lk(r.C), pc(r.s), pc(r.mtd)], [r.date, r.P, r.A, r.B, r.C, r.s, r.mtd]]), [1, 2, 3, 4, 5, 6]);
   const miss = per.filter((r) => r.why);
   // CQF (spec 13.1): how far folding is behind (foldBehind, calc.js): metres and days of production, never a loss
-  const fb = foldBehind(foldSrc(), D.latest), up = (x) => pn(Math.abs(x), 1).replace(/\.0$/, '');
+  // MB3: under half a day but past the limit (fold_held_tol) it is not called up to date, since the folding % is then held; past the 10 costing days the next line says what to ask
+  const la = all.at(-1), fb = {days: la.fbd, m: la.fbm, n: la.fbn, why: `under ${FN_MIN} costing days with a folding figure`}, H = foldHeld(all, D.latest), tol = LIM('fold_held_tol'), asks = !!H && H.forced;
+  const up = (x) => pn(Math.abs(x), Math.abs(x) < 0.5 ? 2 : 1).replace(/\.?0+$/, '') || '0', dw = (x) => `${up(x)} day${up(x) === '1' ? '' : 's'}`;
   const behind = el('p', {class: 'note foldbehind', text: !ok(fb.days) ? `Folding behind: not worked out yet (${fb.why}). Next: nothing to do, it comes as costing days are added.`
-    : fb.days >= 0.5 ? `Folding is about ${up(fb.days)} day${up(fb.days) === '1' ? '' : 's'} behind: ${f0(fb.m)} m made in the last ${fb.n} costing days, less the normal shortage, are not folded yet. This is timing, not a loss. Next: folding catches it up.`
-    : `Folding is up to date: ${fb.days >= 0 ? `${f0(fb.m)} m (${pn(fb.days, 1)} days of production) behind` : `${f0(-fb.m)} m (${pn(-fb.days, 1)} days of production) ahead`} over the last ${fb.n} costing days, less the normal shortage. Next: nothing to do.`});
-  return card(title, sub, behind,
+    : Math.abs(fb.days) < tol ? `Folding is up to date: ${f0(Math.abs(fb.m))} m (${dw(fb.days)} of production) ${fb.m >= 0 ? 'behind' : 'ahead'} over the last ${fb.n} costing days, less the normal shortage. Next: nothing to do.`
+    : fb.days > 0 ? `Folding is about ${dw(fb.days)} behind: ${f0(fb.m)} m made in the last ${fb.n} costing days, less the normal shortage, are not folded yet. This is timing, not a loss. Next: ${asks ? 'see the next line' : 'folding catches it up'}.`
+    : `Folding is about ${dw(fb.days)} ahead: ${f0(-fb.m)} m more than were made in the last ${fb.n} costing days, less the normal shortage, are folded. This is timing, not a gain. Next: ${asks ? 'see the next line' : 'nothing to do'}.`});
+  // MB3 (rebuild spec 3.F): the day the money figures take their folding % at. Each quality has its own (By quality below); the % said is the plant's over the same days
+  const hq = H && typeof fxSQDay === 'function' ? fxSQDay(D.latest) : null, now = foldNow(H), pl = hq && ok(hq.ps) ? ` (the plant's over ${hq.mdays} costing days: ${pc(hq.ps)})` : '';
+  const used = !H ? null : el('p', {class: 'note foldheld', text: `Realisation, profit and folded cost by quality use each quality's own folding % ${now ? 'up to' : 'held at'} ${dfmt(H.day)}${pl}${
+    H.forced ? `, the day nearest to normal: folding ${H.behind < 0 ? 'ahead of normal' : 'behind'} for ${H.since == null ? 'every costing day' : `${H.since} costing days`}. Next: ask the plant to ${H.behind < 0 ? '' : 'fold the waiting cloth or '}recheck the folded metres.`
+    : now ? `: folding is caught up, within ${tol} day of normal, so nothing is held. Next: nothing to do.`
+    : `, the last day folding was within ${tol} day of normal: late folding does not move them. Next: nothing to do until folding catches up.`}`});
+  return card(title, sub, behind, used,
     ...(last ? notePh(`${dfmt(last.date)}: month to date ${pc(last.mtdDays ? last.mtd : null)} over ${last.mtdDays} day${last.mtdDays === 1 ? '' : 's'}${ok(last.s) ? `, the day's own ${pc(last.s)}` : ` (the day itself is left out: ${last.why})`}. The month to date line (solid) is the tile; it starts again on the 1st. The day's own figure is the faint dots; the axis fits the month to date line and the dots within ${FOLD_WIN} points of its range, and a dot off the axis sits at its edge as an arrow with its value.`,
       `${dfmt(last.date)}: month to date ${pc(last.mtdDays ? last.mtd : null)}${ok(last.s) ? `, the day's own ${pc(last.s)}` : ''}. Solid line: month to date (the tile). Dots: each day's own; an arrow at the edge is a day off the axis. More in the Guide, under Actions.`) : []),
     bar, chart, tb,
@@ -1446,19 +1467,20 @@ function tcFoldByQ() {
   const Q = typeof fxSQDay === 'function' ? fxSQDay(D.latest) : null, h = el('h3', {style: 'margin-top:14px', text: 'By quality'});
   // Round B2 (A10 backlog): while the costing or the loom data loads, say so rather than leave the table out with no word
   if (!Q) return [h, el('p', {class: 'note', text: 'Loading the costing and the loom data… If this stays, press Refresh (the round arrow).'})];
-  const R = Object.entries(Q.by).filter(([, e]) => e.picks > 0).map(([q, e]) => ({q, e})).sort((a, b) => b.e.picks - a.e.picks);
-  const intro = el('p', {class: 'note', text: `${dfmt(D.latest)}, month to date: each quality's own folding % = each day's own figure weighted by the quality's loom picks that day. It is used once the quality has run on ${Q.min} costing days with a figure (a day on either width counts once); before that, its own figure from last month, then the plant's.`});
-  if (!R.length) return [h, intro, el('p', {class: 'empty', text: `No quality wove on a costing day of this month with a figure up to ${dfmt(D.latest)} yet. Next: ${tcNext()}.`})];
-  const pc2 = (v) => ok(v) ? (100 * v).toFixed(2) + '%' : '—', lk = (p) => pn(p / 1e5, 2);
+  const R = Object.entries(Q.by).filter(([, e]) => e.picks > 0 || e.late).map(([q, e]) => ({q, e})).sort((a, b) => b.e.picks - a.e.picks), over = Q.held ? `over ${Q.mdays} costing days` : 'month to date';
+  const intro = el('p', {class: 'note', text: Q.held ? `${dfmt(D.latest)}: each quality's own folding % = each day's own figure weighted by the quality's loom picks that day, over the last ${Q.mdays} costing days with a figure up to ${dfmt(Q.at)}${foldNow(Q.held) ? '' : `, where the folding % is held`}. It is used once the quality has run on ${Q.min} of those days (a day on either width counts once); before that, the plant's over the same days.`
+    : `${dfmt(D.latest)}, month to date: each quality's own folding % = each day's own figure weighted by the quality's loom picks that day. It is used once the quality has run on ${Q.min} costing days with a figure (a day on either width counts once); before that, its own figure from last month, then the plant's.`});
+  if (!R.length) return [h, intro, el('p', {class: 'empty', text: `No quality wove on a costing day${Q.held ? '' : ' of this month'} with a figure up to ${dfmt(D.latest)} yet. Next: ${tcNext()}.`})];
+  const pc2 = (v) => ok(v) ? (100 * v).toFixed(2) + '%' : '—', lk = (p) => p > 0 ? pn(p / 1e5, 2) : '—';
   const mo = (m) => new Date(m + '-01T00:00:00Z').toLocaleString('en-IN', {month: 'short', timeZone: 'UTC'});
-  const src = (e) => e.src === 'own' ? 'its own figure' : e.src === 'own-last' ? `its own ${mo(e.from)} figure` : e.src === 'plant' ? `the plant's (ran under ${Q.min} days)`
+  const src = (e) => e.src === 'own' ? 'its own figure' : e.src === 'own-last' ? `its own ${mo(e.from)} figure` : e.src === 'plant' ? (e.late ? `the plant's (did not run in the ${Q.mdays} costing days to ${dfmt(Q.at)})` : `the plant's (ran under ${Q.min} days)`)
     : e.src === 'plant-earlier' ? `the plant's of ${dfmt(e.at)} (ran under ${Q.min} days)` : `none yet. Next: ${tcNext()}`;
   const name = (q, e) => `${(e.names.length ? e.names : [q]).join(' / ')} · ${e.ws.join(' and ')} cm`;
-  const tb = actTable('foldq', ['Quality', ['Days with a figure', `of ${Q.mdays}`], ['Its own', '% month to date'], ['Figure used', '%'], ['From', 'which'], ['Loom picks', 'lakh']],
+  const tb = actTable('foldq', ['Quality', ['Days with a figure', `of ${Q.mdays}`], ['Its own', Q.held ? '%' : '% month to date'], ['Figure used', '%'], ['From', 'which'], ['Loom picks', 'lakh']],
     R.map(({q, e}) => [[name(q, e), `${e.n} of ${Q.mdays}`, pc2(e.own), el('b', {text: pc2(e.s)}), src(e), lk(e.picks)], [name(q, e), e.n, e.own, e.s, src(e), e.picks]]), [1, 2, 3, 5]);
   if (typeof wkPut === 'function') {   // the Working: the first quality on its own figure, else the first row; and the check line
     const t = R.find((x) => x.e.src === 'own') || R[0];
-    wkPut('B4:q', {name: name(t.q, t.e), num: t.e.num, pf: t.e.pf, n: t.e.n, m: Q.mdays, s: t.e.s, own: t.e.own, src: t.e.src, min: Q.min});
+    wkPut('B4:q', {name: name(t.q, t.e), num: t.e.num, pf: t.e.pf, n: t.e.n, m: Q.mdays, s: t.e.s, own: t.e.own, src: t.e.src, min: Q.min, held: Q.held ? dfmt(Q.at) : null});
     wkPut('B4:qt', ok(Q.readd) ? {readd: Q.readd, ps: Q.ps, lp: Q.lp} : null);
   }
   const pl = Q.back.filter((x) => x.src !== 'own-last'), la = Q.back.filter((x) => x.src === 'own-last'), sgn = (v) => (Math.round(v * 100) < 0 ? '−' : '+') + Math.abs(v).toFixed(2);   // the sign of the figure as shown, as the Working's line
@@ -1467,17 +1489,17 @@ function tcFoldByQ() {
     Q.lp > 0 && Math.abs(Q.cp / Q.lp - 1) >= 0.00005 ? `costing picks are ${Math.abs(100 * (Q.cp / Q.lp - 1)).toFixed(2)}% ${Q.cp >= Q.lp ? 'above' : 'below'} loom picks` : null,
     Q.unas > 0 ? `${lk(Q.unas)} lakh picks with no head group at the plant's figure` : null].filter(Boolean);
   const chk = ok(Q.readd) ? `Check: the figures used, re-added by their loom picks, give ${pc2(Q.readd)} against the plant's ${pc2(Q.ps)} (${sgn(100 * Q.diff)} points)${why.length ? ': ' + why.join(', ') : ''}. A check, not a gap: nothing is forced to tie.`
-    : `Check: not worked out yet (no costing day this month has a figure). Next: ${tcNext()}.`;
+    : `Check: not worked out yet (no quality wove on a costing day with a figure). Next: ${tcNext()}.`;
   // Round C2b (Divyam, 28 Nov 2026, audit #33): the figures used as ranked bars above the table, the plant's month to date as a
   // dashed line; a quality on its own figure in lime (now), one on a fallback (last month's, the plant's) grey. No money.
   const fb = R.filter(({e}) => ok(e.s)), fo = R.filter(({e}) => !ok(e.s));
   const qchart = fb.length ? [signedBars(fb.map(({q, e}) => ({label: name(q, e), v: 100 * e.s, own: ok(e.own) ? 100 * e.own : null, lp: e.picks, color: e.src === 'own' ? 'var(--bar)' : 'var(--muted-2)', text: pc2(e.s),
-      title: `${name(q, e)}: figure used ${pc2(e.s)} (${src(e)}); its own ${pc2(e.own)} month to date over ${e.n} of ${Q.mdays} days; ${lk(e.picks)} lakh loom picks`})),
-    {aria: `Folding % used for each quality, month to date as at ${dfmt(D.latest)}`, fmt: (v) => pn(v, 2) + '%', axis: 'Folding % used, month to date', labelW: 150, limit: 15, more: 'qualities', nameLabel: 'Quality', sortLabel: 'Figure used', sortId: 'act-foldq-bars',
-      sortBases: [{v: 'own', label: 'Its own % month to date', get: (r) => ok(r.own) ? r.own : null}, {v: 'lp', label: 'Loom picks', get: (r) => ok(r.lp) ? r.lp : null}],
+      title: `${name(q, e)}: figure used ${pc2(e.s)} (${src(e)}); its own ${pc2(e.own)}${Q.held ? '' : ' month to date'} over ${e.n} of ${Q.mdays} days; ${lk(e.picks)} lakh loom picks`})),
+    {aria: `Folding % used for each quality, ${over}, as at ${dfmt(Q.held ? Q.at : D.latest)}`, fmt: (v) => pn(v, 2) + '%', axis: `Folding % used, ${over}`, labelW: 150, limit: 15, more: 'qualities', nameLabel: 'Quality', sortLabel: 'Figure used', sortId: 'act-foldq-bars',
+      sortBases: [{v: 'own', label: Q.held ? 'Its own %' : 'Its own % month to date', get: (r) => ok(r.own) ? r.own : null}, {v: 'lp', label: 'Loom picks', get: (r) => ok(r.lp) ? r.lp : null}],
       ref: ok(Q.ps) ? {v: 100 * Q.ps, label: `Plant ${pc2(Q.ps)}`} : null}),
-    el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), 'its own figure'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--muted-2)'}), 'a fallback: its own last month\'s, or the plant\'s'),
-      el('span', {class: 'lg'}, legendShape('dash'), 'the plant\'s month to date')),
+    el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), 'its own figure'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--muted-2)'}), Q.held ? 'the plant\'s: it ran on too few of the days' : 'a fallback: its own last month\'s, or the plant\'s'),
+      el('span', {class: 'lg'}, legendShape('dash'), Q.held ? 'the plant\'s over the same days' : 'the plant\'s month to date')),
     fo.length ? el('p', {class: 'note', text: `No folding figure yet (not drawn, never 0): ${fo.map(({q, e}) => name(q, e)).join('; ')}. Next: ${tcNext()}.`}) : null] : [];
   return [h, intro, ...qchart, tb, el('p', {class: 'note', text: chk})];
 }

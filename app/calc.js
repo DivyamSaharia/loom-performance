@@ -912,18 +912,41 @@ function foldDay(d, byDay, has) {
 // ---- Round A1 (Divyam, 24 Nov 2026): the folding shortage day by day for the Folding shortage tile's chart. Every costing
 // day up to `date` (oldest first): its own shortage (s) and the month to date up to it (mtd, as the tile works it: the same
 // month, days missing a figure left out); a day missing a figure has s null and says why.
-function foldDays(days, reg, regDays, date) {
+// MB3 (Divyam, 25 Dec 2026; rebuild spec 3.F): each day also carries how far folding was behind as at it (fbd, days; fbm, metres; fbn: foldBehind) and the plant's
+// normal folding shortage as at it (ns, from nn days, nthin: foldNorm on its raw figure), so every reader takes the same held day (foldHeld).
+// early: costing days before the ones given ({date, picks, afold, metres}), read only for those two (the page drops the days before COST_FROM), so
+// November's normal shortage rests on 30 costing days, October's among them, as in the brief.
+function foldDays(days, reg, regDays, date, early) {
   const has = new Set(regDays || []), byDay = new Map();
   for (const e of reg || []) { if (!byDay.has(e.date)) byDay.set(e.date, []); byDay.get(e.date).push(e); }
   const L = (days || []).filter((d) => !date || d.date <= date).sort((a, b) => a.date.localeCompare(b.date));
-  const run = {}, out = [];
-  for (const d of L) {
+  const run = {}, out = [], first = L.length ? L[0].date : '', all = [...(early || []).filter((d) => d.date < first).sort((a, b) => a.date.localeCompare(b.date)), ...L], N = foldNorm(all), off = all.length - L.length;
+  for (const [i, d] of L.entries()) {
     const x = foldDay(d, byDay, has), ym = d.date.slice(0, 7), m = run[ym] || (run[ym] = {A: 0, B: 0, C: 0, P: 0, n: 0});
     if (!x.why) { m.A += x.A; m.B += x.B; m.C += x.C; m.P += x.P; m.n += 1; }
-    out.push({...x, s: x.why ? null : 1 - (x.A + x.B + x.C) / x.P, mtd: m.P > 0 ? 1 - (m.A + m.B + m.C) / m.P : null, mtdDays: m.n});
+    out.push({...x, s: x.why ? null : 1 - (x.A + x.B + x.C) / x.P, mtd: m.P > 0 ? 1 - (m.A + m.B + m.C) / m.P : null, mtdDays: m.n, ...foldAsAt(all, off + i, N)});
   }
   return out;
 }
+const foldAsAt = (L, i, N) => { const b = foldBehindAt(L, i, N), n = N.get(L[i].date); return {fbd: b.days, fbm: b.m, fbn: b.n, ns: n.s, nn: n.n, nthin: n.thin}; };
+// ---- MB3 (rebuild spec 3.F): the held day of a day T: the latest costing day up to T, with a folding figure, on which folding was
+// within fold_held_tol (0.1) days of normal, behind or ahead. When more than fold_held_max (10) costing days have passed since it, the
+// day nearest to normal among the last 10 instead (forced). fd: foldDays. → {day, forced, since (costing days since folding was
+// last within the limit; null: never yet), behind (days, as at T's last costing day)}, or null while no day can say how far folding is behind.
+const foldCaught = (x) => !x.why && ok(x.fbd) && Math.abs(x.fbd) < LIM('fold_held_tol');
+function foldHeld(fd, T) {
+  const c = (fd || []).filter((x) => x.date <= T && !x.why), cap = LIM('fold_held_max');
+  if (!c.length) return null;
+  let i = c.length - 1;
+  while (i >= 0 && !foldCaught(c[i])) i--;
+  const since = i >= 0 ? c.length - 1 - i : null, behind = ok(c[c.length - 1].fbd) ? c[c.length - 1].fbd : null;
+  if (since != null && since <= cap) return {day: c[i].date, forced: false, since, behind};
+  const w = c.slice(-cap).filter((x) => ok(x.fbd)).sort((a, b) => Math.abs(a.fbd) - Math.abs(b.fbd));
+  return w.length ? {day: w[0].date, forced: true, since, behind} : null;
+}
+
+// Nothing is held: folding was caught up on the latest costing day itself (H: foldHeld). A loom day after it, its costing not in yet, holds nothing either.
+const foldNow = (H) => !!H && !H.forced && H.since === 0;
 
 // ---- CQF (Divyam, 23 Dec 2026, spec 13.1): the folded cost per pick that late folding cannot swing. A day's figure = its
 // rupees (OPEX + net B grade + cut piece loss) ÷ (its production picks × (1 − s)), s = the plant's normal folding shortage: over the last FN_DAYS
@@ -940,15 +963,19 @@ function foldRs(d) {
   return ok(d.opex) && ok(b.loss) && ok(b.rev) ? d.opex + b.loss - b.rev + (ok(d.cut) ? d.cut : 0) : null;
 }
 // → Map(date → {date, s, n (days behind s), thin, rs, picks (production picks), nf (picks made after the normal shortage), v (paise)})
-function foldNorm(days) {
+// MB3 (rebuild spec 3.F, point 6): with fd (foldDays), a day's s is the one of its held day (foldHeld), named (held, forced; now: nothing is held). Without fd: the
+// raw figure, which foldBehind keeps, or the test for the held day would chase itself.
+function foldNorm(days, fd) {
   const L = (days || []).slice().sort((a, b) => a.date.localeCompare(b.date)), has = (d) => d.picks > 0 && ok(d.afold), out = new Map();
+  const at = fd ? new Map(fd.map((x) => [x.date, x])) : null;
   L.forEach((d, i) => {
-    let W = L.slice(Math.max(0, i + 1 - FN_DAYS), i + 1).filter(has);
-    const thin = W.length < FN_MIN;
+    let W = L.slice(Math.max(0, i + 1 - FN_DAYS), i + 1).filter(has), thin = W.length < FN_MIN;
     if (thin) W = L.slice(0, i + 1).filter(has).slice(-FN_DAYS);
-    const P = W.reduce((a, x) => a + x.picks, 0), s = P > 0 ? 1 - W.reduce((a, x) => a + x.afold, 0) / P : null;
+    const P = W.reduce((a, x) => a + x.picks, 0), H = at ? foldHeld(fd, d.date) : null, h = H && ok(at.get(H.day).ns) ? at.get(H.day) : null;
+    let s = P > 0 ? 1 - W.reduce((a, x) => a + x.afold, 0) / P : null, n = W.length;
+    if (h) { s = h.ns; n = h.nn; thin = h.nthin; }
     const picks = d.picks > 0 ? d.picks * 1e5 : null, nf = picks != null && s != null && s < 1 ? picks * (1 - s) : null, rs = foldRs(d);
-    out.set(d.date, {date: d.date, s, n: W.length, thin, rs, picks, nf, v: nf > 0 && rs != null ? 100 * rs / nf : null});
+    out.set(d.date, {date: d.date, s, n, thin, ...(h ? {held: H.day, forced: H.forced, now: foldNow(H)} : {}), rs, picks, nf, v: nf > 0 && rs != null ? 100 * rs / nf : null});
   });
   return out;
 }
@@ -963,7 +990,12 @@ function foldNormPer(N, dates) {
 // days' average production. Above 0: folding is behind; below 0: it caught up on older cloth. Never a loss. A day with no
 // folding or metres figure is left out; under FN_MIN days with one: no figure (v null, with the reason).
 function foldBehind(days, date, N) {
-  const L = (days || []).filter((d) => d.date <= date).sort((a, b) => a.date.localeCompare(b.date)).slice(-FN_DAYS), M = N || foldNorm(days);
+  const L = (days || []).filter((d) => d.date <= date).sort((a, b) => a.date.localeCompare(b.date));
+  return foldBehindAt(L, L.length - 1, N || foldNorm(days));
+}
+// The same as at the i-th of the costing days given in order (N: foldNorm's raw figures)
+function foldBehindAt(days, i, M) {
+  const L = days.slice(Math.max(0, i + 1 - FN_DAYS), i + 1);
   let m = 0, prod = 0, n = 0;
   for (const d of L) {
     const x = M.get(d.date);
@@ -1172,9 +1204,9 @@ const WKL = {
   B4: (d) => { if (!d || !(d.P > 0)) return null; const v = 1 - (d.A + d.B + d.C) / d.P;
     return wkOut(`${d.days} of ${d.of} days: 1 − (A-grade folded picks ${wkN(d.A)} + B grade picks ${wkN(d.B)} + cut piece picks ${wkN(d.C)}) ÷ production picks ${wkN(d.P)}`, wkF(v * 100, 1), '%', v); },
   // Round A10 (Divyam, 26 Nov 2026): each quality's own folding % (B4:q) and the check line under By quality (B4:qt)
-  'B4q': (d) => { if (!d || !(d.pf > 0) || !ok(d.s)) return null; const own = d.num / d.pf, pre = `${d.name}: its ${d.n} of ${d.m} days with a figure, each day's own folding % weighted by its loom picks that day (${wkN(d.pf)} picks)`;
+  'B4q': (d) => { if (!d || !(d.pf > 0) || !ok(d.s)) return null; const own = d.num / d.pf, pre = `${d.name}: its ${d.n} of ${d.m} days with a figure${d.held ? ` up to ${d.held}` : ''}, each day's own folding % weighted by its loom picks that day (${wkN(d.pf)} picks)`;
     return d.src === 'own' ? wkOut(pre, wkF(own * 100, 2), '%', own)
-      : wkOut(`${pre} = its own ${wkF(own * 100, 2)}%; it ran under ${d.min} such days, so it uses ${d.src === 'own-last' ? 'its own figure from last month' : 'the plant\'s month to date'}`, wkF(d.s * 100, 2), '%', d.s, ': '); },
+      : wkOut(`${pre} = its own ${wkF(own * 100, 2)}%; it ran under ${d.min} such days, so it uses ${d.src === 'own-last' ? 'its own figure from last month' : d.held ? 'the plant\'s over the same days' : 'the plant\'s month to date'}`, wkF(d.s * 100, 2), '%', d.s, ': '); },
   'B4qt': (d) => { if (!d || !ok(d.readd) || !ok(d.ps)) return null; const v = 100 * (d.readd - d.ps);
     return wkOut(`each quality's figure used × its loom picks, added up ÷ ${wkN(d.lp)} loom picks = ${wkF(d.readd * 100, 2)}%, against the plant's ${wkF(d.ps * 100, 2)}%`, `${Math.round(v * 100) < 0 ? '−' : '+'}${Math.abs(v).toFixed(2)}`, 'points', v, ': '); },
   // Round A10: the Quality bar's pooling (C6) and its week line (C7)

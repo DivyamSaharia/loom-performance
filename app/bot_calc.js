@@ -91,7 +91,8 @@ function botRec(P, fig, lv, from, to) {
   const no = botNoWhy(P, F, fig, lv, from, to);
   if (no) return Object.assign(base, {v: null, shown: 'no figure', unit: F ? F.unit : null, n: 0, of: 0, doubt: []}, no);
   const r = botVal(P, fig, lv, from, to);
-  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {}, bcOk(r.v) && r.np_txt ? {not_priced: `${r.np_txt}: their cost counts, their realisation is not known`} : {}, bcOk(r.v) && r.na ? {left_out: `${r.na} loom${from === to ? '' : '-day'}${r.na === 1 ? '' : 's'} with no CFM reading: no loom cost, so in neither the profit nor the looms`} : {});   // MB1: Over break-even
+  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {}, bcOk(r.v) && r.np_txt ? {not_priced: `${r.np_txt}: their cost counts, their realisation is not known`} : {}, bcOk(r.v) && r.na ? {left_out: `${r.na} loom${from === to ? '' : '-day'}${r.na === 1 ? '' : 's'} with no CFM reading: no loom cost, so in neither the profit nor the looms`} : {},
+    bcOk(r.v) && r.held && !r.caught ? {held_at: `held at ${botDm(r.held)}, ${r.forced ? `the day nearest to normal of the last ${LIM('fold_held_max')} costing days: folding has not been caught up since` : 'the last day folding was caught up'}`} : {});   // MB1: Over break-even; MB3: Folding % at the held day
   // MB2: picks, looms and rupees that hold the plant's own figure for a loom whose reading is missing say so, always
   if (bcOk(r.v) && (fig === 'picks' || fig === 'looms' || (F.side === 'money' && BOT_PF.includes(fig)))) { const t = bcPfTxt(bcPfIn(P, lv, from, to)); if (t) o.plant_figure = t; }
   if (BOT_GAPF[fig]) {

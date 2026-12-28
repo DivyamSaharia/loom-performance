@@ -467,7 +467,7 @@ function diPlace(r) {
   }
   if (r.src === 'costing') {
     if (/^line /.test(r.entry)) return {place: 'cpp-why', hl: {kind: 'line', key: r.entry.slice(5)}};
-    if (f.has('fold_s')) return Object.assign({place: 'act-fold', hl: d ? {kind: 'day', key: d} : null}, per);
+    if (f.has('fold_s') || r.check === 'X7') return Object.assign({place: 'act-fold', hl: d ? {kind: 'day', key: d} : null}, per);
     if (f.has('prod_m')) return {place: 'prodchk'};
     if (f.has('real') && !f.has('cpp')) return Object.assign({place: 'real-trend', hl: d ? {kind: 'day', key: d} : null}, per);
     return Object.assign({place: 'cpp', hl: d ? {kind: 'day', key: d} : null}, per);

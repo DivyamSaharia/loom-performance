@@ -12,6 +12,8 @@ const pannaId = (w, hg) => 'panna__' + tgtId(w, hg);
 // benchmark air figures are rescaled from the panna the pipeline applied when it computed them (old data: none applied).
 function applyPanna(data) {
   if (!data) return;
+  // MB3: the loom-days change in place, so what is worked from their picks and kept (fabric.js fxSQDay) reads this to know they moved
+  data.panna_n = (data.panna_n || 0) + 1;
   const fix = (x, w, hg) => { if (!x) return; const f = pf(w, hg); x.fpicks = (x.picks || 0) * f; x.apk = x.fpicks && ok(x.air) ? 1000 * x.air / x.fpicks : null; };
   for (const x of data.loomdays || []) fix(x, x.width, x.hg);
   for (const b of data.benchmarks || []) {

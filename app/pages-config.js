@@ -126,7 +126,8 @@ const LIM_WHAT = {erpm_target_pct: ['Target effective RPM', '% of the target RPM
   low_eff_days: ['Low on efficiency: days low', 'days'], low_eff_window: ['Low on efficiency: window', 'running days'],
   gap_bands_pct: ['Gap to the reference: colour steps', '%'], gap_none_pct: ['Gap to the reference: no colour under', '%'], month_days: ['A month', 'days'],
   er_min_days: ['Energy rate: an estimate under', 'days'], er_r2_min: ['Air and compressor: the fitted line is good from (R²)', ''],
-  er_outlier_sd: ['Compressor kWh against expected: outlier at', 'robust standard deviations'], fold_own_min_days: ['Own folding %: used from', 'days in the month'],
+  er_outlier_sd: ['Compressor kWh against expected: outlier at', 'robust standard deviations'], fold_own_min_days: ['Own folding %: used once the quality ran on', 'costing days'],
+  fold_own_days: ['Own folding %: worked over the last', 'costing days'], fold_held_tol: ['Folding % held at the last day folding was within', 'days of normal'], fold_held_max: ['Folding % held for at most', 'costing days, then the nearest to normal of them'],
   correction_min_rs: ['Corrections: a move of', '₹ or more'], backup_late_h: ['Backup late after', 'hours'], cut_piece_rs: ['Cut piece rate', '₹ a metre'],
   tpm_extra_rs_kg: ['TPM yarn with no extra entered: base rate +', '₹ a kg'], shift_min_one: ['Shift file guard, one shift', 'minutes, median run + stop'],
   shift_min_both: ['Shift file guard, two shifts', 'minutes, median run + stop'], wow_rpm_ratio: ['Week on week alert: RPM below last week ×', ''],
@@ -510,6 +511,9 @@ function trimCost(c) {
     if (x.ly && x.ly.date < COST_FROM) delete x.ly;
     return x;
   });
+  // MB3 (rebuild spec 3.F): how far folding was behind on a November day looks up to 60 costing days back, so the picks and metres of the days
+  // dropped are kept (foldDays' early) for that and for the plant's normal shortage over 30 costing days, as the brief has them; no screen lists them
+  c.fold_early = (Array.isArray(c.days_entered) ? c.days_entered : c.days || []).filter((d) => d.date < COST_FROM).map((d) => ({date: d.date, picks: d.picks, afold: d.afold, metres: d.metres}));
   c.days = keep(c.days);
   if (Array.isArray(c.days_entered)) c.days_entered = keep(c.days_entered);
   if (c.bq) { c.bq.days = (c.bq.days || []).filter((d) => d.date >= COST_FROM); c.bq.reg = (c.bq.reg || []).filter((e) => e.date >= COST_FROM); }

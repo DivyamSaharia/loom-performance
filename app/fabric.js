@@ -80,6 +80,8 @@ function fxCorrSeen() {
   if (!top || top <= fxCorSeen()) return;
   fxRpc('fm_corrections_seen', {p_id: top}).then((v) => { fxSet.corrections_seen = v; setCorrectionsBadge(0); }, () => {});
 }
+// MB3 (rebuild spec 3.F): said once here, as one line, and once in the hourly notification (realisation_notice.py method_line)
+const FX_FOLDNOTE = 'Folding rule changed (decided 25 Dec 2026): each quality\'s folding % now stays at the last day folding was caught up, so cloth folded late no longer moves realisation or profit. The last 31 days announced were worked again on it once; that is no correction. Next: nothing to do.';
 function fxCorrectionsCard(cors) {
   // Round B2 (Q4): corrections are worked on Actual only, as the hourly notification, whatever the switch at the top says;
   // on Plant file the card says so, since this tab's profit then differs from it by the POWER correction
@@ -87,7 +89,7 @@ function fxCorrectionsCard(cors) {
   const title = 'Corrections', what = 'Days already announced in the hourly notification whose realisation or profit (loom cost basis) later moved by ' + fxCorMin() + ' or more, As sold, as in the notification.'
     + (onPf ? ' Worked on Actual, as the notification. With Plant file chosen, this tab\'s profit uses POWER as the plant entered it, so it differs from these figures by the POWER correction.' : '');
   if (!cors) return card(title, what, el('p', {class: 'err', text: `Could not load the corrections${FXCOR_ERR ? ` (${FXCOR_ERR})` : ''}. Press the Refresh icon (the round arrow) to try again; if it keeps failing, the daily run's notification still carries every correction.`}));
-  if (!cors.length) return card(title, what, el('p', {class: 'note', text: 'No corrections yet. Nothing to do: a day shows here, and in the hourly notification, if its figures move by ' + fxCorMin() + ' or more after it was announced (the last 31 days are checked every hour the daily run runs, 10:40 to 16:40 IST).'}));
+  if (!cors.length) return card(title, what, el('p', {class: 'note', text: 'No corrections yet. Nothing to do: a day shows here, and in the hourly notification, if its figures move by ' + fxCorMin() + ' or more after it was announced (the last 31 days are checked every hour the daily run runs, 10:40 to 16:40 IST).'}), el('p', {class: 'note', text: FX_FOLDNOTE}));
   const seen = fxCorSeen(), arrow = (o, n, k) => `${fxMoney(o[k])} → ${fxMoney(n[k])}`;
   const arrowCell = (o, n, k) => el('span', {style: 'white-space:normal'}, el('span', {style: 'white-space:nowrap', text: `${fxMoney(o[k])} →`}), ' ', el('span', {style: 'white-space:nowrap', text: fxMoney(n[k])}));   // 18 Nov 2026: breaks after the arrow on a laptop
   const chg = (o, n, k) => ok(o[k]) && ok(n[k]) ? (n[k] - o[k] >= 0 ? '+' : '') + fxMoney(n[k] - o[k]) : '—';
@@ -108,6 +110,7 @@ function fxCorrectionsCard(cors) {
           chg(x.o, x.n, 'real'), chg(x.o, x.n, 'profit_lc'), arrowCell(x.o, x.n, 'real'), arrowCell(x.o, x.n, 'profit_lc'), arrowCell(x.o, x.n, 'sale'),
           (() => { const w = fxWhen(x.c.created_at), i = w.indexOf(', '); return i < 0 ? w + ' IST' : el('span', {}, el('span', {style: 'white-space:nowrap', text: w.slice(0, i + 1)}), ' ', el('span', {style: 'white-space:nowrap', text: w.slice(i + 2) + ' IST'})); })()].map((v, i) => el('td', {class: i >= 2 && i <= 6 ? 'num' : null}, v)))), [2, 3, 4, 5, 6]);
   return card(title, `${what} Last sent ${fxWhen(cors[0].created_at)} IST. Tap a day to open it.`, body,
+    el('p', {class: 'note', text: FX_FOLDNOTE}),
     el('p', {class: 'note', text: '"new" marks a day not read yet; "—" is a figure that could not be worked out (nothing priced, no costing day, or for the loom cost basis no loom data), or a profit told before the loom cost method of 24 Nov 2026 (the method changed again on 25 Nov 2026: the 2 paise a pick came out, then the folded basis came in), never a zero; a day is re-checked at the folding shortage it was told with, so a move only from the shortage is never a correction; corrections sent before 23 Nov 2026 have no loom cost figure. The last 31 days are checked every hour the daily run runs (10:40 to 16:40 IST); the card keeps the last 30 corrections sent. The phone notice for a correction names the days only.'}));
 }
 // After sign-in (the admin and the Owner role): settings for the nav (the Realisation item shows only when switched on) and the badges.
@@ -190,7 +193,7 @@ let FXSB = null;
 function fxFoldBase() {
   if (FXSB && FXSB.C === COST) return FXSB;
   const days = typeof foldSrc === 'function' ? foldSrc() : (COST && COST.days) || [];   // Round B1: one set on both bases (R6)
-  const B = bcFoldBase(days, (COST && COST.bq) || {});   // Round D1: brief_calc.js, shared with the brief's pack
+  const B = bcFoldBase(days, (COST && COST.bq) || {}, COST && COST.fold_early);   // Round D1: brief_calc.js, shared with the brief's pack
   return (FXSB = {C: COST, fd: B.fd, fold: B.fold, picks: B.picks});
 }
 // Round A10 (Divyam, 26 Nov 2026, D0–D3; design 2026-11-27_folding-shortage-design.md): each quality at its own folding %
@@ -199,11 +202,11 @@ function fxFoldBase() {
 let FXSQ = null;
 function fxSQDay(date) {
   if (!COST) return null;
-  if (!FXSQ || FXSQ.C !== COST || FXSQ.D !== D) FXSQ = {C: COST, D, m: new Map()};
+  if (!FXSQ || FXSQ.C !== COST || FXSQ.D !== D || FXSQ.p !== D.panna_n) FXSQ = {C: COST, D, p: D.panna_n, m: new Map()};
   if (!FXSQ.m.has(date)) FXSQ.m.set(date, fcShortQ(fxFoldBase().fd, (D && D.loomdays) || [], date));
   return FXSQ.m.get(date);
 }
-const fxSWrap = (Q) => Object.assign({}, Q, {s: fcSOk(Q) ? Q : null, q: Q});
+const fxSWrap = (Q) => Object.assign({}, Q, {s: fcSOk(Q) ? Q : null, q: Q, key: `${Q.key}|${(D && D.panna_n) || 0}`});
 // A quality's figure in words, with its source (design section 4): "4.71%, its own, 20 of 23 days"; "its own October figure,
 // 4.80%"; "the plant's 4.50%, it ran 5 days"; "the plant's 4.43% of 24 Nov". Q: fcShortQ's map; e: its entry for the quality.
 const fxPc2 = (v) => ok(v) ? (100 * v).toFixed(2) + '%' : '—';
@@ -212,6 +215,7 @@ function fxSQWords(e, Q) {
   if (!e) return Q && ok(Q.ps) ? `the plant's ${fxPc2(Q.ps)}` : `no folding figure yet. Next: ${typeof tcNext === 'function' ? tcNext() : 'see Files per day on Data health'}`;   // Round B2 (A10 backlog): its next step
   if (e.src === 'own') return `${fxPc2(e.s)}, its own, from ${e.n} costing days of ${Q.mdays}`;
   if (e.src === 'own-last') return `its own ${new Date(e.from + '-01T00:00:00Z').toLocaleString('en-IN', {month: 'long', timeZone: 'UTC'})} figure, ${fxPc2(e.s)} (${ran(e.n)} this month, under ${Q.min})`;
+  if (e.late) return `the plant's ${fxPc2(e.s)} (it did not run in the ${Q.mdays} costing days to ${dfmt(Q.at)})`;
   if (e.src === 'plant') return `the plant's ${fxPc2(e.s)}, ${ran(e.n)} (under ${Q.min})`;
   if (e.src === 'plant-earlier') return `the plant's ${fxPc2(e.s)} of ${dfmt(e.at)}, ${ran(e.n)} (under ${Q.min})`;
   if (e.src === 'period') return `${fxPc2(e.s)}, its months weighted by its picks in the period`;
@@ -228,7 +232,9 @@ const fxSPer = (from, to) => !COST ? {s: null, ps: null, key: 'none', why: 'the 
 function fxSTxt(S, short) {
   if (!S || !S.s) return `no folding shortage yet, so no realisation (shrinkage is counted in it). Next: ${typeof tcNext === 'function' ? tcNext() : 'see Files per day on Data health'}`;
   const pc = (v) => (v * 100).toFixed(1) + '%', go = short ? '' : '; see By quality under Folding shortage on Actions';
-  if (S.weighted) return `after each quality's own folding %${short ? '' : ` (its months weighted by its picks in the period; the plant's: ${S.months.map((m) => `${fxMonthName(m.m)} ${pc(m.s)}`).join(', ')}${S.out.length ? `; left out, no figure: ${S.out.map(fxMonthName).join(', ')}` : ''}${go})`}`;
+  // MB3 (rebuild spec 3.F): the held day of the figures, and of a month already closed
+  if (S.held && !S.weighted) return `after each quality's own folding % (${S.closed ? `${fxMonthName(S.month)} closed on ${dfmt(S.at)}` : foldNow(S.held) ? `up to ${dfmt(S.at)}` : `folding % held at ${dfmt(S.at)}`}; the plant's over ${S.held.n} costing days: ${pc(S.ps)}, for comparison${go})`;
+  if (S.weighted) return `after each quality's own folding %${short ? '' : ` (its months weighted by its picks in the period; the plant's: ${S.months.map((m) => `${fxMonthName(m.m)} ${pc(m.s)}${m.closed == null || !m.at ? '' : m.closed ? `, closed on ${dfmt(m.at)}` : `, ${m.now ? 'up to' : 'held at'} ${dfmt(m.at)}`}`).join('; ')}${S.out.length ? `; left out, no figure: ${S.out.map(fxMonthName).join(', ')}` : ''}${go})`}`;
   return `after each quality's own folding % (this month's, up to ${dfmt(S.at)}${S.fallback ? `; ${dfmt(D.latest)} has no figure yet, so the latest day's is used` : ''}; the plant's own ${pc(S.ps)}, for comparison${go})`;
 }
 const fxMonthName = (m) => new Date(m + '-01T00:00:00Z').toLocaleString('en-IN', {month: 'short', timeZone: 'UTC'});
@@ -248,7 +254,7 @@ function fxBfc() {
   if (FXBFC && FXBFC.F === FX && FXBFC.C === COST && FXBFC.D === D && FXBFC.k === S.key) return FXBFC.v;
   const reg = (COST.bq && COST.bq.reg) || [], fold = fxFoldBase().fold;
   const rows = fcAnalyse({M: FX.M, loomdays: FX.loomdays, costing: COST.days || [], reg, running: fxRunning(), comp: fxComp(), s: S.s, fold, basis: FC_ASSOLD});
-  const sp = fxSQDay(fcAddDays(D.latest.slice(0, 7) + '-01', -1));
+  const m1 = fcAddDays(D.latest.slice(0, 7) + '-01', -1), sp = fcShortQPeriod(fxFoldBase().fd, D.loomdays || [], m1.slice(0, 8) + '01', m1, D.latest, fxFoldBase().picks);   // MB3: last month as closed (or held)
   const v = fcBFold(rows, reg, fold, S.s, D.latest, fcSOk(sp) ? sp : null);
   FXBFC = {F: FX, C: COST, D, k: S.key, v};
   return v;
@@ -1618,7 +1624,7 @@ const fxBTxt = () => typeof bTxt === 'function' ? bTxt() : '', fxBName = () => t
 // mid-sentence: " (costs on Actual)"; '' for a role with no basis word
 const fxBOn = () => fxBName() ? ` (costs on ${fxBName()})` : '';
 // Round E2 push 2 (design call 4): the line under the Realisation tiles that says how the day's B grade was valued: the
-// metres and what they give up against A grade (fcBSrc), last month's final figure and the floor's month to date named, a gap
+// metres and what they give up against A grade (fcBSrc), last month's figure and the floor's month to date named, a gap
 // with its reason, and the priced loom-days on a day with no costing yet (their B grade not valued). null: nothing priced.
 function fxBNote(rows, d) {
   if (!rows.some((r) => !r.gap || r.gap === FC_BGAP)) return null;
@@ -2242,9 +2248,9 @@ function fxBeTrendCard() {
 // is not known keeps its plain bar (faded) and its reason, never a cost of 0.
 function fxRealTgt(date) {
   const {s} = fxFoldIn(date);
-  if (!fcSOk(s)) return {why: 'no folding shortage this month yet'};
+  if (!fcSOk(s)) return {why: 'no folding shortage yet'};
   const R = fxTgtFoldQ(date, date, s), T = R.T;
-  if (!T) return {why: 'no folding shortage this month yet'};
+  if (!T) return {why: 'no folding shortage yet'};
   const out = R.out.find((o) => o.date === date);
   if (out) return {why: out.why};
   return {T, map: new Map(T.groups.map((g) => [g.key, g]))};
@@ -2491,7 +2497,7 @@ function fxHeatFold(P0, w, hg, mode) {
   if (hg === 'Unassigned') return {none: 'no head group', tip: `${head}\nNext: assign a head group (Needs a head group on Actions).`};
   if (!fxOne(P)) return fxHeatFoldPer(P, w, hg, mode, head);
   const F = fxFqDay(date, mode), name = {bm: 'benchmark', best: 'best', tg: 'target'}[mode], Nm = name.charAt(0).toUpperCase() + name.slice(1);
-  if (!fcSOk(F.s)) return {none: 'no shortage', tip: `${head}\nNo folding shortage for this month yet (no costing day has all its figures), so no A-grade folded picks to divide by.\nNext: ${tcNext()}.`};
+  if (!fcSOk(F.s)) return {none: 'no shortage', tip: `${head}\nNo costing day of this month has all its figures yet, so no A-grade folded picks to divide by.\nNext: ${tcNext()}.`};
   const out = F.now.out.find((o) => o.date === date);
   if (out) return {none: 'no figure', tip: `${head}\n${dfmt(date)} has no figure: ${out.why}.\nNext: ${tcNext()}.`};
   const g = F.now.groups.find((x) => x.hg === hg && x.width === String(w)), r = F.ref.groups.find((x) => x.hg === hg && x.width === String(w));
@@ -2515,7 +2521,7 @@ function fxHeatFold(P0, w, hg, mode) {
 function fxHeatFoldPer(P, w, hg, mode, head) {
   const name = {bm: 'benchmark', best: 'best', tg: 'target'}[mode], Nm = name.charAt(0).toUpperCase() + name.slice(1);
   const days = fxDays().filter((d) => d >= P.from && d <= P.to).map((d) => { const F = fxFqDay(d, mode);
-    if (!fcSOk(F.s)) return {date: d, why: 'no folding shortage for its month yet'};
+    if (!fcSOk(F.s)) return {date: d, why: 'no folding shortage yet'};
     const o = F.now.out.find((x) => x.date === d); return o ? {date: d, why: o.why} : {date: d, F: F.now, R: F.ref}; });
   const g = fcFoldPool(days, hg + '|' + String(w)), outT = (L) => L.length ? `\n${L.length} day${L.length === 1 ? '' : 's'} left out (no figure): ${L.map((o) => `${dfmt(o.date)} (${o.why})`).join(', ')}. Next: ${tcNext()}.` : '';
   // Round A10 (Round A8 (b)): the days left out are named in the tip whatever the cell shows (from the days, not only the pool)
@@ -2568,7 +2574,7 @@ function fxLoomFold(from, to) {
   const s = fxFqPer(from, to).s, I = fxFoldIn(D.latest), rows = I.pick(from), M = fxMinutes(), P = (r) => r.synth ? (r.lpicks || 0) : (r.picks || 0), lp = new Map();
   for (const r of rows) { if (r.plant) continue; const q = r.date + '|' + r.loom + '|' + r.hg; lp.set(q, (lp.get(q) || 0) + P(r)); }
   const at = (r) => { if (r.plant) return 1; const q = r.date + '|' + r.loom + '|' + r.hg, e = fxRefErpm(r.width, r.hg, 'bm'), min = M.get(q), p = lp.get(q); return !ok(e) ? null : min > 0 && p > 0 ? e * min * pf(r.width, r.hg) / FC_PICKS_PER_INCH / p : 1; };
-  const F = s ? fcLoomFold(rows, I.reg, I.fold, s, from, to, at) : {by: new Map(), days: [], out: fxDays().filter((d) => d >= from && d <= to).map((date) => ({date, why: 'no folding shortage for its month yet'}))};
+  const F = s ? fcLoomFold(rows, I.reg, I.fold, s, from, to, at) : {by: new Map(), days: [], out: fxDays().filter((d) => d >= from && d <= to).map((date) => ({date, why: 'no folding shortage yet'}))};
   A.lf.set(k, F); return F;
 }
 // Round A6 (Divyam, 25 Nov 2026, answer 1 b): the view by width (each quality on its width, as before) or all widths
@@ -2609,7 +2615,7 @@ function fxFoldQCard() {
   const b = (v, t) => el('button', {type: 'button', 'aria-pressed': FXFQW === v ? 'true' : 'false', text: t, onclick: () => { FXFQW = v; lsSet('w2-act-fq-width', v); render(); }});
   const bar = el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Loom width'}, b('w', 'By width'), b('all', 'All widths')),
     el('span', {class: 'note', text: all ? 'each quality across both widths (its head group\'s Style-map name), whatever its fabric name on each width' : 'each quality on its own width, with a row for each width'}));
-  if (!fcSOk(s)) return card(title, sub, pbar, bar, el('p', {class: 'empty', text: `No folding shortage for ${one ? 'this month' : 'the period'} yet (no costing day has all its figures), so there is no A-grade folded picks figure to divide by. Next: ${tcNext()}.`}));
+  if (!fcSOk(s)) return card(title, sub, pbar, bar, el('p', {class: 'empty', text: `No costing day of ${one ? 'this month' : 'the period'} has all its figures yet, so there is no A-grade folded picks figure to divide by. Next: ${tcNext()}.`}));
   // Fd, Td: the day's figures, or the period's; Fm, Tm: the month to date's (none when the month has no folding figure yet)
   const Fd = one ? Q0.Fd : Qp.F, Td = one ? Q0.Td : Qp.T, Fm = Q0.Fm || {groups: [], widths: [], all: null, out: []}, Tm = Q0.Tm || {T: null, out: [], days: []};
   const mOf = new Map([...Fm.groups, ...Fm.widths, Fm.all].filter(Boolean).map((g) => [g.key, g]));
@@ -2649,7 +2655,7 @@ function fxFoldQCard() {
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), `folded cost per pick, ${wd}`), el('span', {class: 'lg'}, legendShape('diamond'), `target folded cost, ${wd}`)),
     qo.length ? el('p', {class: 'note', text: `No folded cost per pick for ${wd} (not drawn, never 0): ${qo.map(fxFqName).join('; ')}; the table says why. Next: ${tcNext()}.`}) : null] : [];
   return card(title, sub, pbar, bar,
-    el('p', {class: 'note', style: 'background:var(--accent-soft);color:var(--accent-ink);padding:8px 10px;border-radius:8px', text: `Each quality at its own folding % (the plant's ${(100 * s.ps).toFixed(1)}%, ${s.weighted ? 'its months weighted by their picks' : one || s.date === D.latest ? `month to date, ${fs.days} of ${fs.of} days` : `up to ${dfmt(s.at)}`}), taken off its picks before its own B grade and cut piece picks; the targets use the same figures. See By quality under Folding shortage.`}),
+    el('p', {class: 'note', style: 'background:var(--accent-soft);color:var(--accent-ink);padding:8px 10px;border-radius:8px', text: `Each quality at its own folding % (the plant's ${s.held && !s.weighted ? `over ${s.held.n} costing days: ` : ''}${(100 * s.ps).toFixed(1)}%, ${s.weighted ? 'its months weighted by their picks' : s.held ? `${s.closed ? 'closed on' : foldNow(s.held) ? 'up to' : 'folding % held at'} ${dfmt(s.at)}` : one || s.date === D.latest ? `month to date, ${fs.days} of ${fs.of} days` : `up to ${dfmt(s.at)}`}), taken off its picks before its own B grade and cut piece picks; the targets use the same figures. See By quality under Folding shortage.`}),
     dayOut ? el('p', {class: 'note', text: `${dfmt(D.latest)} has no figure of its own: ${dayOut.why}. Next: ${tcNext()}. The month to date columns still show the days that have one.`}) : null,
     !one && Fd.out.length ? el('p', {class: 'note', text: `Left out of the period (never counted as 0): ${Fd.out.map((o) => `${dfmt(o.date)} (${o.why})`).join(', ')}. Next: ${tcNext()}.`}) : null,
     !one && Td.out.length ? el('p', {class: 'note', text: `Left out of the period's target: ${Td.out.map((o) => `${dfmt(o.date)} (${o.why})`).join(', ')}. Next: ${tcNext()}.`}) : null,
@@ -2709,7 +2715,7 @@ function fxHgFoldBlock(hg, w, date) {
   if (!Q.A) return card(title, sub, el('p', {class: 'note', text: 'Loading the fabric masters… If this stays, press Refresh (the round arrow).'}));
   const open = el('button', {class: 'link', type: 'button', text: 'Open Folded cost per pick by quality ›', onclick: () => { closePanel(); FXFQW = 'w'; ACTOPEN = 'fq'; setTab('actions'); }});
   const chip = date !== D.latest ? el('p', {class: 'note', text: `The view opens on the date chip's day, ${dfmt(D.latest)}; pick ${dfmt(date)} with the date chip at the top of the page to see this day there.`}) : null;
-  if (!fcSOk(Q.s)) return card(title, sub, el('p', {class: 'empty', text: `No folding shortage for this month yet (no costing day has all its figures), so there is no A-grade folded picks figure to divide by. Next: ${tcNext()}.`}), open);
+  if (!fcSOk(Q.s)) return card(title, sub, el('p', {class: 'empty', text: `No costing day of this month has all its figures yet, so there is no A-grade folded picks figure to divide by. Next: ${tcNext()}.`}), open);
   const k = hg + '|' + w, gd = fxFqFind(Q.Fd, k), gm = fxFqFind(Q.Fm, k), td = fxFqTFind(Q.Td, k), tm = fxFqTFind(Q.Tm, k);
   const Qa = fxFqData(date, true), inA = (F) => F ? F.groups.find((g) => (g.names || []).includes(hg) && (g.ws || []).includes(w) && g.ws.length > 1) || null : null;
   const ga = inA(Qa.Fd) || inA(Qa.Fm), K = ga && ga.key, ad = fxFqFind(Qa.Fd, K), am = fxFqFind(Qa.Fm, K), at = fxFqTFind(Qa.Td, K), atm = fxFqTFind(Qa.Tm, K);
