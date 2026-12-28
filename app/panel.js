@@ -33,8 +33,9 @@ function loomLink(loom, date, label, ctx, o) {
     'aria-label': `Loom ${loom}${q}: show details`, onclick: (e) => { e.stopPropagation(); openLoom(+loom, date || D.latest, ctx ? lsListCtx(ctx, e.currentTarget) : null); }, onkeydown: stopKey});
   return q && !(o && o.beside) ? el('span', {class: 'lq'}, a, el('span', {class: 'lqn', text: q})) : a;
 }
-// The looms of the table a link sits in, top to bottom: the first loom link of each row.
+// The looms of the table a link sits in, top to bottom: the first loom link of each row. MB6: a new page's table gives its own list (ctx a function: frame.js npListOf)
 function lsListCtx(ctx, btn) {
+  if (typeof ctx === 'function') return ctx(btn);
   const t = btn && btn.closest ? btn.closest('table') : null;
   const looms = [];
   if (t) for (const tr of t.querySelectorAll(':scope > tbody > tr')) { const a = tr.querySelector(':scope > td button.lk[data-loom]'); const l = a ? +a.dataset.loom : null; if (l != null && !looms.includes(l)) looms.push(l); }

@@ -45,6 +45,9 @@ function briefOpening() {
 // A sentence with its claims filled in (and events by their short name); plain text only, never HTML from the brief
 function brText(t, B, E) {
   const claims = (B && B.claims) || {}, out = el('span', {class: 'brtext'});
+  if (typeof nbIs === 'function' && nbIs(B)) {   // MB7: the new brief says a unit once, and prints a job's saving in the savings rule's words
+    for (const x of nbParts(t, claims, E || {}, B.saves)) out.append(x.c || x.j ? el('b', {class: x.j ? 'brv nbsav' : 'brv', text: x.t}) : document.createTextNode(B.day ? loomsQText(x.t, String(B.day).slice(0, 10)) : x.t)); return out;
+  }
   for (const part of String(t || '').split(/(\{c\w+\}|\{e\d+\})/)) {
     const m = part.match(/^\{(c\w+)\}$/);
     if (m) { out.append(el('b', {class: 'brv', text: brClaim(claims[m[1]], (E || {})[m[1]])})); continue; }
@@ -127,7 +130,7 @@ function brOpen(k, from) {
   if (pl.page) { if (k.hl) ldOpen(+k.hl.key, k.day || D.latest, null, {m: LD_MS[pl.view.indexOf(bpView(pl, k.view))] || 'weft'}); return; }   // LD: a page over this tab; Back closes it
   const view0 = VISIT && VISIT.view0 != null ? VISIT.view0 : VIEW;   // a visit that follows another keeps the first one's day to go back to
   brVisitEnd(false, true);
-  const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' ? 'bot' : TB_TABS.includes(from) ? from : 'brief', view0: null, waitView: null};
+  const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' || from === 'daily' ? from : TB_TABS.includes(from) ? from : 'brief', view0: null, waitView: null};
   if (pl.open) ACTOPEN = pl.open;
   if (pl.tab === 'costing' || pl.tab === 'actions') CDATE = from === 'costing' ? tbDay() : D.latest;   // the brief's own day (the date chip's: the brief shown is D.latest's)
   let toView = null;
@@ -199,7 +202,7 @@ function brOpen(k, from) {
   // the loom day first (it loads that day's figures, then redraws); the card is painted once the day is in
   if (toView != null && toView !== VIEW) {
     o.waitView = toView;
-    if (TAB !== pl.tab) { TAB = pl.tab; if (typeof HGF !== 'undefined') HGF = null; history.replaceState(null, '', '#' + TAB); }
+    if (TAB !== pl.tab) { TAB = pl.tab; if (typeof HGF !== 'undefined') HGF = null; npHash(); }
     setView(toView).then(() => { if (VISIT !== o) return; if (VIEW !== toView) bits.push(`${dfmt(k.day)} could not be loaded, so ${dfmt(D.latest)} is shown`); o.waitView = null; render(); });
     return;
   }
@@ -238,10 +241,10 @@ function brVisitPaint() {
   if (hit) { hit.classList.add('brhl'); if (hit.classList.contains('cut')) hit.classList.remove('cut'); }
   const what = hl ? (hl.kind === 'loom' ? 'loom ' + hl.key : hl.kind === 'day' ? dfmt(String(hl.key)) : String(hl.key)) : '';
   const miss = hl && !hit ? ` · ${what} is not on this card for this period. Next: change the card's period or width, or the date chip at the top of the page` : VISIT.missHl ? ` · ${VISIT.missHl}` : '';
-  const bot = VISIT.from === 'bot', back = VISIT.from, own = !bot && back !== 'brief';   // own: from a tab's own brief (CQ5)
+  const bot = VISIT.from === 'bot', back = VISIT.from, own = !bot && back !== 'brief' && back !== 'daily';   // own: from a tab's own brief (CQ5); daily: from the brief's new page (MB7), whose Back is the browser's own
   const line = el('div', {class: 'brvisit', role: 'status'},
     el('span', {}, bot ? 'Opened from your question' : own ? `Opened from Today on this tab, ${TITLES[back]}` : 'Opened from the Daily Brief', VISIT.bits.length ? ': ' + VISIT.bits.join(' · ') : '', miss),
-    el('span', {class: 'brvbtns'}, el('button', {type: 'button', class: 'link', text: bot ? 'Back to the answer' : own ? 'Back to the top' : 'Back to the brief', onclick: () => { brVisitEnd(TAB === back); if (TAB !== back) setTab(back); if (own) window.scrollTo(0, 0); }}),
+    el('span', {class: 'brvbtns'}, el('button', {type: 'button', class: 'link', text: bot ? 'Back to the answer' : own ? 'Back to the top' : 'Back to the brief', onclick: () => { if (back === 'daily') { brVisitEnd(false); nbBack(); return; } brVisitEnd(TAB === back); if (TAB !== back) setTab(back); if (own) window.scrollTo(0, 0); }}),
       el('button', {type: 'button', class: 'link', text: 'Clear', onclick: () => brVisitEnd(true)})));
   const head = c.querySelector(':scope > .cardhead');
   if (head) head.after(line); else c.prepend(line);
@@ -264,7 +267,7 @@ const brLink = (k, tab) => el('button', {type: 'button', class: 'link bropen', o
 // ---- The scoreboard: eleven tiles, the same every day, drawn from what was stored with the brief
 // MB5 (app audit change 34): each arrow is against the average of the 7 plant days before, as on every other tile, with the day before in small grey words. A brief
 // stored before MB5 has no average in it and keeps the arrow it was written with (against the day before, named). day: the brief's own
-function brBoard(board, day) {
+function brBoard(board, day, open = brOpen) {
   const box = el('div', {class: 'kpis brboard'});
   for (const t of board || []) {
     // the tile's figure and its unit: ₹ before the amount; per folded pick in its short form
@@ -285,7 +288,7 @@ function brBoard(board, day) {
       el('div', {class: 'label', text: t.name + ' ›'}), el('div', {class: 'val'}, el('span', {class: 'brbig' + (big.length > 8 ? ' long' : ''), text: big}), ok(t.v) && unit ? el('small', {text: unit}) : null),
       ok(t.v) ? (t.note ? el('div', {class: 'note', text: t.note}) : null) : el('div', {class: 'note', text: why}),   // MB1: the looms Over break-even counts
       dl, yd, el('div', {class: 'note onph', text: opens}), vals.filter(ok).length > 1 ? spark(vals, {aria: `${t.name}, this month`, title: (t.spark || []).map((x) => `${dfmt(x[0])} ${ok(x[1]) ? brNum(x[1], '', t.dp) : '—'}`).join(' · ')}) : null);
-    const go = () => brOpen({place: t.place});
+    const go = () => open({place: t.place});
     tile.addEventListener('click', go); tile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     box.append(tile);
   }
@@ -314,6 +317,15 @@ function brFinding(f, B, E) {
 // It follows the date chip (Costing: its Day). One bottom line, up to four findings with their figures and a link that opens the card with the filter set and
 // the row marked, and one line for each point the Daily Brief already tells. Folded, its bottom line stays (style.css .tbcard).
 const tbDay = () => TAB === 'costing' && typeof COST !== 'undefined' && COST && typeof cDay === 'function' ? (cDay() || {}).date || D.latest : D.latest;
+// Why a tab has no brief of its own that day → [the reason, the next step], or null: no writer, a failed check, or its data not in yet. here: the words for where it is read, so the new pages' one line (page_brief.js) says the same
+function tbNone(T, p, day, here = 'this tab', below = 'the cards below') {
+  if (T.none && here !== 'this tab') return [`The brief for ${dfmt(day)} has no line for ${here}: the writer (Fable) had used up its limit.`, `Next: read ${below}; the next brief has its line again.`];
+  if (T.none) return [`No tab briefs ${day === (LATEST && LATEST.latest) ? 'today' : `for ${dfmt(day)}`}: the writer (Fable) had used up its limit.`, 'Next: read the Daily Brief; the tabs are written again with the next one.'];
+  if (!p || p.left) return [`${here[0].toUpperCase()}${here.slice(1)}'s part failed its figure check, so it is not shown.`, `Next: read ${below}; the next Daily Brief brings a new one.`];
+  if (p.wait) return [{costing: `The costing for ${dfmt(day)} was not in when the brief was written, so there is nothing to tell on ${here} yet.`, money: `The realisation for ${dfmt(day)} was not worked out when the brief was written, so there is nothing to tell on ${here} yet.`}[p.wait] || `There was no loom data for ${dfmt(day)} when the brief was written.`,
+    p.wait === 'money' ? 'Next: see Coverage on Realisation for what is not priced.' : 'Next: nothing to do; the brief is written again once it is in.'];
+  return null;
+}
 function tbCard(tab) {
   if (!fxIsOwner() || !D || !(BRIEFS.rows || BRIEFS.err)) return null;
   const day = tbDay(), r = briefFor(day), T = r && !r.withdrawn ? (r.brief || {}).tabs : null, p = T && T.tabs ? T.tabs[tab] : null, body = [];
@@ -321,14 +333,14 @@ function tbCard(tab) {
   const toBrief = (text) => el('button', {type: 'button', class: 'link', onclick: () => { BRVIEW = 'brief'; setTab('brief'); window.scrollTo(0, 0); }, text});
   const latest = LATEST && LATEST.latest, pick = tab === 'costing' ? 'pick another Day in the list at the top of this tab' : 'pick another day with the date chip';   // Costing has its own Day list
   if (BRIEFS.err) say('The tab briefs could not be read.', 'Next: press Refresh (the round-arrow icon).');
-  else if (!T) {
+  else if (r && !r.withdrawn && nbIs(r.brief)) {   // MB7: the new brief: one line a tab, in place of a brief of its own
+    const l = (r.brief.lines || {})[tab]; if (l) say(brText(l, r.brief, r.evidence || {}), null); else say('The Daily Brief had nothing of its own to say for this tab.', 'Next: read the cards below.');
+    body.push(el('p', {class: 'note tbtold'}, toBrief('Read the Daily Brief ›')));
+  } else if (!T) {
     if (r && r.withdrawn) say(`The Daily Brief for ${dfmt(day)} was withdrawn, and this tab's with it.`, `Next: ${pick}.`);
     else if (day === latest) say(`Nothing is written on this tab for ${dfmt(day)} yet.`, 'Next: check again after the next hourly brief check (10:50 to 17:50 IST); it is written right after the Daily Brief.');
     else say(`No tab brief was written for ${dfmt(day)}.`, `Next: ${pick}.`);
-  } else if (T.none) say(`No tab briefs ${day === latest ? 'today' : `for ${dfmt(day)}`}: the writer (Fable) had used up its limit.`, 'Next: read the Daily Brief; the tabs are written again with the next one.');
-  else if (!p || p.left) say('This tab\'s part failed its figure check, so it is not shown.', 'Next: read the cards below; the next Daily Brief brings a new one.');
-  else if (p.wait) say({costing: `The costing for ${dfmt(day)} was not in when the brief was written, so there is nothing to tell on this tab yet.`, money: `The realisation for ${dfmt(day)} was not worked out when the brief was written, so there is nothing to tell on this tab yet.`}[p.wait] || `There was no loom data for ${dfmt(day)} when the brief was written.`,
-    p.wait === 'money' ? 'Next: see Coverage on Realisation for what is not priced.' : 'Next: nothing to do; the brief is written again once it is in.');
+  } else if (tbNone(T, p, day)) say(...tbNone(T, p, day));
   else if (p.quiet) say(`Nothing on this tab moved enough to tell${(p.told || []).length ? ' beyond the Daily Brief' : ''}. ${p.last ? `The last day something did was ${dfmt(p.last)}.` : 'No earlier day has had a finding here.'}`, 'Next: nothing to do; the cards below have the day\'s figures.');
   else {
     const B = {day, claims: p.claims}, E = p.ev || {};
@@ -382,10 +394,12 @@ function pageBrief() {
   if ((B.also || []).length) s.append(card('Also noted', null, el('ul', {class: 'bralso'}, ...B.also.map((a) => el('li', {}, brText(a.text, B, E), a.link ? ' ' : null, a.link ? brLink(a.link) : null)))));
   const nc = r.not_covered || [];
   s.append(card('Not covered in this brief', null, nc.length
-    ? el('ul', {class: 'bralso'}, ...nc.map((x) => el('li', {}, `${x.name}, ${loomsQText(x.lvname, day)}: ${brKind(x)}${x.from !== x.to ? ` (${dfmt(x.from)}–${dfmt(x.to)})` : ''}, worth about ${brNum(x.rs, '₹', 0)} a day. `, brLink({place: x.place}))))
+    ? el('ul', {class: 'bralso'}, ...nc.map((x) => el('li', {}, brNotTxt(x, day), ' ', brLink({place: x.place}))))
     : el('p', {class: 'note', text: 'Nothing worth rupees was left out of this brief.'})));
   return s;
 }
+// One line of Not covered: a move of the scan, or (MB7) a job or a pattern of the new brief's part, in its own words
+const brNotTxt = (x, day) => `${x.kind === 'nb' ? `${loomsQText(x.lvname, day)}: ${x.name}` : `${x.name}, ${loomsQText(x.lvname, day)}: ${brKind(x)}`}${x.from !== x.to ? ` (${dfmt(x.from)}–${dfmt(x.to)})` : ''}${x.rs != null ? `, worth about ${brNum(x.rs, '₹', 0)} a day` : x.pk > 0 ? `, about ${brNum(x.pk, '', 0)} picks a day; no price yet` : ''}.`;   // rs null: no price, or a pattern that has no rupees of its own
 // What a candidate the brief did not touch is, in plain words
 function brKind(x) {
   if (x.kind === 'day') return 'a large move on the day';
@@ -398,14 +412,15 @@ function brKind(x) {
   return 'moved';
 }
 // A day with no brief: why, and the next step
-function briefNone(day) {
+function briefNoneTxt(day) {
   const all = BRIEFS.rows || [], first = all.length ? String(all[all.length - 1].day).slice(0, 10) : null, latest = LATEST && LATEST.latest;
   const why = !all.length ? ['No Daily Brief has been written yet: it starts once the Daily Brief scheduled task is switched on.', 'Next: until then, Actions has the day\'s figures.']
     : day === latest ? [`The brief for ${dfmt(day)} is not written yet: it is written soon after the day's loom data lands (the brief is checked hourly, 10:50 to 17:50 IST, about 10 minutes after each Daily run).`, 'Next: check again after the next hourly check, or pick an earlier day with the date chip.']
     : first && day < first ? [`No brief was written for ${dfmt(day)}: the Daily Brief started on ${dfmt(first)}.`, 'Next: pick a later day with the date chip.']
     : [`No brief was written for ${dfmt(day)} (a brief is written for the last 3 days only, so a day missed then stays without one).`, 'Next: pick another day with the date chip.'];
-  return el('div', {class: 'card'}, el('p', {text: why[0]}), el('p', {class: 'note', text: why[1]}));
+  return why;
 }
+const briefNone = (day) => { const why = briefNoneTxt(day); return el('div', {class: 'card'}, el('p', {text: why[0]}), el('p', {class: 'note', text: why[1]})); };
 
 // ================================================================ Round D3 push 2: the Data issues view (Divyam, 29 Nov 2026;
 // design 2026-11-29_data-issues-design.md, sections 2, 3 and 5). Owner only, as the tab (0021: every table is the owner's to

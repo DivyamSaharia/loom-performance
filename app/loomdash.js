@@ -8,7 +8,8 @@
 let LD = null, LDLG = null, LDPER = null, LD_SKIP = false, LD_Y = 0;
 vcOne('w2-loom-dash', LD_PER, (v) => { LDPER = v; });   // the period, kept with the email; none picked yet: 14 days on a laptop, 7 on a phone
 const ldPer = () => (LD && LD.per) || LDPER || (narrowW() ? '7' : '14');
-const LD_MS = ['eff', 'rpm', 'erpm', 'cfm', 'weft', 'warp', 'cost'], LD_TABM = {cfm: 'cfm', erpm: 'erpm', warp: 'warp', realisation: 'cost', costing: 'cost'};
+const LD_MS = ['eff', 'rpm', 'erpm', 'cfm', 'weft', 'warp', 'cost'], LD_TABM = {cfm: 'cfm', erpm: 'erpm', warp: 'warp', realisation: 'cost', costing: 'cost',
+  'floor-eff': 'eff', 'floor-rpm': 'rpm', 'floor-erpm': 'erpm', 'floor-air': 'cfm', 'floor-weft': 'weft', 'floor-warp': 'warp', money: 'cost'};   // MB6: a loom opened from a floor page opens on its measure
 const ldMs = () => LD_MS.filter((m) => m !== 'cost' || stMoney());
 const ldRoute = (h) => { const m = /^#?loom\/(\d{1,2})(?:\/([a-z]+))?$/.exec(h || ''); return m ? {loom: +m[1], m: LD_MS.includes(m[2]) ? m[2] : null} : null; };
 let LD_WANT = ldRoute(location.hash);   // a shared link or a reload: opened once the data is in (ldBoot)
@@ -41,24 +42,24 @@ const ldScroll = (v) => { try { history.scrollRestoration = v; } catch (e) {} };
 function ldPlace() { const y = LD_Y; window.scrollTo(0, y); requestAnimationFrame(() => { if (!LD) window.scrollTo(0, y); }); }
 function ldHide() {
   const u = LD ? LD.under : []; LD = null; if (LDLG && LDLG.open) LDLG.close(); if (LDLG) LDLG.replaceChildren();
-  document.title = `${TITLES[TAB] || 'Loom Performance'} · W2 Looms`;
+  document.title = `${npTitle()} · W2 Looms`;
   if (u.length) { STACK.length = 0; STACK.push(...u); drawPanel(); if (!dlg.open) dlg.showModal(); }
 }
 // Back to the tab as it was (its scroll, filters and folds were never touched): the page's own history entry goes with it
 function ldClose() { if (!LD) return; if (dlg && dlg.open) dlg.close(); ldHide(); if (ldRoute(location.hash)) { LD_SKIP = true; history.back(); } }
 // Closed because the app goes somewhere else (a tab, another day, signing out): the address becomes the tab's
-function ldDrop() { if (!LD) return; LD.under = []; ldHide(); if (ldRoute(location.hash)) history.replaceState(null, '', '#' + TAB); }
+function ldDrop() { if (!LD) return; LD.under = []; ldHide(); if (ldRoute(location.hash)) history.replaceState(null, '', '#' + npAddr()); }
 // The browser's or phone's Back and Forward, and an address typed: true when it was the dashboard's to handle (nav.js, hashchange)
 function ldHashed() {
   const r = ldRoute(location.hash), h = location.hash.slice(1), skip = LD_SKIP; LD_SKIP = false;
   if (r) { if (!D) LD_WANT = r; else if (!LD || LD.loom !== r.loom || (r.m || 'weft') !== LD.m) { if (LD) ldOpen(r.loom, LD.day, null, {m: r.m || 'weft'}); else ldOpen(r.loom, D.latest, null, {m: r.m || 'weft', kept: true}); } return true; }
-  const mine = !!LD || skip; if (LD) { if (dlg && dlg.open) dlg.close(); ldHide(); } if (!mine || (h && h !== TAB)) return false;
+  const mine = !!LD || skip; if (LD) { if (dlg && dlg.open) dlg.close(); ldHide(); } if (!mine || (h && h !== npAddr())) return false;
   ldPlace(); ldScroll('auto'); return true;
 }
 // After the first data of a visit: a reload has its entry in the history; a link opened fresh gets the tab under it, so Back stays in the app
 function ldBoot() {
-  const w = LD_WANT; if (!w || !D) return; LD_WANT = null; if (!(D.machine || {})[w.loom]) { history.replaceState(null, '', '#' + TAB); return; }
-  const kept = !!(history.state && history.state.ld); if (!kept) history.replaceState(null, '', '#' + TAB);
+  const w = LD_WANT; if (!w || !D) return; LD_WANT = null; if (!(D.machine || {})[w.loom]) { history.replaceState(null, '', '#' + npAddr()); return; }
+  const kept = !!(history.state && history.state.ld); if (!kept) history.replaceState(null, '', '#' + npAddr());
   ldOpen(w.loom, D.latest, null, {m: w.m || 'weft', kept});
 }
 function ldRedraw() { if (!LD) return; if (!D || !(D.machine || {})[LD.loom]) { ldDrop(); return; } const d = ldEl(), y = d.scrollTop, x = ldScrollX(); ldDraw(); d.scrollTop = y; ldScrollChart(x); }
@@ -138,7 +139,7 @@ function ldHead(o) {
     el('div', {class: 'ldparts'}, used.map((k) => { const v = pc(P, k), a = A.tot > 0 ? pc(A, k) : null, amber = a != null && !alone && k !== 'miss' && (k === 'run' ? v < a - 1 : v > LD_OVER * a && v - a >= 0.1);
       return el('div', {class: 'ldp', 'data-k': k}, el('span', {class: 'n'}, el('i', {style: `background:${LD_COL[k]}`}), LD_NAME[k]), el('span', {class: 'v'}, f1(v), el('small', {text: '%'})), el('span', {class: 'a' + (amber ? ' amber' : ''), text: alone || a == null ? 'only loom on it' : `${f1(a)}% on the quality`})); }))];
   return el('header', {class: 'ldhd'}, el('div', {class: 'ldhin'},
-    el('div', {class: 'ldtop'}, el('button', {type: 'button', class: 'ldback', onclick: () => ldClose()}, ldChev(-1), `Back to ${LD.under.length ? 'the panel' : TITLES[TAB] || 'the app'}`), el('div', {class: 'ldtopr'}, el('span', {class: 'ldhn', text: `to ${dfmt(D.latest)} ${D.latest.slice(0, 4)}`}), per)),
+    el('div', {class: 'ldtop'}, el('button', {type: 'button', class: 'ldback', onclick: () => ldClose()}, ldChev(-1), `Back to ${LD.under.length ? 'the panel' : npTitle()}`), el('div', {class: 'ldtopr'}, el('span', {class: 'ldhn', text: `to ${dfmt(D.latest)} ${D.latest.slice(0, 4)}`}), per)),
     el('div', {class: 'ldid'},
       el('div', {class: 'hd ldt'}, el('div', {class: 'ldtl'}, arrow('prev'), S.lsp, arrow('next')), el('div', {class: 'ldq'}, o.hg && o.hg !== 'Unassigned' ? hgLink(o.hg, o.w, D.latest, o.hg) : ldQ(o.hg), el('small', {text: ` ${o.w || '?'} cm`})), el('div', {class: 'ldhn', text: S.text})),
       el('dl', {class: 'ldfacts'}, fact('Loom changeover (quality)', ...chg), fact('Beam changeover', ...bm), fact('Left on the beam', ...left), el('div', {class: 'ldhf y'}, el('dt', {text: 'Warp and weft'}), yarns.map((t) => el('dd', {text: t}))))),
@@ -201,7 +202,7 @@ const ldPath = (v, X, Y) => { let d = '', up = true; v.forEach((x, i) => { if (!
 function ldBenchView(o) {
   const l = o.loom, d = o.day.get(LD.day), all = d && d.R.length && d.r ? d.R : o.recs.slice(-1), x0 = all[0], type = ((D.machine || {})[l] || {}).type;
   // WR: a table for each quality it ran that day, and the loom's type, as the half sheet had them
-  const table1 = (hg) => { const R = all.filter((x) => x.hg === hg); return hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No head group, so no benchmark. Next: assign one on Actions.'}) : card(`Benchmark for ${hg} · ${x0.width} cm`, null, el('div', {class: 'toolbar'}, hgLink(hg, x0.width, x0.date, `${hg}: all looms on ${dfmt(x0.date)} ›`)), wtLine(R), benchSummary(x0.width, hg, agg(R), `Loom ${l}, ${dfmt(x0.date)}`, {date: x0.date, loom: l})); };
+  const table1 = (hg) => { const R = all.filter((x) => x.hg === hg); return hg === 'Unassigned' ? el('div', {class: 'empty', text: 'No head group, so no benchmark. Next: assign one on Actions.'}) : card(`Benchmark for ${hg} · ${x0.width} cm`, null, el('div', {class: 'toolbar'}, hgLink(hg, x0.width, x0.date, `${hg}: all looms on ${dfmt(x0.date)} ›`)), wtLine(R), benchSummary(x0.width, hg, agg(R), `This loom, ${dfmt(x0.date)}`, {date: x0.date, loom: l})); };
   return {title: loomQ(l, x0.date), sub: `${x0.width} cm${type ? ' ' + type : ''} · benchmark, best and target on ${dfmt(x0.date)}`, body: [...[...new Set(all.map((x) => x.hg))].map(table1), loomWeft(l, D.latest)]};
 }
 

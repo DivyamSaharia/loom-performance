@@ -592,10 +592,11 @@ function botWeftYarn(P, a, d) {
 // ---------------------------------------------------------------- CQ chain CQ5 (24 Dec 2026): a tab's own brief ("Today on this tab"), by day, as it was stored
 function botTabBrief(P, a) {
   a = a || {};
-  const R = ((BOT_SRC.get(P) || {}).briefs || []).filter((r) => r && r.tabs), d = a.day || P.day, r = R.find((x) => x.day === d), names = TB_TABS.map((t) => `${t} (${TB_NAME[t]})`).join(', ');
+  const R = ((BOT_SRC.get(P) || {}).briefs || []).filter((r) => r && (r.tabs || r.lines)), d = a.day || P.day, r = R.find((x) => x.day === d), names = TB_TABS.map((t) => `${t} (${TB_NAME[t]})`).join(', ');
   if (!TB_TABS.includes(a.tab)) return {why: `"${a.tab}" has no brief of its own.`, next: `Use one of ${names}.`};
   const out = {tab: a.tab, name: TB_NAME[a.tab], day: d};
   if (!r) return Object.assign(out, {why: `No tab brief is stored for ${botIsDay(d) ? botDm(d) : 'that day'}.`, days: R.map((x) => x.day).slice(0, 14), next: R.length ? 'Ask for one of the days listed, or use the other tools for that day.' : 'Use the other tools; the first tab briefs come with the next Daily Brief.'});
+  if (r.lines) return Object.assign(out, r.lines[a.tab] ? {line_shown: tbText(r.lines[a.tab], {claims: r.claims, ev: r.ev}), next: 'The Daily Brief of that day has the rest.'} : {why: 'The Daily Brief had nothing of its own to say for that page that day.', next: 'Use the other tools for that day.'});   // MB7: the new brief has one line a page
   if (r.tabs.none) return Object.assign(out, {why: 'Fable, which writes the briefs, had reached its limit that day, so no tab brief was written.', next: 'Use the other tools for that day.'});
   const p = (r.tabs.tabs || {})[a.tab] || {left: true}, told = (p.told || []).map((m) => tbText(m.title, {claims: r.claims, ev: r.ev}));
   if (told.length) out.told_in_the_daily_brief_shown = told.join(' · ');
@@ -608,8 +609,8 @@ function botTabBrief(P, a) {
   return out;
 }
 // The stored briefs as the tool reads them: the newest version of each day (briefRows, brief.js), with the claims its tab briefs' "told" lines point to
-const botBriefsOf = (rows) => (rows || []).map((r) => { const B = r.brief || {}, E = r.evidence || {}, u = {}; for (const [id, c] of Object.entries(B.claims || {})) { const F = E[id] || BC_FIGS[c.fig] || {}; u[id] = {unit: F.unit, dp: F.dp}; }
-  return {day: String(r.day).slice(0, 10), tabs: r.withdrawn ? null : B.tabs || null, claims: B.claims || {}, ev: u}; });
+const botBriefsOf = (rows) => (rows || []).map((r) => { const B = r.brief || {}, E = r.evidence || {}, u = {}; for (const [id, c] of Object.entries(B.claims || {})) { const F = E[id] || BC_FIGS[c.fig] || {}; u[id] = {unit: F.unit, dp: F.dp, ...(F.signed ? {signed: true} : {})}; }
+  return {day: String(r.day).slice(0, 10), tabs: r.withdrawn ? null : B.tabs || null, ...(B.shape === 2 && !r.withdrawn ? {lines: B.lines || {}} : {}), claims: B.claims || {}, ev: u}; });
 
 // ---------------------------------------------------------------- the context sent with each question
 // Latest days, spans, qualities with widths, looms, cost lines, figures, places, basis: no figure, no money, no rate

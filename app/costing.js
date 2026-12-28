@@ -38,7 +38,10 @@ function foldFd() {
   return FMC.fd;
 }
 function fnMeas(date) { foldFd(); const r = FMC.m.get(date); return r && r.mtdDays ? r.mtd : null; }
-const fnTxt = (x) => { const m = fnMeas(x.date); return `on picks made, after the normal folding shortage (${pn(x.s * 100, 1)}%, ${x.thin ? `from only ${x.n} costing day${x.n === 1 ? '' : 's'}` : x.held && !x.now ? `over ${x.n} costing days` : `the last ${x.n} costing days'`}${!x.held || (x.now && x.held === x.date) ? '' : `, ${x.now ? 'up to' : 'held at'} ${dfmt(x.held)}`}; measured this month to date: ${ok(m) ? pn(m * 100, 1) + '%' : 'not known yet'})`; };
+// The normal folding shortage of a costing day (fnDay) in words: its %, over how many costing days, and the day it is held at
+const fnNorm = (x) => `${pn(x.s * 100, 1)}%, ${x.thin ? `from only ${x.n} costing day${x.n === 1 ? '' : 's'}` : x.held && !x.now ? `over ${x.n} costing days` : `the last ${x.n} costing days'`}${!x.held || (x.now && x.held === x.date) ? '' : `, ${x.now ? 'up to' : 'held at'} ${dfmt(x.held)}`}`;
+const fnMeasT = (d) => { const m = fnMeas(d); return `measured this month to date: ${ok(m) ? pn(m * 100, 1) + '%' : 'not known yet'}`; };
+const fnTxt = (x) => `on picks made, after the normal folding shortage (${fnNorm(x)}; ${fnMeasT(x.date)})`;
 // CQF (Divyam, 23 Dec 2026, spec 13.2): the costing file's names the app could not match to a head group for sure (pipeline/cost_names.py), for
 // Needs a head group on Actions, the one list. old: costNameOld (calc.js).
 const MATCH_BY = {code: 'by its code', name: 'by its name', production: 'by its looms, RPM and metres'};
@@ -432,7 +435,7 @@ function bgradeSection(cur) {
         const k = String(l), isOpen = BGLOOM === BGHG + '|' + k, name = l === '—' ? 'Loom not recorded' : 'Loom ' + l;
         const btn = el('button', {type: 'button', class: 'lk', 'aria-expanded': isOpen ? 'true' : 'false', title: isOpen ? 'Hide the entries' : 'Show every entry for this loom in the period',
           onclick: () => { BGLOOM = isOpen ? '' : BGHG + '|' + k; render(); }, text: (isOpen ? '▾ ' : '▸ ') + name});
-        const row = el('tr', {}, el('td', {text: String(i + 1)}), el('td', {}, btn), el('td', {class: 'num', text: f0(m)}), el('td', {class: 'num'}, rsOf(lrs[k], lmiss[k])), el('td', {class: 'num', text: (100 * m / hgAll).toFixed(1) + '%'}));
+        const row = el('tr', {}, el('td', {text: String(i + 1)}), el('td', {}, btn, l === '—' ? null : el('span', {class: 'note', text: ` (${BGHG === 'Unassigned' ? 'no head group' : BGHG})`})), el('td', {class: 'num', text: f0(m)}), el('td', {class: 'num'}, rsOf(lrs[k], lmiss[k])), el('td', {class: 'num', text: (100 * m / hgAll).toFixed(1) + '%'}));
         if (!isOpen) return [row];
         const LE = E.filter((x) => x.hg === BGHG && String(x.loom == null ? '—' : x.loom) === k).sort((a, c) => a.date.localeCompare(c.date) || c.m - a.m);
         return [row, el('tr', {class: 'drillrow'}, el('td', {colspan: 5}, el('div', {class: 'note', style: 'margin-bottom:6px', text: `${name}, ${BGHG}: ${LE.length} entries in ${span}`}),

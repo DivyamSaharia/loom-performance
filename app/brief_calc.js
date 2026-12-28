@@ -201,7 +201,7 @@ const BC_RO = {eff: 'eff_ro', rpm: 'rpm_ro', erpm: 'erpm_ro', cfm: 'cfm_ro', apk
 const BC_ASRUN = Object.fromEntries(Object.entries(BC_RO).map(([a, b]) => [b, a]));
 // A cost line in paise per pick (the costing's own line names): 'line:POWER'
 const bcLineFig = (n) => ({name: n + ', paise per pick', unit: 'paise per pick', dp: 2, side: 'cost', agg: 'ratio', good: -1, lv: ['floor'], line: n});
-function bcFigDef(P, fig) { if (BC_FIGS[fig]) return BC_FIGS[fig]; if (String(fig).startsWith('line:')) { const n = fig.slice(5); return P && P.lines && P.lines.includes(n) ? bcLineFig(n) : null; } return null; }
+function bcFigDef(P, fig) { if (BC_FIGS[fig]) return BC_FIGS[fig]; if (P && P.nb) { const f = nbDef(P, fig); if (f) return f; } if (String(fig).startsWith('line:')) { const n = fig.slice(5); return P && P.lines && P.lines.includes(n) ? bcLineFig(n) : null; } return null; }
 // A figure in rupees or paise (money, cost per pick, a cost line): never in the headline, never printed in an Action log
 const bcRsFig = (P, fig) => { const f = bcFigDef(P, fig); return !!(f && (f.side === 'money' || /₹|paise/.test(f.unit))); };
 // Level ids: 'floor', 'w|190', 'q|280|Salsa Butty', 'l|37'; B chain WT: 'wt|sized' (a warp type), 'wy|y12+40' (a warp yarn)
@@ -237,6 +237,7 @@ function bcPack(inp) {
   P.cands = bcScan(P, all);
   P.tabs = tbScan(P, all, inp.tab_last);   // CQ5: the tab briefs' own lists
   P.last = (inp.last || []).slice(0, 7);
+  if (typeof nbPack === 'function') nbPack(P, inp);   // MB7: the new brief's part (brief_new.js), under a key of its own
   return P;
 }
 // B chain BOT-1 (21 Dec 2026; design 2026-12-21_ask-bot-design.md section 4): the pack's base, split out of bcPack so the ask
@@ -708,7 +709,7 @@ const bcLvRow = (lv) => { const k = bcLvKind(lv), p = String(lv).split('|');
 // loom-days, as the figure is worked)}; v null with no figure (never 0).
 function bcFig(P, fig, lv, from, to) {
   const F = bcFigDef(P, fig), k = bcLvKind(lv);
-  if (!F || !k || !F.lv.includes(k)) return {v: null, n: 0, of: 0, why: 'not a figure of this level'};
+  if (!F || !k || F.nb || !F.lv.includes(k)) return {v: null, n: 0, of: 0, why: 'not a figure of this level'};
   const c = bcC(P), key = fig + '|' + lv + '|' + from + '|' + to;
   if (c.f.has(key)) return c.f.get(key);
   const out = F.side === 'loom' ? bcLoomFig(P, fig, lv, from, to) : F.side === 'cost' ? bcCostFig(P, F, fig, from, to) : bcMoneyFig(P, fig, lv, from, to);
@@ -1008,6 +1009,7 @@ function bcStat(P, c) {
     P = S.P;
   }
   if (P.day && c.to > P.day) return {v: null, why: 'the window ends after the brief\'s day'};
+  if (F.nb) return nbStat(P, c, F);   // MB7: a figure of an item of P.nb
   if ((k === 'loom' || F.side === 'money') && P.days.length && (c.from < P.days[0] || (c.vs && c.vs.from && c.vs.from < P.days[0]))) return {v: null, why: `${F.side === 'money' ? 'money' : 'loom'} figures reach back to ${P.days[0]} only (the loom data's 60 days)`};
   const W = (f, t) => bcFig(P, c.fig, c.lv, f, t);
   const pts = () => bcDaily(P, c.fig, c.lv, c.from, c.to);
@@ -1320,7 +1322,7 @@ function bcGuessPack(P, inp) {
   }
 }
 // Round GL1: the share of a money figure's priced picks that rest on a guessed link (0 with none)
-function bcGuessedOf(P, fig, lv, from, to) { const F = bcFigDef(P, fig); if (!F || F.side !== 'money') return 0; const r = bcFig(P, fig, lv, from, to); return r && r.guessed > 0 ? r.guessed : 0; }
+function bcGuessedOf(P, fig, lv, from, to) { const F = bcFigDef(P, fig); if (!F || F.side !== 'money') return 0; if (F.nb) return nbGuess(F); const r = bcFig(P, fig, lv, from, to); return r && r.guessed > 0 ? r.guessed : 0; }
 // CQ6 (24 Dec 2026): a gap to the target or benchmark is worked on Running only, over the loom-days that have the reference; on the floor and a width the
 // effective RPM is As run, so the two and the reference do not tie ("614 against 724, a gap of −12.3%"). ids: the claims told together. → the reasons
 function bcGapTieWhy(P, claims, ids) {
@@ -1518,6 +1520,7 @@ function bcDoubtPart(P, c, F, lv, W) {
 // The checks that tag a claim {fig, lv, from, to, stat, vs, …}, the one with most of its data first; [] = none does
 function bcDue(P, c) {
   const F = bcFigDef(P, c.fig); if (!F || !(P.checks || []).length || !c.from || !c.to) return [];
+  if (F.nb) return nbDue(P, F);   // MB7
   const f0 = bcDoubtFig(c.fig);
   if (!P.dbt) return P.checks.filter((x) => x.figs.includes(f0) && (!x.lvs || x.lvs.includes(c.lv)) && x.days.some((d) => d >= c.from && d <= c.to));
   const C = bcC(P), key = JSON.stringify([c.fig, c.lv, c.from, c.to, c.stat, c.vs, c.dir, c.line, c.order, c.of, c.since]); if (!C.du) C.du = new Map(); if (C.du.has(key)) return C.du.get(key);
@@ -1880,7 +1883,7 @@ function bcTextWhy(P, text, claims, where) {
     if (bcFoldCause(s)) out.push(`${where}: says a cost, realisation or profit moved with the metres folded: folding lags the looms, so that is timing, never a cause; leave it out, or say how far folding is behind on its own`);   // CQF
     for (const r of cs) { const y = bcArrowWhy(P, claims[r], s, where === 'bottom line 1'); if (y) out.push(`${where}: {${r}} ${y}`); }   // MB5
     for (const r of cs) {
-      const c = claims[r]; if (!['change', 'pct_change', 'slope', 'mix', 'rate'].includes(c.stat) || !bcOk(c.value) || c.value === 0) continue;
+      const c = claims[r]; if (!(['change', 'pct_change', 'slope', 'mix', 'rate'].includes(c.stat) || (P.nb && (nbDef(P, c.fig) || {}).signed)) || !bcOk(c.value) || c.value === 0) continue;
       const near = s.slice(Math.max(0, s.indexOf('{' + r + '}') - 60), s.indexOf('{' + r + '}') + r.length + 40);
       const up = BC_UP.test(near), dn = BC_DOWN.test(near);
       if (up && !dn && c.value < 0) out.push(`${where}: {${r}} is a fall but the words say it rose; reword, or point to the right claim`);
@@ -1893,14 +1896,15 @@ function bcTextWhy(P, text, claims, where) {
   return out;
 }
 // → {ok, why: [reasons], claims: {id: {want, got}}}; every claim re-worked, every limit and link checked; nothing is fixed
-// tab (CQ5): the brief is one tab's part: its bottom line may hold money, and the shut shift is the main brief's to tell
-function bcCheck(P, B, tab) {
+// tab (CQ5): the brief is one tab's part: its bottom line may hold money, and the shut shift is the main brief's to tell. LIM (MB7): the sizes; the new brief's own are NB_LIM (brief_new.js)
+function bcCheck(P, B, tab, LIM = BC_LIM) {
   const why = [], got = {};
   if (!B || typeof B !== 'object') return {ok: false, why: ['the brief is not an object'], claims: {}};
   if (B.day !== P.day) why.push(`the brief is for ${B.day} but the pack is for ${P.day}`);
-  const claims = B.claims && typeof B.claims === 'object' ? B.claims : {};
+  const claims = B.claims && typeof B.claims === 'object' ? B.claims : {}, own = LIM === BC_LIM && P.nb;
   for (const [id, c] of Object.entries(claims)) {
     if (!/^c\w{1,12}$/.test(id)) { why.push(`claim id "${id}" must look like c1`); continue; }
+    if (own && nbDef(P, c.fig)) { why.push(`{${id}}: no figure ${c.fig}`); continue; }   // MB7: an item of P.nb is the new brief's alone
     if (!BC_STATS.includes(c.stat)) { why.push(`{${id}}: no statistic "${c.stat}"; use one of ${BC_STATS.join(', ')}`); continue; }
     const fy = bcFoldWhy(P, c) || bcShutWhy(P, c); if (fy) { why.push(`{${id}}: ${fy}`); continue; }   // CQF; CQ2: a half day
     const r = bcStat(P, c);
@@ -1914,8 +1918,8 @@ function bcCheck(P, B, tab) {
   if (!bottom.length) why.push('the bottom line is missing');
   // CQ2: a day the plant was shut for a shift says so in its bottom line
   if (!tab && bcIsShut(P, B.day) && !bottom.some((s) => typeof s === 'string' && /\bshut\b/i.test(s))) why.push(`the plant was shut in shift ${P.shut.filter((x) => x.day === B.day).map((x) => x.shift).join(' and ')} on the day: the bottom line must say "shut" and that it is a half day`);
-  if (bottom.length > BC_LIM.bottom) why.push(`the bottom line has ${bottom.length} sentences (${BC_LIM.bottom} at most)`);
-  bottom.forEach((s, i) => { if (typeof s !== 'string' || s.length > BC_LIM.bottom_text) why.push(`bottom line sentence ${i + 1}: text of ${BC_LIM.bottom_text} characters at most`); else why.push(...bcTextWhy(P, s, claims, `bottom line ${i + 1}`)); });
+  if (bottom.length > LIM.bottom) why.push(`the bottom line has ${bottom.length} sentences (${LIM.bottom} at most)`);
+  bottom.forEach((s, i) => { if (typeof s !== 'string' || s.length > LIM.bottom_text) why.push(`bottom line sentence ${i + 1}: text of ${LIM.bottom_text} characters at most`); else why.push(...bcTextWhy(P, s, claims, `bottom line ${i + 1}`)); });
   // the headline (the first sentence, sent in the notification) holds no money
   if (!tab && typeof bottom[0] === 'string') for (const m of bottom[0].matchAll(/\{(c\w+)\}/g)) { const c = claims[m[1]]; if (c && bcRsFig(P, c.fig)) why.push(`the headline (the bottom line's first sentence) points to {${m[1]}}, a figure in rupees or paise: the notification carries no money; move it to the next sentence`); }
   if (!tab && typeof bottom[0] === 'string' && /₹|\brs\.?\b|rupee|paise|crore/i.test(bottom[0])) why.push('the headline names money: the notification carries no money; move it to the next sentence');
@@ -1924,16 +1928,16 @@ function bcCheck(P, B, tab) {
   let total = 0;
   secs.forEach((S, i) => {
     const w = `section ${i + 1}`;
-    if (typeof S.heading !== 'string' || !S.heading.trim() || S.heading.length > BC_LIM.heading) why.push(`${w}: a heading of 1 to ${BC_LIM.heading} characters`);
+    if (typeof S.heading !== 'string' || !S.heading.trim() || S.heading.length > LIM.heading) why.push(`${w}: a heading of 1 to ${LIM.heading} characters`);
     else if (/\{c/.test(S.heading) || bcDigitsLeft(P, S.heading)) why.push(`${w}: a heading holds no figure and no claim`);
     const F = Array.isArray(S.findings) ? S.findings : [];
     if (!F.length) why.push(`${w}: a section with no finding (leave it out instead)`);
     F.forEach((f, j) => {
       const fw = `${w}, finding ${j + 1}`;
       if (!f.id || ids.has(f.id)) why.push(`${fw}: needs its own id`); ids.add(f.id);
-      if (typeof f.title !== 'string' || !f.title.trim() || f.title.length > BC_LIM.title) why.push(`${fw}: a title of 1 to ${BC_LIM.title} characters`);
+      if (typeof f.title !== 'string' || !f.title.trim() || f.title.length > LIM.title) why.push(`${fw}: a title of 1 to ${LIM.title} characters`);
       else why.push(...bcTextWhy(P, f.title, claims, fw + ' title'));
-      if (typeof f.text !== 'string' || !f.text.trim() || f.text.length > BC_LIM.text) why.push(`${fw}: a paragraph of 1 to ${BC_LIM.text} characters (a longer point is two findings)`);
+      if (typeof f.text !== 'string' || !f.text.trim() || f.text.length > LIM.text) why.push(`${fw}: a paragraph of 1 to ${LIM.text} characters (a longer point is two findings)`);
       else { why.push(...bcTextWhy(P, f.text, claims, fw)); total += f.text.length; }
       const cs = Array.isArray(f.claims) ? f.claims : [];
       for (const m of String(f.text || '').matchAll(/\{(c\w+)\}/g)) if (!cs.includes(m[1])) why.push(`${fw}: {${m[1]}} is in the text but not in its claims list`);
@@ -1957,7 +1961,7 @@ function bcCheck(P, B, tab) {
   const also = Array.isArray(B.also) ? B.also : [];
   also.forEach((a, i) => {
     const w = `Also noted ${i + 1}`;
-    if (typeof a.text !== 'string' || !a.text.trim() || a.text.length > BC_LIM.also) why.push(`${w}: one line of ${BC_LIM.also} characters at most`);
+    if (typeof a.text !== 'string' || !a.text.trim() || a.text.length > LIM.also) why.push(`${w}: one line of ${LIM.also} characters at most`);
     else why.push(...bcTextWhy(P, a.text, claims, w));
     const ai = [...String(a.text || '').matchAll(/\{(c\w+)\}/g)].map((m) => m[1]); for (const id of ai) used.add(id);
     why.push(...bcGapTieWhy(P, claims, ai).map((x) => `${w}: ${x}`));   // CQ6
@@ -1967,8 +1971,9 @@ function bcCheck(P, B, tab) {
   const bi = bottom.flatMap((s) => [...String(s).matchAll(/\{(c\w+)\}/g)].map((m) => m[1])); for (const id of bi) used.add(id);
   why.push(...bcGapTieWhy(P, claims, bi).map((x) => `bottom line: ${x}`));   // CQ6
   why.push(...bcPartsWhy(P, claims, bi, bottom.join(' ')).map((x) => `bottom line: ${x}`));   // MB1
+  for (const id of LIM.used || []) used.add(id);   // MB7: the figures of the new brief's one line a page
   for (const id of Object.keys(claims)) if (!used.has(id)) why.push(`{${id}} is never used; use it in a sentence or delete it`);
-  if (total > BC_LIM.findings_text_total) why.push(`the findings run to ${total} characters (${BC_LIM.findings_text_total} at most)`);
+  if (total > LIM.findings_text_total) why.push(`the findings run to ${total} characters (${LIM.findings_text_total} at most)`);
   return {ok: !why.length, why, claims: got};
 }
 // MB3: the note beside Folding shortage, month to date, in the words of the Actions tile (costing.js foldUsedTxt): the day realisation and profit take each quality's own folding % at,
@@ -2000,6 +2005,7 @@ function bcEvidence(P0, B) {
   const out = {};
   for (const [id, c] of Object.entries((B && B.claims) || {})) {
     const F = bcFigDef(P0, c.fig), P = c.since === 'beam' ? bcSince(P0, c.lv).P || P0 : P0; if (!F) continue;   // WD3
+    if (F.nb) { out[id] = {fig: c.fig, lv: c.lv, name: F.name, unit: F.unit, dp: F.dp, good: F.good, ...(F.signed ? {signed: true} : {}), from: c.from, to: c.to, line: [], bars: null, base: null, ...bcDoubtTag(P0, c)}; continue; }   // MB7: an item's own figure has no days behind it
     const from = c.vs && c.vs.from && c.vs.from < c.from ? c.vs.from : bcAdd(c.from, -7);
     const k = bcLvKind(c.lv), first = (F.side === 'loom' ? P.days : Object.keys(P.cost).sort())[0] || c.from;
     const line = bcDaily(P, c.fig, c.lv, from < first ? first : from, c.to).map((x) => [x[0], bcOk(x[1]) ? +x[1].toPrecision(10) : null]);
@@ -2030,6 +2036,7 @@ function bcPlaceOf(fig) {
 }
 // What Brief load stores with a brief that passed: the check, the scoreboard, the evidence and Not covered
 function bcStore(P, B) {
+  if (typeof nbIs === 'function' && nbIs(B)) return nbStore(P, B);   // MB7: the new brief's shape
   const ck = bcCheck(P, B);
   return {check: ck, board: ck.ok ? bcBoard(P) : null, evidence: ck.ok ? bcEvidence(P, B) : null, not_covered: ck.ok ? bcNotCovered(P, B) : null, covers: P.covers};
 }
@@ -2051,7 +2058,7 @@ function brClaim(c, ev) {
   const u = brUnit((ev && ev.unit) || '', c), dp = ev && bcOk(ev.dp) ? ev.dp : 2, v = c.value;
   switch (c.stat) {
     case 'value': case 'highest': case 'lowest': case 'total': if (u === BK_TB && v > BK_XMAX) return `over ${BK_XMAX} ${u}`;   // MB5 (29), as on the screens
-      return brNum(v, c.stat === 'total' ? u.replace(/ a day$/, '') : u, dp);
+      return brNum(v, c.stat === 'total' ? u.replace(/ a day$/, '') : u, dp, !!(ev && ev.signed));
     case 'change': case 'mix': case 'rate': return brNum(v, u, dp, true);
     case 'pct_change': return brNum(v, '%', 1, true);
     case 'slope': return brNum(v, u.replace(/ a day$/, ''), dp + 1, true) + ' a day';

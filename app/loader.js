@@ -141,6 +141,7 @@ function show(data) {
   $('#sync2').textContent = LATEST && LATEST.generated_at ? `Updated ${String(LATEST.generated_at).slice(5)} IST` : '';
   fillDays();
   render();
+  npBoot();   // MB6: a new page's own address (a link, a reload)
   ldBoot();   // LD: a loom's own address (a link, a reload)
 }
 
@@ -189,7 +190,7 @@ async function load(quiet) {
   document.body.classList.toggle('admin', isAdmin());
   document.body.classList.toggle('owner', isOwnerRole());   // N chain N4: the Owner role (style.css hides its Setup and Access items)
   if (isAdmin() || isOwnerRole()) await fxAfterSignIn();   // fabric settings (the Realisation switch) and the Approvals badge
-  { const o = typeof briefOpening === 'function' ? briefOpening() : null; if (o) { TAB = o; history.replaceState(null, '', '#' + o); } }   // Round D1: the owner opens on the Daily Brief when the latest day has one
+  { const o = typeof briefOpening === 'function' ? briefOpening() : null; if (o) { TAB = npOld(o); npHash(TAB); } }   // Round D1: the owner opens on the Daily Brief when the latest day has one
   if (!tabAllowed(TAB)) TAB = 'actions';
   if (isPlant() && TAB === 'data') TAB = 'actions';
   db = canEdit() ? supaDb : null;

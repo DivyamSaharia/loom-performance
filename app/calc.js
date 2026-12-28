@@ -3453,3 +3453,134 @@ function rdDay(L, d) {
   const X = rdIdx(L), R = X.days.get(d); if (!R) return null;
   return {rows: R.map((r) => ({...r, name: X.names[r.i].name, key: X.names[r.i].key, root: X.names[r.i].root, gone: plantFigs(L).sh.has(d + r.sh + '|' + r.loom)}))};
 }
+
+// ================================================================ MB chain, MB6 (26 Dec 2026): the new pages' periods, and THE SAVINGS RULE (rebuild spec 1.3 and 1.6)
+// ---- A page's or a card's period up to day T. k: '1' (the last day), '7', '14', '30', 'mtd', 'beam', 'quality' or 'dates' (range {from, to}).
+// → {k, T, days (old to new), w (as whole days: a day with one shift shut a half, one day on its own whole as everywhere), each: false}
+// On the two changeover periods each loom has its own days: {…, each: true, by: Map loom → {loom, days, w, cut (a first day of one shift), hg (since a quality changeover: the one it is on), bp, found (false: on that quality since before the data)}, out: [looms with no day yet]}
+const PAGE_PER = ['1', '7', '14', '30', 'mtd', 'beam', 'quality', 'dates'], SAV_IN = 39.37;   // SAV_IN: fabric picks ÷ 39.37 = the picks every cost is divided by
+function pagePer(L, T, k, range) {
+  const all = [...new Set([...((L && L.complete_days) || []), T])].filter((d) => d && d <= T).sort(), sumW = (ds) => ds.length === 1 ? 1 : ds.reduce((a, d) => a + cqDayWt(L, d), 0);
+  if (k !== 'beam' && k !== 'quality') {
+    const days = k === 'mtd' ? all.filter((d) => d.slice(0, 7) === T.slice(0, 7)) : k === 'dates' ? all.filter((d) => range && d >= range.from && d <= range.to) : all.slice(-(+k || 14));
+    return {k, T, days, w: sumW(days), each: false};
+  }
+  const by = new Map(), out = [];
+  for (const [l, m] of Object.entries((L && L.machine) || {})) {
+    if (m.active === false) continue; let o;
+    if (k === 'beam') { const p = beamPeriod(L, +l, T); o = {loom: +l, days: p.days, w: p.w, cut: p.cut ? p.cut.day : null, hg: null, bp: p}; }
+    else { const C = loomChange(L, +l, T), days = C.hg ? C.days.slice(C.start) : []; o = {loom: +l, days, w: days.reduce((a, d) => a + cqDayWt(L, d), 0), cut: null, hg: C.hg, bp: null, found: C.found}; }
+    if (o.days.length) by.set(+l, o); else out.push(+l);
+  }
+  const days = [...new Set([...by.values()].flatMap((o) => o.days))].sort();
+  return {k, T, days, w: null, each: true, by, out};
+}
+// The loom-days of a period that ran (keep: the ones wanted); since a changeover each loom's own, its first day cut to the shift after the beam went on, or on its present quality alone
+function pageRecs(L, P, keep = () => true) {
+  if (!P.each) { const S = new Set(P.days); return ((L && L.loomdays) || []).filter((x) => S.has(x.date) && x.run > 0 && keep(x)); }
+  return [...P.by.values()].flatMap((o) => { if (o.bp) return beamRecs(L, o.bp); const S = new Set(o.days); return (lqIndex(L.loomdays || []).get(o.loom) || []).filter((x) => S.has(x.date) && x.run > 0 && x.hg === o.hg); }).filter(keep);
+}
+// The 24 hours of each loom-day of a period (stopDays), each loom's own days since a changeover
+function pageStops(L, P, inWidth = () => true) {
+  if (!P.each) return stopDays(L, P.days, inWidth);
+  if (P.k === 'beam') return stopDaysBeam(L, [...P.by.values()].map((o) => o.bp), inWidth);
+  const S = new Map([...P.by].map(([l, o]) => [l, new Set(o.days)])); return stopDays(L, P.days, inWidth).filter((r) => S.has(r.l) && S.get(r.l).has(r.d));
+}
+// The plant's figures of a period (MB2: a loom whose reading is missing wove too): in the picks a saving is divided by, as in every total; never on a day cut to one shift
+function pagePlant(L, P, keep = () => true) {
+  const S = new Set(P.days); return plantFigs(L).rows.filter((x) => { if (!S.has(x.date) || !keep(x)) return false; if (!P.each) return true; const o = P.by.get(+x.loom); return !!o && o.days.includes(x.date) && x.date !== o.cut && (!o.hg || o.hg === x.hg); });
+}
+const savPk = (x) => (cqNo(x.fpicks) ? x.fpicks : x.picks || 0) / SAV_IN;
+// Every pick the unit made, by day. Kept by the loom data's own array, and worked again when a panna switch changes the loom-days in place (applyPanna, model.js: panna_n)
+const SAV_UNIT = new WeakMap();
+function savUnitDays(L) { const all = ldAll(L), n = (L && L.panna_n) || 0; let o = SAV_UNIT.get(all); if (!o || o.n !== n) { o = {n, m: new Map()}; for (const x of all) o.m.set(x.date, (o.m.get(x.date) || 0) + savPk(x)); SAV_UNIT.set(all, o); } return o.m; }
+// ---- What a saving is divided by, a day: {unit (every pick the unit made, both widths), own (the picks of the width, quality or loom itself), looms (looms that ran), w}, over the same days as the rupees.
+// keep: the looms and qualities it is of. Looms that ran = loom-shifts with running minutes, or with the plant's figure (MB2: a loom whose reading is missing wove too, so it is in the picks and in the looms
+// alike), ÷ 2 ÷ days; since a changeover each loom counts once, over its own days. No loom-day at all: own and looms are null, a gap, never 0.
+function savBase(L, P, keep = () => true) {
+  const R = pageRecs(L, P, keep), F = pagePlant(L, P, keep), some = R.length + F.length > 0, sum = (X) => X.reduce((a, x) => a + savPk(x), 0);
+  if (P.each) {
+    const own = (X) => X.reduce((a, x) => { const o = P.by.get(+x.loom); return o && o.w > 0 ? a + savPk(x) / o.w : a; }, 0);
+    return {unit: own(pageRecs(L, P)) + own(pagePlant(L, P)), own: some ? own(R) + own(F) : null, looms: some ? new Set([...R, ...F].map((x) => +x.loom)).size : null, w: null};
+  }
+  const S = cqShifts(L), U = savUnitDays(L), ran = new Set(), w = P.w || 0;
+  for (const x of R) { const I = S.ok ? cqOf(S, x) : null; if (I) { for (const s of I.slots) if (s.rows.some((r) => r[2] > 0)) ran.add(x.loom + '|' + s.k); } else for (const s of ['A', 'B']) if (!cqShutOn(L, x.date).includes(s)) ran.add(x.loom + '|' + x.date + s); }
+  for (const x of F) for (const s of x.sh || []) ran.add(x.loom + '|' + x.date + s);
+  const lw = P.days.length === 1 ? cqDayWt(L, P.days[0]) || w : w;   // the looms: a day on its own with one shift shut had half the shifts to run in, so a loom that ran the open one is one loom
+  return {unit: w > 0 ? P.days.reduce((a, d) => a + (U.get(d) || 0), 0) / w : 0, own: some && w > 0 ? (sum(R) + sum(F)) / w : null, looms: some && w > 0 ? ran.size / 2 / lw : null, w};
+}
+// The picks a loom made a day, of what savBase counts; no loom, or no pick known: a gap
+const savLoomPk = (b) => b && cqNo(b.own) && b.looms > 0 ? b.own / b.looms : null;
+// ---- The picks a day behind a page's rows: every one the loom made on the quality, with the plant's figure of a missing reading, over the days a page divides by (a loom's own since a changeover).
+// → {loom: Map 'loom|width|quality' → picks a day, qual: Map 'width|quality' → its rows added, short: the picks a day in no row (loom-days under min minutes on a quality the loom ran no other time, for the
+// line under the table)}. The rows and short add up to savBase's own.
+function pagePicks(L, P, keep = () => true, min = 0) {
+  const at = (x) => `${x.loom}|${x.width}|${x.hg}`, made = new Map(), row = new Set(), loom = new Map(), qual = new Map(), F = pagePlant(L, P, keep); let short = 0;
+  for (const x of pageRecs(L, P, keep)) { made.set(at(x), (made.get(at(x)) || 0) + savPk(x)); if (x.run >= min) row.add(at(x)); }
+  for (const x of F) { made.set(at(x), (made.get(at(x)) || 0) + savPk(x)); row.add(at(x)); }
+  for (const [k, v] of made) {
+    const i = k.indexOf('|'), w = P.each ? (P.by.get(+k.slice(0, i)) || {}).w : P.w; if (!(w > 0)) continue; const d = v / w;
+    if (!row.has(k)) short += d; else { loom.set(k, d); qual.set(k.slice(i + 1), (qual.get(k.slice(i + 1)) || 0) + d); }
+  }
+  return {loom, qual, short};
+}
+// The same for a row that is one loom on one quality: over the days it ran it (a first day of one shift is the half day it was, on both sides), so it has no looms to share it. pf: the plant's figures of its
+// missing readings, in its picks and its days as in its quality's (MB2), so a quality on one loom reads the same in both tables
+function savBaseLoom(L, P, recs, pf = []) {
+  const at = new Map([...pf.map((x) => [x.date, 1]), ...recs.map((x) => [x.date, x.only ? 0.5 : 1])]), U = savUnitDays(L), one = !P.each && P.days.length === 1;
+  const w = one ? 1 : [...at].reduce((a, [d, f]) => a + (f < 1 ? f : cqDayWt(L, d)), 0);
+  return {unit: w > 0 ? [...at].reduce((a, [d, f]) => a + f * (U.get(d) || 0), 0) / w : 0, own: w > 0 ? [...recs, ...pf].reduce((a, x) => a + savPk(x), 0) / w : 0, looms: null, w};
+}
+// ---- THE SAVINGS RULE: every saving, or loss that could be won back, shows in this order (Divyam, 25 Dec 2026):
+// rs = rupees a day for ALL the running looms, large and first (rupee tables sort by it); unit = paise across the unit (÷ every pick the unit made); own = paise on its own picks, none (null) for the whole unit;
+// loom = rupees a loom (÷ the looms that ran), none on a row that is one loom. pk, pkLoom: the picks, for all the looms and a loom (the plant's view has no rupees). rs null = no price: every rupee figure is null, a dash.
+function savRule(v, b) {
+  const R = cqNo(v.rs) ? v.rs : null, K = cqNo(v.pk) ? v.pk : null, p = (n) => R == null || !(n > 0) ? null : 100 * R / n, a = (x) => x == null || !(b.looms > 0) ? null : x / b.looms;
+  return {rs: R, unit: p(b.unit), own: b.own < b.unit * (1 - 1e-9) ? p(b.own) : null, loom: a(R), pk: K, pkLoom: a(K)};
+}
+// ---- A table on the rule. R: one row a loom and quality {l, w, hg, recs (its loom-days, which name the days it ran), pf (the plant's figures of its missing readings), pk (picks lost over them), rs (their rupees; null = no price)}; keep: the width shown.
+// → {all, quals, looms}: all = the header; quals = one row a quality, which add up to the header; looms = one row a loom and quality, a day it ran. A gap is worked on each loom and then added, never on
+// a quality's average. A row with no price is counted in np (looms with picks lost and no price) and in no rupee; picks lost and no price for any of them = null, never the 0 of a priced loom that lost none.
+// cov = the share of the picks lost that the rupees cover (null: none lost), said beside them whenever it is under 1. guess = how much of that price rests on guessed links (Round GL2): {guessed (of the picks
+// priced), guess_ld (loom-days)}, from pr, the loom's price on that quality (wfPp: picks, gp, gd).
+const pickRs = (pk, pp) => cqNo(pk) && cqNo(pp) ? pk * pp / 100 : null;   // rupees of picks lost (÷ 39.37, as every cost's) at a realisation per woven pick in paise; no price = a gap
+function savTable(L, P, R, keep = () => true) {
+  const per = (r) => P.each ? (P.by.get(+r.l) || {}).w || 0 : P.w || 0, add = (X, k) => { const v = X.filter((r) => cqNo(r[k]) && per(r) > 0); return v.length ? v.reduce((a, r) => a + r[k] / per(r), 0) : null; };
+  const tot = (X, g) => X.reduce((a, r) => a + g(r), 0), guess = (X) => { const G = X.map((r) => r.pr).filter((q) => q && q.picks > 0), n = tot(G, (q) => q.picks); return {guessed: n > 0 ? tot(G, (q) => q.gp || 0) / n : 0, guess_ld: tot(G, (q) => q.gd || 0)}; };
+  const of = (X, f) => {
+    const b = savBase(L, P, f), on = X.filter((r) => r.pk > 0 && per(r) > 0), pr = on.filter((r) => cqNo(r.rs)), a = (r) => r.pk / per(r);
+    return {rows: X, base: b, np: X.filter((r) => r.pk > 0 && !cqNo(r.rs)).length, cov: on.length ? tot(pr, a) / tot(on, a) : null, guess: guess(pr), ...savRule({rs: on.length && !pr.length ? null : add(X, 'rs'), pk: add(X, 'pk')}, b)};
+  };
+  const by = new Map(); for (const r of R) { const k = r.w + '|' + r.hg; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
+  return {all: of(R, keep), quals: [...by.values()].map((X) => ({w: X[0].w, hg: X[0].hg, ...of(X, (x) => String(x.width) === X[0].w && x.hg === X[0].hg)})),
+    looms: R.map((r) => { const b = savBaseLoom(L, P, r.recs, r.pf); return {l: r.l, w: r.w, hg: r.hg, row: r, base: b, guess: guess(cqNo(r.rs) ? [r] : []), ...savRule({rs: cqNo(r.rs) && b.w > 0 ? r.rs / b.w : null, pk: cqNo(r.pk) && b.w > 0 ? r.pk / b.w : null}, b)}; })};
+}
+// ---- The smaller figures of the new pages, each one function with a hand-worked test (tests/test_round_mb6.py)
+// How much worse than its benchmark a figure is (above 0 is worse): points for efficiency (its line), % of the benchmark for RPM, effective RPM and air, times the benchmark − 1 for weft and warp breaks.
+// No figure or no benchmark: null, a gap.
+function gapWorse(m, v, b) {
+  if (!cqNo(v) || !cqNo(b) || !(b > 0)) return null;
+  return m === 'eff' ? b - v : m === 'rpm' || m === 'erpm' ? 100 * (b - v) / b : m === 'weft' || m === 'warp' ? v / b - 1 : 100 * (v - b) / b;
+}
+const pagePct = (part, all) => cqNo(part) && all > 0 ? 100 * part / all : null;   // % of a whole; no whole = a gap
+// The hours a day the looms stood for a beam over a period, a row a loom and quality (a loom that did not run: its last quality). Only the days that have beam balance data, in the hours and in the days they
+// are divided by: a day without it is named in none, never counted as 0. → {v (all the looms together; null = no day has the data), days, none, rows: [{l, w, hg, v, of (all its hours a day, 24 with every
+// shift read)}]}. The rows of a quality, and of the floor, add up. One day on its own is a whole day, else a day with one shift shut a half, as in every rate of the page.
+function pageBeam(L, P, keep = () => true) {
+  const H = beamHours(L), has = new Set(H.ok ? H.days : []), days = P.days.filter((d) => has.has(d)), none = P.days.filter((d) => !has.has(d)), one = !P.each && P.days.length === 1;
+  const wd = (d, cut) => cut === d ? 0.5 : cqDayWt(L, d), wAll = one ? 1 : days.reduce((a, d) => a + wd(d), 0), by = new Map();
+  for (const r of pageStops(L, P)) {
+    const hg = stopQ(L, r) || 'Unassigned'; if (!has.has(r.d) || !keep({loom: r.l, width: r.w, hg})) continue;
+    const k = `${r.l}|${r.w}|${hg}`, o = by.get(k) || {l: +r.l, w: String(r.w), hg, v: 0, of: 0}; o.v += r.P.beam / 60; o.of += STOP_PARTS.reduce((a, p) => a + r.P[p], 0) / 60; by.set(k, o);
+  }
+  const rows = [...by.values()].map((o) => { const c = P.each ? P.by.get(o.l) : null, w = c ? c.days.filter((d) => has.has(d)).reduce((a, d) => a + wd(d, c.cut), 0) : wAll; return w > 0 ? {...o, v: o.v / w, of: o.of / w} : null; }).filter(Boolean);
+  return {v: days.length && rows.length ? rows.reduce((a, o) => a + o.v, 0) : null, days, none, rows};
+}
+// The costing days of a period together. at(day) → {v (its folded cost per pick), nf (the picks after folding it is over)} | null. Cost per pick made on the picks made, folded on its own picks, days without a
+// figure left out of that figure alone, a day with no picks in the file out of the picks and of the days they are divided by. wt(day): its part of a whole day: over more days a day with one shift shut weighs a
+// half in the picks (MB5), money never → {n, half (how many such days), nop (days with no picks in the file), noc and nof (days with no cost, with no folded cost, left out of that figure), cpp, folded, picks (a costing day; null = no day has any)}; no day: null
+function pageCost(days, at, wt = () => 1) {
+  const mean = (X) => { const w = X.reduce((a, x) => a + x[1], 0); return w > 0 ? X.reduce((a, x) => a + x[0] * x[1], 0) / w : null; }, F = days.map(at).filter((x) => x && cqNo(x.v) && x.nf > 0);
+  const K = days.filter((d) => d.picks > 0), M = K.filter((d) => cqNo(d.cpp)), w = K.length === 1 ? 1 : K.reduce((a, d) => a + wt(d.date), 0);
+  return !days.length ? null : {n: days.length, nop: days.length - K.length, noc: days.length - M.length, nof: days.length - F.length, half: K.length === 1 ? 0 : K.filter((d) => wt(d.date) < 1).length, cpp: mean(M.map((d) => [d.cpp, d.picks])), folded: mean(F.map((x) => [x.v, x.nf])), picks: w > 0 ? K.reduce((a, d) => a + d.picks, 0) / w : null};
+}

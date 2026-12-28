@@ -22,7 +22,7 @@ function icon(name, size = 20) {
 const NAV = [['actions', 'Actions', 'bolt'], ['quality', 'Quality', 'layers'], ['benchmarks', 'Benchmarks', 'bars'], ['cfm', 'CFM', 'wind'], ['erpm', 'Effective RPM', 'spin'], ['pressure', 'Pressure', 'gauge'],
   ['utilisation', 'Stops', 'power'], ['warp', 'Warp breaks', 'warp'], ['costing', 'Costing', 'rupee'], ['targets', 'Targets', 'target']];
 const TITLES = Object.assign(Object.fromEntries(NAV.map((n) => [n[0], n[1]])), {data: 'Data health', access: 'Access', fabric: 'Fabric health',
-  approvals: 'Approvals', masters: 'Fabric masters', links: 'Head-group links', realisation: 'Realisation', brief: 'Daily Brief', bot: 'Ask'});
+  approvals: 'Approvals', masters: 'Fabric masters', links: 'Head-group links', realisation: 'Realisation', brief: 'Daily Brief', bot: 'Ask'}, NP_TITLES);
 // The admin's own screens (database mode): Access and the fabric integration's. Realisation shows only once switched on.
 const ADMIN_TABS = ['access', 'fabric', 'approvals', 'masters', 'links', 'realisation'];
 const FAB_NAV = [['approvals', 'Approvals', 'layers', 'approvals'], ['masters', 'Fabric masters', 'layers'], ['links', 'Head-group links', 'layers'], ['realisation', 'Realisation', 'rupee', 'corrections']];
@@ -31,10 +31,10 @@ const FAB_NAV = [['approvals', 'Approvals', 'layers', 'approvals'], ['masters', 
 // and tabAllowed hide what a role may not see, and a group whose items are all hidden hides its label (sbGroups).
 // B chain BOT-2: Ask (the ask bot, the Admin's only) under Today, after the Daily Brief; on a phone under More
 const GROUPS = [['Today', ['brief', 'bot', 'actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
-  ['Setup', ['targets', 'links', 'masters', 'approvals']], ['Admin', ['data', 'fabric', 'access']]];
+  ['Setup', ['targets', 'links', 'masters', 'approvals']], ['Admin', ['data', 'fabric', 'access', 'today']]];   // MB6: "New pages" (today), the Admin's only until the menu changes
 const ITEMS = Object.assign(Object.fromEntries(NAV.map((n) => [n[0], {label: n[1], ic: n[2]}])), {data: {label: 'Data health', ic: 'db', id: 'sb-data'}, access: {label: 'Access', ic: 'people', id: 'sb-access', db: true, badge: 'access'},
   fabric: {label: 'Fabric health', ic: 'layers', id: 'sb-fabric', db: true}, brief: {label: 'Daily Brief', short: 'Brief', ic: 'brief', id: 'sb-brief', db: true, fx: true},
-  bot: {label: 'Ask', ic: 'ask', id: 'sb-bot', db: true}}, Object.fromEntries(FAB_NAV.map((n) => [n[0], {label: n[1], ic: n[2], id: 'sb-' + n[0], db: true, fx: true, badge: n[3], hidden: n[0] === 'realisation'}])));
+  bot: {label: 'Ask', ic: 'ask', id: 'sb-bot', db: true}, today: {label: 'New pages', ic: 'layers', id: 'sb-new', db: true}}, Object.fromEntries(FAB_NAV.map((n) => [n[0], {label: n[1], ic: n[2], id: 'sb-' + n[0], db: true, fx: true, badge: n[3], hidden: n[0] === 'realisation'}])));
 // The phone bar (Round D1, Divyam 29 Nov 2026): the owner's is Brief · Actions · Quality · Costing · More (CFM under More);
 // every other role keeps Actions · Quality · CFM · Costing · More. Rebuilt once the owner is known (navOwnerBar).
 const MOB_ALL = ['actions', 'quality', 'cfm', 'costing'], MOB_OWNER = ['brief', 'actions', 'quality', 'costing'];
@@ -84,34 +84,38 @@ function sbGroups() {
 }
 
 const PAGES = {actions: pageActions, quality: pageQuality, benchmarks: pageBench, pressure: pagePressure, cfm: pageCfm, erpm: pageErpm, utilisation: pageUtil, warp: pageWarp, costing: pageCosting, targets: pageTargets, data: pageData, access: pageAccess, fabric: pageFabric,
-  approvals: pageApprovals, masters: pageMasters, links: pageLinks, realisation: pageRealisation, brief: pageBrief, bot: pageBot};
+  approvals: pageApprovals, masters: pageMasters, links: pageLinks, realisation: pageRealisation, brief: pageBrief, bot: pageBot, ...NP_PAGES};   // MB6: the new pages (frame.js)
 for (const t of TB_TABS) PAGES[t] = tbPage(t, PAGES[t]);   // CQ chain CQ5 (24 Dec 2026): "Today on this tab" at the top of nine tabs (brief.js)
+// The names that wait for a head group: the badge on Actions, and Fix (MB6). CQF: the costing file's names not sure too; MB2: and the looms on another quality there
+const navPending = () => [...(D.unassigned || []), ...(typeof costNames === 'function' ? costNames().filter((u) => !u.old) : [])].filter((u) => !assigned[u.style]).length + (typeof ovrOpen === 'function' ? ovrOpen().filter((x) => !x.saved).length : 0);
 function render() {
   if (!D) return;
   if (typeof VISIT !== 'undefined' && VISIT && TAB !== VISIT.tab) brVisitEnd(false);   // Round D1: leaving the tab ends a visit from the brief
   document.body.classList.toggle('botok', typeof fxIsAdmin === 'function' && fxIsAdmin());   // B chain BOT-2: Ask shows for the Admin only (style.css)
   if (typeof bSync === 'function') bSync();   // Round B1: the costing basis, per email (user_prefs 'basis')
   for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.setAttribute('aria-pressed', b.dataset.w === W ? 'true' : 'false');
-  for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === TAB) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  const np = npIs();   // MB6: a new page draws its own header, width row and filters
+  { const a = $('.app'); if (a) a.classList.toggle('mk', np); const h = $('#ptitle'); if (h) h.hidden = np; }
+  for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === TAB || (np && a.dataset.tab === 'today')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const mb = $('#morebtn'); if (mb) { if (!MOB.includes(TAB)) mb.setAttribute('aria-current', 'page'); else mb.removeAttribute('aria-current'); }
-  const pendingNames = [...(D.unassigned || []), ...(typeof costNames === 'function' ? costNames().filter((u) => !u.old) : [])].filter((u) => !assigned[u.style]).length + (typeof ovrOpen === 'function' ? ovrOpen().filter((x) => !x.saved).length : 0);   // CQF: the costing file's names not sure too; MB2: and the looms on another quality there
+  const pendingNames = navPending();
   for (const bd of document.querySelectorAll('[data-badge="actions"]')) { bd.hidden = !pendingNames; bd.textContent = pendingNames; }
   const nb = (D.benchmarks || []).filter((b) => inW(b.width)).length;
   for (const c of document.querySelectorAll('[data-count="benchmarks"]')) c.textContent = nb || '';
-  $('#ptitle').textContent = TITLES[TAB] || 'Loom Performance';
+  $('#ptitle').textContent = npTitle();
   sbGroups();
   if (typeof fxNavSpark === 'function') fxNavSpark();   // Round C: 7-day realisation line beside Realisation (owner, laptop sidebar)
-  document.title = `${TITLES[TAB] || 'Loom Performance'} · W2 Looms`;
+  document.title = `${npTitle()} · W2 Looms`;
   const main = $('#main'), old = main.querySelector(':scope>section.page:not(.pg-wait)'), place = placeTake();   // K1: the place before the rebuild
   { // only the filters that change what the tab shows: Costing, Access and Data health don't follow the loom width or the day
-    const noF = TAB === 'costing' || (ADMIN_TABS.includes(TAB) && TAB !== 'realisation');   // Realisation follows the width and the day (12 Nov 2026)
+    const noF = np || TAB === 'costing' || (ADMIN_TABS.includes(TAB) && TAB !== 'realisation');   // Realisation follows the width and the day (12 Nov 2026)
     const fl = $('.filters'); if (fl) fl.hidden = noF;
     const wb = $('#wbar'); if (wb) { const off = noF || TAB === 'pressure' || TAB === 'data' || TAB === 'brief' || TAB === 'bot'; wb.hidden = off; if (off) wb.dataset.wOff = '1'; else delete wb.dataset.wOff; }   // Round A2: the sticky width row (one compressor: none on Pressure); Round D1: none on the brief; Round U-V: dateRowPlace may show it for the date row alone
     const gs = $('#gsearch'); if (gs) gs.hidden = TAB === 'brief' || TAB === 'bot';   // Round D1: the brief has no table to filter (BOT-2: nor Ask)
     const dy = $('#day'); if (dy) dy.hidden = TAB === 'data' || TAB === 'bot';   // B chain BOT-2: answers are on the latest data, whatever the date chip
     // Round B1: the switch beside the date chip; Round D1: none on the brief (it is on Actual)
     const bs = $('#basis'); if (bs) { const g = typeof basisSeg === 'function' && TAB !== 'data' && TAB !== 'brief' && TAB !== 'bot' ? basisSeg() : null; if (g) bs.replaceChildren(g); else bs.replaceChildren(); bs.hidden = !g; }
-    const as = $('#asof'); if (as) as.hidden = ADMIN_TABS.includes(TAB) && TAB !== 'realisation';
+    const as = $('#asof'); if (as) as.hidden = np || ADMIN_TABS.includes(TAB) && TAB !== 'realisation';
     dateRowPlace(); }
   for (const w of main.querySelectorAll(':scope>.pg-wait')) w.remove();   // an earlier redraw still waiting: this one replaces it
   const pg = PAGES[TAB]();
@@ -123,7 +127,7 @@ function render() {
   const root = wait ? pg : main;
   if (TRTABS[TAB]) addRowTrendButtons(root);
   fixPlurals(root);
-  jumpNav(pg.matches && pg.matches('section.page') ? pg : null);
+  jumpNav(!np && pg.matches && pg.matches('section.page') ? pg : null);
   if (wait) pageWhenDrawn(pg, () => { placeMeasure(place); main.replaceChildren(pg); pg.classList.remove('pg-wait'); pg.removeAttribute('aria-hidden'); renderSettle(place); });
   else renderSettle(place);
   navPaint();
@@ -315,16 +319,17 @@ function jumpNav(page) {
 // Fabric masters, Head-group links or Access.
 const OWNER_TABS = ['fabric', 'realisation'], OWNER_NOT = ['approvals', 'masters', 'links', 'access'];
 const ownerRole = () => typeof isOwnerRole === 'function' && isOwnerRole();
-const tabAllowed = (t) => !!PAGES[t] && (t !== 'brief' || fxIsOwner()) && (t !== 'bot' || fxIsAdmin()) && (!ADMIN_TABS.includes(t) || isAdmin() || (ownerRole() && OWNER_TABS.includes(t)))
+const tabAllowed = (t) => !!PAGES[t] && (!npIs(t) || npOpen(t)) && (t !== 'brief' || fxIsOwner()) && (t !== 'bot' || fxIsAdmin()) && (!ADMIN_TABS.includes(t) || isAdmin() || (ownerRole() && OWNER_TABS.includes(t)))
   && (!['approvals', 'masters', 'links'].includes(t) || fxIsAdmin()) && (t !== 'realisation' || fxAnalysisOn()) && !(t === 'data' && isPlant()) && !(ownerRole() && OWNER_NOT.includes(t));
 function setTab(t) {
+  t = npTake(t);   // MB6: a new page's address
   if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions
   if (LD) ldDrop();   // the loom dashboard is left for a tab
   const was = TAB;
   TAB = tabAllowed(t) ? t : 'actions'; if (TAB !== was && typeof HGF !== 'undefined') HGF = null;   // Round L1: the head group filter lasts for the tab's visit only
   if (TAB !== was && typeof WTF !== 'undefined') WTF = null;   // B chain WT: so does the Warp type box on Warp breaks → By quality
-  if (location.hash.slice(1) !== TAB) history.replaceState(null, '', '#' + TAB); render(); window.scrollTo(0, 0);
-  if (TAB !== was && !NAV_QUIET && typeof navPlace === 'function') navPlace({id: 't:' + TAB, label: TITLES[TAB], sub: navTabSub(TAB)}, true);   // Round E: a tab visit
+  if (location.hash.slice(1) !== npAddr()) npHash(); npSeen(); render(); window.scrollTo(0, 0); npLand();
+  if (TAB !== was && !NAV_QUIET && !npIs() && typeof navPlace === 'function') navPlace({id: 't:' + TAB, label: TITLES[TAB], sub: navTabSub(TAB)}, true);   // Round E: a tab visit
 }
 function busyEditing(sel) { const a = document.activeElement; return a && a.closest && a.closest(sel); }
 // Unsaved edits (17 Nov 2026): what is typed in a Targets box or picked for a style is kept by box id until it is saved, so a
@@ -348,6 +353,7 @@ function rowMatches(node, q) {
   return node.textContent.toLowerCase().includes(q);
 }
 function applyFilter() {
+  if (npIs()) return;   // MB6: a new page's tables have their own filters
   const q = QF.trim().toLowerCase(); const main = $('#main');
   let shown = 0, total = 0;
   for (const tr of main.querySelectorAll('tbody > tr')) {
@@ -421,10 +427,15 @@ const NAV_STATIC = {
 const NAV_ALT = {'By loom / By head group': ['By loom', 'By head group'],
   'What each quality earns, and the price it needs / What each loom earns': ['What each quality earns, and the price it needs', 'What each loom earns'],   // MB4
   'Current vs benchmark, best and target, by loom': ['Current vs benchmark, best and target, by loom', 'Current vs benchmark, best and target, by head group'],
-  'Current vs benchmark and best, by loom': ['Current vs benchmark and best, by loom', 'Current vs benchmark and best, by head group']};   // Round A2: Pressure has no target   // Round F links   // a card whose heading follows its own switch
+  'Current vs benchmark and best, by loom': ['Current vs benchmark and best, by loom', 'Current vs benchmark and best, by head group'],
+  'Names linked directly': ['Names linked directly', 'Names linked directly (0)'], 'Head groups holding two qualities': ['Head groups holding two qualities', 'Head groups holding two qualities (0)'],   // MB6: their headings end in a count
+  'Beam history': ['Beam history', 'Beam history · Ranking', 'Beam history · Start and end', 'Beam history · Length', 'Beam history · Long falls']};   // Round A2: Pressure has no target   // Round F links   // a card whose heading follows its own switch
 const navGrp = (t) => (GROUPS.find((g) => g[1].includes(t)) || ['', []])[0];
 const navTabSub = (t) => 'in ' + navGrp(t);   // a tab's second line: its side-menu group
-const navTabs = () => GROUPS.flatMap((g) => g[1]).filter(tabAllowed);
+// MB6: a new page in the search and in Favourites: Today is the side menu's own link ("New pages"), the others open from the row of buttons at the top of each
+const navNew = (t) => ({id: 't:' + t, k: t === 'today' ? 'Tab' : 'Page', label: t === 'money' ? npMoney() : TITLES[t], sub: 'New pages, being built'});
+const navTabs = () => [...GROUPS.flatMap((g) => g[1]), ...NP_TABS.slice(1)].filter(tabAllowed);   // MB6: with the new pages, so every check that walks the tabs draws them
+const navOldTabs = () => navTabs().filter((t) => !npIs(t));   // the 1 to 9 keys and the search's old tabs: the new pages have rows of their own there, and join the keys when the menu changes (MB13)
 let NIDX = null, NIDX_T = 0, NAV_QUIET = false, NAV_BUSY = false;
 const navSig = () => [D, typeof COST !== 'undefined' ? COST : null, ME && ME.role, fxAnalysisOn(), typeof FX !== 'undefined' ? FX : null, typeof BASIS !== 'undefined' ? BASIS : null];   // Round B1: a flip re-reads the index
 const navFresh = () => { const g = navSig(); return !!NIDX && NIDX.sig.every((v, i) => v === g[i]); };
@@ -447,7 +458,7 @@ function navCardText(h) {
 }
 function navIndex0() {
   const items = [], saved = TAB, plant = isPlant(), text = new Map();
-  for (const t of navTabs()) {
+  for (const t of navOldTabs()) {
     items.push({id: 't:' + t, k: 'Tab', label: TITLES[t], sub: navTabSub(t)});
     let names = [], notes = [];
     if (NAV_STATIC[t]) names = NAV_STATIC[t].map((x) => typeof x === 'function' ? x() : x).flat().filter(Boolean);
@@ -467,6 +478,7 @@ function navIndex0() {
       if (notes[i]) text.set(id, notes[i]);
     });
   }
+  for (const [t] of NP_NAV) if (tabAllowed(t)) items.push(navNew(t));
   for (const g of guideSections()) if (!(plant && NAV_MONEY.test(g.title))) {
     items.push({id: 'g:' + g.id, k: 'Guide', label: g.title, sub: 'Guide · ' + g.grp, gid: g.id});
     text.set('g:' + g.id, (g.body || []).map((b) => b && b.textContent != null ? b.textContent : String(b || '')).join(' ').replace(/\s+/g, ' ').slice(0, 3000));
@@ -528,7 +540,7 @@ function navResolve(r) {
   // CQ3 (23 Dec 2026): Utilisation became Stops; a kept place for one of its three old cards (or their Working) opens the card that took its place
   if (/^c:utilisation\|(run, stopped and powered down|powered down on|consistently low efficiency)|^w:S_cal$/.test(r.id)) { const it = NIDX && NIDX.by.get('c:utilisation|other lost time'); return it || (tabAllowed('utilisation') ? {id: r.id, k: 'Tab', label: 'Stops', sub: navTabSub('utilisation'), go: () => setTab('utilisation')} : null); }
   if (plant && NAV_MONEY.test(String(r.label || ''))) return null;
-  if (p === 't:') return tabAllowed(v) ? {id: r.id, k: 'Tab', label: TITLES[v], sub: navTabSub(v)} : null;
+  if (p === 't:') return !tabAllowed(v) ? null : npIs(v) ? navNew(v) : {id: r.id, k: 'Tab', label: TITLES[v], sub: navTabSub(v)};
   if (p === 'c:' || p === 'g:' || p === 'w:') { const it = NIDX && NIDX.by.get(r.id); return it || null; }   // w: a Working entry (Round J)
   if (p === 'l:') return (D.machine || {})[+v] ? {id: r.id, k: 'Loom', label: `Loom ${+v}`, sub: r.sub || '', go: () => openLoom(+v, D.latest)} : null;
   if (p === 'rl:') return (D.machine || {})[+v] ? {id: r.id, k: 'Trends', label: `Loom ${+v} · all trends`, sub: r.sub || '', go: () => openTrends({kind: 'loom', loom: +v})} : null;
@@ -775,7 +787,7 @@ document.addEventListener('keydown', (e) => {
   if ((k === 'l' || k === 'L') && NAV_G && Date.now() - NAV_G < 1500) { NAV_G = 0; e.preventDefault(); navOpen('Loom '); return; }
   NAV_G = 0;
   // Round D1: the Daily Brief takes no number, so 1 is still Actions (B chain BOT-2: nor does Ask)
-  if (/^[1-9]$/.test(k)) { const t = navTabs().filter((x) => x !== 'brief' && x !== 'bot')[+k - 1]; if (t) { e.preventDefault(); if (t === TAB) window.scrollTo(0, 0); else setTab(t); } }
+  if (/^[1-9]$/.test(k)) { const t = navOldTabs().filter((x) => x !== 'brief' && x !== 'bot')[+k - 1]; if (t) { e.preventDefault(); if (t === TAB) window.scrollTo(0, 0); else setTab(t); } }
 });
 
 // Light / dark (follows the phone or laptop until switched here)
@@ -791,7 +803,7 @@ try { setTheme(localStorage.getItem('w2-theme') || '', false); } catch (e) { set
 
 buildNav();
 for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.addEventListener('click', () => { W = b.dataset.w; vcSet('w2-width', W); render(); });
-window.addEventListener('hashchange', () => { if (!ldHashed()) setTab(location.hash.slice(1)); });   // LD: the loom dashboard's own address first
+window.addEventListener('hashchange', () => { if (!ldHashed()) setTab(location.hash.slice(1)); npReturn(); });   // LD: the loom dashboard's own address first
 vcOne('w2-width', ['190', '280', 'all'], (w) => { W = w; });   // B chain D2: the width row, kept with the email
 TAB = location.hash.slice(1) === 'trends' ? 'actions' : PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'actions';
 if (location.hash.slice(1) === 'trends') history.replaceState(null, '', '#actions');
