@@ -273,7 +273,7 @@ function signedBars0(rows, o = {}) {
 // the right end)}. A part with no figure is left out (the caller names it), never drawn as 0. CQ3: p.onClick makes a part a button (p.on: the one picked), o.nokey leaves the key out (the table under it names the parts).
 function segBar(parts, o = {}) {
   const P = parts.filter((p) => ok(p.v) && p.v > 0), T = P.reduce((a, p) => a + p.v, 0), fmt = o.fmt || pn;
-  if (!(T > 0)) return el('p', {class: 'empty', text: o.empty || 'Nothing to split on this day.'});
+  if (!(T > 0)) return el('p', {class: 'empty', text: o.empty || 'Nothing to split on this day. Next: pick another day.'});
   const svgBox = fitted((W) => {
     const H = 44, L = 2, R = 2, svg = svgRoot(W, H, o.aria), x = (v) => L + (W - L - R) * v / T;
     let run = 0;
@@ -395,7 +395,7 @@ const gapMax = (vals) => Math.max(0, ...vals.filter(ok).map(Math.abs));
 // (an outlier, ringed red), title, onClick}]; o: {aria, xAxis, yAxis, line: [[x0, y0], [x1, y1]] (the fit), lineName, fmtX, fmtY}.
 function scatterChart(pts, o = {}) {
   const P = (pts || []).filter((p) => ok(p.x) && ok(p.y));
-  if (P.length < 2) return el('p', {class: 'empty', text: o.empty || 'Fewer than two days to draw.'});
+  if (P.length < 2) return el('p', {class: 'empty', text: o.empty || 'Fewer than two days to draw. Next: pick a longer period.'});
   return fitted((W) => {
     const H = Math.round(Math.min(300, Math.max(220, W * 0.5))), L = 54, R = 14, T = 14, B = 42, svg = svgRoot(W, H, o.aria);
     const xs = P.map((p) => p.x).concat(o.line ? o.line.map((q) => q[0]) : []), ys = P.map((p) => p.y).concat(o.line ? o.line.map((q) => q[1]) : [], o.line2 ? o.line2.map((q) => q[1]) : []);

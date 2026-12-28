@@ -111,11 +111,14 @@ function npCardPerCtl(id, of = PAGE_PER, own = {}) {   // own: a period with a n
 // The loom width of the page: Floor and Qualities follow the 190 · 280 · Both buttons, a quality's page its own width, Today and Money the whole unit
 const npKeepF = (p = npPage()) => p === 'q' && NPQ ? (x) => String(x.width) === NPQ.w && x.hg === NPQ.hg : p === 'floor' || p === 'qualities' ? (x) => inW(x.width) : () => true;
 const npWd = (p = npPage()) => p === 'q' && NPQ ? `${NPQ.w} cm` : (p === 'floor' || p === 'qualities') && W !== 'all' ? `${W} cm` : 'both widths';
+const npLms = (p = npPage()) => p === 'q' ? 'its looms' : (p === 'floor' || p === 'qualities') && W !== 'all' ? `all ${W} cm looms` : 'all looms';   // whose hours stand under the days
 const npOwn = (p = npPage()) => p === 'q' ? 'its own picks' : `${npWd(p)} picks`;   // what a header's own paise are on, when one width or one quality is picked
 const NP_F = {eff: 'eff', rpm: 'rpm', erpm: 'erpm', air: 'cfm', weft: 'weftRate', warp: 'warpRate'};
+const npNoRs = () => npIs() && isPlant() && npPage() !== 'money';   // the plant's view of a new page: no rupees and no paise on any card drawn there but its Costing (spec 1.8), where the old tabs showed it the compressor's cost (MB9)
 const npBr = (m) => m === 'weft' || m === 'warp', npLd = (m) => m === 'air' ? 'cfm' : m;
-const npFmt = (m, v) => !ok(v) ? '—' : m === 'beam' ? f1(v) : LDM[npLd(m)].f(v), npUnit = (m) => m === 'beam' ? 'loom-h a day stood for a beam' : m === 'eff' ? 'share of the hours not powered down' : LDM[npLd(m)].u;
-const npFmtU = (m, v) => npFmt(m, v) + (npBr(m) ? ' per 100k machine picks' : m === 'air' ? ' ft³ a minute' : '');   // with its unit, in a sentence
+const npSv = (m) => m !== 'beam', npRsOk = (m) => m === 'air' ? !isPlant() : stMoney();   // a figure whose rows have picks lost (air: the air over it) on the savings rule · who sees its rupees (air: the compressor's, not realisation: MB9)
+const npFmt = (m, v) => !ok(v) ? '—' : m === 'beam' ? f1(v) : LDM[npLd(m)].f(v), npUnit = (m) => m === 'beam' ? 'loom-h a day stood for a beam' : m === 'air' ? 'CFM while running' : m === 'eff' ? 'share of the hours not powered down' : LDM[npLd(m)].u;
+const npFmtU = (m, v) => npFmt(m, v) + (npBr(m) ? ' per 100k machine picks' : m === 'air' ? ' CFM' : '');   // with its unit, in a sentence
 const NP_US = {rpm: ' RPM', erpm: ' RPM', weft: ' per 100k', warp: ' per 100k', air: ' CFM'};   // its unit in short, beside a small figure (efficiency has its %)
 const npUp = (m) => m === 'eff' || m === 'rpm' || m === 'erpm' || m === 'picks';
 // The benchmark of a measure for a quality: {v, est}; efficiency is held to the app's line, breaks to the weft and warp benchmarks, air at the RPM it ran
@@ -126,13 +129,13 @@ const npAlwAll = () => `RPM and effective RPM by more than ${+npAlw('rpm').toFix
 const npBasis = () => cqBasis() === 'run' ? 'running only' : 'as run';   // the header's counts and the one line are on the basis picked; the tiles, the picks made and the 24 hours are always as run
 // A gap in words: times the benchmark for breaks (over 10 times said so, as everywhere: MB5), else better (−/+) or worse than it (gapWorse, calc.js)
 const npGapT = (m, v, b) => { const x = gapWorse(m, v, b); if (x == null) return '—'; if (npBr(m)) return bkTimes(v / b, f1(v / b) === '1.0' ? 2 : 1); const g = npUp(m) ? -x : x, t = f1(Math.abs(g)); return chgNone(t) ? 'the same' : `${g < 0 ? '−' : '+'}${t}${m === 'eff' ? ' pts' : '%'}`; };
-// A figure the loom files do not carry on any of the loom-days is a gap; agg (model.js) would add it up as 0
-const npHas = (m, R) => (m !== 'air' && m !== 'warp') || R.some((x) => ok(x[m]));
+// A figure the loom files do not carry on any of the loom-days is a gap; agg (model.js) would add it up as 0. Air: a CFM of 0 on a loom that ran is no reading either
+const npHas = (m, R) => (m !== 'air' && m !== 'warp') || R.some((x) => ok(x[m]) && (m !== 'air' || x.air > 0));
 // The whole page's figures over days (tiles and header): the Actions tiles' own arithmetic (bcKpi), so the last day reads as there
 function npKpi(P, keep) {
   const b = savBase(D, P, keep), X = pageRecs(D, P, keep), A = agg(X) || {};
   const Q = npHas('warp', X) ? agg(X.filter((x) => x.run >= MIN_RUN())) : null;   // the warp rate counts looms that ran min_run_min or more, as the Warp breaks tab's tile
-  return {picks: b.own, looms: b.looms, eff: A.eff, rpm: A.rpm, erpm: A.erpm, air: npHas('air', X) ? A.cfm : null, weft: A.weftRate, warp: Q && Q.warpRate, beam: pageBeam(D, P, keep).v, base: b};
+  return {picks: b.own, looms: b.looms, eff: A.eff, rpm: A.rpm, erpm: A.erpm, air: npHas('air', X) ? A.cfm : null, weft: A.weftRate, warp: Q && Q.warpRate, beam: pageBeam(D, P, keep).v, base: b, nr: X.filter((x) => x.run > 0 && !(x.air > 0)).length};   // nr: loom-days that ran with no CFM reading: 0 in the average, as in the brief, and said in the tile
 }
 // The plant's figures inside a total, named wherever their picks and looms count (MB2)
 const npPf = (P, keep) => { const F = pagePlant(D, P, keep); return F.length ? `with the plant figure for ${pfWords(F)}` : ''; };
@@ -159,9 +162,10 @@ function npPp(P) {
   if (P.k === 'beam') return wfPp(fxBeamRows(R, {by: new Map([...P.by].map(([l, o]) => [l, o.bp]))}));   // the change day at its counted shift's share, as on the old cards
   return wfPp(R.filter((r) => P.by.has(+r.loom) && P.by.get(+r.loom).days.includes(r.date)));
 }
-// The rows of a measure over a period: {looms: one a loom and quality, quals: one a quality, T: the savings table (weft and warp), money, beam (pageBeam), short (picks a day in no row: loom-days under
+// The rows of a measure over a period: {looms: one a loom and quality, quals: one a quality, T: the savings table (none for beams), money, beam (pageBeam), short (picks a day in no row: loom-days under
 // min_run_min on a quality the loom ran no other time)}. Rates on the basis picked (Running only · As run), of looms that ran at least min_run_min minutes, as on Quality; the picks are all it made, with
-// the plant's figure of a missing reading (pf), so they add up to the header; the picks lost are worked on each loom against its quality's benchmark, then added.
+// the plant's figure of a missing reading (pf), so they add up to the header; the picks lost are worked on each loom against its quality's benchmark, then added: breaks over the period (bkLost), the other
+// figures day by day (offRow: MB9), air in ft³ and at each day's own compressor rate.
 const npRows = (m, P, keep) => npMemo(`r|${m}|${P.k}|${npKey(keep)}|${CQB}`, () => npRows0(m, P, keep));
 function npRows0(m, P, keep) {
   const by = new Map(), at = (x) => `${x.loom}|${x.width}|${x.hg}`, put = (x, f) => { const k = at(x); if (!by.has(k)) by.set(k, {l: +x.loom, w: String(x.width), hg: x.hg, recs: [], pf: []}); by.get(k)[f].push(x); };
@@ -169,14 +173,21 @@ function npRows0(m, P, keep) {
   if (beam) for (const o of beam.rows) { const k = `${o.l}|${o.w}|${o.hg}`; by.set(k, {...o, recs: (lqIndex(D.loomdays || []).get(o.l) || []).filter((x) => x.hg === o.hg && x.date <= D.latest).slice(-1), pf: []}); }
   for (const x of every) if (x.run >= MIN_RUN()) put(x, 'recs'); for (const x of plant) put(x, 'pf');
   const looms = [...by.values()], basis = cqBasis(), gr = m === 'weft' ? new Map(wfGrades(D, D.latest).rows.map((r) => [`${r.l}|${r.w}|${r.hg}`, r])) : null;
-  const fill = (o, recs) => { const G = cqAgg(D, recs, basis), A = G.A; o.A = A; o.h = G.h; o.low = G.low; o.out = G.out; o.v = A && npHas(m, recs) ? A[NP_F[m]] : null; const r = npRef(m, o.w, o.hg, A && A.rpm); o.b = r.v; o.est = r.est; o.worse = gapWorse(m, o.v, o.b); o.bad = ldBad(npLd(m), o.v, o.b); return o; };
+  const fill = (o, recs) => { const G = cqAgg(D, recs, basis), A = G.A && m === 'air' && o.l != null ? agg(airRecs(G.recs)) : G.A; o.A = A; o.h = G.h; o.low = G.low; o.out = G.out; o.v = A && npHas(m, recs) && npHas(m, G.recs) ? A[NP_F[m]] : null; if (m === 'air') { o.nr = G.low ? 0 : G.recs.filter((x) => x.run > 0 && !(x.air > 0)).length; o.np = G.low ? 0 : G.recs.filter(airPart).length; }   // a loom's own air is over the days it was read (as the by-loom cards); a quality's is the app's one average. nr: loom-days with no CFM reading; np: those read in part
+    const r = npRef(m, o.w, o.hg, A && A.rpm); o.b = r.v; o.est = r.est; o.worse = gapWorse(m, o.v, o.b); o.bad = ldBad(npLd(m), o.v, o.b); return o; };
   let T = null, pp = null;
   if (!beam) for (const o of looms) { fill(o, o.recs); o.picks = MADE.loom.get(`${o.l}|${o.w}|${o.hg}`) ?? null; o.gone = !o.recs.length; }
   if (npBr(m)) {
     pp = npPp(P); const all = looms.flatMap((o) => o.recs), L = new Map(bkLost(D, D.latest, basis === 'run' ? cqRecs(D, all) : all, m, P.days).rows.map((r) => [`${r.l}|${r.w}|${r.hg}`, r]));
     for (const o of looms) { const r = L.get(`${o.l}|${o.w}|${o.hg}`), q = pp && pp !== 'loading' ? pp.get(`${o.l}|${o.w}|${o.hg}`) : null; o.pk = r && r.W ? r.W.fp / SAV_IN : null; o.why = r && !r.W ? r.why : o.gone ? 'its reading is missing' : null; o.pr = q || null; o.rs = pickRs(o.pk, q && q.pp); }
-    T = savTable(D, P, looms.filter((o) => ok(o.pk)), keep); for (const s of T.looms) s.row.sav = s;
+  } else if (npSv(m)) {
+    const air = m === 'air', rate = air && npRsOk(m) ? (x) => { const c = npMemo(`c|${x.date}`, () => compDay(x.date)); return c ? c.sRsFt3 : null; } : null; pp = air ? null : npPp(P);
+    for (const o of looms) {
+      const r = o.gone || o.low || !ok(o.v) ? null : offRow(m, basis === 'run' ? cqRecs(D, o.recs) : o.recs, (x) => npRef(m, o.w, o.hg, x.rpm).v, rate), q = pp && pp !== 'loading' ? pp.get(`${o.l}|${o.w}|${o.hg}`) : null;
+      o.pk = r ? r.pk : null; if (air) { o.rs = r ? r.rs : null; o.pkp = r ? r.pkp : null; } else { o.pr = q || null; o.rs = pickRs(o.pk, q && q.pp); }
+    }
   }
+  if (npSv(m)) { T = savTable(D, P, looms.filter((o) => ok(o.pk)), keep); for (const s of T.looms) s.row.sav = s; }
   const qs = new Map(); for (const o of looms) { const k = key(o.w, o.hg); if (!qs.has(k)) qs.set(k, []); qs.get(k).push(o); }
   const quals = [...qs.values()].map((X) => { const o = {w: X[0].w, hg: X[0].hg, n: new Set(X.map((x) => x.l)).size, looms: X}; o.pf = X.flatMap((x) => x.pf); o.gone = !beam && X.every((x) => x.gone);
     if (beam) { o.v = X.reduce((a, x) => a + x.v, 0); o.of = X.reduce((a, x) => a + x.of, 0); } else { fill(o, X.flatMap((x) => x.recs)); o.picks = MADE.qual.get(`${o.w}|${o.hg}`) ?? null; }
@@ -187,7 +198,7 @@ function npRows0(m, P, keep) {
   }
   const facet = (o, x) => { const wl = x && Array.isArray(D.warp_links), t = wl ? wtOf(x, x.date) : null, y = wl ? wfYarn(D.warp_links, x) : null; o.wt = t ? wtName(t.type) : 'Not known'; o.y = y && y.k ? y.name : 'Not known'; };
   for (const o of looms) { facet(o, o.recs[o.recs.length - 1] || o.pf[o.pf.length - 1]); if (gr) { const x = gr.get(`${o.l}|${o.w}|${o.hg}`); o.g = (x && x.g) || null; o.gy = x && x.why; } } for (const q of quals) { q.wt = q.looms[q.looms.length - 1].wt; q.y = q.looms[q.looms.length - 1].y; }
-  return {m, P, looms, quals, T, money: stMoney() && npBr(m), wait: pp === 'loading', beam, short: MADE ? MADE.short : 0};
+  return {m, P, looms, quals, T, money: npSv(m) && npRsOk(m), wait: pp === 'loading', beam, short: MADE ? MADE.short : 0};
 }
 
 // ---------------------------------------------------------------- The savings rule on the screen: rupees a day for all the looms large, then paise across the unit, paise on its own picks, then rupees a loom
@@ -195,8 +206,12 @@ const npPpT = (v) => !ok(v) ? '—' : v && Math.abs(v) < 0.0005 ? 'under 0.001 p
 const npSavL = (s, own) => [`${npPpT(s.unit)} across the unit`, s.own == null ? null : `${npPpT(s.own)} on ${own}`].filter(Boolean);
 const NP_COV = 'Next: see Coverage, under All analysis on Money.', NP_NOPR = ['No price for this quality in the period, so no rupees.', NP_COV.replace('Next: ', '')];
 // The picks lost need the minutes the breaks stopped the loom; a loom file without them: the rate stands, the picks lost are not known (never "none"). [what is missing, the next step]
-const npNoMin = (m) => [`No ${m} minutes in the loom files, so the picks lost are not known.`, isPlant() ? 'tell the owner.' : 'see Files per day on Data health.'];
-const npMinLs = (R) => npBr(R.m) ? R.looms.filter((r) => ok(r.v) && ok(r.b) && !r.sav) : [];   // its looms
+const npNoMin = (m) => [npBr(m) ? `No ${m} minutes outside a changeover in the loom files, so the picks lost are not known.` : m === 'air' ? 'No CFM reading outside a changeover in the loom files, so the air over the benchmark is not known.' : 'No picks or minutes outside a changeover in the loom files, so the picks lost are not known.', isPlant() ? 'tell the owner.' : 'see Files per day on Data health.'];
+// The air over the benchmark is shown as every other figure of air: CFM, here the average of 24 hours, so the looms add up; the rest are picks
+const npSvT = (m, v) => m !== 'air' ? lostPk(v) : !ok(v) ? '—' : !(v > 0) ? 'none' : v / 1440 < 0.05 ? 'under 0.1' : f1(v / 1440), npNoPr = (m) => m === 'air' ? ['No compressor reading on or before these days, so no rupees.', `${tcNext()}.`] : NP_NOPR;
+// What the picks lost of a figure are, for the note under its tables; each loom, each day, against its quality's benchmark, then added (offLost, calc.js)
+const NP_LOST = {eff: () => `Picks lost = what each loom would have woven, at its own RPM, in the running time it was short of the ${f0(EFF_BAD())}% line`, rpm: () => 'Picks lost = what each loom would have woven more at its benchmark RPM in the time it ran', erpm: () => 'Picks lost = what each loom would have woven more at its benchmark effective RPM, over its running and stopped time', air: () => 'Air over the benchmark = the air each loom drew above its benchmark at the RPM it ran, as an average of 24 hours'};
+const npMinLs = (R) => npSv(R.m) ? R.looms.filter((r) => ok(r.v) && ok(r.b) && !r.sav) : [];   // its looms
 // Why a row has no figure, no gap or no picks lost, in its own words, with the next step: [why, next]; null when it has them all. "No price" is said only of picks that were lost
 const NP_FG = {eff: 'efficiency', rpm: 'RPM', erpm: 'effective RPM', weft: 'weft break', warp: 'warp break', air: 'air'};
 function npRowWhy(m, r) {
@@ -206,24 +221,27 @@ function npRowWhy(m, r) {
   if (!ok(r.v)) return [`No ${NP_FG[m]} figure in its loom files for the period.`, 'pick a longer period.'];
   if (r.hg === 'Unassigned') return ['No head group yet, so no benchmark to hold it to.', `${npAssign()}.`];
   if (!ok(r.b)) return ['No benchmark yet: it has not run enough.', 'look again in a few days.'];
-  return npBr(m) && !r.sav ? npNoMin(m) : null;
+  return npSv(m) && !r.sav ? npNoMin(m) : null;
 }
 const npDash = (n, wait) => el('span', {class: 'ldn', title: wait ? 'Loading the fabric masters' : n ? `${n[0]} Next: ${n[1]}` : null, text: wait ? '…' : '—'});
 // How much of the picks lost the rupees cover, whenever it is not all of them; and the tag of a price that rests on a guessed link (Round GL2)
-const npCov = (s) => s && s.cov != null && s.cov < 1 - 1e-9 ? `priced for ${fcGuessPct(s.cov)} of the picks lost` : null, npGTag = (s) => s && s.guess ? fxGuessTag(s.guess) : null;
+const npCov = (s, m) => s && s.cov != null && s.cov < 1 - 1e-9 ? `priced for ${fcGuessPct(s.cov)} of ${m === 'air' ? 'that air' : 'the picks lost'}` : null, npGTag = (s) => s && s.guess ? fxGuessTag(s.guess) : null;
 function npSavCell(s, own, o = {}) {
-  if (!s || !ok(s.pk)) return npDash(o.why || ['No picks lost worked out yet.', 'see the lines under the table.']);
+  if (!s || !ok(s.pk)) return npDash(o.why || ['Not worked out yet.', 'see the lines under the table.']);
   if (s.pk === 0) return 'none';   // nothing lost, so nothing it is worth, whatever the price
-  if (!ok(s.rs)) return npDash(o.wait ? null : NP_NOPR, o.wait);
-  const cov = o.one ? null : npCov(s), nil = Math.abs(s.rs) < 0.5; if (nil && !cov) return 'none';
+  if (!ok(s.rs)) return npDash(o.wait ? null : npNoPr(o.m), o.wait);
+  const cov = o.one && o.m !== 'air' ? null : npCov(s, o.m), nil = Math.abs(s.rs) < 0.5; if (nil && !cov) return 'none';
   return el('span', {}, npRs(s.rs), npGTag(s), cov ? el('small', {class: 'pn', text: cov}) : null, nil ? null : npSavL(s, own).map((t) => el('small', {class: 'pn', text: t})), nil || s.loom == null || o.one ? null : el('small', {class: 'sl', text: `${npRs(s.loom)} a loom`}));
 }
+// What a loom lost, under the picks of all the looms, where its own column is folded away (a phone)
+const npPkL = (m, v) => el('small', {class: 'sl', text: `${npSvT(m, v)} a loom`});
 // The columns of picks lost and their worth. one: the rows are single looms (over the days each ran; no per-loom figure)
 function npSavCols(R, one, own) {
-  const a = one ? 'a day it ran' : 'a day, all looms', C = [{k: 'pk', h: 'Picks lost', s: a, hide: R.money, v: (r) => r.sav ? r.sav.pk : null, t: (r) => r.sav ? lostPk(r.sav.pk) : npDash(npRowWhy(R.m, r))}];
-  if (!R.money) return one ? C : [...C, {k: 'pl', h: 'Per loom', s: 'picks a day', v: (r) => r.sav ? r.sav.pkLoom : null, t: (r) => r.sav ? lostPk(r.sav.pkLoom) : npDash(npRowWhy(R.m, r))}];
-  C.push({k: 'rs', h: 'Worth', s: `₹ ${a}`, v: (r) => r.sav ? r.sav.pk === 0 ? 0 : r.sav.rs : null, t: (r) => npSavCell(r.sav, own, {one, wait: R.wait, why: npRowWhy(R.m, r)})});
-  if (!one) C.push({k: 'rl', h: 'Per loom', s: '₹ a day', hide: true, v: (r) => r.sav ? r.sav.pk === 0 ? 0 : r.sav.loom : null, t: (r) => r.sav && r.sav.pk === 0 ? 'none' : r.sav && ok(r.sav.loom) ? npRs(r.sav.loom) : npDash(R.wait ? null : r.sav ? NP_NOPR : npRowWhy(R.m, r), R.wait)});
+  const m = R.m, air = m === 'air', a = one ? 'a day it ran' : 'a day, all looms', pk = (f) => (r) => r.sav ? npSvT(m, f(r.sav)) : npDash(npRowWhy(m, r));
+  const C = [{k: 'pk', h: air ? 'Air over the benchmark' : 'Picks lost', s: air ? `CFM over 24 hours${one ? '' : ', all looms'}` : a, hide: R.money, v: (r) => r.sav ? r.sav.pk : null, t: (r) => { const x = pk((s) => s.pk)(r); return R.money || one || !r.sav || !(r.sav.pkLoom > 0) ? x : [x, npPkL(m, r.sav.pkLoom)]; }}];
+  if (!R.money) return one ? C : [...C, {k: 'pl', h: 'Per loom', s: air ? 'CFM over 24 hours' : 'picks a day', hide: true, v: (r) => r.sav ? r.sav.pkLoom : null, t: pk((s) => s.pkLoom)}];
+  C.push({k: 'rs', h: air ? 'Excess air cost' : 'Worth', s: `₹ ${a}`, v: (r) => r.sav ? r.sav.pk === 0 ? 0 : r.sav.rs : null, t: (r) => npSavCell(r.sav, own, {one, m, wait: R.wait, why: npRowWhy(m, r)})});
+  if (!one) C.push({k: 'rl', h: 'Per loom', s: '₹ a day', hide: true, v: (r) => r.sav ? r.sav.pk === 0 ? 0 : r.sav.loom : null, t: (r) => r.sav && r.sav.pk === 0 ? 'none' : r.sav && ok(r.sav.loom) ? [npRs(r.sav.loom), npGTag(r.sav)] : npDash(R.wait ? null : r.sav ? npNoPr(m) : npRowWhy(m, r), R.wait)});
   return C;
 }
 
@@ -293,7 +311,7 @@ function npTiles(ms, P, keep, on, go, X = {of: {}}) {
     const pfT = Z ? Z.say || '' : m === 'picks' ? npPf(P, keep) : '', W0 = Z ? Z.w : npDaily(P, keep, m), last = pr && P.k !== '1' ? W0.slice(-1)[0] : null, a = go(m);
     return el('button', {type: 'button', class: 'ldtile', 'data-m': m, title: typeof a === 'string' && !on ? `Open ${a === 'qualities' ? 'Qualities' : `Floor on ${low(M.n)}`}` : `Show the ${X.follow ? 'days' : p0 === 'q' ? 'looms' : 'qualities and looms'} on ${low(M.n)}`, 'aria-pressed': on === m ? 'true' : 'false', onclick: typeof a === 'string' ? () => npGo(a) : a},
       el('span', {class: 'n'}, M.n, Z && Z.tag || null), el('span', {class: 'r'}, el('span', {class: 'v'}, ok(v) ? Z && Z.big ? Z.big(v) : M.f(v) : '—'), d == null ? null : el('span', {class: 'dl' + (same || good == null ? ' same' : good ? '' : ' bad'), text: same ? 'no change' : `${d > 0 ? '+' : '−'}${dt}`})),
-      npSpark(W0, good), el('span', {class: 'ldn', text: `${M.u}${ok(b) ? ` · ${hv ? 'half the average ' : ''}before ${M.f(b)}${Z && Z.bs || ''}` : ''}${ok(last) ? ` · on ${dfmt(D.latest)} ${M.f(last)}` : ''}${pfT ? ' · ' + pfT : ''}${ok(v) ? '' : Z ? ` · ${Z.why}` : m === 'beam' ? ` · no beam balance file. Next: ${on === m ? 'see the line above' : 'tap for what to do'}` : ' · no figure. Next: pick another period above'}`}));
+      npSpark(W0, good), el('span', {class: 'ldn', text: `${M.u}${ok(b) ? ` · ${hv ? 'half the average ' : ''}before ${M.f(b)}${Z && Z.bs || ''}` : ''}${ok(last) ? ` · on ${dfmt(D.latest)} ${M.f(last)}` : ''}${pfT ? ' · ' + pfT : ''}${m === 'air' && !Z && ok(v) && K.nr ? ` · ${npUnitN(K.nr, 'loom-days')} with no CFM reading ${K.nr === 1 ? 'counts' : 'count'} as 0 in it` : ''}${ok(v) ? '' : Z ? ` · ${Z.why}` : m === 'beam' ? ` · no beam balance file. Next: ${on === m ? 'see the line above' : 'tap for what to do'}` : ' · no figure. Next: pick another period above'}`}));
   };
   return el('div', {class: 'ldtw', id: 's-tiles'}, el('section', {class: 'ldtiles n' + ms.length, 'aria-label': 'Figures'}, ms.map(tile)),
     el('div', {class: 'ldlinks'}, el('span', {class: 'ldn', text: `${npSentence(npSpan(P))}${pr ? `, against ${pr.txt}` : ''}, ${npWd()}, as run.${pr ? '' : ` ${Object.values(X.of).some((z) => ok(z.b)) ? npNoPrior(P).replace('No change shown', 'Where no change is shown') : npNoPrior(P)}`}${on ? ` ${X.follow || 'The tables follow'} the figure you pick.` : ''}`})));
@@ -305,7 +323,7 @@ function npChart(o) {
   const n = o.days.length, k = o.v.filter(ok), all = ok(o.ref) ? k.concat(o.ref) : k; if (!k.length) return el('p', {class: 'empty', text: o.none});
   const a = Math.min(...all), b = Math.max(...all), pad = (b - a) * 0.1 || Math.abs(b) * 0.05 || 1, lo = a >= 0 ? Math.max(0, a - pad) : a - pad, hi = b + pad, Y = (x) => 100 * (x - lo) / (hi - lo), ax = o.ax || o.f;
   const PT = STOP_PARTS.filter((c) => c !== 'run' && c !== 'miss'), hrs = (S) => S ? PT.reduce((t, c) => t + S[c], 0) / 60 : null, top = Math.max(10, ...o.stops.map(hrs).filter(ok)), st = [10, 20, 50, 100, 200, 500].find((x) => top / x <= 6) || 1000, sm = Math.ceil(top / st) * st, every = n > 31 ? Math.ceil(n / 20) : 1, used = PT.filter((c) => o.stops.some((S) => S && S[c] > 0.5));
-  const cols = o.days.map((d, i) => { const S = o.stops[i], h = hrs(S), v = o.v[i], on = d === o.sel, t = `${dfmt(d)}: ${low(o.name)} ${ok(v) ? o.f(v) : 'not known'}${o.half && o.half(d) ? ', a half day: one shift shut' : ''}${h == null ? '' : `, ${f0(h)} hours stopped, all looms together`}`;
+  const cols = o.days.map((d, i) => { const S = o.stops[i], h = hrs(S), v = o.v[i], on = d === o.sel, t = `${dfmt(d)}: ${low(o.name)} ${ok(v) ? o.f(v) : 'not known'}${o.half && o.half(d) ? ', a half day: one shift shut' : ''}${h == null ? '' : `, ${f0(h)} hours stopped, ${npLms()} together`}`;
     return el('button', {type: 'button', class: 'ldd' + (on ? ' on' : ''), 'data-d': d, 'aria-pressed': on ? 'true' : 'false', 'aria-label': t, title: t, onclick: () => o.pick(d)},
       el('span', {class: 'pt'}, ok(v) ? el('i', {class: o.bad(v, d) ? 'bad' : '', style: `bottom:${Y(v).toFixed(1)}%`}) : null),
       el('span', {class: 'st'}, S ? PT.slice().reverse().map((c) => S[c] > 0.5 ? el('i', {style: `height:${(100 * S[c] / 60 / sm).toFixed(1)}%;background:${LD_COL[c]}`}) : null) : null),
@@ -315,7 +333,7 @@ function npChart(o) {
   const box = el('div', {class: 'ldscroll', tabindex: n > 7 && narrowW() ? 0 : null, onscroll: (e) => { if (e.target.isConnected) NPCX = e.target.scrollLeft; }}, el('div', {class: 'ldcols' + (n > 7 ? ' many' : ''), style: `--n:${n}`}, cols, line, el('span', {class: 'ldbase', 'aria-hidden': 'true'})));
   requestAnimationFrame(() => { box.scrollLeft = NPCX == null ? box.scrollWidth : NPCX; });
   return el('div', {class: 'npch'}, el('div', {class: 'ldplot'}, el('div', {class: 'ldax', 'aria-hidden': 'true'}, el('span', {style: 'top:24px', text: ax(hi)}), el('span', {style: 'top:176px', text: ax(lo)}), el('span', {style: 'top:222px', text: `${f0(sm)} h`}), el('span', {style: 'top:330px', text: '0'})), box),
-    used.length ? el('div', {class: 'ldkey'}, el('b', {text: 'Hours stopped, all looms:'}), used.map((c) => el('span', {}, el('i', {style: `background:${LD_COL[c]}`}), LD_NAME[c]))) : null);
+    used.length ? el('div', {class: 'ldkey'}, el('b', {text: `Hours stopped, ${npLms()}:`}), used.map((c) => el('span', {}, el('i', {style: `background:${LD_COL[c]}`}), LD_NAME[c]))) : null);
 }
 // Bars of rupees or picks under each other, the last one their total: what a figure is made of. rows: [{n, s (small, under the name), v, t (in words), col, go, tot}]
 function npParts(rows) {
@@ -335,6 +353,45 @@ function npSpark(v, good) {
   return s;
 }
 
+// ---------------------------------------------------------------- The days of a figure and the day picked, beside each other (Today: MB8; Floor: MB9)
+// One day as a period; the days a page's chart draws (the period's own; the 14 up to it for one day, the last 14 since each loom's own changeover); the day whose card is open: the one tapped, for as long as the page, its
+// period and the date chip stay, else the last day
+let NP_DAY = null;
+const npOne = (d) => ({k: '1', T: d, days: [d], w: 1, each: false}), npChDays = (P) => P.each || P.days.length < 2 ? npLast14(P) : P.days, npDayKey = (P) => `${npPage()}|${D.latest}|${P.k}|${P.days.length}|${P.days[0]}`;
+const npDaySel = (ds, P) => { const l = P.days[P.days.length - 1]; return NP_DAY && NP_DAY.k === npDayKey(P) && ds.includes(NP_DAY.d) ? NP_DAY.d : ds.includes(l) ? l : ds[ds.length - 1]; };
+const npPickDay = (d, P) => { NP_DAY = {k: npDayKey(P), d}; npRe(`.ldd[data-d="${d}"]`); }, npStopsOf = (ds, keep) => { const U = stopDays(D, ds).filter((r) => npStopIn(r, keep)); return ds.map((d) => { const R = U.filter((r) => r.d === d); return R.length ? stopSum(R) : null; }); };
+// The card of the day picked, under its name
+function npDayCard(d, body) {
+  const wk = new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', timeZone: 'UTC'}), sh = cqShutOn(D, d);
+  return npSec('ldday', 'day', `${wk} ${dfmt(d)}`, null, sh.length ? el('span', {class: 'ldn', text: `The plant was shut in shift ${sh.join(' and ')}, so this is a half day.`}) : null, ...body);
+}
+const npDayRows = (m, d, keep) => npMemo(`day|${m}|${d}|${npKey(keep)}|${CQB}`, () => npRows0(m, npOne(d), keep));
+// The looms of a day that the figure could not be held to its benchmark on (r.sav null): counted with why, and never read as fine
+const npNoJudge = (m, r) => r.gone ? 'with no reading' : r.low ? `that ran under ${CQ_MIN_H} hours` : !ok(r.v) ? `with no ${NP_FG[m]} figure in the loom files` : r.hg === 'Unassigned' ? 'with no head group' : !ok(r.b) ? 'with no benchmark yet' : npBr(m) ? `with no ${m} minutes outside a changeover in the loom files` : m === 'air' ? 'with no CFM reading outside a changeover' : 'with no picks or minutes outside a changeover in the loom files';
+function npDayLeft(m, X) {
+  const by = new Map(); for (const r of X) { const k = npNoJudge(m, r); if (!by.has(k)) by.set(k, new Set()); by.get(k).add(r.l); }
+  return `Not judged: ${[...by].map(([k, S]) => `${npUnitN(S.size, 'looms')} ${k}`).join(', ')}.`;
+}
+// What a figure cost on that day over all the looms, by the savings rule, and the looms that lost most to it; the plant: picks (air: CFM), no rupees. Beams: the looms that stood longest for one
+function npDayLooms(m, d, keep) {
+  const R = npDayRows(m, d, keep), S = R.T && R.T.all, M = R.money, air = m === 'air', what = low(NP_MS[m]), ref = m === 'eff' ? 'line' : 'benchmark', gap = (t) => [el('p', {class: 'empty', text: t})];
+  if (!R.looms.length || npNoData(R)) return gap(npNoData(R) ? `${npNoBeam([d])}, so the hours stood for a beam are not known. Next: ${beamSave()}.` : `No loom ran on ${dfmt(d)}, ${npWd()}. Next: tap another day.`);
+  const link = npPage() === 'floor' ? null : npLink(`Open Floor on ${what} ›`, 'floor-' + m), row = (r, L, s, v, t) => ({n: loomLink(r.l, d, `Loom ${r.l}`, {looms: L.map((x) => x.l)}, {beside: true}), s: [`${npQN(r.hg)} · ${s}`, M && !air && r.sav && ok(r.sav.rs) ? npGTag(r.sav) : null], v, t});
+  if (m === 'beam') {
+    const L = R.looms.filter((r) => r.v > 0).sort((a, b) => b.v - a.v), X = L.slice(0, 8); if (!L.length) return gap('No loom stood for a beam that day. Next: tap another day or another figure.');
+    return [el('p', {class: 'svl'}, el('b', {text: `${f1(R.beam.v)} loom-h`}), ` stood for a beam, over ${npUnitN(new Set(L.map((r) => r.l)).size, 'looms')}`), npRank(X.map((r) => row(r, L, `${r.w} cm`, r.v, npHrT(r.v))), ['Loom', 'Hours']), L.length > 8 ? el('span', {class: 'ldn', text: `${L.length - 8} more: ${f1(L.slice(8).reduce((a, r) => a + r.v, 0))} loom-h.`}) : null, link];
+  }
+  const L = R.looms.filter((r) => r.sav && r.sav.pk > 0).sort((a, b) => (M ? (b.sav.rs || 0) - (a.sav.rs || 0) : 0) || b.sav.pk - a.sav.pk), X = L.slice(0, 5);
+  const no = R.looms.filter((r) => !r.sav), J = R.looms.length - no.length, np = M && S && ok(S.rs) ? new Set(L.filter((r) => !ok(r.sav.rs)).map((r) => r.l)).size : 0;
+  const left = [no.length && J ? `${npDayLeft(m, no)} Next: ${npPage() === 'floor' ? 'see By loom, further down' : 'open Floor for each'}.` : null, np ? `${npUnitN(np, 'looms')} lost picks with no price, in no rupee here. ${NP_COV}` : null].filter(Boolean).map((t) => el('span', {class: 'ldn', text: t}));
+  if (!L.length) return [...gap(!J ? npSv(m) && no.every((r) => ok(r.v) && !r.low && !r.gone && ok(r.b)) ? npGap(npNoMin(m)) : `${npDayLeft(m, no)} Next: ${no.every((r) => ok(r.v) && !r.low && r.hg !== 'Unassigned' && !ok(r.b)) ? 'look again in a few days, or pick another figure' : 'tap another day or another figure'}.` : `No loom${no.length ? ' that could be judged' : ''} was ${npUp(m) ? 'under' : 'over'} its ${ref} that day, by any amount. Next: tap another day or another figure.`), ...left];
+  const lm = npUnitN(Math.round(S.base.looms), 'running looms'), small = (T) => el('small', {text: T.filter(Boolean).join(' · ')});
+  return [el('p', {class: 'svl'}, M ? [el('b', {text: ok(S.rs) ? npRs(S.rs) : R.wait ? '…' : '—'}), ...(ok(S.rs) ? [` that day over ${lm} `, npGTag(S), small([...npSavL(S, npOwn()), `${npRs(S.loom)} a loom`, npCov(S, m)])] : [R.wait ? ' the fabric masters are loading. Next: if this stays, press Refresh (the round arrow).' : air ? ` ${npNoPr(m)[0].replace(/^No/, 'no')} Next: ${npNoPr(m)[1]}` : ` no price for the looms that lost. ${NP_COV}`])]
+    : [el('b', {text: air ? `${npSvT(m, S.pk)} CFM` : `${lostPk(S.pk)} picks`}), ` ${air ? 'over the benchmark, an average of 24 hours,' : 'lost'} over ${lm} `, small([`${npSvT(m, S.pkLoom)}${air ? ' CFM' : ''} a loom`])]),
+    el('span', {class: 'ldn sub', text: `The looms that ${air ? 'drew most air over their benchmark' : `lost most to ${what}, against the ${ref}`}, ${npBasis()}`}),
+    npRank(X.map((r) => row(r, L, `${npFmt(m, r.v)}${NP_US[m] || ''}${ok(r.b) ? ` against ${npFmt(m, r.b)}` : ''}`, M ? r.sav.rs || 0 : r.sav.pk, M ? (ok(r.sav.rs) ? r.sav.rs < 0.5 ? 'under 1' : f0(r.sav.rs) : R.wait ? '…' : air ? 'no rate' : 'no price') : npSvT(m, r.sav.pk))), ['Loom', M ? '₹ that day' : air ? 'Over benchmark, CFM' : 'Picks lost']), ...left, link];
+}
+
 // ---------------------------------------------------------------- A table with the one filter bar: find, quality, width, warp type, weft yarn, grade, only what is losing, group by quality, sort
 const NPF = new Map(), NPT = new Map();   // key → the filters picked (for the visit) · key → the table as last drawn
 const npF = (k) => { if (!NPF.has(k)) NPF.set(k, {find: '', q: [], w: [], wt: [], y: [], g: [], lose: false, grp: false, all: false, full: false}); return NPF.get(k); };
@@ -342,7 +399,7 @@ const npF = (k) => { if (!NPF.has(k)) NPF.set(k, {find: '', q: [], w: [], wt: []
 const npSrt = (o) => { const s = NPS.sort[o.key]; return Array.isArray(s) && o.cols.some((c) => c.v && c.k === s[0]) ? s : o.sort || []; }, npSrtSet = (o, c, d, sel) => { NPS.sort[o.key] = [c, d]; npSave(); npSet(o.key, () => {}, sel); };
 const NP_FACET = [['q', 'Quality', (r) => npQN(r.hg)], ['w', 'Width', (r) => r.w], ['wt', 'Warp type', (r) => r.wt || null], ['y', 'Weft yarn', (r) => r.y || null], ['g', 'Grade', (r) => r.g || null]];
 const npFacetT = (k, v) => k === 'w' ? `${v} cm` : k === 'g' ? `Grade ${v}` : v;
-const npFacets = (o) => NP_FACET.map(([k, n, f]) => ({k, n, f, v: [...new Set(o.rows.map(f).filter((x) => x != null))].sort((a, b) => a === 'Not known' ? 1 : b === 'Not known' ? -1 : String(a).localeCompare(String(b)))})).filter((x) => x.v.length > 1);
+const npFacets = (o) => NP_FACET.filter(([k]) => !o.facets || o.facets.includes(k)).map(([k, n, f]) => ({k, n, f, v: [...new Set(o.rows.map(f).filter((x) => x != null))].sort((a, b) => a === 'Not known' ? 1 : b === 'Not known' ? -1 : String(a).localeCompare(String(b)))})).filter((x) => x.v.length > 1);
 // The rows left by the filters, in the order picked; a row with no figure to sort by stays last either way, the most picks lost first among those (a quality with no price)
 function npTRows(o) {
   const f = npF(o.key), fa = npFacets(o), s = f.find.trim().toLowerCase(), st = npSrt(o), c = o.cols.find((x) => x.k === st[0] && x.v);
@@ -423,18 +480,20 @@ const npDaysCol = (R, one) => one && R.P.each ? [{k: 'sd', h: 'Days', s: 'since 
 function npCols(R, one, own) {
   const m = R.m, first = one ? {k: 'loom', h: 'Loom', left: true, v: (r) => r.l, t: npLCell} : {k: 'qual', h: 'Quality', left: true, v: (r) => npQN(r.hg).toLowerCase(), t: npQCell};
   if (m === 'beam') return [first, {k: 'v', h: 'Stood for a beam', s: one ? 'h a day' : 'loom-h a day', v: (r) => r.v, t: (r) => npHrT(r.v)}, {k: 'sh', h: 'Share', s: '% of its hours', v: (r) => pagePct(r.v, r.of), t: (r) => r.of > 0 ? npHrT(pagePct(r.v, r.of)) : '—'}, ...npDaysCol(R, one)];
-  const C = [first, {k: 'v', h: NP_MS[m], s: npUnit(m), v: (r) => r.v, t: (r) => npValT(m, r), c: (r) => r.bad ? 'bad' : ''}, {k: 'b', h: m === 'eff' ? 'Line' : 'Benchmark', hide: npBr(m), v: (r) => r.b, t: (r) => ok(r.b) ? el('span', {title: r.est ? 'Estimated: this quality has not run enough for a benchmark of its own' : null, text: npFmt(m, r.b) + (r.est ? ' est.' : '')}) : npDash(npRowWhy(m, r))},
+  const C = [first, {k: 'v', h: NP_MS[m], s: npUnit(m), v: (r) => r.v, t: (r) => npValT(m, r), c: (r) => r.bad ? 'bad' : ''}, {k: 'b', h: m === 'eff' ? 'Line' : 'Benchmark', hide: true, v: (r) => r.b, t: (r) => ok(r.b) ? el('span', {title: r.est ? 'Estimated: this quality has not run enough for a benchmark of its own' : null, text: npFmt(m, r.b) + (r.est ? ' est.' : '')}) : npDash(npRowWhy(m, r))},
     {k: 'x', hide: R.money, h: npBr(m) ? 'Times' : 'Gap', s: npBr(m) ? 'the benchmark' : m === 'eff' ? 'points' : '% off it', v: (r) => r.worse, t: (r) => r.worse == null ? npDash(npRowWhy(m, r)) : npGapT(m, r.v, r.b), c: (r) => r.bad ? 'bad' : ''}];
-  if (npBr(m)) C.push(...npSavCols(R, one, own)); else C.push({k: 'pk', h: 'Picks', s: 'lakh a day', hide: true, v: (r) => r.picks, t: (r) => ok(r.picks) ? pn(r.picks / 1e5, one ? 3 : 2) : '—'});
+  C.push(...npSavCols(R, one, own)); if (!npBr(m)) C.push({k: 'mk', h: 'Picks made', s: 'lakh a day', hide: true, v: (r) => r.picks, t: (r) => ok(r.picks) ? pn(r.picks / 1e5, one ? 3 : 2) : '—'});
   if (one && m === 'weft') C.push({k: 'g', h: 'Grade', s: '14 days', hide: true, v: (r) => r.g ? 'ABCDE'.indexOf(r.g) : null, t: (r) => r.g ? wfBadge(r.g) : el('span', {class: 'ldn', title: `No grade: ${r.gy || 'it has not run enough in the 14 days'}. Next: look again in a few days.`, text: '—'})});
   C.push(...npDaysCol(R, one)); return C;
 }
-const npSort = (R) => R.m === 'beam' ? ['v', 'desc'] : npBr(R.m) ? [R.money && !R.wait ? 'rs' : 'pk', 'desc'] : ['x', 'desc'];
+const npSort = (R) => [R.m === 'beam' ? 'v' : R.money && !R.wait ? 'rs' : 'pk', 'desc'];
+// What the filter "only what is losing" leaves: breaks and beams, whatever lost or stood; the rest, what is worse than its benchmark past the allowance of Settings (red), as a day or a loom a hair under it is no news
+const npLoseT = (m) => m === 'beam' ? 'Only what stood' : m === 'eff' ? 'Only those under the line' : npAlw(m) ? `Only those more than ${+npAlw(m).toFixed(1)}% ${m === 'air' ? 'over' : 'short'}` : null;
 const npLose = (m) => m === 'beam' ? (r) => r.v > 0 : npBr(m) ? (r) => !!(r.sav && r.sav.pk > 0) : (r) => !!r.bad;
 // What a table leaves out or takes from elsewhere, each with its next step: rows with no benchmark, no price or too few hours, a missing reading, days with no beam file, picks in no row
 const npAssign = () => isPlant() ? 'tell the owner to assign the names' : 'assign the names on Actions';
-function npLeft(R, one) {
-  const nl = (X) => new Set(X.map((r) => r.l)).size, X = one ? R.looms : R.quals, u = one ? 'looms' : 'qualities', cnt = (f) => { const Y = X.filter(f); return one ? nl(Y) : Y.length; }, out = [], say = (n, t) => { if (n) out.push(t(n)); };
+function npLeft(R, one, nl) {   // nl: a table with no picks lost in it (Qualities), so nothing is said of them
+  const nL = (X) => new Set(X.map((r) => r.l)).size, X = one ? R.looms : R.quals, u = one ? 'looms' : 'qualities', cnt = (f) => { const Y = X.filter(f); return one ? nL(Y) : Y.length; }, out = [], say = (n, t) => { if (n) out.push(t(n)); };
   if (R.beam) { if (R.beam.none.length && R.beam.days.length) out.push(`${npNoBeam(R.beam.none)}: ${R.beam.none.length === 1 ? 'it is' : 'they are'} left out of these hours. Next: ${beamSave()}.`); }
   else {
     if (cqBasis() === 'run') {
@@ -443,25 +502,27 @@ function npLeft(R, one) {
     }
     say(cnt((r) => r.low && !r.gone), (n) => `${npUnitN(n, u)} ran under ${CQ_MIN_H} hours in the period, so ${n === 1 ? 'it has' : 'they have'} no figure. Next: pick a longer period, or As run.`);
     say(cnt((r) => !ok(r.v) && !r.gone && !r.low), (n) => `${npUnitN(n, u)} with no ${NP_FG[R.m]} figure in the loom files for the period, so ${n === 1 ? 'it has' : 'they have'} none here. Next: pick a longer period, or ${isPlant() ? 'tell the owner' : 'see Files per day on Data health'}.`);
-    say(cnt((r) => ok(r.v) && !ok(r.b) && !r.gone && !r.low), (n) => `${npUnitN(n, u)} with no benchmark yet or no head group ${n === 1 ? 'has' : 'have'} no ${npBr(R.m) ? 'picks lost' : 'gap'} here. Next: ${npAssign()}, or look again in a few days.`);
-    say(nl(npMinLs(R)), (n) => `${npUnitN(n, 'looms')} with no ${R.m} minutes in the loom files: ${n === 1 ? 'its' : 'their'} picks lost are not known and in no total here. Next: ${npNoMin(R.m)[1]}`);
-    if (one && R.m === 'weft') say(nl(R.looms.filter((r) => !r.g)), (n) => `${npUnitN(n, 'looms')} with no weft grade: too little running in the 14 days, or no benchmark. Next: look again in a few days.`);
-    if (R.money && !R.wait && R.T) say(nl(R.T.all.rows.filter((r) => r.pk > 0 && !ok(r.rs))), (n) => `${npUnitN(n, 'looms')} lost picks on a quality with no price in the period: those picks are in no rupee. ${NP_COV}`);
-    const F = R.looms.flatMap((r) => r.pf); if (F.length) out.push([pfWords(F), npUnitN(new Set(F.map((x) => x.loom + x.date)).size, 'loom-days')].map((w) => `Plant figure: ${w} sent no reading, so the costing file's own picks are counted${npBr(R.m) ? ', in the picks a saving is divided by and in the looms that ran' : ' here'}; no other figure has them. Next: ${isPlant() ? 'tell the owner' : 'see Missed loom readings on Data health'}.`));
+    say(cnt((r) => ok(r.v) && !ok(r.b) && !r.gone && !r.low), (n) => `${npUnitN(n, u)} with no benchmark yet or no head group ${n === 1 ? 'has' : 'have'} no ${nl ? 'figure against a benchmark' : R.m === 'air' ? 'air over the benchmark' : 'picks lost'} here. Next: ${npAssign()}, or look again in a few days.`);
+    if (!nl) say(nL(npMinLs(R)), (n) => `${npUnitN(n, 'looms')} with no ${npBr(R.m) ? `${R.m} minutes` : R.m === 'air' ? 'CFM reading' : 'picks or minutes'} outside a changeover in the loom files: ${R.m === 'air' ? `the air ${n === 1 ? 'it' : 'they'} drew over the benchmark is not known and is` : `${n === 1 ? 'its' : 'their'} picks lost are not known and`} in no total here. Next: ${npNoMin(R.m)[1]}`);
+    if (R.m === 'air') say(R.looms.reduce((a, r) => a + (ok(r.v) ? r.nr || 0 : 0), 0), (n) => `${npUnitN(n, 'loom-days')} with no CFM reading: ${one ? `left out of ${n === 1 ? 'its loom\'s' : 'their looms\''} air` : `${n === 1 ? 'it counts' : 'they count'} as 0 in the average of the quality, as on Today`}${one ? ' and' : ', and'} ${one ? '' : `${n === 1 ? 'is' : 'are'} left out `}of the air over the benchmark, never counted as none. Next: ${npNoMin('air')[1]}`);
+    if (R.m === 'air') say(R.looms.reduce((a, r) => a + (r.np || 0), 0), (n) => `${npUnitN(n, 'loom-days')} with a CFM reading for one shift only: ${one ? `${n === 1 ? 'its' : 'their'} air is that shift's` : 'the minutes not read count as 0 in the average of the quality'}, and only that shift counts in the air over the benchmark. Next: ${npNoMin('air')[1]}`);
+    if (one && R.m === 'weft') say(nL(R.looms.filter((r) => !r.g)), (n) => `${npUnitN(n, 'looms')} with no weft grade: too little running in the 14 days, or no benchmark. Next: look again in a few days.`);
+    if (R.money && !R.wait && R.T) say(nL(R.T.all.rows.filter((r) => r.pk > 0 && !ok(r.rs))), (n) => R.m === 'air' ? `${npUnitN(n, 'looms')} drew air over the benchmark with no compressor reading on or before those days: in no rupee. Next: ${tcNext()}.` : `${npUnitN(n, 'looms')} lost picks on a quality with no price in the period: those picks are in no rupee. ${NP_COV}`);
+    const F = R.looms.flatMap((r) => r.pf); if (F.length) out.push([pfWords(F), npUnitN(new Set(F.map((x) => x.loom + x.date)).size, 'loom-days')].map((w) => `Plant figure: ${w} sent no reading, so the costing file's own picks are counted, in the picks made, in what a saving is divided by and in the looms that ran; no other figure has them. Next: ${isPlant() ? 'tell the owner' : 'see Missed loom readings on Data health'}.`));
     if (!npBr(R.m) && R.short >= 500) out.push(`${pn(R.short / 1e5, 2)} lakh picks a day are in the header and in no row: a loom that ran a quality for under ${MIN_RUN()} minutes. Next: nothing to do.`);
   }
   return out.flatMap((t) => npPara(...[].concat(t)));
 }
-function npNote(R, more = '') {
+function npNote(R, more = '', nl = false) {   // nl: as npLeft
   if (R.m === 'beam') return npPara('Hours the looms stood for a beam: falls, changes and the wait for the next beam. A quality\'s hours are its looms\' together (loom-h).');
   const run = cqBasis() === 'run', cut = run && R.looms.some((r) => r.out && r.out.beam_h + r.out.chg_h >= 0.05);
-  const red = npBr(R.m) || R.m === 'eff' ? '' : ` Red, and "Only what is losing": worse than its benchmark${npBy(R.m)}.`;
-  return npPara(`${more}${cqName()}${run ? `: no changeover shift, no shift the plant was shut, no hours stood for a beam${cut ? ' (what a row had of them is beside its name)' : ''}` : ': every shift'}. Looms that ran at least ${MIN_RUN()} minutes.${npBr(R.m) ? ` ${LOST_WHAT}, worked on each loom and then added.` : ''}${more ? '' : red}`,
-    `${more}${cqName()}, looms that ran at least ${MIN_RUN()} minutes.${npBr(R.m) ? ' Picks lost: against its quality\'s benchmark, worked on each loom and then added.' : ''}${more ? '' : red} More in the Guide, under New pages.`);
+  const red = npBr(R.m) || R.m === 'eff' ? '' : ` Red: worse than its benchmark${npBy(R.m)}.`, own = NP_LOST[R.m], comp = R.money && R.m === 'air' ? ' Its cost is at the compressor\'s rate of each day, or of the latest day before it with a reading.' : '';
+  return npPara(`${more}${cqName()}${run ? `: no changeover shift, no shift the plant was shut, no hours stood for a beam${cut ? ' (what a row had of them is beside its name)' : ''}` : ': every shift'}. Looms that ran at least ${MIN_RUN()} minutes.${nl ? '' : npBr(R.m) ? ` ${LOST_WHAT}, worked on each loom and then added.` : ` ${own()}, worked on each loom, each day, and then added: a day better than ${R.m === 'eff' ? 'the line' : 'the benchmark'} takes nothing off.${comp}`}${more ? '' : red}`,
+    `${more}${cqName()}, looms that ran at least ${MIN_RUN()} minutes.${nl ? '' : ` ${R.m === 'air' ? 'Air over the benchmark' : 'Picks lost'}: against ${R.m === 'eff' ? 'the line' : 'its quality\'s benchmark'}, worked on each loom${npBr(R.m) ? '' : ', each day,'} and then added.`}${more ? '' : red} More in the Guide, under New pages.`);
 }
 function npTot(R) {
   if (!R.T || R.wait) return null; const s = R.T.all, own = npOwn();
-  return {qual: 'All of them', loom: 'All of them', pk: ok(s.pk) ? lostPk(s.pk) : '—', pl: ok(s.pkLoom) ? lostPk(s.pkLoom) : '—', rs: npSavCell(s, own), rl: ok(s.loom) ? npRs(s.loom) : '—'};
+  return {qual: 'All of them', loom: 'All of them', pk: R.money || !(s.pkLoom > 0) ? npSvT(R.m, s.pk) : [npSvT(R.m, s.pk), npPkL(R.m, s.pkLoom)], pl: npSvT(R.m, s.pkLoom), rs: npSavCell(s, own, {m: R.m}), rl: ok(s.loom) ? npRs(s.loom) : '—'};
 }
 // The two changeover periods: how each loom is counted, and the looms with no day yet, why and the next step: a gap, never another period instead (WD3, perBeamNote)
 function npEach(P) {
@@ -477,12 +538,12 @@ function npEach(P) {
 function npByQual(m, of = NP_PP[npPage()].of) {
   const id = `${npPage()}-${m}-qual`, P = npP(npCardPer(id, of)), R = npRows(m, P, npKeepF());
   return npSec('', 'qual', 'By quality', `${npSentence(npWhen(P))} · tap a heading to sort, a row to open it`, el('div', {class: 'tools'}, npCardPerCtl(id, of), m === 'beam' ? null : cqSeg()),
-    R.quals.length && !npNoData(R) ? npTable({key: id, rows: R.quals, cols: npCols(R, false, 'its own picks'), sort: npSort(R), unit: 'qualities', find: 'Find a quality', lose: npLose(m), loseT: m === 'beam' ? 'Only what stood' : null, tot: npTot(R), row: (r) => npGo(npQAddr(r.w, r.hg))}) : npEmpty(P, R), npLeft(R, false), npEach(P), npNote(R));
+    R.quals.length && !npNoData(R) ? npTable({key: id, rows: R.quals, cols: npCols(R, false, 'its own picks'), sort: npSort(R), unit: 'qualities', find: 'Find a quality', lose: npLose(m), loseT: npLoseT(m), tot: npTot(R), row: (r) => npGo(npQAddr(r.w, r.hg))}) : npEmpty(P, R), npLeft(R, false), npEach(P), npNote(R));
 }
 function npByLoom(m, of = PAGE_PER, title = 'By loom') {
   const id = `${npPage()}-${m}-loom`, P = npP(npCardPer(id, of)), R = npRows(m, P, npKeepF()), two = new Set(R.looms.map((r) => r.l)).size < R.looms.length;
   return npSec('', 'loom', title, `${npSentence(npWhen(P))} · ${two ? 'a loom that changed quality has a row for each · ' : ''}tap a row for the loom's own page`, el('div', {class: 'tools'}, npCardPerCtl(id, of), m === 'beam' ? null : cqSeg()),
-    R.looms.length && !npNoData(R) ? npTable({key: id, rows: R.looms, cols: npCols(R, true, 'its own picks'), sort: npSort(R), unit: 'looms', find: R.quals.length > 1 ? null : 'Find a loom', lose: npLose(m), loseT: m === 'beam' ? 'Only what stood' : null, group: R.quals.length > 1, row: (r) => openLoom(r.l, D.latest, npListOf(id))}) : npEmpty(P, R), npLeft(R, true), npEach(P), npNote(R));
+    R.looms.length && !npNoData(R) ? npTable({key: id, rows: R.looms, cols: npCols(R, true, 'its own picks'), sort: npSort(R), unit: 'looms', find: R.quals.length > 1 ? null : 'Find a loom', lose: npLose(m), loseT: npLoseT(m), group: R.quals.length > 1, row: (r) => openLoom(r.l, D.latest, npListOf(id))}) : npEmpty(P, R), npLeft(R, true), npEach(P), npNote(R));
 }
 // Nothing to show: why, and the next step. [what, next]; null when there is something. The same words stand in the one line at the top of the page, so a gap never reads as "all is well"
 const npNoData = (R) => !!R.beam && !R.beam.days.length;
@@ -500,7 +561,6 @@ function npWhyNone(R, P) {
 const npEmpty = (P, R) => { const [a, b] = npWhyNone(R, P) || ['Nothing to show here.', 'pick another period above.']; return el('p', {class: 'empty', text: `${a} Next: ${b}`}); };
 // "No quality is worse than its benchmark": of those that have one, when some have none. it: how the benchmark is said after that
 const npNoneOf = (R, line) => { const n = R.quals.filter((r) => r.worse != null).length; return n === R.quals.length ? ['No quality', line || 'its benchmark'] : [`No quality that has a ${line ? 'line' : 'benchmark'} (${n} of ${R.quals.length})`, 'it']; };
-const npNoWorse = (R) => { const [a, b] = npNoneOf(R, R.m === 'eff' ? 'its line' : null); return `${a} is worse than ${b}${npBy(R.m)} on ${low(NP_MS[R.m])}, ${npBasis()}.`; };
 // The one line on breaks when no quality has picks lost: none breaks more than its benchmark, or some do and the picks lost are not known. next: what to do in the first case
 function npLossV(R, next) {
   const U = npMinLs(R).filter((r) => r.worse > 0), n = new Set(U.map((r) => r.l)).size, [a, b] = npNoneOf(R);
@@ -509,7 +569,7 @@ function npLossV(R, next) {
 }
 
 // ================================================================ 6. The pages
-const npPageEl = (id, head, bars, ...kids) => el('section', {class: 'page np', id: 'np-' + id}, head, bars, el('div', {class: 'ldmain' + (id === 'today' ? ' today' : '')}, typeof nbLineEl === 'function' ? nbLineEl(id) : null, kids, npDeep()));   // MB7: the Daily Brief's one line (page_brief.js)
+const npPageEl = (id, head, bars, ...kids) => el('section', {class: 'page np', id: 'np-' + id}, head, bars, el('div', {class: 'ldmain' + (id === 'today' ? ' today' : '')}, typeof nbLineEl === 'function' ? npSay(nbLineEl(id)) : null, kids, npDeep()));   // MB7: the Daily Brief's one line (page_brief.js)
 // The beams of the last day, on the page's width. A balance not known (the counter ran past zero) is counted beside both, so 0 never reads as "none" for want of data
 function npStand() {
   const B = beamBoard(D, npPage() === 'floor' ? beamW : undefined), u = B.unknown.length, d = dfmt(D.latest); if (!B.file) return [npFact('Beams', 'not known', `no beam balance file for ${d}. Next: ${beamSave()}`)];
@@ -522,21 +582,9 @@ const npPkF = (b, P, keep, n) => npFact('Picks made a day', ok(b.own) ? `${pn(b.
 const npWhen = (P) => `${npSpan(P)}, ${npWd()}`;
 // The loom-days of the last day, with the plant's figure of a loom whose reading is missing (MB2: it ran too)
 const npOnDay = () => (D.loomdays || []).filter((x) => x.date === D.latest && x.run > 0).concat(plantFigs(D).rows.filter((x) => x.date === D.latest));
-// The floor: one measure at a time, by quality and by loom
-function pageFloor() {
-  const m = npMeas(), P = npP(npPer()), keep = npKeepF(), R = npRows(m, P, keep), rows = R.looms.filter((r) => ok(r.v)), S = R.T && R.T.all, own = npOwn();
-  const bad = rows.filter((r) => npLose(m)(r)), far = m === 'beam' ? rows.slice().sort((a, b) => b.v - a.v)[0] : rows.filter((r) => r.worse > 0).sort((a, b) => b.worse - a.worse)[0], q = R.quals.filter((x) => npLose(m)(x)).sort((a, b) => npBr(m) ? b.sav.pk - a.sav.pk : m === 'beam' ? b.v - a.v : b.worse - a.worse)[0], b = S ? S.base : npMemo(`b|${P.k}|${npKey(keep)}`, () => savBase(D, P, keep)), lm = ok(b.looms) ? npUnitN(Math.round(b.looms), 'running looms') : 'no loom ran', none = npWhyNone(R, P), of = `${npBy(m) ? npBy(m).trim() + ', ' : ''}${npBasis()}, ${rows.length > new Set(rows.map((r) => r.l)).size ? `of ${f0(rows.length)} rows: one for each loom and quality` : `of ${npUnitN(rows.length, 'looms')}`}`, unk = npBr(m) && !none && !(S && ok(S.pk)) ? npNoMin(m) : null;
-  const facts = npBr(m) ? [npFact('Picks lost a day', S && ok(S.pk) ? lostPk(S.pk) : '—', none ? npGap(none) : unk ? npGap(unk) : `${lm}${S.pk > 0 && ok(S.pkLoom) ? `, ${lostPk(S.pkLoom)} a loom` : ''} · above each quality's benchmark, ${npBasis()}`),
-    R.money ? npFact('Worth', none || unk ? '—' : S.pk === 0 ? 'none' : R.wait ? '…' : ok(S.rs) ? `${npRs(S.rs)}${Math.abs(S.rs) < 0.5 ? '' : ' a day'}` : '—', none ? npGap(none) : unk ? npGap(unk) : S.pk === 0 ? 'no picks are lost, so nothing to price' : R.wait ? 'loading the fabric masters' : ok(S.rs) ? [npGTag(S), [npCov(S), lm, npSavL(S, own).join(', '), `${npRs(S.loom)} a loom`].filter(Boolean).join(' · ')] : `no loom that loses picks has a price in the period. ${NP_COV}`, S && S.pk > 0 && !ok(S.rs) && !R.wait ? 'money/r-cov' : null) : null,
-    npFact('Above the benchmark', none ? '—' : String(rows.filter((r) => r.bad).length), none ? npGap(none) : of), far ? npFact('Furthest off', `${npGapT(m, far.v, far.b)} its benchmark`, `${npLoomQ(far)}, ${npBasis()}`, () => openLoom(far.l, D.latest)) : null]
-    : m === 'beam' ? [npFact('Stood for a beam', ok(R.beam.v) ? `${f1(R.beam.v)} loom-h a day` : '—', ok(R.beam.v) ? `all looms together, ${npWhen(P)}` : npGap(none)), ...npStand(), far && far.v > 0 ? npFact('Stood longest', `${npHrT(far.v)} h a day`, npLoomQ(far), () => openLoom(far.l, D.latest)) : null]
-      : [npFact(m === 'eff' ? 'Under the line' : m === 'air' ? 'Above the benchmark' : 'Under the benchmark', none ? '—' : String(bad.length), none ? npGap(none) : of), far ? npFact('Furthest off', npGapT(m, far.v, far.b), `against ${m === 'eff' ? 'the line' : 'its benchmark'}, ${npLoomQ(far)}, ${npBasis()}`, () => openLoom(far.l, D.latest)) : null, npPkF(b, P, keep, `${lm}, ${f0(savLoomPk(b))} a loom`)];
-  const say = none ? npVerdict(none[0], none[1]) : !q ? npBr(m) ? npLossV(R, 'tap another figure below.') : npVerdict(m === 'beam' ? 'No loom stood for a beam.' : npNoWorse(R), 'tap another figure below.')
-    : npVerdict(npBr(m) ? `${npQW(q)} loses the most picks to ${low(NP_MS[m])}: ${npFmtU(m, q.v)} against a benchmark of ${npFmt(m, q.b)}, on ${npUnitN(q.n, 'looms')}, ${npBasis()}.` : m === 'beam' ? `${npQW(q)} stood longest for beams: ${npHrT(q.v)} loom-h a day, its ${npUnitN(q.n, 'looms')} together.` : `${npQW(q)} is furthest off its ${m === 'eff' ? 'line' : 'benchmark'} on ${low(NP_MS[m])}: ${npFmtU(m, q.v)} against ${npFmt(m, q.b)}, on ${npUnitN(q.n, 'looms')}, ${npBasis()}.`, [npLink('open it for its looms, the worst first ›', npQAddr(q.w, q.hg))]);
-  return npPageEl(TAB, npHead({h: 'Floor', sub: NP_MS[m], small: npWhen(P), hint: 'Pick a figure below. A quality\'s row opens its page, a loom\'s row the loom\'s own page', facts, time: npTime(P, keep)}),
-    npBars([['line', 'In one line'], ['tiles', 'Seven figures'], ['qual', 'By quality'], ['loom', 'By loom'], ['t24', '24 hours']], true), say, npTiles(Object.keys(NP_MS), P, keep, m, (x) => 'floor-' + x), npByQual(m), npByLoom(m));
-}
 const low = (s) => s.toLowerCase().replace(/rpm/g, 'RPM');
+// MB10: the loom-days of a period that count as 0 in its averages of air, said under a table that shows them
+const npAirNote = (P, keep) => airOffNote(pageRecs(D, P, keep));
 // Every quality, a figure a column; a figure opens its floor page
 function pageQualities() {
   const id = 'qualities-all', P = npP(npCardPer(id)), P0 = npP(npPer()), keep = npKeepF(), ms = ['erpm', 'eff', 'weft', 'warp', 'air'], X = Object.fromEntries(ms.map((m) => [m, npRows(m, P, keep)])), on = new Set(npOnDay().filter(keep).map((x) => key(x.width, x.hg)));
@@ -549,8 +597,8 @@ function pageQualities() {
     npBars([['line', 'In one line'], ['all', 'Every quality']], true),
     wl ? npVerdict(`${npQW(wl)} loses the most picks to weft breaks: ${lostPk(wl.sav.pk)} a day on ${npUnitN(wl.n, 'looms')}, ${npBasis()}.`, [npLink('open it for its looms, the worst first ›', npQAddr(wl.w, wl.hg))]) : none ? npVerdict(none[0], none[1]) : npLossV(W0, 'sort the table by another figure.'),
     npSec('', 'all', 'Every quality against its benchmark', `${npSentence(npWhen(P))} · tap a figure to open Floor on it`, el('div', {class: 'tools'}, npCardPerCtl(id), cqSeg()),
-      rows.length ? npTable({key: id, rows, unit: 'qualities', find: 'Find a quality', first: 20, sort: ['pk', 'desc'], lose: (r) => ms.some((m) => r.f[m].bad), row: (r) => npGo(npQAddr(r.w, r.hg)), cols: [{k: 'qual', h: 'Quality', left: true, v: (r) => npQN(r.hg).toLowerCase(), t: npQCell}, {k: 'pk', h: 'Picks', s: 'lakh a day', v: (r) => r.picks, t: (r) => pn(r.picks / 1e5, 2)}, ...ms.map(col)]}) : npEmpty(P, X.erpm), npLeft(X.erpm, false), npEach(P),
-      npNote(X.erpm, `Red is worse than the benchmark: ${npAlwAll()}, breaks by any amount; efficiency under its line. A dash: no benchmark yet, or no such figure in its files. Next: look again in a few days. `)));
+      rows.length ? npTable({key: id, rows, unit: 'qualities', find: 'Find a quality', first: 20, sort: ['pk', 'desc'], lose: (r) => ms.some((m) => r.f[m].bad), row: (r) => npGo(npQAddr(r.w, r.hg)), cols: [{k: 'qual', h: 'Quality', left: true, v: (r) => npQN(r.hg).toLowerCase(), t: npQCell}, {k: 'pk', h: 'Picks', s: 'lakh a day', v: (r) => r.picks, t: (r) => pn(r.picks / 1e5, 2)}, ...ms.map(col)]}) : npEmpty(P, X.erpm), npLeft({...X.erpm, money: false}, false, true), npEach(P),
+      npNote(X.erpm, `Red is worse than the benchmark: ${npAlwAll()}, breaks by any amount; efficiency under its line. A dash: no benchmark yet, or no such figure in its files. Next: look again in a few days. `, true), npAirNote(P, keep)));
 }
 // Why a quality's warp or weft is not known, in the app's own words, and the next step (nx: the place; the plant tells the owner)
 const npYarnWhy = (x, why, nx) => !x ? 'no loom ran it in the period. Next: pick another period above' : !Array.isArray(D.warp_links) || why === 'coming' ? 'comes with the next daily run. Next: look again tomorrow' : `${why || 'no fabric link'}. Next: ${isPlant() ? 'tell the owner' : `see ${nx || 'Head-group links'}`}`;
@@ -717,6 +765,18 @@ const npMay = (only) => only === 'own' ? stMoney() : only !== 'adm' || fxIsAdmin
 const npDeepOf = (p = npPage(), m = npMeas()) => NP_CARDS.filter((c) => c.page.includes(p) && (p !== 'floor' || !c.ms.length || c.ms.includes(m)) && npSee(c));
 // To an old tab and its card from a new page: one step of the history, so Back comes back here
 function npOldGo(t, name) { npKeep(); history.pushState(null, '', '#' + t); if (name) { setTab(t); navGoCard(t, name); } else setTab(t); }
+// The cards are drawn by the old tabs' own functions, which name the old tabs and the tiles over them; under All analysis each is said as the new page has it (MB9). [what, instead, the page alone it holds on]: Today has its
+// tiles still, in Every figure of the day. A card drawn again on its own comes here too (cardFn, model.js)
+const NP_SAY = [[/\bthe reference picked at the top\b/g, 'the reference picked'], [/\bsee Coverage on (?:the Realisation|this) tab/g, 'see Coverage, under All analysis on Money'], [/\bas on Actions → Beams and Beam stops on Stops/g, 'as Beams on Today'], [/, so Powered down here is less than the tile on Actions when a loom was off for its beam/g, ''],
+  [/\bBeam stops on Stops counts/g, 'Beam stops under Where the 24 hours went counts'], [/\bBeam stops on the Stops tab are/g, 'Beam stops under Where the 24 hours went are'], [/\bas the warp yarn on Warp breaks does/g, 'as the warp yarn does in By warp type and warp yarn, under Warp breaks'], [/\b(on|from) the Realisation tab/g, '$1 Money'], [/, the Realisation tab\)/g, ', as on Money)'], [/\bcards on this tab/g, 'cards on this page'],
+  [/\bthe tab's period/g, 'the period above'], [/\bBy warp type \(Warp breaks\)/g, 'By warp type, under Warp breaks'], [/\bTab's period/g, 'Period above'], [/\bLoom-wise shows its looms/g, 'Loom by loom shows its looms'], [/\bsee Loom-wise\b/g, 'see Loom by loom'], [/\bWhat is behind it\b/g, 'What is behind the weft breaks'], [/\bthis tab\b/g, 'this page'],
+  [/, as (?:on )?the tiles?(?= \(|[.;])/g, '', 'floor'], [/ The tiles? above stays? on [^.]+\./g, '', 'floor'], [/, as the Average CFM per loom tile/g, '', 'floor'], [/\bthe Total CFM consumption tile/g, 'the Total', 'floor'], [/\bThe rows add up to the Powered down tile\./g, 'The rows add up to all the time powered down that day, the time off for a beam in it.', 'floor'], [/\bsee Looms to fix first\b/g, 'see Looms to fix first, under Weft breaks', 'floor'], [/\bthe Floor ladder on Pressure/g, 'Floor ladder, under All analysis', 'floor'], [/\bsee Floor by day\b/g, 'see Floor pressure by day and shift', 'floor'], [/, as on Costing\b/g, '', 'floor'], [/\bsee Other lost time on Stops/g, 'see Other lost time, loom by loom, under Efficiency', 'floor'], [/\bthe Gating plan on Actions/g, 'the Gating plan on Today', 'floor'], [/\bsee Beams on Actions/g, 'see Beams on Today', 'floor'], [/\bRealisation lost to beam stops(?: on Money)?(?=,| counts them)/g, 'Realisation lost to beam stops, under Beam changes', 'floor'], [/\bsee Break rate by beam above\b/g, 'see Break rate by beam, under Warp breaks', 'floor'], [/\bBy loom \/ By head group(?= on Money)/g, 'Realisation and profit by loom, or by quality,', 'floor']];
+function npSay(root) {
+  if (!npIs() || !root || root.nodeType !== 1) return root; const p = npPage(), L = NP_SAY.filter((s) => !s[2] || s[2] === p), say = (t) => L.reduce((a, [x, y]) => a.replace(x, y), t), T = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = T.nextNode(); n; n = T.nextNode()) { const v = say(n.data); if (v !== n.data) n.data = v; }
+  for (const e of [root, ...root.querySelectorAll('[title],[aria-label],[data-tip]')]) for (const k of ['title', 'aria-label', 'data-tip']) { const o = e.getAttribute(k), v = o && say(o); if (v && v !== o) e.setAttribute(k, v); }
+  return root;
+}
 const NP_LINK = new Set();   // the rows a link opened: for the visit, since a link never changes a saved choice
 const npRowOn = (c) => !!NPS.open[c.key] || NP_LINK.has(c.key), npRowSet = (c, on) => { NP_LINK.delete(c.key); if (on) NPS.open[c.key] = 1; else delete NPS.open[c.key]; };
 function npCardRow(c) {
@@ -724,7 +784,7 @@ function npCardRow(c) {
   const flip = () => { npRowSet(c, !on); npSave(); const e = document.getElementById('a-' + c.key); if (e) { const n = npCardRow(c); e.replaceWith(n); n.querySelector('.anh').focus({preventScroll: true}); } };
   const go = ([t, name]) => el('button', {type: 'button', class: 'link', text: t === 'hg' ? 'Open the quality\'s sheet ›' : name ? `Open ${TITLES[t]}: ${name} ›` : `Open ${TITLES[t]} ›`, onclick: () => t === 'hg' ? NPQ && openHg(NPQ.hg, NPQ.w, D.latest) : npOldGo(t, name)});
   return el('section', {class: 'ldc anc', id: 'a-' + c.key, 'aria-label': c.t}, el('button', {type: 'button', class: 'anh', 'aria-expanded': on ? 'true' : 'false', 'aria-controls': id, onclick: flip}, el('h3', {text: c.t}), el('span', {class: 'ldn', text: built ? '' : `now on ${[...new Set(now.map(([t]) => nm(t)))].join(' and ')}`})),
-    on ? el('div', {class: 'anb' + (built ? ' own' : ''), id}, built ? built() : [el('p', {class: 'ldn', text: `This card has not moved here yet.${c.only === 'some' ? ' It is on its tab only when there is something in it.' : ''} Next: open it where it is today.`}), ...now.map(go)]) : null);
+    on ? el('div', {class: 'anb' + (built ? ' own' : ''), id}, built ? [built()].flat().filter(Boolean).map(npSay) : [el('p', {class: 'ldn', text: `This card has not moved here yet.${c.only === 'some' ? ' It is on its tab only when there is something in it.' : ''} Next: open it where it is today.`}), ...now.map(go)]) : null);
 }
 const npDeepT = () => npPage() === 'daily' ? 'Also in the brief' : 'All analysis';
 function npDeep() {
@@ -737,5 +797,5 @@ function npDeep() {
 }
 
 // ================================================================ 8. What nav.js asks
-const NP_PAGES = {today: () => pageToday(), ...Object.fromEntries(NP_FLOOR.map((t) => [t, pageFloor])), qualities: pageQualities, q: pageOneQual, fix: pageFix};   // Money: page_money.js
+const NP_PAGES = {today: () => pageToday(), ...Object.fromEntries(NP_FLOOR.map((t) => [t, () => pageFloor()])), qualities: pageQualities, q: pageOneQual, fix: pageFix};   // Money: page_money.js
 NP_WANT = npRoute(location.hash.slice(1)) ? location.hash.slice(1) : null;

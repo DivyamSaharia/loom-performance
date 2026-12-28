@@ -40,7 +40,10 @@ const TRTABS = {
   erpm: {metrics: ['erpm', 'rpm', 'eff'], mode: () => EMODE},
   pressure: {metrics: ['main_max'], mode: () => PMODE, allWidths: true},
   utilisation: {metrics: ['eff', 'weft', 'warp', 'weft_hl', 'warp_hl', 'off_hl', 'hours'], mode: () => 'bm'},
-  warp: {metrics: ['warp'], mode: () => 'bm'}};
+  warp: {metrics: ['warp'], mode: () => 'bm'},
+  // MB10: Stops' Trend is on Floor twice, each opening on its own page's figure with its own choice kept. Not named as the pages are (TAB): the rows there would each get a ↗ of the old tabs (addRowTrendButtons)
+  'np-eff': {metrics: ['eff', 'weft', 'warp', 'weft_hl', 'warp_hl', 'off_hl', 'hours'], mode: () => 'bm'},
+  'np-weft': {metrics: ['weft', 'weft_hl', 'eff', 'warp', 'warp_hl', 'off_hl', 'hours'], mode: () => 'bm'}};
 const DASH_METRICS = ['erpm', 'rpm', 'eff', 'cfm', 'apk', 'main_max', 'warp', 'weft'];
 const TR = {};                                   // per tab: {subj, metric}
 const TRP = {loom: '7', hg: '7'};                // period per subject kind, kept with the email (B chain D2)
@@ -150,6 +153,7 @@ function slotVal(sl, m) {
   if (m === 'weft') return ok(A.weftRate) ? A.weftRate : ok(A.weft) && A.picks > 0 ? A.weft / A.picks * 1e5 : null;
   if (m === 'erpm') return ok(A.erpm) ? A.erpm : erpmOf(A);
   if (m === 'main_max') return A.main_max > 0 ? A.main_max : null;
+  if ((m === 'cfm' || m === 'apk') && npIs() && !(A[m] > 0)) return null;   // MB9: no loom with a CFM reading is a gap on the new pages, never 0
   return ok(A[m]) ? A[m] : null;
 }
 // Everything a chart needs: values, references, colour verdicts, changeover and beam markers, the period figure.
@@ -190,7 +194,7 @@ function trSeries(s, m, mode, dates) {
   }
   // period figure: summed totals of the counted loom-days (≥ min_run_min (60) minutes), not an average of the points
   const counted = s.kind === 'loom' ? pts.filter((p) => p.r && !p.short).flatMap((p) => p.recs.filter((r) => r.run >= MIN_RUN())) : pts.flatMap((p) => p.L60 || []);
-  const PA = agg(counted);
+  const PA = agg((m === 'cfm' || m === 'apk') && npIs() && !counted.some((x) => x.air > 0) ? [] : counted);
   let per = null;
   if (m === 'looms') { const vs = pts.map((p) => p.v).filter(ok); per = vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null; }
   // WD3: the hours added ÷ the days (a day cut to one shift is a half day), never an average of the points
@@ -547,25 +551,26 @@ function trDefault(items, view, top) {
   return top ? {kind: 'loom', loom: top.loom} : null;
 }
 function trendCard(tab, def) {
+  const tid = npIs() ? 'trend-card-' + tab : 'trend-card';   // MB9: a new page can have two of them open (air and main pressure)
   const cfg = TRTABS[tab]; const allW = !!cfg.allWidths;
   const st = TR[tab] || (TR[tab] = {subj: null, metric: cfg.metrics[0]});
   if (!validSubj(st.subj, allW)) st.subj = validSubj(def, allW) ? def : (hgChoices(allW)[0] ? Object.assign({kind: 'hg'}, hgChoices(allW)[0]) : null);
   if (!cfg.metrics.includes(st.metric)) st.metric = cfg.metrics[0];
   const s = st.subj;
-  const c = el('div', {class: 'card trendcard', id: 'trend-card'});
+  const c = el('div', {class: 'card trendcard', id: tid});
   const head = el('div', {class: 'cardhead'}, el('h3', {text: 'Trend'}), s ? el('button', {class: 'link', type: 'button', text: 'View all trends ›', onclick: () => openTrends(s, cfg.mode())}) : null);
   c.append(head);
-  if (!s) { c.append(el('div', {class: 'empty', text: `Nothing has run ${W === 'all' ? 'on any loom' : 'on this width'} in the last 30 days: ${W === 'all' ? '' : 'pick Both widths or another width at the top of the page, or '}pick an earlier day with the date chip.`})); return c; }
+  if (!s) { c.append(el('div', {class: 'empty', text: `Nothing has run ${W === 'all' ? 'on any loom' : 'on this width'} in the last 30 days. Next: ${W === 'all' ? '' : 'pick Both widths or another width at the top of the page, or '}pick an earlier day with the date chip.`})); return c; }
   const kindSeg = el('div', {class: 'seg', role: 'group', 'aria-label': 'Trend of'},
     el('button', {type: 'button', 'aria-pressed': s.kind === 'hg' ? 'true' : 'false', text: 'Head group', onclick: () => { if (s.kind === 'hg') return; const h = hgChoices(allW); const l = mainRec((loomRecs(s.loom).get(D.latest)) || []); const pickH = l && h.find((c2) => c2.hg === l.hg && c2.w === String(l.width)); st.subj = pickH ? {kind: 'hg', w: pickH.w, hg: pickH.hg} : h[0] ? Object.assign({kind: 'hg'}, h[0]) : s; render(); }}),
     el('button', {type: 'button', 'aria-pressed': s.kind === 'loom' ? 'true' : 'false', text: 'Loom', onclick: () => { if (s.kind === 'loom') return; const L = (D.loomdays || []).filter((x) => x.date === D.latest && x.hg === s.hg && String(x.width) === String(s.w)).sort((a, b) => a.loom - b.loom); const ls = loomChoices(allW); st.subj = {kind: 'loom', loom: L[0] ? L[0].loom : ls[0]}; render(); }}));
-  const sel = trSearch(s, allW, (ns) => { st.subj = ns; render(); const c2 = $('#trend-card'); if (c2) c2.scrollIntoView({block: 'nearest'}); });
+  const sel = trSearch(s, allW, (ns) => { st.subj = ns; render(); const c2 = $('#' + tid); if (c2) c2.scrollIntoView({block: 'nearest'}); });
   const per = perSeg(s, (e) => redrawCard(e && e.currentTarget));   // K chain R2: the card alone (render() where the card has no build function)
   c.append(el('div', {class: 'toolbar'}, kindSeg, sel, per, trWk(s, (cfg.stack || [st.metric === 'hours' && s.kind === 'hg' ? 'looms' : st.metric])[0], cfg.mode())));
   // Round L1: on Loom, the stepper through the looms of its head group on the day at the top of the app
   if (s.kind === 'loom') c.append(loomStep({loom: s.loom, date: D.latest, metric: (cfg.stack || [st.metric])[0], where: 'card', root: c,
-    go: (l, dir) => { st.subj = {kind: 'loom', loom: l}; render(); lsRefocus($('#trend-card'), dir); },
-    pick: (ns) => { st.subj = ns; render(); const c2 = $('#trend-card'); if (c2) c2.scrollIntoView({block: 'nearest'}); }}));
+    go: (l, dir) => { st.subj = {kind: 'loom', loom: l}; render(); lsRefocus($('#' + tid), dir); },
+    pick: (ns) => { st.subj = ns; render(); const c2 = $('#' + tid); if (c2) c2.scrollIntoView({block: 'nearest'}); }}));
   // 12 Nov 2026 (Divyam): the metric is a searchable drop-down
   if (cfg.metrics.length > 1) c.append(el('div', {class: 'toolbar'}, pickSelect({label: 'Metric', aria: 'Metric', placeholder: 'Search a metric', value: st.metric,
     items: cfg.metrics.map((k) => ({v: k, label: k === 'hours' ? (s.kind === 'loom' ? 'Hours run / stopped / off' : 'Looms running') : TM[k].label, sub: TM[k].unit})), onPick: (k) => { st.metric = k; render(); }})));
@@ -580,6 +585,7 @@ function trendCard(tab, def) {
     const T = trSeries(s, k, mode, dates);
     if (metrics.length > 1) c.append(el('h4', {class: 'trh', text: TM[k].label}));
     c.append(drawTrend(T));
+    const off = k === 'cfm' || k === 'apk' ? airOffNote(T.pts.flatMap((p) => p.L60 || p.recs || [])) : null; if (off) c.append(off);
   }
   if (HRS_M[st.metric] && !cfg.stack) c.append(trHrsNote(st.metric, s));
   if (bn) c.append(bn);
@@ -616,7 +622,7 @@ function trWk(s, m, mode) {
   const M = TM[m]; if (!s || !M || !D.latest) return null;
   const fig = m === 'main_max' ? (L) => { const v = trSeries(s, m, mode, L).pts.map((p) => p.v).filter(ok); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; }
     : (L) => trSeries(s, m, mode, L).per;
-  const o = TR_WK[m] || {};
+  const o = m === 'cfm' && npIs() ? {unit: 'CFM'} : TR_WK[m] || {};
   return wkPill(wkBy(days0(), D.latest, (d) => d, fig, M.hi ? 'up' : 'down'), {what: o.what || M.label, fmt: M.fmt, unit: o.unit || M.unit, dunit: o.dunit});
 }
 // The Trend card's period bar (audit D1, Divyam 21 Dec 2026): the standard set without Last day (a Trend draws day by day, and one
@@ -707,7 +713,7 @@ function trendsView(s, st, ctx) {
   const ds = new Set(dates);
   if (s.kind === 'loom') {
     const R = (dates.beam ? beamRecs(D, dates.beam) : (D.loomdays || []).filter((x) => x.loom === s.loom && ds.has(x.date))).sort((a, c) => c.date.localeCompare(a.date) || c.run - a.run);
-    recs = card(`Loom-days in this period · ${R.length}`, 'The records behind the charts', R.length ? runTable(R, mc.width, null, {hgCol: true, noLoom: true}) : el('div', {class: 'empty', text: 'None.'}));
+    recs = card(`Loom-days in this period · ${R.length}`, 'The records behind the charts', R.length ? runTable(R, mc.width, null, {hgCol: true, noLoom: true}) : el('div', {class: 'empty', text: 'No loom-day in this period. Next: pick another period above.'}));
   } else {
     const L = (D.loomdays || []).filter((x) => ds.has(x.date) && String(x.width) === String(s.w) && x.hg === s.hg && x.run >= MIN_RUN());
     const by = new Map(); for (const x of L) { if (!by.has(x.loom)) by.set(x.loom, []); by.get(x.loom).push(x); }

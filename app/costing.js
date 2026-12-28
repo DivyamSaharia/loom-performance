@@ -84,8 +84,8 @@ const CPER_OK = [7, 14, 30, 'mtd', 'range'];
 // and Month to date; that choice, CHGV, is still read and kept in step), 'fixvar' = Fixed against variable cost. Both open on the Day ('day', the bar's Last day).
 const C_DAY = {prodhg: true, fixvar: true};
 const cPer = (g) => cMon() ? pmPer(g) : C_DAY[g] ? (CPG[g] === 'day' || CPER_OK.includes(CPG[g]) ? CPG[g] : g === 'prodhg' && CHGV === 'mtd' ? 'mtd' : 'day') : CPER_OK.includes(CPG[g]) ? CPG[g] : (g === 'cpp' || g === 'types' ? 'mtd' : CPER);
-function cPeriod(g) {
-  const D0 = cDays(), cur = cEnd(); if (!cur) return [];
+function cPeriod(g, cur = cEnd()) {
+  const D0 = cDays(); if (!cur) return [];
   const per = g ? cPer(g) : CPER;
   const upto = D0.filter((d) => d.date <= cur.date);
   if (cMon()) return C_DAY[g] && per === 'day' ? [cDay()] : pmIn(g, D0);   // a card on one day: the day picked on the page
@@ -108,10 +108,10 @@ function perSegC(g) {
     el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh || t}));   // short labels on a phone, so every option fits (12 Nov 2026)
   return el('div', {class: 'seg', role: 'group', 'aria-label': 'Period'}, C_DAY[g] ? b('day', 'Last day', 'Day') : null, b(7, '7 days', '7d'), b(14, '14 days', '14d'), b(30, '30 days', '30d'), b('mtd', 'Month to date', 'MTD'), b('range', 'Dates'));
 }
-const periodNote = (g) => { const P = cPeriod(g); return !P.length ? '' : P.length === 1 && C_DAY[g] ? `${dfmt(P[0].date)} · 1 day` : `${dfmt(P[0].date)} – ${dfmt(P[P.length - 1].date)} · ${P.length} day${P.length === 1 ? '' : 's'}`; };
+const periodNote = (g, cur) => { const P = cPeriod(g, cur); return !P.length ? '' : P.length === 1 && C_DAY[g] ? `${dfmt(P[0].date)} · 1 day` : `${dfmt(P[0].date)} – ${dfmt(P[P.length - 1].date)} · ${P.length} day${P.length === 1 ? '' : 's'}`; };
 // The period switch for one chart or one group of charts: buttons, the date boxes when "Dates" is on, the span shown, and
 // (past LONGP days) a Daily / Weekly switch for that group.
-const perBar = (g) => el('div', {class: 'toolbar perbar stickper'}, perSegC(g), cPer(g) === 'range' && !cMon() ? rngCtl(cDays().map((d) => d.date), render) : null, viewSeg(g, cPeriod(g).length), el('span', {class: 'note', text: periodNote(g)}), cWk(g));
+const perBar = (g, cur) => el('div', {class: 'toolbar perbar stickper'}, perSegC(g), cPer(g) === 'range' && !cMon() ? rngCtl(cDays().map((d) => d.date), render) : null, viewSeg(g, cPeriod(g, cur).length), el('span', {class: 'note', text: periodNote(g, cur)}), cWk(g, cur));   // cur: the day it all ends on, the day picked on Costing unless given (Floor's Power card: MB9)
 // This week vs last week on each Costing period bar (Round D, Divyam 17 Nov 2026): the group's own headline figure (D2), the
 // 7 days to the day picked against the 7 before (D1). Per-pick figures are weighted by picks (the week's rupees ÷ its picks);
 // picks, metres and stock are an average a day (D3). An excluded day is not a costing day, so it counts as a missing day.
@@ -128,8 +128,8 @@ const C_WK = {
   labour: {what: 'Labour cost per pick made', get: (d) => d.labour ? d.labour.per_pick : null, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
   hg: {what: () => `${CHSEL}, metres a day`, get: cHgM, unit: 'm', fmt: f0, better: 'up'},
   stock: {what: 'Closing stock, average a day', get: (d) => d.stock ? d.stock.closing : null, unit: 'm', fmt: f0, better: null}};
-function cWk(g) {
-  const s = C_WK[g], cur = cEnd(); if (!s || !cur) return null;
+function cWk(g, cur = cEnd()) {
+  const s = C_WK[g]; if (!s || !cur) return null;
   return wkPill(wkMean(cDays(), cur.date, s.get, s.w, s.better), {...s, what: typeof s.what === 'function' ? s.what() : s.what});
 }
 
@@ -484,6 +484,23 @@ const noCost = (L) => L.length ? el('p', {class: 'note', text: `No costing, so n
 function cShutNote(cur, own) {   // own: the page Money, whose top compares no picks
   const NL = newestL(), shutC = NL ? cqShutOn(NL, cur.date) : []; return !shutC.length ? null : `Plant shut on ${dfmt(cur.date)}, shift ${shutC.join(' and ')}: a half day's production carries the whole day's fixed cost, so cost per pick made is high for that reason.${own ? '' : ' Picks are compared with half the average of the 7 plant days before.'} The day is kept in costing.`; }
 function cPowerNote() { const pfb = !isPlant() && !bPlant() && COST.pfix ? notesNew(COST.pfix.below) : []; return !pfb.length ? null : `On ${pfb.map(dfmt).join(', ')} the Actual POWER units fall below the compressor's own units. Next: check the plant's entry with the plant.`; }
+// The Power card, on Costing and, since MB9, under Air and compressor on Floor for those who see money there (checklist row 80)
+// day: the heading of its column, 'Today' on Costing (the day picked there), the day itself on Money and on Floor; end: the day its period ends on, the page's own but on Floor, which follows the date chip and picks none here
+function powerCard(cur, onPick, day = 'Today', end = cEnd()) {
+  if (typeof wkPut === 'function') wkPut('J12', cur.power ? {units: cur.power.units, amount: cur.power.amount, picks: cur.picks} : null);   // its Working, on the day it stands on
+  const pfx = !isPlant() && cHasFix() ? ((COST.days || []).find((x) => x.date === cur.date) || {}).pfix || null : null;
+  const powPP = (d) => d.power && ok(d.power.amount) && d.picks ? d.power.amount / (d.picks * 1e5) * 100 : null;
+  return cardFn(() => { const PP = cPeriod('power', end), pPre = preOf(cDays(), PP), wPk = (d) => d.picks; return card('Power', `POWER line of the costing: units, rate and cost per lakh picks${bTxt()}`, table(['', day], [['Units', f0(cur.power.units)], ['Units per lakh picks', pn(cur.power.per_lakh, 0)], ['Rate per unit', '₹ ' + pn(cur.power.rate, 2)], ['Amount', rs(cur.power.amount)], ['Power cost per pick made', ok(powPP(cur)) ? pn(powPP(cur), 2) + ' paise' : NA], ['₹ per lakh picks', rs(cur.power.rs_lakh)]], [1]),
+      perBar('power', end),
+      el('h4', {class: 'trh', text: 'Power cost per pick made, paise'}),
+      dayChart('power', PP, pPre, {aria: 'Power cost per pick made', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: 'Power cost per pick made (paise)', get: powPP, agg: 'w', w: wPk}]),
+      el('h4', {class: 'trh', text: 'Units per lakh picks'}),
+      dayChart('power', PP, pPre, {aria: 'Power units per lakh picks', fmt: f0, onPick}, [{name: 'Units per lakh picks', get: (d) => d.power.per_lakh, agg: 'w', w: wPk}]),
+      pfx ? el('p', {class: 'scopenote', text: !bPlant() ? `Actual: ${f0(pfx.units_entered)} units entered, less ${f0(pfx.units)} (${pn(COST.pfix && COST.pfix.paise, 0)} paise × ${pn(cur.picks, 2)} lakh picks ÷ ₹${pn(cur.power.rate, 2)}) = ${f0(cur.power.units)} units.` : `Plant file: as entered. On Actual the units would be ${f0(pfx.units_entered - pfx.units)}, ${f0(pfx.units)} fewer.`}) : null,
+      pfx && pfx.below ? el('p', {class: 'err', text: `On Actual the units (${f0(pfx.units_entered - pfx.units)}) are below the compressor's own units for the day: the POWER or Power (Compressor) entry in the plant's file needs a look.`}) : null,
+      !isPlant() && cHasFix() && !pfx ? el('p', {class: 'note', text: 'No POWER correction on this day: both bases agree.'}) : null,
+      el('p', {class: 'note', text: `The power line here is the plant's whole electricity bill. The compressor share of it is ${npIs() ? 'under Air and compressor on Floor, Air a loom' : 'analysed on the CFM and Pressure tabs'}.`})); });
+}
 function pageCosting() {
   const s = el('section', {class: 'page', id: 'costing'});
   if (!COST) {
@@ -534,7 +551,6 @@ function costCards(cur) {
     const T = {}; for (const l of cur.lines) T[l.t] = (T[l.t] || 0) + l.a;
     wkPut('J9', {types: ['fixed', 'attendance', 'output', 'lumpy'].filter((t) => t in T).map((t) => ({name: COST.types[t] || t, a: T[t]})), cut: cur.cut, picks: cur.picks});
     wkPut('J10', {date: dfmt(cur.date), fixed: cur.fixed_amt, picks: cur.picks});
-    wkPut('J12', cur.power ? {units: cur.power.units, amount: cur.power.amount, picks: cur.picks} : null);
     wkPut('J13', cur.labour ? {cost: cur.labour.cost, picks: cur.picks, looms: cur.looms} : null);
     wkPut('J15', cur.stock ? {closing: cur.stock.closing, produced: cur.stock.produced, dispatch: cur.stock.dispatch} : null);
   }
@@ -634,18 +650,7 @@ function costCards(cur) {
   // ---- 4. power (cost line) and labour, above production
   // K chain R2: Power and Labour each work out their own period inside their card (cardFn), so a period click redraws that card alone
   // Round B1: the day's POWER correction, from the Actual set (a Plant file day carries none of its own)
-  const pfx = !isPlant() && cHasFix() ? ((COST.days || []).find((x) => x.date === cur.date) || {}).pfix || null : null;
-  const powPP = (d) => d.power && ok(d.power.amount) && d.picks ? d.power.amount / (d.picks * 1e5) * 100 : null;
-  C.power = () => cardFn(() => { const {P: PP, pre: pPre} = per('power'); return card('Power', `POWER line of the costing: units, rate and cost per lakh picks${bTxt()}`, table(['', dayW], [['Units', f0(cur.power.units)], ['Units per lakh picks', pn(cur.power.per_lakh, 0)], ['Rate per unit', '₹ ' + pn(cur.power.rate, 2)], ['Amount', rs(cur.power.amount)], ['Power cost per pick made', ok(powPP(cur)) ? pn(powPP(cur), 2) + ' paise' : NA], ['₹ per lakh picks', rs(cur.power.rs_lakh)]], [1]),
-      perBar('power'),
-      el('h4', {class: 'trh', text: 'Power cost per pick made, paise'}),
-      dayChart('power', PP, pPre, {aria: 'Power cost per pick made', fmt: (v) => pn(v, 2), onPick, spikes: true}, [{name: 'Power cost per pick made (paise)', get: powPP, agg: 'w', w: wPk}]),
-      el('h4', {class: 'trh', text: 'Units per lakh picks'}),
-      dayChart('power', PP, pPre, {aria: 'Power units per lakh picks', fmt: f0, onPick}, [{name: 'Units per lakh picks', get: (d) => d.power.per_lakh, agg: 'w', w: wPk}]),
-      pfx ? el('p', {class: 'scopenote', text: !bPlant() ? `Actual: ${f0(pfx.units_entered)} units entered, less ${f0(pfx.units)} (${pn(COST.pfix && COST.pfix.paise, 0)} paise × ${pn(cur.picks, 2)} lakh picks ÷ ₹${pn(cur.power.rate, 2)}) = ${f0(cur.power.units)} units.` : `Plant file: as entered. On Actual the units would be ${f0(pfx.units_entered - pfx.units)}, ${f0(pfx.units)} fewer.`}) : null,
-      pfx && pfx.below ? el('p', {class: 'err', text: `On Actual the units (${f0(pfx.units_entered - pfx.units)}) are below the compressor's own units for the day: the POWER or Power (Compressor) entry in the plant's file needs a look.`}) : null,
-      !isPlant() && cHasFix() && !pfx ? el('p', {class: 'note', text: 'No POWER correction on this day: both bases agree.'}) : null,
-      el('p', {class: 'note', text: 'The power line here is the plant\'s whole electricity bill. The compressor share of it is analysed on the CFM and Pressure tabs.'})); });
+  C.power = () => powerCard(cur, onPick, dayW);
   C.labour = () => cardFn(() => { const {P: PL, pre: lPre} = per('labour'); return card('Labour', 'attendance and cost from the costing\'s labour lines', table(['', dayW], [['Headcount on salary lines', f0(cur.labour.head)], ['Labour cost', rs(cur.labour.cost)], ['Labour cost per pick made', pn(cur.labour.per_pick, 2) + ' paise'], ['Labour cost per running loom', rs(cur.labour.per_loom)]], [1]),
       perBar('labour'),
       el('h4', {class: 'trh', text: 'Labour cost per pick made, paise'}),
@@ -952,6 +957,7 @@ const compDay = (date) => compDayOf(date, erDay);   // the compressor's day a sa
 // Round U: where a day's compressor kWh comes from (src 'register': the 5-19 Nov 2026 backfill, costing.py comp_backfill)
 function compSrc(d) { const p = ((D.power && D.power.days) || {})[d]; return p && p.src === 'register' ? 'the weaving compressor\'s meter reading' : 'the costing sheet\'s Power (Compressor) line'; }
 function compNote(c, date) {
+  if (!c && npNoRs()) return `The compressor's kWh start on 5 Nov 2026. What a saving is in kWh shows once a day has both a compressor reading and its loom files. Next: ${tcNext()}.`;
   if (!c) return `Compressor power (kWh and rupees) starts on 5 Nov 2026: the weaving compressor's meter readings for 5–19 Nov, then the costing sheet's Power (Compressor) line. The money figures appear once a day with a compressor reading has loom data. Next: ${tcNext()}.`;
   return `Uses the compressor's ${f0(c.kwh)} kWh (${compSrc(c.date)}) at ₹${f2(c.rate)} a unit on ${dfmt(c.date)}${c.exact ? '' : ` (the latest day with a compressor reading; ${dfmt(date)} is not in the costing sheet yet)`}, spread over the ${f0(c.ft3 / 1000)} thousand ft³ the floor drew. Money figures are for one day and ×${LIM('month_days')} for a month at that day's level.`;
 }
@@ -962,6 +968,9 @@ function compNote(c, date) {
 // kwh: the energy saved a day; picks: the picks the saving is spread over (paise per pick); rate: the Energy rate tile too.
 function worthTiles(c, kwh, picks, scope, date, rate, extra) {   // extra: more words in the brackets (Pressure: the share of the compressor's energy)
   const r = kwh * c.rate, p = ppS(r, picks), cp = ppS(c.rupees, floorPicks(c.date));
+  if (npNoRs()) return [   // MB9: the plant's view of the new pages: the same saving in units of power, no rupees
+    kpiC('Energy saved', f0(kwh), 'kWh a day', extra || `${scope}`), kpiC('In a month', f0(kwh * LIM('month_days')), 'kWh', `× ${LIM('month_days')} days`),
+    kpiC('Compressor, that day', f0(c.kwh), 'kWh', c.exact ? 'both widths' : `from ${dfmt(c.date)}, the latest day with a reading (${dfmt(date)} has none yet)`), rate ? kpiC('Energy rate', f2(c.sFt3 * 1000), 'kWh per 1,000 ft³', erNote(c.fit)) : null].filter(Boolean);
   const saved = `${rs(r)} a day saved (${f0(kwh)} kWh${extra ? ', ' + extra : ''})`;
   return [
     kpiC('Cost per pick saved', ok(p) ? pz(p) : NA, ok(p) ? 'paise per pick' : '', ok(p) ? `${saved} · over ${pn(picks / 1e5, 2)} lakh picks, ${scope}` : `${saved} · no picks for that day: pick another day with the date chip at the top of the page`),
@@ -979,7 +988,7 @@ function baseWk(f) {
 function cfmWorth(day, date) {
   const c = compDay(date);
   if (!c) return {tiles: [], gap: el('p', {class: 'note', text: compNote(c, date)})};
-  if (!day) return {tiles: [], gap: el('p', {class: 'note', text: `No loom data for ${dfmt(date)}, so there is nothing to value: pick another day with the date chip at the top of the page.`})};
+  if (!day) return {tiles: [], gap: el('p', {class: 'note', text: `No ${npIs() ? 'CFM reading' : 'loom data'} for ${dfmt(date)}, so there is nothing to value: pick another day with the date chip at the top of the page.`})};
   const saved = (day.now - day.after) * 1440;
   if (typeof wkPut === 'function') { const kwh = saved * c.sFt3, r = kwh * c.rate;   // Round J: the tiles' Working
     wkPut('E2:kwh', {ft3: saved, kwhFt3: c.sFt3, how: erHow(c.fit)}); wkPut('E2:rs', {kwh, rate: c.rate}); wkPut('E2', {kwh, rate: c.rate}); wkPut('A8:cfm', {rs: r, picks: day.cpk}); wkPut('E2:month', {rs: r});
@@ -1020,7 +1029,7 @@ function airRows() {
     const a = airDay(L, P[d] ? {...P[d], k: erK(d)} : null);   // Round V: k, the energy rate for the reference line
     if (a && own && P[d]) { a.f = erDay(d); a.base = a.f.level; }   // CQ4: the base load as it stood on the day (owner only)
     if (a && P[d]) a.k = erRateOf(d);
-    return {d, a};
+    return {d, a: npIs() && a && !(a.air > 0) ? null : a};   // MB9: a day with no loom read is a gap on Floor
   }).filter((r) => r.a);
 }
 // CQ4 (Divyam, 23 Dec 2026, plan section 13.4): the three per-air figures (Energy per air, Cost per air, Cost per CFM) are one fit shown in three units. The
@@ -1048,8 +1057,8 @@ function apFigs() {
       {k: 'apk', id: 'E8:apk', label: 'Air per 1,000 picks', unit: 'ft³', fmt: f1, get: (a) => a.apk, line: (a) => R(a).apk, w: (a) => a.fpicks, wu: 'ft³', note: (a) => `floor air ÷ fabric picks × 1,000 · ${a.looms} looms`, put: (a) => ({air: a.air, fpicks: a.fpicks})},
       {k: 'overApk', id: 'E8:tapk', label: `Air over ${w}`, unit: 'ft³ per 1,000 picks', fmt: f1, get: (a) => R(a).overApk, gap: 'apk', w: (a) => a.fpicks, wu: 'ft³ per 1,000 picks',
         note: (a) => !ok(R(a).overApk) ? noRef() : `${f1(R(a).apk)} ft³ at ${w}, same picks${noneNote(a)}`, put: (a) => ({air: a.air, rair: R(a).air, none: R(a).none, fpicks: a.fpicks, w})},
-      {k: 'kwhLakh', id: 'E8:kwh', label: 'Energy per lakh picks', unit: 'kWh', fmt: f0, get: (a) => a.kwhLakh, line: (a) => R(a).kwhLakh, w: (a) => a.picks, wu: 'kWh', comp: true, note: () => 'compressor kWh · picks = fabric picks ÷ 39.37, as on Costing', put: (a) => ({kwh: a.kwh, fpicks: a.fpicks})},
-      {k: 'ppPick', id: 'E8:pp', label: 'Compressor cost per pick made', unit: 'paise', fmt: f2, get: (a) => a.ppPick, line: (a) => R(a).ppPick, w: (a) => a.picks, wu: 'paise', comp: true, note: () => 'picks = fabric picks ÷ 39.37, as on Costing', put: (a) => ({rupees: a.rupees, fpicks: a.fpicks})}],
+      {k: 'kwhLakh', id: 'E8:kwh', label: 'Energy per lakh picks', unit: 'kWh', fmt: f0, get: (a) => a.kwhLakh, line: (a) => R(a).kwhLakh, w: (a) => a.picks, wu: 'kWh', comp: true, note: () => 'compressor kWh · picks = fabric picks ÷ 39.37, as on Costing', put: (a) => ({kwh: a.kwh, fpicks: a.picks * 39.37})},
+      {k: 'ppPick', id: 'E8:pp', label: 'Compressor cost per pick made', unit: 'paise', fmt: f2, get: (a) => a.ppPick, line: (a) => R(a).ppPick, w: (a) => a.picks, wu: 'paise', comp: true, note: () => 'picks = fabric picks ÷ 39.37, as on Costing', put: (a) => ({rupees: a.rupees, fpicks: a.picks * 39.37})}],
     pow: [
       {k: 'kwh', id: 'E3:kwh', label: 'Compressor energy', unit: 'kWh', fmt: f0, get: (a) => a.kwh, line: (a) => R(a).kwh, w: () => 1, wu: 'kWh', comp: true, note: (a, d) => compSrc(d).replace(/^the /, ''), put: (a, d) => ({date: d, kwh: a.kwh, src: compSrc(d)})},
       {k: 'rupees', id: 'E3:cost', label: 'Cost', unit: '', fmt: rs, get: (a) => a.rupees, line: (a) => R(a).rupees, w: () => 1, wu: '', comp: true, note: (a, d) => `₹${f2(a.rate)} a unit × ${f0(a.kwh)} kWh, ${compSrc(d).replace(/^the /, '')}`, put: (a, d) => ({date: d, kwh: a.kwh, rate: a.rate, rupees: a.rupees, src: compSrc(d)})},
@@ -1059,8 +1068,10 @@ function apFigs() {
       {k: 'rsAir', id: 'E3:rsair', label: 'Cost per air', unit: 'per 1,000 ft³', fmt: rsP2, get: (a) => a.rsAir, w: (a) => a.air, wu: 'per 1,000 ft³', comp: true, note: () => 'compressor ₹ ÷ floor air', put: (a) => ({rupees: a.rupees, ft3: a.air})},
       {k: 'rsCfm', id: 'E7:rscfm', label: 'Cost per CFM', unit: 'a day per CFM', fmt: rsP2, get: (a) => a.rsCfm, w: (a) => a.cfm, wu: 'a day per CFM', comp: true, note: rsCfmNote, put: (a) => ({rupees: a.rupees, air: a.air})}]};
 }
+// MB9: the figures that are rupees or paise, left out of the plant's view of the new pages
+const AP_RS = ['rsCfm', 'ppPick', 'rupees', 'rsAir'];
 function airCard() {
-  const all = airRows(), F = apFigs(), figs = F[APVIEW], last = all.at(-1), lastC = all.filter((r) => ok(r.a.kwh)).at(-1);
+  const nr = npNoRs(), all = airRows(), F0 = apFigs(), F = !nr ? F0 : Object.fromEntries(Object.entries(F0).map(([v, L]) => [v, L.filter((f) => !AP_RS.includes(f.k))])), figs = F[APVIEW], last = all.at(-1), lastC = all.filter((r) => ok(r.a.kwh)).at(-1);
   if (typeof wkPut === 'function') for (const v of Object.values(F)) for (const f of v) { const r = f.comp ? lastC : last; wkPut(f.id, r ? f.put(r.a, dfmt(r.d)) : null); }   // Round J
   const pick = figs.find((f) => f.k === APPICK[APVIEW]) || figs[0];
   const tile = (f) => {
@@ -1100,19 +1111,19 @@ function airCard() {
   // the costing sheet's compressor kWh has so far been a near-fixed figure, not a daily meter reading (energy-rate analysis,
   // 19 Nov 2026): say so only while the days charted show it (less than 2% between the highest and lowest)
   const kw = rows.map((r) => r.a.kwh).filter(ok), flat = kw.length > 1 && Math.max(...kw) - Math.min(...kw) < 0.02 * Math.max(...kw);
-  const sub = {cfm: 'Whole floor, both widths · the 24-h average draw and what the compressor costs per CFM', air: 'Whole floor, both widths · air and compressor cost for the picks woven', pow: 'Whole floor, both widths · the compressor\'s kWh and rupees, against the floor\'s air'}[APVIEW];
+  const sub = nr ? {cfm: 'Whole floor, both widths · the 24-h average draw', air: 'Whole floor, both widths · air and compressor energy for the picks woven', pow: 'Whole floor, both widths · the compressor\'s kWh against the floor\'s air'}[APVIEW] : {cfm: 'Whole floor, both widths · the 24-h average draw and what the compressor costs per CFM', air: 'Whole floor, both widths · air and compressor cost for the picks woven', pow: 'Whole floor, both widths · the compressor\'s kWh and rupees, against the floor\'s air'}[APVIEW];
   const rb = (v, t) => el('button', {type: 'button', 'aria-pressed': APREF === v ? 'true' : 'false', 'aria-label': `Reference line: ${t}`, text: t, onclick: () => { APREF = v; vcSet('w2-air-ref', v); render(); }});
   const refs = el('div', {class: 'toolbar'}, el('span', {class: 'note', text: 'Reference line'}), el('div', {class: 'seg', role: 'group', 'aria-label': 'Reference line'}, ...AP_REFS.map(([v, t]) => rb(v, t))));
   const lastR = rows.length ? rows.at(-1).a.ref[APREF] : null, gapOf = pick.gap ? figs.find((f) => f.k === pick.gap) : null;
-  const refNote = pick.line ? (lineVals.some(ok) ? `Dashed line, At ${refW}: ${pick.label} with every loom above its ${refW} CFM brought down to it, the rest as they ran${lastR && lastR.none ? ` (${dfmt(rows.at(-1).d)}: ${lastR.none} loom${lastR.none === 1 ? '' : 's'} with no ${refW} CFM)` : ''}.${pick.comp ? ` The compressor's kWh fall by the air taken off × the energy rate for the CFM saving (${f2(erRateOf(rows.at(-1).d))} kWh per 1,000 ft³ on ${dfmt(rows.at(-1).d)}: ${erWord(erDay(rows.at(-1).d))}), and the rupees at the day's ₹ a unit, as in step 1 of Target cost per pick made.` : ''}`
+  const refNote = pick.line ? (lineVals.some(ok) ? `Dashed line, At ${refW}: ${pick.label} with every loom above its ${refW} CFM brought down to it, the rest as they ran${lastR && lastR.none ? ` (${dfmt(rows.at(-1).d)}: ${lastR.none} loom${lastR.none === 1 ? '' : 's'} with no ${refW} CFM)` : ''}.${pick.comp ? ` The compressor's kWh fall by the air taken off × the energy rate for the CFM saving (${f2(erRateOf(rows.at(-1).d))} kWh per 1,000 ft³ on ${dfmt(rows.at(-1).d)}: ${erWord(erDay(rows.at(-1).d))})${nr ? '' : ', and the rupees at the day\'s ₹ a unit, as in step 1 of Target cost per pick made'}.` : ''}`
       : `No At ${refW} line: ${APREF === 'tg' ? `no loom has a target CFM yet (${typeof canEdit === 'function' && canEdit() ? 'set them on Targets' : 'tell the owner'})` : `no loom has a ${refW} CFM on these days: pick a longer period, or another day with the date chip at the top of the page`}.`)
     : gapOf ? `${pick.label} is ${gapOf.label} less its At ${refW} line; tap ${gapOf.label} to see both lines.`
     : AP_FIT.includes(pick.k) ? `${pick.label} rises on a day with less air, with nothing wrong: part of the compressor's power (its base load) stays the same whatever air the looms draw.${own && APVIEW !== 'pow' ? ' Compressor power above shows it against what was expected.' : ''}`
     : '';
   const hasRef = pick.line || gapOf;   // CQ4: the reference switch does nothing on a figure with no reference line, so it is not drawn there
   return card(AP_CARD, sub, views, hasRef ? refs : null, own && APVIEW === 'pow' ? riseNote() : null, el('div', {class: 'kpis sc ' + (figs.length > 4 ? 'sc3' : 'sc4')}, ...figs.map(tile)),   // 2 across on a phone
-    el('p', {class: 'note'}, el('b', {text: `Tap a tile to chart it day by day; now charting ${pick.label}.`}), `${APVIEW === 'pow' && flat ? ' Over these days the compressor\'s kWh changes by under 2%, so Energy per air and Cost per air move mostly with the floor\'s air (Cost per air also with the ₹ a unit).' : ''}`),
-    ...(FX || [bar, chart, rows.length > 1 && refNote ? el('p', {class: 'note', text: refNote}) : null]));
+    el('p', {class: 'note'}, el('b', {text: `Tap a tile to chart it day by day; now charting ${pick.label}.`}), `${APVIEW === 'pow' && flat ? ` Over these days the compressor's kWh changes by under 2%, so Energy per air ${nr ? 'moves' : 'and Cost per air move'} mostly with the floor's air${nr ? '' : ' (Cost per air also with the ₹ a unit)'}.` : ''}`),
+    ...(FX || [bar, chart, rows.length > 1 && refNote ? el('p', {class: 'note', text: refNote}) : null]), airOffNote((D.loomdays || []).filter((x) => last && (x.date === last.d || rows.some((r) => r.d === x.date)))));
 }
 // ---- CQ4: the fitted line behind the three per-air figures (owner only): Day by day (the figure, what was expected at that day's air, a band of the
 // typical miss, and the % over or under as bars), Fitted line (air across, kWh up), and the fit in words under both.
@@ -1184,7 +1195,7 @@ function pressWorth(frac) {
     return {tiles: worthTiles(c, frac * c.kwh, floorPicks(c.date), `all looms, both widths, on ${dfmt(c.date)}, if the compressor is turned down by the same amount`, D.latest, false, `${f1(frac * 100)}% of the compressor's energy`), gap: null};
   }
   const t = !c ? compNote(c, D.latest)
-    : ok(frac) ? 'With every loom at its reference the highest main pressure would be the same, so there is nothing to save. The Floor ladder below says which loom holds it.'
+    : ok(frac) ? 'With every loom at its reference the highest main pressure would be the same, so there is nothing to save. The Floor ladder says which loom holds it.'
     : `The saving cannot be worked out for this day: no loom has a main pressure reading. Next: ${tcNext()}.`;
   return {tiles: [], gap: el('p', {class: 'note', text: t})};
 }
@@ -1192,7 +1203,7 @@ function pressWorth(frac) {
 function pressFitLink() {
   if (!apOwner()) return null;
   const r = cpRise(erDay(D.latest));
-  return el('p', {class: 'note'}, r ? cpRiseTxt(r) + ' ' : 'The compressor\'s kWh against what the day\'s air explains is on CFM. ', el('button', {class: 'link', type: 'button', text: 'Open Air and compressor, Compressor power', onclick: () => { APVIEW = 'pow'; if (!AP_FIT.includes(APPICK.pow)) APPICK.pow = 'kwhAir'; navGoCard('cfm', AP_CARD); }}));
+  return el('p', {class: 'note'}, r ? cpRiseTxt(r) + ' ' : 'The compressor\'s kWh against what the day\'s air explains is ' + (npIs() ? 'under Air and compressor. ' : 'on CFM. '), el('button', {class: 'link', type: 'button', text: 'Open Air and compressor, Compressor power', onclick: () => { APVIEW = 'pow'; if (!AP_FIT.includes(APPICK.pow)) APPICK.pow = 'kwhAir'; if (npIs()) npGo('floor-air/comp'); else navGoCard('cfm', AP_CARD); }}));
 }
 // A share of the compressor's energy, in rupees a day on the day shown, with its paise per pick under it (Round F: one
 // figure, the rule only).
@@ -1207,15 +1218,16 @@ function setRs(x) { const a = saving(x.floor, x.without); return ok(a) ? moneyOn
 function compTrendBlock(s, dates) {
   const P = (D.power && D.power.days) || {};
   const ds = dates.filter((d) => P[d]).map((d) => ({d, c: compDay(d)})).filter((r) => r.c && r.c.exact);
-  if (!ds.length) return card('Compressor cost of this air', 'compressor readings from 5 Nov 2026', el('p', {class: 'note', text: 'No day in this period has a compressor reading yet.'}));
+  if (!ds.length) return card(npNoRs() ? 'Compressor energy of this air' : 'Compressor cost of this air', 'compressor readings from 5 Nov 2026', el('p', {class: 'note', text: `No day in this period has a compressor reading yet. Next: ${tcNext()}.`}));
   const cutR = dates.beam ? beamRecs(D, dates.beam) : null;   // WD3: since its beam went on: the change day has the shift after it alone
   const mine = (d) => (cutR || D.loomdays || []).filter((x) => x.date === d && x.run > 0 && (s.kind === 'loom' ? x.loom === s.loom : String(x.width) === String(s.w) && x.hg === s.hg));
-  const air = ds.map((r) => mine(r.d).reduce((a, x) => a + x.cfm * x.run, 0));
+  const air = ds.map((r) => { const R = mine(r.d); return npIs() && R.length && !R.some((x) => x.cfm > 0) ? null : R.reduce((a, x) => a + x.cfm * x.run, 0); }), by = (i, v) => ok(air[i]) ? air[i] * v : null, nr = npNoRs();   // by: a day it ran with no CFM reading is a gap on the new pages
   if (typeof wkPut === 'function') { const i = ds.length - 1; wkPut('E6', {date: dfmt(ds[i].d), ft3: air[i], rsFt3: ds[i].c.rsFt3, what: s.kind === 'loom' ? 'loom' : 'head group'}); }   // Round J
-  return card('Compressor cost of this air', 'Whole-floor compressor energy per ft³ × this ' + (s.kind === 'loom' ? 'loom' : 'head group') + '\'s air, per day',
-    lineChart({dates: ds.map((r) => r.d), aria: 'Compressor cost of this air per day', fmt: rs, series: [{name: 'Cost of the air (₹ a day)', vals: ds.map((r, i) => air[i] * r.c.rsFt3), per: perAvg(ds.map((r, i) => ({v: air[i] * r.c.rsFt3})), {get: (x) => x.v})}]}),   // Round C2a (#29): ₹ a day, the mean of the days
+  return card(nr ? 'Compressor energy of this air' : 'Compressor cost of this air', 'Whole-floor compressor energy per ft³ × this ' + (s.kind === 'loom' ? 'loom' : 'head group') + '\'s air, per day',
+    nr ? lineChart({dates: ds.map((r) => r.d), aria: 'Compressor energy of this air per day', fmt: f0, series: [{name: 'Energy of the air (kWh a day)', vals: ds.map((r, i) => by(i, r.c.kwhFt3)), per: perAvg(ds.map((r, i) => ({v: by(i, r.c.kwhFt3)})), {get: (x) => x.v})}]}) :
+    lineChart({dates: ds.map((r) => r.d), aria: 'Compressor cost of this air per day', fmt: rs, series: [{name: 'Cost of the air (₹ a day)', vals: ds.map((r, i) => by(i, r.c.rsFt3)), per: perAvg(ds.map((r, i) => ({v: by(i, r.c.rsFt3)})), {get: (x) => x.v})}]}),   // Round C2a (#29): ₹ a day, the mean of the days
     lineChart({dates: ds.map((r) => r.d), aria: 'Compressor energy per 1,000 ft³ of air', fmt: f2, series: [{name: 'Floor compressor kWh per 1,000 ft³', vals: ds.map((r) => r.c.kwhFt3 * 1000), per: perAvg(ds, {get: (r) => r.c.kwhFt3 * 1000, agg: 'w', w: (r) => r.c.ft3})}]}),   // Round C2a (#29): Σ kWh ÷ Σ ft³   // Round T: ft³ only
-    el('p', {class: 'note', text: 'The compressor is shared, so this is an allocation by air drawn, not a meter on this loom or quality.'}));
+    airOffNote(ds.flatMap((r) => mine(r.d)), true), el('p', {class: 'note', text: 'The compressor is shared, so this is an allocation by air drawn, not a meter on this loom or quality.'}));
 }
 function powerRuleCard() {
   const inp = el('input', {type: 'number', step: '0.5', min: '1', max: '30', value: String(POWER_PCT), 'aria-label': 'Percent of compressor energy saved per 1 kgf/cm²', style: 'width:90px'});

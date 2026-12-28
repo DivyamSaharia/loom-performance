@@ -90,8 +90,9 @@ function nbSavTxt(s) {
 const nbSav = (s, x = {}) => ({rs: nbNum(s.rs, 2), unit: nbNum(s.unit, 6), own: nbNum(s.own, 6), loom: nbNum(s.loom, 2), pk: nbNum(s.pk, 1), pkLoom: nbNum(s.pkLoom, 1), ...(s.cov != null && s.cov < 1 - 1e-9 ? {cov: nbNum(s.cov, 4)} : {}), ...(x.guessed > 0 ? {guessed: nbNum(x.guessed, 4)} : {}), ...(bcOk(s.rs) ? {} : {no: x.no || 'price'}), ...(x.left && x.left.length ? {left: x.left} : {}), ...(bcOk(s.rs) && x.on && x.on[0] < x.on[1] ? {on: x.on} : {}), ...(bcOk(s.rs) && x.part < 0.995 ? {part: nbNum(x.part, 4)} : {})});
 // The page's days a job's rupees are worked on, as a period: the picks it is divided by are of the same days (the savings rule). A day the money of has not come in is in neither, never a day that lost nothing
 const nbPerOn = (L, per, keep) => { const days = per.days.filter(keep), w = days.length === 1 ? 1 : nbSum(days, (d) => cqDayWt(L, d)); return days.length && days.length < per.days.length ? {...per, days, w} : per; };
-// Each loom on each quality over the period: its picks lost and what they are worth, exactly as Floor's Worth (frame.js npRows0: looms of min_run_min minutes, Running only, against its quality's benchmark,
-// priced at its own realisation a woven pick). cause: 'weft' | 'warp' (bkLost), 'speed' (the picks it would have made at its benchmark RPM; inside the app's allowance: none). A loom whose loss is not known (no
+// Each loom on each quality over the period: its picks lost and what they are worth, weft and warp exactly as Floor's Worth (frame.js npRows0: looms of min_run_min minutes, Running only, against its quality's benchmark,
+// priced at its own realisation a woven pick). cause: 'weft' | 'warp' (bkLost), 'speed' (the picks it would have made at its benchmark RPM over the whole period; inside the app's allowance: none. Floor's RPM page, MB9,
+// adds each day's own loss, with no allowance: MB7b settles the two on one before the brief's sample). A loom whose loss is not known (no
 // benchmark, no minutes in the loom files) stays, with pk null
 function nbLost(P, L, per, cause, pp) {
   const recs = pageRecs(L, per).filter((x) => x.run >= MIN_RUN() && x.hg && x.hg !== 'Unassigned'), pf = pagePlant(L, per), at = (x) => `${x.loom}|${x.width}|${x.hg}`, by = new Map();

@@ -6,7 +6,6 @@ const TD_OWN = ['profit', 'real', 'cost', 'erpm', 'weft', 'warp', 'air'], TD_PLA
 const tdMs = () => stMoney() ? TD_OWN : TD_PLANT, tdM = () => tdMs().includes(NPS.pick.today) ? NPS.pick.today : tdMs()[0];
 const TD_N = {profit: 'Profit', real: 'Realisation', cost: 'Cost per pick made', picks: 'Picks'}, tdN = (m) => TD_N[m] || NP_MS[m];
 const tdPp = (v) => `${pn(v, 2)} paise`, tdBig = (v) => [pn(v, 2), el('small', {text: ' paise'})], tdUp = (m) => m === 'profit' || m === 'real' || npUp(m), tdRsA = (v) => fxMoney(Math.abs(v));   // rupees with the sign in the words beside them
-const tdOne = (d) => ({k: '1', T: d, days: [d], w: 1, each: false}), tdDays = (P) => P.days.length > 1 ? P.days : npLast14(P);   // the days drawn: the period's, or the 14 up to its one day
 // The folding % the money of the page stands at: the last day, the days drawn beside it and the 7 before it at the date chip's, as the tiles on Realisation and Actions (null); a longer period, or one of
 // Dates, at its own days' (fxAllAt), as every card with a period there: a period across two months takes each quality's months weighted by its picks. Its days, its line and its cards all follow it
 const tdAt = (P) => P.k === '1' || !P.days.length ? null : P.days;
@@ -37,7 +36,7 @@ function tdWhy(m, d) {
   const x = tdDayM(d), off = m === 'profit' && x && x.off != null ? `; the day's loom cost, ${fxMoney(x.off)}, is not recovered, and any longer period takes it off` : ''; return !x || !x.priced ? [`No loom that ran on ${dfmt(d)} has a price${off}.`, 'see Coverage, under All analysis on Money.'] : [`${x.left && x.left.why ? npSentence(x.left.why) : 'No loom cost is known'} for ${dfmt(d)}${off}.`, 'see Files per day on Data health.'];
 }
 function tdTileX(P, keep) {
-  const ds = P.days, at = tdAt(P), pr = tdPrior(P, keep), fp = npPrior(P, keep), wds = tdDays(P), why = (m) => { const w = tdWhy(m, ds[ds.length - 1] || D.latest); return `${w[0]} Next: ${w[1]}`; }, of = {};
+  const ds = P.days, at = tdAt(P), pr = tdPrior(P, keep), fp = npPrior(P, keep), wds = npChDays(P), why = (m) => { const w = tdWhy(m, ds[ds.length - 1] || D.latest); return `${w[0]} Next: ${w[1]}`; }, of = {};
   const big = (v) => { const u = fcLkU(v); return [fxLk(v), u ? el('small', {text: ' ' + u}) : null]; }, wrd = (v) => fxLk(v).replace('−', '−\u2060') + (fcLkU(v) ? ' ' + fcLkU(v) : '');
   // its figure, and the one before it: over how many days, whenever that is not all of the period's, or not the days the line under the tiles names
   const put = (m, o, say = []) => { const A = tdMoney(m, ds, at), B = tdBefore(m, P, keep); of[m] = {...o, v: A.v, b: B.v, bs: ok(B.v) ? (B.n !== (fp ? fp.days.length : 0) ? ` over ${npUnitN(B.n, 'days')}` : '') + tdOffB(B) : '', w: wds.map((d) => tdMoney(m, [d], at).v), why: why(m), tag: m === 'cost' || !ok(A.v) ? null : tdGB(tdRows(ds, at), ok(B.v) ? tdRows(pr, pr) : null), say: [tdOf(A, ds.length), tdOff(A), ...say].filter(Boolean).join(' · ')}; };
@@ -69,7 +68,7 @@ function tdLine(P, keep) {
     const A = tdMoney('profit', P.days, at), v = A.v, over = tdOf(A, P.days.length, 'a profit figure'), lost = [[A.none, 'looms with no price'], [A.idle, 'looms that wove nothing']].filter((x) => x[0] >= 0.5).map((x, i) => `${fxMoney(x[0])}${i ? '' : ' a day of the cost is'} on ${x[1]}`).join(' and '), pr = tdPrior(P, keep), B = tdBefore('profit', P, keep), b = B.v; if (!ok(v)) return w();
     return [`From ${npSpan(P)} the unit ${v < 0 ? 'lost' : 'made'} ${tdRsA(v)} a day${over ? `, ${over}` : ''}${ok(b) ? `, against ${b < 0 ? 'a loss' : 'a profit'} of ${tdRsA(b)} a day over ${tdBeforeT(B.n, pr, P)}${tdOffB(B)}` : ''}.${lost ? ` ${lost}.` : ''}${tdOff(A) ? ` ${tdOff(A)}.` : ''}`, null, tdG([...(tdRows(P.days, at) || []), ...(ok(b) ? tdRows(pr, pr) || [] : [])])];
   }
-  const K = npMemo(`k|${P.k}|${npKey(keep)}`, () => npKpi(P, keep)), p = one ? tdDayBefore(d) : null, pr = one ? (p ? tdOne(p) : null) : npPrior(P, keep), B = pr ? npMemo(`td|k|${pr.days[0]}|${pr.days.length}`, () => npKpi(pr, keep)) : null, lk = (v) => `${pn(v / 1e5, 2)} lakh`;
+  const K = npMemo(`k|${P.k}|${npKey(keep)}`, () => npKpi(P, keep)), p = one ? tdDayBefore(d) : null, pr = one ? (p ? npOne(p) : null) : npPrior(P, keep), B = pr ? npMemo(`td|k|${pr.days[0]}|${pr.days.length}`, () => npKpi(pr, keep)) : null, lk = (v) => `${pn(v / 1e5, 2)} lakh`;
   if (!K || !ok(K.picks)) return ['No loom ran in this period.', 'pick another period above.'];
   const c = B && B.picks > 0 ? K.picks - B.picks : null, when = one && p ? tdOn(p) : pr ? pr.txt : '';
   return [`${one ? `The unit${tdHalf(d)} made` : `From ${npSpan(P)} the unit made`} ${lk(K.picks)} picks${one ? '' : ' a day'}${c == null ? '' : chgNone(pn(Math.abs(c) / 1e5, 2)) ? `, the same as ${when}` : `, ${lk(Math.abs(c))} ${c < 0 ? 'fewer' : 'more'} than ${when}`}${ok(K.eff) ? `, at ${f1(K.eff)}% efficiency${B && ok(B.eff) ? ` against ${f1(B.eff)}%` : ''}` : ''}.`];
@@ -100,7 +99,7 @@ function tdJobG(L) {
   return sum('gp') > 0 ? fxGuessTag({guessed: sum('gp') / sum('priced'), guess_ld: F.filter((t) => t.gp > 0).length}) : null;
 }
 function tdWorth(r, W) {
-  const M = W.money, P = tdOne(D.latest), L = r.run ? r.looms.map((x) => x.x) : [r.x], on = new Set(L.map((x) => +x.loom)), b = savBase(D, P, (x) => on.has(+x.loom)), s = savRule({rs: M ? r.rs : null, pk: r.lakh * 1e5}, {...b, looms: on.size > 1 ? on.size : null}), one = on.size < 2;
+  const M = W.money, P = npOne(D.latest), L = r.run ? r.looms.map((x) => x.x) : [r.x], on = new Set(L.map((x) => +x.loom)), b = savBase(D, P, (x) => on.has(+x.loom)), s = savRule({rs: M ? r.rs : null, pk: r.lakh * 1e5}, {...b, looms: on.size > 1 ? on.size : null}), one = on.size < 2;
   if (!M) return s.pk >= 1 ? [`${lostPk(s.pk)}`, ['picks lost a day', one ? null : `${lostPk(s.pkLoom)} a loom`]] : ['none', ['no picks lost: air or pressure']];
   return ok(s.rs) && s.rs >= 0.5 ? [[npRs(s.rs), tdJobG(r.run ? r.looms : [r])], ['a day', ...npSavL(s, one ? 'its own picks' : 'their own picks'), one ? null : `${npRs(s.loom)} a loom`]] : tdNoWorth(r, s.pk, W);
 }
@@ -121,12 +120,13 @@ function tdJob(j, i, W, T, PD) {
   const a = jobAbout(r), wb = r.beam ? `Warp breaks ${f1(r.beam.warp_rate)} per 100k machine picks${r.beam.beam ? ` on beam ${r.beam.beam}` : ''}: the beam before the loom.` : null;
   return li(`Loom ${r.x.loom}, ${q === 'Unassigned' ? 'no head group' : q}: ${a === 'beam' ? 'look at its beam' : a}`, () => openLoom(+r.x.loom, D.latest), [wb, r.why.map((w) => `${w.k} ${w.t}`).join('; ') + '.'], tdWorth(r, W), tick);
 }
+const tdJobsT = () => !!VIEW || tickPast() ? `The jobs after ${dfmt(D.latest)}` : 'Do today';   // the card's name, and its button's
 function tdJobsCard(X) {
-  const M = X.W.money, T = ticksDone(TICKS.rows), PD = plantDays(), L = X.J, old = !!VIEW || tickPast(), left = X.W.looms - X.W.rows.slice(0, L.filter((j) => j.r).length).reduce((a, r) => a + (r.run ? r.looms.length : 1), 0);
+  const M = X.W.money, T = ticksDone(TICKS.rows), PD = plantDays(), L = X.J, left = X.W.looms - X.W.rows.slice(0, L.filter((j) => j.r).length).reduce((a, r) => a + (r.run ? r.looms.length : 1), 0);
   const R = T.filter((t) => t.day <= D.latest).map((t) => ({t, e: tickEffect(D, t, PD), w: tickFor(t)})).find((x) => x.e.state === 'ok');
-  return npSec('ldk jobc', 'jobs', old ? `The jobs after ${dfmt(D.latest)}` : 'Do today', `from ${dfmt(D.latest)}, ${isPlant() ? 'beams' : 'names and beams'} first, then ${M ? 'most rupees' : 'most picks lost'}`,
-    L.length ? el('ol', {class: 'jobs'}, L.map((j, i) => tdJob(j, i, X.W, T, PD))) : el('p', {class: 'empty', text: `${X.file ? 'Nothing waits: no beam to gate and no' : 'No'} loom off its reference on ${dfmt(D.latest)}${X.file ? '' : '; the beams are not known'}. Next: ${isPlant() ? 'open Floor for the figures' : 'open Money for the prices'}.`}),
-    el('p', {class: 'ldn'}, left > 0 ? `${f0(left)} more ${left === 1 ? 'loom is off its reference; Floor has its figures' : 'looms are off their reference; Floor has their figures'}. ` : '', X.W.skipped.length + X.W.beams.length ? `${npUnitN(X.W.skipped.length + X.W.beams.length, 'looms')} left out while ${X.W.skipped.length + X.W.beams.length === 1 ? 'its' : 'their'} quality or beam changes. ` : '', npLink('Work on these first: the first five of a width, with every reason ›', 'today/work')),
+  return npSec('ldk jobc', 'jobs', tdJobsT(), `from ${dfmt(D.latest)}, ${isPlant() ? 'beams' : 'names and beams'} first, then ${M ? 'most rupees' : 'most picks lost'}`,
+    L.length ? el('ol', {class: 'jobs'}, L.map((j, i) => tdJob(j, i, X.W, T, PD))) : el('p', {class: 'empty', text: `${X.file ? 'Nothing waits: no beam to gate and no' : 'No'} loom off its reference on ${dfmt(D.latest)}${X.file ? '' : '; the beams are not known'}. Next: open Floor for the figures.`}),
+    el('p', {class: 'ldn'}, left > 0 ? `${f0(left)} more ${left === 1 ? 'loom is off its reference; Floor has its figures' : 'looms are off their reference; Floor has their figures'}. ` : '', X.W.skipped.length + X.W.beams.length ? `${npUnitN(X.W.skipped.length + X.W.beams.length, 'looms')} left out while ${X.W.skipped.length + X.W.beams.length === 1 ? 'its' : 'their'} quality or beam changes. ` : '', npLink('Work on these first, with every reason ›', 'today/work')),
     X.file ? null : el('p', {class: 'ldn', text: beamNoFile(D.latest)}), M && !fxAll() ? el('p', {class: 'ldn', text: 'Loading the fabric masters: looms with no price join the list once they are in. Next: if this stays, press Refresh (the round arrow).'}) : null,
     TICKS.err ? el('p', {class: 'ldn err', text: TICKS.err}) : null, R ? tdFix(R) : null);
 }
@@ -138,18 +138,14 @@ function tdFix({t, e, w}) {
 }
 
 // ================================================================ 4. Day by day, and the day picked
-// The day whose card is open: the one tapped, for as long as the period and the date chip stay; else the period's last day
-let TD_DAY = null;
-const tdKey = (P) => `${D.latest}|${P.k}|${P.days.length}|${P.days[0]}`, tdSel = (ds, P) => { const l = P.days[P.days.length - 1]; return TD_DAY && TD_DAY.k === tdKey(P) && ds.includes(TD_DAY.d) ? TD_DAY.d : ds.includes(l) ? l : ds[ds.length - 1]; };
-const tdPickDay = (d, P) => { TD_DAY = {k: tdKey(P), d}; npRe(`.ldd[data-d="${d}"]`); };
 function tdChart(P, keep) {
-  const m = tdM(), ds = tdDays(P), own = TD_N[m] && m !== 'picks', at = tdAt(P), pr = tdPrior(P, keep), fp = npPrior(P, keep), v = own ? ds.map((d) => tdMoney(m, [d], at).v) : npDaily({...P, days: ds}, keep, m), B = own ? tdBefore(m, P, keep) : null;
-  const ref = m === 'profit' ? 0 : own ? B.v : fp ? npMemo(`k|before ${P.k}|${npKey(keep)}`, () => npKpi(fp, keep))[m] : null, U = stopDays(D, ds), f = m === 'profit' ? fxMoney : m === 'real' || m === 'cost' ? (x) => `${pn(x, 2)} paise` : m === 'picks' ? (x) => `${pn(x / 1e5, 2)} lakh` : (x) => npFmtU(m, x);
+  const m = tdM(), ds = npChDays(P), own = TD_N[m] && m !== 'picks', at = tdAt(P), pr = tdPrior(P, keep), fp = npPrior(P, keep), v = own ? ds.map((d) => tdMoney(m, [d], at).v) : npDaily({...P, days: ds}, keep, m), B = own ? tdBefore(m, P, keep) : null;
+  const ref = m === 'profit' ? 0 : own ? B.v : fp ? npMemo(`k|before ${P.k}|${npKey(keep)}`, () => npKpi(fp, keep))[m] : null, f = m === 'profit' ? fxMoney : m === 'real' || m === 'cost' ? (x) => `${pn(x, 2)} paise` : m === 'picks' ? (x) => `${pn(x / 1e5, 2)} lakh` : (x) => npFmtU(m, x);
   const half = (d) => cqDayWt(D, d) === 0.5, cut = m === 'picks' && ds.some(half), lk = m === 'profit' && v.some((x) => ok(x) && fcLkBig(x)), unit = {profit: `₹ ${lk ? 'lakh ' : ''}a day${bTxt()} · `, real: 'paise a folded pick · ', cost: `paise a pick made${bTxt()} · `, picks: 'lakh picks a day · '}[m] || (ok(ref) ? '' : `${npUnit(m)} · `);   // a day with one shift shut is held to half the line, as the tile
   const ax = m === 'profit' ? (x) => (x < 0 ? '−' : '') + (lk ? pn(Math.abs(x) / 1e5, 1) : f0(Math.abs(x))) : m === 'picks' ? (x) => pn(x / 1e5, 1) : m === 'real' || m === 'cost' ? (x) => pn(x, 1) : (x) => npFmt(m, x), w = own ? tdWhy(m, ds[ds.length - 1]) : ['No figure on these days.', 'pick another period above.'];
   const go = own ? ['Open Money ›', 'money'] : m === 'picks' ? ['Open Qualities ›', 'qualities'] : [`Open Floor on ${low(NP_MS[m])} ›`, 'floor-' + m];
-  return npSec('ldg', 'chart', `${tdN(m)}, day by day`, `${unit}${dfmt(ds[0])} to ${dfmt(ds[ds.length - 1])}${m === 'profit' ? ' · dashed: ₹0' : ok(ref) ? ` · dashed: ${own ? tdBeforeT(B.n, pr, P) : fp.txt}, ${f(ref)}${cut ? '; a day with one shift shut is held to half of it' : ''}` : ''} · tap a day`,
-    npChart({name: tdN(m), days: ds, v, f, ax, ref, half, bad: (x, d) => { const r = ok(ref) && m === 'picks' && half(d) ? ref / 2 : ref; return !ok(r) ? false : tdUp(m) ? x < r : x > r; }, sel: tdSel(ds, P), pick: (d) => tdPickDay(d, P), stops: ds.map((d) => { const R = U.filter((r) => r.d === d); return R.length ? stopSum(R) : null; }), none: `${w[0]} Next: ${w[1]}`}), own && m !== 'cost' ? fxGuessLine([...(tdRows(ds, at) || []), ...(m === 'real' && ok(ref) ? (tdRows(pr, pr) || []).filter((r) => !ds.includes(r.date)) : [])]) : null, npLink(...go));
+  return npSec('ldg', 'chart', `${tdN(m)}, day by day`, `${unit}${dfmt(ds[0])} to ${dfmt(ds[ds.length - 1])}${m === 'profit' ? ' · dashed: ₹0' : ok(ref) ? ` · dashed: ${own ? tdBeforeT(B.n, pr, P) : fp.txt}${P.k === '1' ? ' ' + dfmt(P.T) : ''}, ${f(ref)}${cut ? '; a day with one shift shut is held to half of it' : ''}` : ''} · tap a day`,
+    npChart({name: tdN(m), days: ds, v, f, ax, ref, half, bad: (x, d) => { const r = ok(ref) && m === 'picks' && half(d) ? ref / 2 : ref; return !ok(r) ? false : tdUp(m) ? x < r : x > r; }, sel: npDaySel(ds, P), pick: (d) => npPickDay(d, P), stops: npStopsOf(ds, keep), none: `${w[0]} Next: ${w[1]}`}), own && m !== 'cost' ? fxGuessLine([...(tdRows(ds, at) || []), ...(m === 'real' && ok(ref) ? (tdRows(pr, pr) || []).filter((r) => !ds.includes(r.date)) : [])]) : null, npLink(...go));
 }
 const tdCol = (v) => v < 0 ? 'var(--bad)' : 'var(--good)', tdQGo = (q) => () => npGo(npQAddr(q.w, q.hg)), tdQN = (q) => `${npQN(q.hg)} ${q.w} cm`;
 // Profit: what the day's change was made of, and where the day's profit sits (against the day before, the audit's own exception)
@@ -184,34 +180,14 @@ function tdDayCost(d) {
 }
 // Picks: the qualities that wove them, with the change on the day before
 function tdDayPicks(d, keep) {
-  const p = tdDayBefore(d), Q = (x) => { const m = new Map(); for (const r of pageRecs(D, tdOne(x), keep).concat(pagePlant(D, tdOne(x), keep))) { const k = r.width + '|' + r.hg; m.set(k, (m.get(k) || 0) + savPk(r)); } return m; }, A = Q(d), B0 = p ? Q(p) : null, B = B0 && B0.size ? B0 : null; if (!A.size) return [el('p', {class: 'empty', text: `No loom ran on ${dfmt(d)}. Next: tap another day.`})];
+  const p = tdDayBefore(d), Q = (x) => { const m = new Map(); for (const r of pageRecs(D, npOne(x), keep).concat(pagePlant(D, npOne(x), keep))) { const k = r.width + '|' + r.hg; m.set(k, (m.get(k) || 0) + savPk(r)); } return m; }, A = Q(d), B0 = p ? Q(p) : null, B = B0 && B0.size ? B0 : null; if (!A.size) return [el('p', {class: 'empty', text: `No loom ran on ${dfmt(d)}. Next: tap another day.`})];
   const L = [...A].map(([k, v]) => ({w: k.split('|')[0], hg: k.split('|').slice(1).join('|'), v, c: B ? v - (B.get(k) || 0) : null})).sort((a, b) => b.v - a.v), S = L.slice(0, 8), lk = (v) => pn(v / 1e5, 2);
   return [el('span', {class: 'ldn sub', text: `by quality, lakh picks${B ? `; the small figure is the change on ${tdOn(p)}` : `. ${tdNoBefore(p)}`}`}), npRank(S.map((q) => ({n: q.hg === 'Unassigned' ? el('b', {text: 'No head group'}) : el('button', {type: 'button', class: 'lk', text: npQN(q.hg), onclick: tdQGo(q)}), s: `${q.w} cm${q.c == null ? '' : `, ${chgNone(lk(Math.abs(q.c))) ? 'no change' : `${q.c < 0 ? '−' : '+'}${lk(Math.abs(q.c))}`}`}`, v: q.v, t: lk(q.v)})), ['Quality', 'Lakh']),
     L.length > S.length ? el('span', {class: 'ldn', text: `${npUnitN(L.length - S.length, 'qualities').replace(' ', ' more ')}: ${lk(L.slice(S.length).reduce((a, q) => a + q.v, 0))} lakh.`}) : null, npLink('Open Qualities ›', 'qualities')];
 }
-// The looms of a day that a floor figure could not be held to its reference on: counted with why, and never read as fine. All of them: the reason in the list's place
-const tdNoJudge = (m, r) => r.gone ? 'with no reading' : r.low ? `that ran under ${CQ_MIN_H} hours` : !ok(r.v) ? `with no ${NP_FG[m]} figure in the loom files` : r.hg === 'Unassigned' ? 'with no head group' : !ok(r.b) ? 'with no benchmark yet' : `with no ${m} minutes in the loom files`;
-function tdLeft(m, X) {
-  const by = new Map(); for (const r of X) { const k = tdNoJudge(m, r); if (!by.has(k)) by.set(k, new Set()); by.get(k).add(r.l); }
-  const why = [...by].map(([k, S]) => `${npUnitN(S.size, 'looms')} ${k}`).join(', '); return by.size ? `Not judged: ${why}.` : '';
-}
-// A floor figure: the looms that lost most to it that day (breaks), or stood furthest from their reference
-function tdDayLooms(m, d, keep) {
-  const R = npMemo(`td|r|${m}|${d}|${npKey(keep)}|${CQB}`, () => npRows0(m, tdOne(d), keep)), br = npBr(m), S = R.T && R.T.all, M = R.money, L = R.looms.filter((r) => br ? r.sav && r.sav.pk > 0 : r.bad).sort((a, b) => br ? (M ? (b.sav.rs || 0) - (a.sav.rs || 0) : 0) || b.sav.pk - a.sav.pk : b.worse - a.worse), X = L.slice(0, 5), ref = m === 'eff' ? 'line' : 'benchmark';
-  // the looms that could be held to it; the rest are counted under the list, with why, and never read as fine
-  const no = R.looms.filter((r) => br ? !r.sav : r.bad == null), J = R.looms.length - no.length, np = M && br && S && ok(S.rs) ? new Set(L.filter((r) => !ok(r.sav.rs)).map((r) => r.l)).size : 0;
-  const left = [no.length && J ? `${tdLeft(m, no)} Next: open Floor for each.` : null, np ? `${npUnitN(np, 'looms')} lost picks with no price, in no rupee here. ${NP_COV}` : null].filter(Boolean).map((t) => el('span', {class: 'ldn', text: t}));
-  const ctx = {looms: L.map((r) => r.l)}, none = !R.looms.length ? `No loom ran on ${dfmt(d)}. Next: tap another day.` : !J ? br && no.every((r) => ok(r.v) && !r.low && !r.gone && ok(r.b)) ? npGap(npNoMin(m)) : `${tdLeft(m, no)} Next: ${no.every((r) => ok(r.v) && !r.low && r.hg !== 'Unassigned' && !ok(r.b)) ? 'look again in a few days, or pick another figure' : 'tap another day or another figure'}.` : `No loom${no.length ? ' that could be judged' : ''} is worse than its ${ref}${npBy(m)} that day. Next: tap another day or another figure.`;
-  if (!X.length) return [el('p', {class: 'empty', text: none}), ...left];
-  return [br && S && ok(S.pk) ? el('p', {class: 'svl'}, M ? [el('b', {text: ok(S.rs) ? npRs(S.rs) : R.wait ? '…' : '—'}), ...(ok(S.rs) ? [` that day over ${npUnitN(Math.round(S.base.looms), 'running looms')} `, npGTag(S), el('small', {text: [...npSavL(S, 'both widths'), `${npRs(S.loom)} a loom`, npCov(S)].filter(Boolean).join(' · ')})] : [R.wait ? ' the fabric masters are loading. Next: if this stays, press Refresh (the round arrow).' : ` no price for the looms that lost. ${NP_COV}`])] : [el('b', {text: `${lostPk(S.pk)} picks`}), ` lost over ${npUnitN(Math.round(S.base.looms), 'running looms')} `, el('small', {text: `${lostPk(S.pkLoom)} a loom`})]) : null,
-    el('span', {class: 'ldn sub', text: br ? `The looms that lost most to ${low(NP_MS[m])}, against the benchmark, ${npBasis()}` : `The looms furthest from their ${ref}, ${npBasis()}`}),
-    npRank(X.map((r) => ({n: loomLink(r.l, d, `Loom ${r.l}`, ctx, {beside: true}), s: [`${npQN(r.hg)} · ${npFmt(m, r.v)}${ok(r.b) ? ` against ${npFmt(m, r.b)}` : ''}`, M && br && ok(r.sav.rs) ? npGTag(r.sav) : null], v: br ? (M ? r.sav.rs || 0 : r.sav.pk) : r.worse, t: br ? (M ? (ok(r.sav.rs) ? f0(r.sav.rs) : R.wait ? '…' : 'no price') : lostPk(r.sav.pk)) : npGapT(m, r.v, r.b)})), ['Loom', br ? (M ? '₹ that day' : 'Picks lost') : 'Gap']), ...left,
-    npLink(`Open Floor on ${low(NP_MS[m])} ›`, 'floor-' + m)];
-}
 function tdDayCard(P, keep) {
-  const m = tdM(), ds = tdDays(P), d = tdSel(ds, P), wk = new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', timeZone: 'UTC'}), sh = cqShutOn(D, d);
-  const body = m === 'profit' ? tdDayProfit(d, tdAt(P)) : m === 'real' ? tdDayReal(d, tdAt(P)) : m === 'cost' ? tdDayCost(d) : m === 'picks' ? tdDayPicks(d, keep) : tdDayLooms(m, d, keep);
-  return npSec('ldday', 'day', `${wk} ${dfmt(d)}`, null, sh.length ? el('span', {class: 'ldn', text: `The plant was shut in shift ${sh.join(' and ')}, so this is a half day.`}) : null, ...body);
+  const m = tdM(), d = npDaySel(npChDays(P), P), at = tdAt(P);
+  return npDayCard(d, m === 'profit' ? tdDayProfit(d, at) : m === 'real' ? tdDayReal(d, at) : m === 'cost' ? tdDayCost(d) : m === 'picks' ? tdDayPicks(d, keep) : npDayLooms(m, d, keep));
 }
 
 // ================================================================ 5. What a loom-day earns; the plant: its looms by weft grade
@@ -246,7 +222,7 @@ function pageToday() {
   return npPageEl('today', npHead({h: day, sub: `${ran} of ${all} looms ran${one ? '' : ` on ${dfmt(D.latest)}`}`, small: one ? '' : `figures ${npWhen(P)}`, hint: 'A tile changes the days and the card of the day; a job opens its loom, or the page it is done on', time: npTime(P, keep),
     facts: [...npStand(), npFact('Looms with no head group', String(un.none.length), `${un.none.length ? 'no benchmark to hold them to' : 'every loom has one'}, ${dfmt(D.latest)}`, un.none.length ? () => npOldGo('actions', 'Needs a head group') : null),
       money ? npFact('Looms with no price', fxAll() ? String(tdNoPrice()) : '…', fxAll() ? `${tdNoPrice() ? 'their cost counts, their cloth does not' : 'every loom is priced'}, ${dfmt(D.latest)}` : 'loading the fabric masters', fxAll() && tdNoPrice() ? 'money/r-cov' : null) : null, npPkF(K.base, P, keep, `${pn(K.looms, 1)} running looms`)]}),
-    npBars([['line', 'In one line'], ['jobs', 'Do today'], ['tiles', 'The figures'], ['chart', 'Day by day'], ['earn', money ? 'What a loom-day earns' : 'Weft, looms by grade'], ['t24', '24 hours']], false, money ? basisSeg() : null),
+    npBars([['line', 'In one line'], ['jobs', tdJobsT()], ['tiles', 'The figures'], ['chart', 'Day by day'], ['earn', money ? 'What a loom-day earns' : 'Weft, looms by grade'], ['t24', '24 hours']], false, money ? basisSeg() : null),
     npVerdict(L[0], L[1] || [el('button', {type: 'button', class: 'link', text: wait[0], onclick: jump})], money && bName() ? ` Costs on ${bName()}.` : '', L[2]),
     npTiles(tdMs(), P, keep, tdM(), (m) => () => { NPS.pick.today = m; npSave(); npRe(`.ldtile[data-m="${m}"]`); }, tdTileX(P, keep)),
     el('div', {class: 'ldrow'}, tdChart(P, keep), tdDayCard(P, keep)), el('div', {class: 'ldrow b'}, tdJobsCard(X), money ? tdEarn() : tdGrades()));

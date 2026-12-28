@@ -312,6 +312,8 @@ const WK = {
 };
 for (const k of ['B3', 'J1', 'J2']) if (WK[k]) WK[k].wp = WK[k].w.split(WK_BW).join(WK_PW).split(WK_BW2).join(WK_PW);
 WK.B4.wp = WK.B4.w.split(WK_F4).join(WK_F4P);
+// xp: the example of an entry on the plant's new pages, where nothing speaks of money (spec 1.8; MB9)
+WK.A7.xp = 'Efficiency. This week has 3 days: (1,200 + 1,250 + 1,150) loom-hours run ÷ (1,330 + 1,340 + 1,330) run and stopped = 3,600 ÷ 4,000 = 90.0% (3 of 7 days). Last week has 2: (1,200 + 1,150) ÷ (1,360 + 1,340) = 2,350 ÷ 2,700 = 87.0% (2 of 7 days). Change +3.0 points, green because efficiency rose.';
 // ---------------------------------------------------------------- where the marks go
 // tab ('*' = any tab, 'panel' = the loom or head-group panel); tile: the tile's label, or card: the card's title (a string
 // matched exactly, or a pattern where the title carries the day, the quality or a count); in: the card a tile sits in;
@@ -373,7 +375,7 @@ function wkAllowed(id) {
   return true;
 }
 // Does an entry's text speak of money (the plant sees none on a new page)
-const wkRs = (id) => { const e = WK[id] || {}; return /₹|rupee|paise/i.test([e.t, e.wp || e.w, e.x, e.g].join(' ')); };
+const wkRs = (id) => { const e = WK[id] || {}; return /₹|rupee|paise/i.test([e.t, e.wp || e.w, e.xp || e.x, e.g].join(' ')); };
 const wkAtTab = (a, tab) => a.tab === tab || (a.tab === '*' && !WK_AT.some((b) => b !== a && b.tab === tab && b.card === a.card));
 const wkMatch = (want, text) => want instanceof RegExp ? want.test(text) : want === text;
 // The line with the day's own figures and its result: null when the figures are not there (a gap) or the entry is a rule.
@@ -411,9 +413,10 @@ function wkDecorate0() {
   const roots = [[$('#main'), TAB]];
   if (typeof dlg !== 'undefined' && dlg && dlg.open) roots.push([dlg, 'panel']);
   // MB8: a card drawn under All analysis of a new page keeps its marks: it is looked up as on the tab it comes from
-  if (npIs()) for (const b of document.querySelectorAll('#main .anb.own')) { const c = NP_BY.get(b.id.slice(3)); for (const t of new Set(c ? c.now.map(([t]) => t) : [])) roots.push([b, t]); }
+  if (npIs()) for (const b of document.querySelectorAll('#main .anb.own')) { const c = NP_BY.get(b.id.slice(3)); for (const t of new Set(c ? c.now.map(([t]) => t) : [])) roots.push([b, t, c]); }
   const noRs = npIs() && isPlant() && npPage() !== 'money';   // the plant's new pages have no rupees, in a Working neither; Money (MB12) is its Costing, which shows it the cost figures as before
-  for (const [root, tab] of roots) wkScan(root, tab, (a, host, name) => {
+  for (const [root, tab, own] of roots) wkScan(root, tab, (a, host, name) => {
+    if (own && own.now.length === 1 && own.now[0][1] === name) name = own.t;   // MB9: one card moved under another name is called by the name it has here
     const box = host.parentElement; if (box.querySelector(':scope > .wkb')) return;
     const ids = (a.shown ? a.shown() : a.ids).filter((id) => wkAllowed(id) && !(noRs && wkRs(id))); if (!ids.length) return;   // MB4: shown = the ids the card's view draws a figure for, where that is not all of them
     const m = wkMark(ids, name, wkSnap(ids), a.tile ? 'tile' : a.chart ? 'chart' : 'card');
@@ -502,7 +505,7 @@ function wkOpen(ids, label, data, kind) {
       e.words ? null : part('With this day\'s figures', el('p', {class: 'wkl', text: L ? L.line : 'Not available for the day shown. The part headed When it shows "—", below, says why and what to do next.'})),
       e.words ? null : part('Result', el('p', {}, el('b', {class: 'wkr', 'data-wk-res': L ? L.res : '', text: L ? wkShownRes(L) : '—'}), L ? `, ${WK_ON[e.on || kind] || WK_ON.screen}.` : '')),
       e.words ? null : prose('When it shows "—"', el('p', {text: gap})),
-      e.x ? el('details', {class: 'wkx'}, el('summary', {text: 'Example with made-up figures'}), el('p', {text: MADE_UP + wkLimTxt(e.x)})) : null);
+      e.x ? el('details', {class: 'wkx'}, el('summary', {text: 'Example with made-up figures'}), el('p', {text: MADE_UP + wkLimTxt(npNoRs() && e.xp ? e.xp : e.x)})) : null);
   };
   const sec = WK[ids[0]].sec;
   if (typeof GL_OPEN !== 'undefined' && GL_OPEN && S0.contains(GL_OPEN.card)) glClose(false);

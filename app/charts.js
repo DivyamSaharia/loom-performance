@@ -86,7 +86,7 @@ function lineChart(o) {
     return toggleChart(o.id || 'lc:' + (o.aria || ''), {...o, series: ser}, o.defaults || ser.filter((x) => !x.avgOf).map((x) => x.key));
   }
   const n = o.dates.length, vals = axVals(o).concat((o.refs || []).map((r) => r.v).filter(ok), perVals(o), bandVals(o));
-  if (!n || !vals.length) return el('div', {class: 'empty', text: o.empty || 'Not available for this period.'});
+  if (!n || !vals.length) return el('div', {class: 'empty', text: o.empty || 'Not available for this period. Next: pick another period.'});
   if ((o.pan && n > o.pan) || (o.px && n > 1)) return panChart(o);
   const f = frame(o, Math.min(...vals), Math.max(...vals), n), {svg, X, Y} = f, light = n > LIGHT;
   for (const r of o.refs || []) if (ok(r.v)) {

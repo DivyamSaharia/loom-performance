@@ -70,6 +70,16 @@ function agg(L) {
     apk: 1000 * air / fpicks, cfm: air / run, main: mw / run, main_max: mmax, warpRate: warp / picks * 1e5, weft: wfp > 0 ? weft : null, weftRate: wfp > 0 ? weft / wfp * 1e5 : null};
 }
 
+// MB9: the loom-days a quality's average of air is worked on. All of them, as in the brief; on the new pages a quality with no loom read at all is left out, so a gap is never drawn as 0
+const airAny = (L) => { if (typeof npIs !== 'function' || !npIs()) return L; const on = new Set(L.filter((x) => x.air > 0).map((x) => key(x.width, x.hg))); return L.filter((x) => on.has(key(x.width, x.hg))); };
+// The loom-days with no CFM reading, in words, under a card of the new pages: the loom, its quality and the days. out: the card has no average they count in
+function airOffNote(L, out) {
+  const N = typeof npIs === 'function' && npIs() ? (L || []).filter((x) => x.run > 0 && !(x.air > 0)).sort((a, b) => a.loom - b.loom || a.date.localeCompare(b.date)) : [], by = new Map(); if (!N.length) return null;
+  for (const x of N) { const k = `loom ${x.loom} (${!x.hg || x.hg === 'Unassigned' ? 'no head group' : x.hg})`; if (!by.has(k)) by.set(k, []); by.get(k).push(x.date); }
+  const one = new Set(N.map((x) => x.date)).size === 1, days = (A) => `${A.slice(0, 3).map(dfmt).join(', ')}${A.length > 3 ? ` and ${A.length - 3} more days` : ''}`, who = [...by].map(([k, A]) => one ? k : `${k} on ${days(A)}`);
+  return el('p', {class: 'note', text: `No CFM reading on ${N.length === 1 ? '1 loom-day' : `${N.length} loom-days`}${one ? `, ${dfmt(N[0].date)}` : ''}: ${who.slice(0, 6).join(one ? ', ' : '; ')}${who.length > 6 ? ` and ${who.length - 6} more` : ''}. ${out ? 'Left out here, never 0' : 'Such a loom is a gap, never 0; in an average with other looms or days it counts as 0, as on Today'}. Next: check those looms' readings in the days' loom files.`});
+}
+
 // ---------------------------------------------------------------- Best loom-day
 // The single best loom-day behind each benchmark: fastest RPM, lowest air per 1,000 picks, lowest pressure.
 // New data carries it with the benchmark (all history); older data falls back to the loom-days kept on this page.
@@ -128,7 +138,7 @@ function card(title, note, ...body) {
 // such card (a tab not converted yet, a panel, a page waiting to be swapped in): fall() (default render()). Only controls
 // whose effect stays inside their own card use it; anything another card reads stays on render() (README, Round R2).
 function cardFn(build) {
-  const c = build();
+  const c = typeof npSay === 'function' ? npSay(build()) : build();   // MB9: on a new page, the places it names in that page's words (frame.js)
   if (c && c.nodeType === 1) { c.__build = build; c.dataset.cardfn = '1'; }
   return c;
 }
@@ -141,6 +151,7 @@ function redrawCard(ctrl, fall) {
   if (!c || !c.isConnected || !main || !main.contains(c) || c.closest('dialog') || c.closest('.pg-wait')) return back();
   const place = placeTake(), n = c.__build();
   if (!n || n.nodeType !== 1) return back();
+  if (typeof npSay === 'function') npSay(n);   // MB10: a card tapped on a new page keeps that page's words, as when it was first drawn (cardFn)
   if (typeof pmOn === 'function' && pmOn()) pmWords(n);   // MB12: on Money the card keeps the page's words
   n.__build = c.__build; n.dataset.cardfn = '1';
   if (c.id && !n.id) n.id = c.id;

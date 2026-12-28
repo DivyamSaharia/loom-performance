@@ -2873,11 +2873,11 @@ function cqNcTxt(o) {
   return 'not cleaned: ' + [o.nobeam ? `${o.nobeam} loom-day${o.nobeam === 1 ? '' : 's'} with no beam data` : '', o.unk ? `${o.unk} with a stop whose balance is not known` : '', o.odd ? `${o.odd} whose shift rows do not add up to the day` : ''].filter(Boolean).join(', ');
 }
 // ---- Changeovers by pair (from → to on a width) over the days asked (the day the change ended), most hours first. med: with CQ_PAIR_N changes or
-// more whose hours are told. → {rows: [{from, to, width, n, nh, med, tot, list}], n, tot, untold}
+// more whose hours are told; nh: the changes whose hours are told, avg: tot ÷ nh. → {rows: [{from, to, width, n, nh, avg, med, tot, list}], n, tot, untold}
 function cqPairs(L, inDay, inWidth = () => true) {
-  const by = new Map(), C = cqShifts(L).changes.filter((c) => inDay(c.day) && inWidth(c.width));
+  const by = new Map(), C = cqShifts(L).changes.filter((c) => inDay(c.day, c.loom, c.sh) && inWidth(c.width));
   for (const c of C) { const k = [c.from, c.to, c.width].join('|'); if (!by.has(k)) by.set(k, {from: c.from, to: c.to, width: c.width, list: []}); by.get(k).list.push(c); }
-  const rows = [...by.values()].map((r) => { const h = r.list.map((c) => c.h).filter(cqNo); return Object.assign(r, {n: r.list.length, nh: h.length, med: h.length >= CQ_PAIR_N ? beamMed(h) : null, tot: h.length ? h.reduce((a, b) => a + b, 0) : null}); })
+  const rows = [...by.values()].map((r) => { const h = r.list.map((c) => c.h).filter(cqNo); return Object.assign(r, {n: r.list.length, nh: h.length, avg: h.length ? h.reduce((a, b) => a + b, 0) / h.length : null, med: h.length >= CQ_PAIR_N ? beamMed(h) : null, tot: h.length ? h.reduce((a, b) => a + b, 0) : null}); })
     .sort((a, b) => (b.tot ?? -1) - (a.tot ?? -1) || b.n - a.n || a.from.localeCompare(b.from) || a.to.localeCompare(b.to));
   return {rows, n: C.length, tot: rows.reduce((a, r) => a + (r.tot || 0), 0), untold: C.filter((c) => c.h == null).length};
 }
@@ -3192,6 +3192,9 @@ function wfQuals(G, keep = () => true) {
     return {w: R[0].w, hg: R[0].hg, rows: R, rate: s('wb') / s('p') * 1e5, mpb: s('mb') > 0 ? s('m') / s('mb') : null, b: R[0].b, est: R[0].est, B: R[0].B, n: WF_LET.map((g) => R.filter((r) => r.g === g).length), no: R.filter((r) => !r.g).length, gain: known.length ? known.reduce((a, r) => a + r.gain, 0) : null}; })
     .sort((a, b) => (b.gain ?? -1) - (a.gain ?? -1) || b.rate - a.rate);
 }
+// What to do next where a weft yarn is not known (wfYarn's reason)
+const YARN_NEXT = {coming: ['not in this day\'s data yet', 'nothing to do; they come with the next daily run'], 'its style names are on different weft yarns': [null, 'check its style names on Head-group links'], 'its fabric has no weft yarn in the master': [null, 'fill its weft yarn on Fabric masters'], 'its style names are on two different warps': [null, 'check its style names on Head-group links'], 'no loom-day': [null, 'nothing to do']};
+const yarnNext = (why, owner = true) => { const n = YARN_NEXT[why], w = Object.values(WT_WHY).find((x) => x[0] === why); return {why: n && n[0] || why, next: why === 'coming' || why === 'no loom-day' ? n[1] : !owner ? 'tell the owner' : n ? n[1] : w && w[1] ? `link it on ${w[1]}` : 'see Head-group links'}; };
 // ---- The weft yarn of a loom-day: its links' (pipeline/warp_types.py weft_key, weft_name), by the realisation engine's own precedence (wtOfL)
 function wfYarn(WL, x) {
   const t = wtOfL(WL, x, x.date), R = t.rows || []; if (!R.length) return {k: null, why: wtWhy(t.why)};
@@ -3515,11 +3518,20 @@ function pagePer(L, T, k, range) {
   for (const [l, m] of Object.entries((L && L.machine) || {})) {
     if (m.active === false) continue; let o;
     if (k === 'beam') { const p = beamPeriod(L, +l, T); o = {loom: +l, days: p.days, w: p.w, cut: p.cut ? p.cut.day : null, hg: null, bp: p}; }
-    else { const C = loomChange(L, +l, T), days = C.hg ? C.days.slice(C.start) : []; o = {loom: +l, days, w: days.reduce((a, d) => a + cqDayWt(L, d), 0), cut: null, hg: C.hg, bp: null, found: C.found}; }
+    else { const C = loomChange(L, +l, T), days = C.hg ? C.days.slice(C.start) : []; o = {loom: +l, days, w: days.reduce((a, d) => a + cqDayWt(L, d), 0), cut: null, hg: C.hg, bp: null, found: C.found, prev: C.prevDay}; }
     if (o.days.length) by.set(+l, o); else out.push(+l);
   }
   const days = [...new Set([...by.values()].flatMap((o) => o.days))].sort();
   return {k, T, days, w: null, each: true, by, out};
+}
+// Is a change (its last shift: day, sh) of a loom in a period? Since a changeover each loom's own: from the change it is counted from, that one in it, never one before it. → (day, loom, sh) => true | false
+function pageChg(L, P) {
+  if (!P.each) { const S = new Set(P.days); return (d) => S.has(d); }
+  const C = P.k === 'quality' ? (cqShifts(L).changes || []) : [], from = new Map([...P.by].map(([l, o]) => {
+    if (o.bp) return [l, o.bp.on ? o.bp.on.day + o.bp.on.sh : o.days[0] + 'A'];
+    const c = o.prev ? C.filter((q) => +q.loom === l && q.to === o.hg && q.day >= o.prev && q.day <= o.days[0]).pop() : null; return [l, c ? c.day0 + c.sh0 : o.days[0] + 'A'];   // the shift it went onto its present quality can be on the day before
+  }));
+  return (d, l, sh) => d <= P.T && from.has(+l) && d + sh >= from.get(+l);
 }
 // The loom-days of a period that ran (keep: the ones wanted); since a changeover each loom's own, its first day cut to the shift after the beam went on, or on its present quality alone
 function pageRecs(L, P, keep = () => true) {
@@ -3589,17 +3601,79 @@ function savRule(v, b) {
 // a quality's average. A row with no price is counted in np (looms with picks lost and no price) and in no rupee; picks lost and no price for any of them = null, never the 0 of a priced loom that lost none.
 // cov = the share of the picks lost that the rupees cover (null: none lost), said beside them whenever it is under 1. guess = how much of that price rests on guessed links (Round GL2): {guessed (of the picks
 // priced), guess_ld (loom-days)}, from pr, the loom's price on that quality (wfPp: picks, gp, gd).
+// pkp (air: MB9): the part of a row's pk that its rs values, when some of its days have no rate; not given = all of it.
+// G (MB10): Map row (loom|width|quality) → a group of its own, as the weft yarn: groups = one row a group, which add up to the header as the qualities do; a row not in G is in none.
 const pickRs = (pk, pp) => cqNo(pk) && cqNo(pp) ? pk * pp / 100 : null;   // rupees of picks lost (÷ 39.37, as every cost's) at a realisation per woven pick in paise; no price = a gap
-function savTable(L, P, R, keep = () => true) {
+function savTable(L, P, R, keep = () => true, G = null) {
   const per = (r) => P.each ? (P.by.get(+r.l) || {}).w || 0 : P.w || 0, add = (X, k) => { const v = X.filter((r) => cqNo(r[k]) && per(r) > 0); return v.length ? v.reduce((a, r) => a + r[k] / per(r), 0) : null; };
   const tot = (X, g) => X.reduce((a, r) => a + g(r), 0), guess = (X) => { const G = X.map((r) => r.pr).filter((q) => q && q.picks > 0), n = tot(G, (q) => q.picks); return {guessed: n > 0 ? tot(G, (q) => q.gp || 0) / n : 0, guess_ld: tot(G, (q) => q.gd || 0)}; };
   const of = (X, f) => {
     const b = savBase(L, P, f), on = X.filter((r) => r.pk > 0 && per(r) > 0), pr = on.filter((r) => cqNo(r.rs)), a = (r) => r.pk / per(r);
-    return {rows: X, base: b, np: X.filter((r) => r.pk > 0 && !cqNo(r.rs)).length, cov: on.length ? tot(pr, a) / tot(on, a) : null, guess: guess(pr), ...savRule({rs: on.length && !pr.length ? null : add(X, 'rs'), pk: add(X, 'pk')}, b)};
+    return {rows: X, base: b, np: X.filter((r) => r.pk > 0 && !cqNo(r.rs)).length, cov: on.length ? tot(pr, (r) => (cqNo(r.pkp) ? r.pkp : r.pk) / per(r)) / tot(on, a) : null, guess: guess(pr), ...savRule({rs: on.length && !pr.length ? null : add(X, 'rs'), pk: add(X, 'pk')}, b)};
   };
   const by = new Map(); for (const r of R) { const k = r.w + '|' + r.hg; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
-  return {all: of(R, keep), quals: [...by.values()].map((X) => ({w: X[0].w, hg: X[0].hg, ...of(X, (x) => String(x.width) === X[0].w && x.hg === X[0].hg)})),
-    looms: R.map((r) => { const b = savBaseLoom(L, P, r.recs, r.pf); return {l: r.l, w: r.w, hg: r.hg, row: r, base: b, guess: guess(cqNo(r.rs) ? [r] : []), ...savRule({rs: cqNo(r.rs) && b.w > 0 ? r.rs / b.w : null, pk: cqNo(r.pk) && b.w > 0 ? r.pk / b.w : null}, b)}; })};
+  const at = (l, w, hg) => G.get(`${+l}|${w}|${hg}`), grp = G && [...new Set(G.values())].map((k) => ({k, ...of(R.filter((r) => at(r.l, r.w, r.hg) === k), (x) => keep(x) && at(x.loom, x.width, x.hg) === k)}));
+  return {all: of(R, keep), groups: grp, quals: [...by.values()].map((X) => ({w: X[0].w, hg: X[0].hg, ...of(X, (x) => String(x.width) === X[0].w && x.hg === X[0].hg)})),
+    looms: R.map((r) => { const b = savBaseLoom(L, P, r.recs, r.pf); return {l: r.l, w: r.w, hg: r.hg, row: r, base: b, cov: cqNo(r.pkp) && r.pk > 0 ? (cqNo(r.rs) ? r.pkp : 0) / r.pk : null, guess: guess(cqNo(r.rs) ? [r] : []), ...savRule({rs: cqNo(r.rs) && b.w > 0 ? r.rs / b.w : null, pk: cqNo(r.pk) && b.w > 0 ? r.pk / b.w : null}, b)}; })};
+}
+// ---- What the four figures that are not breaks lost (Round MB9): one loom-day x against its benchmark b, each on its own, so a good day never hides a bad one (as the picks short of Effective RPM's cards).
+// rpm: the picks it would have made more in the minutes it ran; erpm: in its running and stopped minutes; eff (b = the line, %): what the running minutes it was short of the line would have made at its own
+// RPM; all in picks ÷ 39.37, double panna in them as in every pick. air: the ft³ it drew over its benchmark (b: ft³ a minute at the RPM it ran). At its benchmark or better: 0, never less.
+// null = not known: no benchmark, or a figure missing (a loom that ran with a CFM of 0 has no reading).
+// A loom-day's CFM reading: 0 ft³ on a loom that ran is none (as perLoomRows); airPart: with a shift unread, its cfm is over the minutes that have a reading, and its air is those minutes' alone
+const airPart = (x) => x.run > 0 && x.air > 0 && x.cfm > 0 && x.air / x.cfm < 0.99 * x.run;
+// One loom's own air over days: the days with a reading, one read in part at its cfm over all it ran (as perLoomRows). An average over more looms is the app's one average (agg: air ÷ minutes run), as in the brief
+function airRecs(L) { return (L || []).filter((x) => x.run > 0 && x.air > 0).map((x) => airPart(x) ? {...x, air: x.cfm * x.run} : x); }
+function offLost(m, x, b) {
+  const mp = x.picks || 0, run = x.run || 0, t = run + (x.stop || 0); if (!cqNo(b) || !(b > 0) || !(run > 0)) return null;
+  const over = (v) => v > 0.5 ? v : 0;   // half a pick or half a cubic foot is rounding, not a loss
+  if (m === 'air') return !cqNo(x.air) || !(x.air > 0) ? null : over(x.air - b * (airPart(x) ? x.air / x.cfm : run));   // no reading: never a loom with none over it; read in part: the minutes read alone
+  if (!(mp > 0)) return null; const more = m === 'rpm' ? b * run - mp : m === 'erpm' ? b * t - mp : (b * t / 100 - run) * mp / run;
+  return over(more) * (cqNo(x.fpicks) ? x.fpicks : mp) / mp / SAV_IN;
+}
+// The same for a row (a loom on one quality): its loom-days added. ref(x) → the day's benchmark; rate(x) → the rupees one unit of it is worth that day (air: a ft³; none for picks, whose price is the
+// period's own: pickRs), null = no rate for the day. → {pk, pkp (the part the rupees value), rs (null = no rate on any day it lost)}; null when no day of it is known
+function offRow(m, recs, ref, rate = null) {
+  let pk = 0, pkp = 0, rs = 0, n = 0;
+  for (const x of recs) { const v = offLost(m, x, ref(x)); if (v == null) continue; n++; pk += v; const r = rate && v > 0 ? rate(x) : null; if (cqNo(r)) { pkp += v; rs += v * r; } }
+  return !n ? null : {pk, pkp: rate ? pkp : null, rs: !rate ? null : pk > 0 && !(pkp > 0) ? null : rs};
+}
+// ---- Floor's second half (Round MB10): what its tables of weft yarn, other stops and beam changes are made of.
+// The weft yarn of a row (a loom on one quality; recs and pf, its loom-days): the one most of its picks were woven on, so that the yarns add up to the header. A yarn is told apart by width too, as in What is
+// behind it. → {k, name, why (no yarn known: why)}; k 'no' = not known
+function yarnOfRow(WL, r) {
+  const by = new Map();
+  for (const x of [...(r.recs || []), ...(r.pf || [])]) { const y = wfYarn(WL, x), k = y.k ? `${y.k}|${r.w}` : 'no', o = by.get(k) || {k, name: y.k ? y.name : null, why: y.k ? null : y.why, p: 0}; o.p += cqNo(x.picks) ? x.picks : x.fpicks || 0; by.set(k, o); }
+  const o = [...by.values()].sort((a, b) => b.p - a.p || (a.k < b.k ? -1 : 1))[0]; return o ? {k: o.k, name: o.name, why: o.why} : {k: 'no', name: null, why: 'no loom-day'};
+}
+// The hours a day each loom stood on other stops and powered down over a period, out of the same parts as Where the 24 hours went: → [{l, w, hg (the quality it was on last), other, off, all (the two together), n (its days
+// with a record)}]. ÷ the period's days, a day with a shift shut a half (since a changeover: ÷ the loom's own); a loom with no record is in no row
+function pageLost(L, P, keep = () => true) {
+  const by = new Map(), wd = (d, cut) => cut === d ? 0.5 : cqDayWt(L, d), wAll = P.days.length === 1 ? 1 : P.days.reduce((a, d) => a + wd(d), 0);
+  for (const r of pageStops(L, P)) {
+    const hg = stopQ(L, r) || 'Unassigned'; if (!keep({loom: r.l, width: r.w, hg})) continue;
+    const o = by.get(+r.l) || {l: +r.l, w: String(r.w), hg, d: '', other: 0, off: 0, n: 0}; if (r.d > o.d) { o.d = r.d; o.hg = hg; } o.other += r.P.other / 60; o.off += r.P.off / 60; o.n++; by.set(+r.l, o);
+  }
+  return [...by.values()].map(({d, ...o}) => { const c = P.each ? P.by.get(o.l) : null, w = c ? c.days.reduce((a, x) => a + wd(x, c.cut), 0) : wAll; return w > 0 ? {...o, other: o.other / w, off: o.off / w, all: (o.other + o.off) / w} : null; }).filter(Boolean);
+}
+// The beams changed in a period (pageChg), the newest first: → {days (with a beam balance file), none (without), rows: [{l, w, hg (the quality on the loom after it), from (the quality before, when it changed too), day, sh (the
+// change's last shift), h (hours stood), early, gap (from is null and "the same" cannot be told: 'rows', no shift run before it is held; 'after', none since)}]}. A quality changes with a beam when its last
+// shift on the old one and its first on the new one meet the stop
+function beamChanges(L, P, keep = () => true) {
+  const E = beamEvents(L), H = beamHours(L), has = new Set(H.ok ? H.days : []), days = P.days.filter((d) => has.has(d)), none = P.days.filter((d) => !has.has(d)), inP = pageChg(L, P), rows = [], X = lqIndex((L && L.loomdays) || []), C = cqShifts(L).changes || [], ran = new Map(), B = (L && L.shifts && L.shifts.days) || {};
+  for (const d of Object.keys(B).sort()) for (const sh of ['A', 'B']) for (const r of B[d][sh] || []) if (r[2] > 0) { const e = ran.get(+r[0]); if (e) e[1] = d + sh; else ran.set(+r[0], [d + sh, d + sh]); }   // each loom's first and last shift run in the shift rows
+  if (E.ok) for (const [n, o] of Object.entries(E.looms)) for (const s of o.stops) {
+    if (s.kind !== 'changed' && s.kind !== 'early' || !has.has(s.end.day) || !inP(s.end.day, n, s.end.sh)) continue;
+    const a = s.start.day + s.start.sh, z = s.end.day + s.end.sh, c = C.find((q) => +q.loom === +n && q.from !== q.to && q.day0 + q.sh0 <= z && q.day + q.sh >= a), R = (X.get(+n) || []).filter((x) => x.run > 0 && x.date <= s.end.day), last = R.reduce((m, x) => x.date > m ? x.date : m, ''),
+      x = R.filter((y) => y.date === last).sort((p, q) => q.run - p.run)[0], w = String(((L.machine || {})[n] || {}).width || (x && x.width) || ''), hg = c ? c.to : x ? x.hg : 'Unassigned', e = ran.get(+n), gap = c ? null : !e || e[0] >= a ? 'rows' : e[1] <= z ? 'after' : null;
+    if (keep({loom: +n, width: w, hg})) rows.push({l: +n, w, hg, from: c ? c.from : null, day: s.end.day, sh: s.end.sh, h: cqNo(s.h) ? s.h : null, early: s.kind === 'early', gap});
+  }
+  return {days, none, rows: rows.sort((p, q) => (q.day + q.sh < p.day + p.sh ? -1 : q.day + q.sh > p.day + p.sh ? 1 : p.l - q.l))};
+}
+// The compressor over days (X: date → {kwh, rupees}): a day's average over the days with a reading of their own (n of them); a day without one is left out, never 0. Rupees only when each of those days has its rate
+function compOver(X, days) {
+  const L = (days || []).map((d) => (X || {})[d]).filter((x) => x && cqNo(x.kwh)), n = L.length, avg = (k) => n && L.every((x) => cqNo(x[k])) ? L.reduce((a, x) => a + x[k], 0) / n : null;
+  return {n, of: (days || []).length, kwh: avg('kwh'), rs: avg('rupees')};
 }
 // ---- The smaller figures of the new pages, each one function with a hand-worked test (tests/test_round_mb6.py)
 // How much worse than its benchmark a figure is (above 0 is worse): points for efficiency (its line), % of the benchmark for RPM, effective RPM and air, times the benchmark − 1 for weft and warp breaks.
