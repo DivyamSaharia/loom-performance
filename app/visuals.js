@@ -20,7 +20,8 @@ const tip = (node, text) => { const t = svgEl('title'); t.textContent = text; no
 const lqTip = (r, t, o) => r && r.loom != null && typeof loomTipQ === 'function' ? loomTipQ(t, r.loom, o && o.qFrom, o && o.qTo) : t;
 // Round WD1 (Divyam, 24 Dec 2026; spec section 7): the bar label of one loom carries its quality too, whatever the card gives: "Loom 8 · Rangila Twill 54"
 // on one line, or on a phone the quality as a second small line. barLab(rows, o, W): {rowH, dy (the bar's drop in a taller row), L (the label column's
-// width), lab(r): [first line, second line or null]}. A label that gives the quality itself ("Loom 8 · Rangila Twill 54 · 190", "B-18 · loom 8 · …") is split the same way.
+// width), lab(r): [first line, second line or null]}. A label that gives the quality itself ("Loom 8 · Rangila Twill 54 · 190", "B-18 · loom 8 · …") is split the same way,
+// and so is a job of more than one loom that names its quality (r.gq, MB5).
 const loomQ0 = (loom, from, to) => typeof loomQTxt === 'function' ? loomQTxt(loom, from, to).replace(/^ \((.*)\)$/, '$1') : '';
 const clipMid = (s, n) => { s = String(s); if (s.length <= n) return s; const t = (s.match(/ [^ ]{1,6}$/) || [s.slice(-4)])[0], h = Math.max(2, n - t.length - 1); return s.slice(0, h).trimEnd() + '…' + t; };   // a cut name keeps its end
 // a quality with a part after it that is not its width (a beam's warp type): that part goes first when the room is short
@@ -28,7 +29,7 @@ const fitQ = (t, n) => { if (t.length <= n) return t; const two = t.match(/^(.+?
   const m = t.match(/^(.*) · (?!190|280)[^·]+$/); return m ? fitQ(m[1], n) : clipMid(t, n); };
 function barLab(rows, o, W) {
   const q = new Map(), head = new Map();
-  for (const r of rows) { const m = r.loom != null && String(r.label).match(/^(.*?\bloom \d+)(?: · (.+))?$/i); if (!m) continue; const t = m[2] || loomQ0(r.loom, o.qFrom, o.qTo); if (t) { q.set(r, t); head.set(r, m[1]); } }
+  for (const r of rows) { const m = r.loom != null ? String(r.label).match(/^(.*?\bloom \d+)(?: · (.+))?$/i) : r.gq ? String(r.label).match(/^([^·]+?) · (.+)$/) : null; if (!m) continue; const t = m[2] || loomQ0(r.loom, o.qFrom, o.qTo); if (t) { q.set(r, t); head.set(r, m[1]); } }
   // on a phone " · 190 + 280" would leave no room for the name: the width goes on the second line, on every row of that chart
   if (W < 480 && rows.some((r) => / · 190 \+ 280$/.test(String(r.label)))) for (const r of rows) { const m = !q.has(r) && String(r.label).match(/^(.*) · (190|280|190 \+ 280)$/); if (m) { q.set(r, m[2] + ' cm'); head.set(r, m[1]); } }
   const two = q.size > 0 && W < 480, one = q.size > 0 && !two;
@@ -65,16 +66,17 @@ const clip = (s, n) => {
 // r.x.loom) go under a band per quality (name · loom count · the figure of r.v: total when o.gqRule is 'sum', else average),
 // each quality's looms in the chart's own order, the qualities in the order of their figure in the chart's sort direction
 // (o.gqId, o.gqDef: the chart's sort key and default). Returns {rows, slot, bands}: slot[i] is row i's line (a band takes a
-// line), bands [{slot, text}]. With the switch off, or any row not a loom, it returns the rows as they came.
+// line), bands [{slot, text}]. With the switch off, or any row not a loom, it returns the rows as they came. A row that is a
+// job of more than one loom gives its quality itself (r.gq, MB5); o.gqOf: what a row is, for the count beside the quality's name.
 function gbqLay(rows, o) {
   const none = {rows, slot: rows.map((r, i) => i), bands: []};
-  if (typeof gbq !== 'function' || !gbq() || rows.length < 2 || !rows.every((r) => (r.loom != null) || (r.x && r.x.loom != null))) return none;
+  if (typeof gbq !== 'function' || !gbq() || rows.length < 2 || !rows.every((r) => r.gq || (r.loom != null) || (r.x && r.x.loom != null))) return none;
   const loomOf = (r) => r.loom != null ? r.loom : r.x.loom, st = (o.gqId && sortGet('c:' + o.gqId)) || o.gqDef || null;
   const dir = st && st.b && st.b !== 'none' ? (st.d === 'a' ? 'a' : 'd') : null, rule = o.gqRule === 'sum' ? 'sum' : 'avg', nf = o.fmt || ((v) => String(+v.toFixed(2)));
-  const G = gbqGroups(rows, (r) => r.x && r.x.per ? `${r.x.hg} · ${r.x.width}` : gbqQualOf(D.loomdays, loomOf(r), D.latest), (r) => r.v, rule, dir);
+  const G = gbqGroups(rows, (r) => r.gq ? r.gq : r.x && r.x.per ? `${r.x.hg} · ${r.x.width}` : gbqQualOf(D.loomdays, loomOf(r), D.latest), (r) => r.v, rule, dir);
   const out = [], slot = [], bands = [];
   for (const g of G) {
-    bands.push({slot: out.length + bands.length, text: `${g.name} · ${g.n} loom${g.n === 1 ? '' : 's'}${g.fig == null ? '' : ` · ${rule === 'sum' ? 'total' : 'average'} ${nf(g.fig)}`}`});
+    bands.push({slot: out.length + bands.length, text: `${g.name} · ${g.n} ${o.gqOf || 'loom'}${g.n === 1 ? '' : 's'}${g.fig == null ? '' : ` · ${rule === 'sum' ? 'total' : 'average'} ${nf(g.fig)}`}`});
     for (const r of g.rows) { slot.push(out.length + bands.length); out.push(r); }
   }
   return {rows: out, slot, bands};

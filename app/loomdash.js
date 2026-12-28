@@ -158,7 +158,7 @@ function ldVerdict(o) {
   if (!(o.parts.tot > 0) || !o.recs.length) { const s = ldNoWhy(o).split(' Next: '); t = s[0]; nx = s[1]; }
   else if (!w) { t = o.avg.n < 2 ? 'No cause stands out: no other loom ran this quality to compare with.' : 'No cause stands out: it stopped no more than the quality\'s average on any of them.'; nx = 'tap Weft breaks or Warp breaks below to see it against the benchmark.'; }
   else {
-    const br = w.k === 'weft' || w.k === 'warp' ? o[w.k] : null, x = br && br.x != null ? `, at ${f1(br.x)} times the benchmark break rate` : '';
+    const br = w.k === 'weft' || w.k === 'warp' ? o[w.k] : null, x = br && br.x != null ? `, at ${bkTimes(br.x)} the benchmark break rate` : '';
     t = `${w.k === 'ns' ? 'Stops with no cause told stand' : w.k === 'off' || w.k === 'beam' ? `${nm} stands` : `${nm} stand`} out most: ${f1(w.h)} hours a day, ${f1(w.more)} more than the quality's average${x}.${br && ok(br.lost) ? ` Picks lost: ${lostPk(br.lost)}${br.lost > 0 ? ' a day' : ''}.` : ''}`;
     if (w.k === 'weft') { const r = wfLoom(D, D.latest, o.loom, o.w, o.hg), q = r && wfQuals(wfGrades(D, D.latest), (y) => y.hg === o.hg && y.w === o.w)[0]; nx = r && r.g && q ? (r.x > WF_CUT[0] ? wfNext(r, q) : `its breaks are near the benchmark, so each stop takes long: see why it restarts slowly`) + '.' : 'check this loom\'s weft settings against the best loom on the quality.'; }
     else if (w.k === 'warp') { const V = beamLives(D), b = V.ok ? (V.by[o.loom] || []).slice(-1)[0] : null, ln = beamLine(o.w, o.hg);
@@ -174,7 +174,7 @@ function ldTiles(o, F) {
   const tiles = ldMs().map((m) => {
     const M = LDM[m], g = ldFig(o, me, m, F), bad = ldBad(m, g.v, g.bm), on = LD.m === m, x = ok(g.v) && g.bm > 0 ? g.v / g.bm : null;
     const dz = x != null && chgNone(m === 'eff' ? f1(Math.abs(g.v - g.bm)) : M.br ? f1(Math.abs(x - 1)) : f1(Math.abs(100 * (x - 1))));   // MB1 (change 9): level with its benchmark at the decimals shown
-    const delta = x == null ? null : dz ? 'same' : m === 'eff' ? `${g.v < g.bm ? '−' : '+'}${f1(Math.abs(g.v - g.bm))} pts` : M.br ? `${f1(x)}×` : `${x < 1 ? '−' : '+'}${f1(Math.abs(100 * (x - 1)))}%`;
+    const delta = x == null ? null : dz ? 'same' : m === 'eff' ? `${g.v < g.bm ? '−' : '+'}${f1(Math.abs(g.v - g.bm))} pts` : M.br ? bkTimes(x) : `${x < 1 ? '−' : '+'}${f1(Math.abs(100 * (x - 1)))}%`;
     const last = m === 'cost' && g.t && ok(g.v) ? me.recs.filter((r) => !g.t.left.some((y) => y.date === r.date)).map((r) => r.date).sort().pop() : null, late = last && o.on.length && last < o.on[o.on.length - 1];
     const nr = !o.recs.length, say = [M.br && !nr ? (g.lwhy && !ok(g.lost) ? `picks lost not known: ${g.lwhy}` : lostTxt(g.lost)) : null, late ? `costing in to ${dfmt(last)}` : null].filter(Boolean);
     if (on) C.push(g);
@@ -283,7 +283,7 @@ function ldTab(heads, rows, cls) {
 function ldBreaks(o) {
   const title = 'Breaks against benchmark', a = o.weft, c = o.warp, G = wfLoom(D, D.latest, o.loom, o.w, o.hg), dn = fwN(o.wfR.dq, o.wfR.dq % 1 ? 1 : 0);
   if (!(a.A.p > 0)) return ldCard('ldk', title, null, el('p', {class: 'empty', text: o.recs.length ? `No breaks to compare: ${a.why}. Next: pick a longer period.` : ldNoWhy(o)}));
-  const row = (n, r, g) => [[n, g], ok(r.brk) ? f0(r.brk) : '—', ok(r.bm) ? f0(r.bm) : '—', f2(r.A.rate), ok(r.b) ? f2(r.b) + (r.B.est ? ' est.' : '') : '—', r.x != null ? el('span', {class: r.x > WF_CUT[0] ? 'bad' : null, text: `${f1(r.x)}×`}) : '—', ok(r.A.mpb) ? f1(r.A.mpb) : '—', el('b', {text: lostPk(r.lost)})].map((x, i) => i ? x : el('span', {}, x[0], x[1]));
+  const row = (n, r, g) => [[n, g], ok(r.brk) ? f0(r.brk) : '—', ok(r.bm) ? f0(r.bm) : '—', f2(r.A.rate), ok(r.b) ? f2(r.b) + (r.B.est ? ' est.' : '') : '—', r.x != null ? el('span', {class: r.x > WF_CUT[0] ? 'bad' : null, text: bkTimes(r.x)}) : '—', ok(r.A.mpb) ? f1(r.A.mpb) : '—', el('b', {text: lostPk(r.lost)})].map((x, i) => i ? x : el('span', {}, x[0], x[1]));
   const share = (r) => !ok(r.lost) ? `not known: ${r.why}` : r.lost > 0 ? `${f1(100 * r.lost / r.fpd)}% of its picks` : 'at the benchmark or better', set = (cause, r) => { const B = r.B; if (!B) return ''; const mv = wfMoveTxt(o.w, o.hg, cause); return `${cause === 'weft' ? 'Weft' : 'Warp'} benchmark ${f2(B.v)}: ${B.est ? 'estimated, under 3 looms with enough running' : cause === 'weft' ? `set by ${wfSetTxt(B, o.hg)}` : wpTxt(B)}${mv ? ` (${mv})` : ''}.`; };
   const gr = G && G.g ? [' ', wfBadge(G.g, `Grade ${G.g} over the ${WF.win} days to ${dfmt(D.latest)}: ${WF_WORD[G.g]} the benchmark${G.cons ? ', consistently' : ''}`)] : null;
   return ldCard('ldk', title, `${dn} day${dn === '1' ? '' : 's'} on ${ldQ(o.hg)}`, ldTab(['Breaks', 'A day', 'Benchmark a day', 'Per 100k machine picks', 'Benchmark per 100k', 'Times', 'Minutes a stop', 'Picks lost a day'], [row('Weft', a, gr ? el('span', {}, gr) : null), row('Warp', c, null)]),

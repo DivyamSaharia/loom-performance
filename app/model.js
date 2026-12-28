@@ -110,7 +110,12 @@ function pfSay(loom, d) {
   return `${sh.length === 2 ? 'Its reading is missing in both shifts' : `Its shift ${sh[0]} reading is missing`}; the costing file gives it ${f0(F.reduce((a, x) => a + (x.metres || 0), 0))} m of ${q}, counted in the totals as a plant figure.`;
 }
 const latestRecs = (minRun = MIN_RUN()) => (D.loomdays || []).filter((x) => x.date === D.latest && x.run >= minRun && inW(x.width));
-const priorDates = () => (D.complete_days || []).filter((d) => d < D.latest).slice(-7);
+// MB5 (app audit change 34): the 7 plant days before a day (calc.js priorPlant): what every tile's arrow is set against; priorDates: those with loom data
+// From the newest loom data, not the date chip's day: Costing has a Day list of its own, which can stand on a later day than the chip
+const newestL = () => (typeof LATEST !== 'undefined' && LATEST) || D;
+const plantBefore = (day) => priorPlant(newestL() ? newestL().complete_days : [], typeof COST !== 'undefined' && COST && typeof cDays === 'function' ? cDays() : [], day);
+const plantDays = () => plantDaysOf(D ? D.complete_days : [], typeof COST !== 'undefined' && COST && typeof cDays === 'function' ? cDays() : []).filter((d) => d <= D.latest);
+const priorDates = () => { const c = new Set(D.complete_days || []); return plantBefore(D.latest).filter((d) => c.has(d)); };
 
 function card(title, note, ...body) {
   return el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: title}), note ? el('span', {class: 'note', text: note}) : null), ...body);
@@ -288,7 +293,7 @@ function hgfBar(recs, o = {}) {
   const chip = f ? el('button', {type: 'button', class: 'hgfchip', 'aria-label': `Clear the head group filter, ${hgfName(f)}: show every head group`, title: 'Clear the filter on every card of this tab', onclick: () => hgfSet(null)},
     el('span', {class: 'offph', text: `Only ${hgfName(f)}`}), el('span', {class: 'onph', text: `Only ${hgfShort(f)}`}), el('span', {'aria-hidden': 'true', text: ' ✕'})) : null;
   // Round V1: Group by quality, beside the head group box; not shown in a Head-group-wise view
-  const gq = o.hgView || o.noGbq ? null :   // Round V2: o.noGbq, a card of one loom at a time (By loom over time)
+  const gq = o.hgView || o.noGbq ? null :   // Round V2: o.noGbq, a card of one loom at a time (By loom over time) or of beams, each beside its own quality (Beam history, Beams in a row that break)
     el('div', {class: 'seg gbqsw', role: 'group', 'aria-label': 'Group by quality'}, el('button', {type: 'button', 'aria-pressed': gbq() ? 'true' : 'false', text: 'Group by quality',
     title: 'Put the looms under a header row for each quality; the Sorting basis then orders the looms inside each quality and the qualities by their own figure', onclick: () => { GBQ[TAB] = !GBQ[TAB]; render(); }}));
   return el('div', {class: 'hgf' + (o.hgView ? ' off' : ''), 'data-on': f ? '1' : null}, p, chip, gq, o.hgView ? el('span', {class: 'note', text: vw}) : null);
@@ -313,6 +318,8 @@ function sortText(n) {
   return t;
 }
 function sortAs(c, v) { const n = c && c.nodeType ? c : el('span', {text: c == null ? '' : String(c)}); n.dataset.sort = v == null || (typeof v === 'number' && !isFinite(v)) ? '' : String(v); return n; }
+// A day as sortVal gives it, year month day hour minute (202611100000): larger than any figure of the app (MB5)
+const sortDay = (v) => !!v && v.n >= 2e11 && v.n < 3e11;
 function sortVal(td) {
   if (!td) return null;
   const kid = td.dataset && td.dataset.sort == null && td.childElementCount === 1 && td.firstElementChild.dataset.sort != null ? td.firstElementChild.dataset.sort : null;
@@ -368,13 +375,16 @@ const SORT_DEFS = [
   [/^(Excess CFM by day|Picks by day|Floor by day|Days|File health|Corrections)$/, 'Date:d', 'Day:d'],
   [/^Head groups holding the floor up/, 'Days at top:d'],
   [/^Powered down on /, 'Powered down:d'], [/^Consistently low efficiency/, 'Below line:d'],
-  [/^By quality$/, 'Rate:d'], [/^Loom-wise: /, 'Rate:d'], [/^Flagged looms/, 'Rate:d'], [/^Qualities breaking/, 'Median rate:d'],
+  [/^By quality$/, 'Picks lost:d', 'Rate:d'], [/^Loom-wise: /, 'Picks lost:d', 'Rate:d'],   // MB5 (app audit change 29)
+  [/^Flagged looms/, 'Rate:d'], [/^Qualities breaking/, 'Median rate:d'],
   [/^Break rate by beam|^Realisation lost on each beam/, 'Realisation lost:d', 'Warp stops:d'],
   [/^Why cost per pick made moved/, 'Effect:d'], [/^Fixed against variable cost/, 'Amount:d'],
   [/^Production by quality head group/, 'Total:d'], [/^B grade by head group$/, 'B grade:d'], [/^B grade share by head group/, 'Period:d'],
   [/^Loom-wise B grade/, 'B-grade metres produced:d'], [/^B-grade reasons/, 'B grade where named:d', 'B grade:d'],
   [/^Month to date$/, 'Month total:d'], [/^By loom$|^By head group$/, 'Profit (loom cost)#₹/loom/day:a', 'Realisation#paise/pick:a'],   // Round Y: the loom cost basis first; Round A3: the only profit
   [/^Realisation targets/, 'Now vs target:a'], [/^Coverage$/, 'Picks:d'], [/^Files$/, 'Checked:d'],
+  [/^What each (quality|loom) earns/, 'Earns:a'],   // MB4
+  [/^Did the fix work\?$/, 'Ticked on:d'],   // MB5 (app audit change 33): the newest tick first
   [/^Where the saving is$/, 'Effect on cost per pick made:a'],   // Round F: the biggest saving (most negative effect) first
 ];
 const headLabel = (h) => (h.firstChild && h.firstChild.nodeType === 3 ? h.firstChild.textContent : h.textContent).trim();
@@ -440,10 +450,10 @@ function gbqTable(t, tb, order, total, heads, col, st, fix) {
   const dir = fix ? 'd' : col >= 0 && st && st.b && st.b !== 'none' ? (st.d === 'a' ? 'a' : 'd') : null;
   // BM2: a period card's row (a loom × quality) names its own quality (data-gq)
   const G = gbqGroups(rows, (r) => { const q = r.querySelector(':scope > td [data-gq]'); return q ? q.dataset.gq : gbqQualOf(D.loomdays, loomOf(r), D.latest); }, cell, rule, dir);
-  const cap = fix ? fix.cap : col >= 0 ? headLabel(heads[col]) : '';
+  const cap = fix ? fix.cap : col >= 0 && !rows.some((r) => sortDay(sortVal(r.children[col]))) ? headLabel(heads[col]) : '';   // MB5: a column of days orders the qualities and has no average to show
   const frag = document.createDocumentFragment();
   for (const g of G) {
-    frag.append(el('tr', {class: 'gbqhead'}, el('td', {colspan: heads.length, text: `${g.name} · ${g.n} loom${g.n === 1 ? '' : 's'}${g.fig == null || !cap ? '' : ` · ${cap}, ${rule === 'sum' ? 'total' : 'average'} ${(+g.fig.toFixed(2)).toLocaleString('en-IN')}`}`})));
+    frag.append(el('tr', {class: 'gbqhead'}, el('td', {colspan: heads.length, text: `${g.name} · ${g.n} ${t.dataset.gbof || 'loom'}${g.n === 1 ? '' : 's'}${g.fig == null || !cap ? '' : ` · ${cap}, ${rule === 'sum' ? 'total' : 'average'} ${gbqFig(g.fig, fix ? [] : g.rows.map((r) => r.children[col] ? r.children[col].textContent : ''))}`}`})));
     for (const r of g.rows) { frag.append(r); const nx = r.nextElementSibling; if (nx && nx.classList.contains('drillrow')) frag.append(nx); }
   }
   for (const r of order) if (!rows.includes(r)) frag.append(r);   // rows with no loom of their own
@@ -551,12 +561,13 @@ function foldCards(root, off) {
 const collapseAll = () => { const q = !!(typeof QF === 'string' && QF.trim()); collapseTables($('#main'), q); foldCards($('#main'), q); if (dlg && dlg.open) { collapseTables(dlg, false); foldCards(dlg, false); } if (typeof wkDecorate === 'function') wkDecorate(); };
 // MB1 (Divyam, 25 Dec 2026; app audit change 9): a change that rounds to zero at the decimals shown is no change: grey, no arrow and no sign, on every tile. shown = the change as it would be written
 const chgNone = (shown) => !/[1-9]/.test(String(shown)), noChg = (vs) => el('span', {class: 'delta flat', text: 'no change' + (vs ? ' ' + vs : '')});
-function delta(cur, prev, goodUp, fmt = (x) => x.toFixed(1), unit = '') {
+// n (MB5): how many of the 7 plant days before are in prev; half: prev is half their average (calc.js priorVs)
+function delta(cur, prev, goodUp, fmt = (x) => x.toFixed(1), unit = '', n = PRIOR_N, half = false) {
   if (!ok(cur) || !ok(prev)) return el('span', {class: 'delta flat', text: 'no prior days'});
   const d = cur - prev;
   const good = goodUp ? d > 0 : d < 0;
-  if (chgNone(fmt(Math.abs(d)))) return noChg('vs prior-days avg');
-  return el('span', {class: 'delta ' + (good ? 'up-good' : 'up-bad'), text: (d > 0 ? '▲ +' : '▼ −') + fmt(Math.abs(d)) + unit + ' vs prior-days avg'});
+  if (chgNone(fmt(Math.abs(d)))) return noChg(priorVs(n, half));
+  return el('span', {class: 'delta ' + (good ? 'up-good' : 'up-bad'), text: (d > 0 ? '▲ +' : '▼ −') + fmt(Math.abs(d)) + unit + ' ' + priorVs(n, half)});
 }
 function benchTag(b) {
   if (!b) return el('span', {class: 'pill muted', text: 'no benchmark'});

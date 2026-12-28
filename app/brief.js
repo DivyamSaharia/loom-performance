@@ -69,10 +69,10 @@ function brChart(f, B, E) {
   const ch = f.chart, ev = ch && (E || {})[ch.claim];
   if (!ev) return null;
   // the axis and bar labels carry the amount only (₹ or % where it is one); the unit is in the chart's name
-  const u = String(ev.unit || ''), fmt = (v) => brNum(v, u.startsWith('₹') ? '₹' : u.startsWith('%') ? '%' : '', ev.dp);
+  const u = String(ev.unit || ''), fmt = (v) => brNum(v, u.startsWith('₹') ? '₹' : u.startsWith('%') ? '%' : '', ev.dp), say = (v) => u === BK_TB && v > BK_XMAX ? `over ${BK_XMAX}` : fmt(v);   // MB5 (29): as on the screens; the axis keeps its numbers
   if (ch.kind === 'bars' && ev.bars && ev.bars.length) {
     const neg = ev.bars.some((b) => b.v < 0);
-    const rows = ev.bars.map((b) => ({label: b.q && String(b.lv || '').startsWith('l|') ? `${b.name} · ${b.q}` : b.name, loom: String(b.lv || '').startsWith('l|') ? +String(b.lv).slice(2) : null, v: b.v, val: b.v, text: fmt(b.v), title: `${b.name}${b.q ? ` (${b.q})` : ''}: ${fmt(b.v)}`,   /* WD1: a loom's bar names its quality */ color: b.lv === ev.lv ? 'var(--c1)' : 'var(--muted)'}));
+    const rows = ev.bars.map((b) => ({label: b.q && String(b.lv || '').startsWith('l|') ? `${b.name} · ${b.q}` : b.name, loom: String(b.lv || '').startsWith('l|') ? +String(b.lv).slice(2) : null, v: b.v, val: b.v, text: say(b.v), title: `${b.name}${b.q ? ` (${b.q})` : ''}: ${say(b.v)}`,   /* WD1: a loom's bar names its quality */ color: b.lv === ev.lv ? 'var(--c1)' : 'var(--muted)'}));
     const ax = `${ev.name}, ${u.split(' (')[0]}`;
     return el('div', {class: 'brchart'}, neg ? signedBars0(rows, {fmt, aria: ev.name, axis: ax}) : hbars0(rows, {fmt, aria: ev.name, axis: ax}));
   }
@@ -83,7 +83,7 @@ function brChart(f, B, E) {
   const series = [{name: 'Before', key: 'b', vals: L.map((x) => x[0] <= ev.from ? x[1] : null), color: 'var(--muted)'},
     {name: `${dfmt(ev.from)}${ev.to !== ev.from ? '–' + dfmt(ev.to) : ''}`, key: 'w', vals: L.map((x) => inWin(x[0]) ? x[1] : null), color: 'var(--c1)'}]
     .filter((s) => s.vals.filter(ok).length > (s.key === 'b' ? 1 : 0));
-  return el('div', {class: 'brchart'}, lineChart({id: 'brief:' + (B.day || '') + ':' + f.id, dates, series, fmt, aria: ev.name + ', ' + bcLvName(ev.lv), noread: true, breaks: true}));
+  return el('div', {class: 'brchart'}, lineChart({id: 'brief:' + (B.day || '') + ':' + f.id, dates, series, fmt: say, aria: ev.name + ', ' + bcLvName(ev.lv), noread: true, breaks: true}));
 }
 
 // ---- Open: a link is a visit, not a setting (Divyam, 29 Nov 2026; design section 3). It opens its place with the filters
@@ -93,7 +93,7 @@ function brChart(f, B, E) {
 // control the person changes on the page, whose own choice is then saved as usual). VISIT.qp, .sort and the card's fold
 // are read through qPer, sortGet and foldShut; bSync keeps Actual while a visit lasts.
 let VISIT = null;
-const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, STLOOM, WFVIEW, WFALL, WFO, WFB, TR: Object.fromEntries(Object.entries(TR).map(([k, v]) => [k, {...v}])), TRP: {...TRP}, GPDAY, BHV, BHLEN, BENCH: [BQ, BMET, BKIND]});
+const brSnap = () => ({W, AP: [APVIEW, CPWPER, APFIT, APPICK.pow], HGF, ACTOPEN, QHM, QREF, CMODE, EMODE, WQV, FXRQV, TCFPER, FXBEPER, CDATE, WPER, WTL, WTF, RNG: {...RNG}, CPG: {...CPG}, LPG: {...LPG}, GAPV: {...GAPV}, BREF: {...BREF}, FXSP: {...FXSP}, BVIEW: {...BVIEW}, EARN: [FXEARNV, FXEARNP], STLOOM, WFVIEW, WFALL, WFO, WFB, TR: Object.fromEntries(Object.entries(TR).map(([k, v]) => [k, {...v}])), TRP: {...TRP}, GPDAY, BHV, BHLEN, BENCH: [BQ, BMET, BKIND]});
 const brPut = (o, v) => { for (const k of Object.keys(o)) delete o[k]; Object.assign(o, v); };
 function brRestore(x) {
   W = x.W; HGF = x.HGF; ACTOPEN = x.ACTOPEN; QHM = x.QHM; QREF = x.QREF; CMODE = x.CMODE; EMODE = x.EMODE; WQV = x.WQV; FXRQV = x.FXRQV; TCFPER = x.TCFPER; FXBEPER = x.FXBEPER; CDATE = x.CDATE;
@@ -103,7 +103,7 @@ function brRestore(x) {
   if (x.BENCH) [BQ, BMET, BKIND] = x.BENCH;   // CQ5: Benchmarks' quality, figure and Benchmark or Best
   if (x.AP) [APVIEW, CPWPER, APFIT, APPICK.pow] = x.AP;   // CQ4: Air and compressor
   WPER = x.WPER; WTL = x.WTL; WTF = x.WTF;   // B chain WT: Warp's period, By warp type's level and the Warp type box
-  brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(BREF, x.BREF); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW);
+  brPut(RNG, x.RNG); brPut(CPG, x.CPG); brPut(LPG, x.LPG); brPut(GAPV, x.GAPV); brPut(BREF, x.BREF); brPut(FXSP, x.FXSP); brPut(BVIEW, x.BVIEW); if (x.EARN) [FXEARNV, FXEARNP] = x.EARN;   // MB4
 }
 // End the visit: the page's own choices come back; redraw unless a handler is about to (a control the person changed).
 // B chain BOT-2: a visit that set the loom day (an answer's link with a day on an Actions place) puts the date chip's day
@@ -143,7 +143,7 @@ function brOpen(k, from) {
     const one = k.from === k.to, last = one && k.to === D.latest;
     if (!last || pl.id !== 'q-grid' && pl.id !== 'q-cur') { RNG.from = k.from; RNG.to = k.to; }
     const per = {'act-fold': () => { TCFPER = 'range'; }, 'act-be': () => { FXBEPER = 'range'; }, cpp: () => { CPG.cpp = 'range'; }, 'press-floor': () => { LPG.pfloor = 'range'; }, 'cfm-air': () => { CPWPER = 'range'; }, 'erpm-picks': () => { LPG.erpmday = 'range'; },
-      'real-trend': () => { FXSP.trend = 'range'; }, 'real-by': () => { FXSP.by = last ? 'day' : 'range'; }, 'real-width': () => { FXSP.width = 'range'; }, 'beam-loss': () => { FXSP.bst = last ? 'day' : 'range'; },   // BM4
+      'real-trend': () => { FXSP.trend = 'range'; }, 'real-by': () => { FXSP.by = last ? 'day' : 'range'; }, 'real-width': () => { FXSP.width = 'range'; }, 'beam-loss': () => { FXSP.bst = last ? 'day' : 'range'; }, 'real-earns': () => { FXSP.earn = last ? 'day' : 'range'; },   // BM4, MB4
       'warp-type': () => { WPER = last ? 'day' : 'range'; }, 'beam-rate': () => { WPER = last ? 'day' : 'range'; },
       // BM2: the cards that gained a period bar; Other lost time has no Last day, so one day is Dates on that day
       ...Object.fromEntries([['act-picks', 'act'], ['act-eff', 'act'], ['act-cfm', 'act'], ['act-real', 'act'], ['act-fq', 'act'], ['cfm-cmp', 'cfmcmp'], ['erpm-cmp', 'erpmcmp']].map(([p, g]) => [p, () => { LPG[g] = last ? '1' : 'range'; }])), util: () => { LPG.ucal = 'range'; }, 'stops-24': () => { LPG.st24 = last ? '1' : 'range'; },
@@ -177,15 +177,16 @@ function brOpen(k, from) {
       if (mc) { if (!inW(mc.width)) W = 'all'; st.subj = {kind: 'loom', loom: l}; } else if (q) { if (!inW(q.w)) W = String(q.w); st.subj = {kind: 'hg', w: q.w, hg: q.hg}; } else o.missHl = `${hl.key} has not run in the last 30 days, so another is shown. Next: search it in the card`; }
   }
   if (k.since === 'beam' && pl.since) {
-    ({'cfm-cmp': () => { LPG.cfmcmp = 'beam'; }, 'erpm-cmp': () => { LPG.erpmcmp = 'beam'; }, 'press-cmp': () => { LPG.presscmp = 'beam'; BVIEW.pressure = 'loom'; }, util: () => { LPG.ucal = 'beam'; }, 'warp-loom': () => { LPG['warp-looms'] = 'beam'; }, 'real-by': () => { FXSP.by = 'beam'; BVIEW['fx-by'] = 'loom'; }, 'stops-trend': () => { TRP.loom = 'beam'; }})[pl.id]();
+    ({'cfm-cmp': () => { LPG.cfmcmp = 'beam'; }, 'erpm-cmp': () => { LPG.erpmcmp = 'beam'; }, 'press-cmp': () => { LPG.presscmp = 'beam'; BVIEW.pressure = 'loom'; }, util: () => { LPG.ucal = 'beam'; }, 'warp-loom': () => { LPG['warp-looms'] = 'beam'; }, 'real-by': () => { FXSP.by = 'beam'; BVIEW['fx-by'] = 'loom'; }, 'real-earns': () => { FXSP.earn = 'beam'; FXEARNV = 'loom'; }, 'stops-trend': () => { TRP.loom = 'beam'; }})[pl.id]();
     bits.push('since beam changeover');
   }
   if (pl.id === 'gating' && hl && hl.kind === 'day') GPDAY = String(hl.key);
   if (pl.id === 'beam-rate') BVIEW.warp = 'loom';   // BM3: the card is the Loom-wise one
   if (pl.id === 'beam-hist') { const v = BH_VIEWS.find((x) => x[1] === (k.view || 'Ranking')); BHV = v[0]; if (k.view) bits.push(v[1]); }
+  if (pl.id === 'real-earns') { FXEARNV = hl ? (hl.kind === 'loom' ? 'loom' : 'q') : k.view === 'By loom' || k.since === 'beam' ? 'loom' : 'q'; FXEARNP = 'bill'; if (k.view) bits.push(FXEARNV === 'q' ? 'By quality' : 'By loom'); }   // MB4
   if (pl.id === 'cfm-cmp') byHg('cfm'); if (pl.id === 'erpm-cmp') byHg('erpm'); if (pl.id === 'real-by' && hl) byHg('fx-by');
   if (k.view) {
-    const v = k.view, set = {'act-real': () => { FXRQV = v === 'Pie' ? 'pie' : 'bars'; }, 'warp-q': () => { WQV = v === 'Rate' ? 'rate' : 'n'; }, 'real-by': () => { BVIEW['fx-by'] = v === 'By head group' ? 'hg' : 'loom'; },
+    const v = k.view, set = {'act-real': () => { FXRQV = v === 'Pie' ? 'pie' : 'bars'; }, 'warp-q': () => { WQV = v === 'Rate' ? 'rate' : v === 'Breaks' ? 'n' : 'pl'; }, 'real-by': () => { BVIEW['fx-by'] = v === 'By head group' ? 'hg' : 'loom'; },
       'warp-type': () => { WTL = v === 'Warp yarn' ? 'yarn' : 'type'; },
       'cfm-cmp': () => { GAPV['cfm-' + (bv('cfm') === 'hg' ? 'hg' : 'loom')] = v === 'Gap' ? 'gap' : 'bars'; }}[pl.id];
     if (set) { set(); bits.push(v); }
@@ -261,25 +262,29 @@ const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k
 const brLink = (k, tab) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k, typeof tab === 'string' ? tab : 'brief')}, 'Open ', brLinkText(k), ' ›');   // tab: the tab whose own brief holds the link (CQ5)
 
 // ---- The scoreboard: eleven tiles, the same every day, drawn from what was stored with the brief
-function brBoard(board) {
+// MB5 (app audit change 34): each arrow is against the average of the 7 plant days before, as on every other tile, with the day before in small grey words. A brief
+// stored before MB5 has no average in it and keeps the arrow it was written with (against the day before, named). day: the brief's own
+function brBoard(board, day) {
   const box = el('div', {class: 'kpis brboard'});
   for (const t of board || []) {
     // the tile's figure and its unit: ₹ before the amount; per folded pick in its short form
     const u0 = String(t.unit || '').split(' (')[0].replace(/ a day$/, ''), rs = u0.startsWith('₹');
     const big = !ok(t.v) ? '—' : rs ? brNum(t.v, '₹', 0) : brNum(t.v, '', t.dp), unit = rs ? String(t.unit).split(' (')[0].slice(1).trim() : u0.replace('paise per folded pick', 'p/folded pick');
-    const d = ok(t.v) && ok(t.prev) ? t.v - t.prev : null, good = d == null || !t.good ? null : d * t.good > 0;
-    const dl = !ok(t.v) ? null : d == null ? el('span', {class: 'delta flat', text: 'no earlier day with a figure yet'})
-      : chgNone(Math.abs(d).toFixed(t.dp)) ? noChg(`vs ${dfmt(t.prev_day)}`)   // MB1 (change 9)
-      : el('span', {class: 'delta ' + (good == null ? 'flat' : good ? 'up-good' : 'up-bad'), text: `${d > 0 ? '▲ +' : '▼ −'}${rs ? brNum(Math.abs(d), '₹', 0) : brNum(Math.abs(d), '', t.dp)} vs ${dfmt(t.prev_day)}`});
+    const seven = 'avg' in t, ref = seven ? t.avg : t.prev, vs = seven ? priorVs(t.avg_n, t.avg_half) : `vs ${dfmt(t.prev_day)}`, amt = (x) => rs ? brNum(Math.abs(x), '₹', 0) : brNum(Math.abs(x), '', t.dp);
+    const d = ok(t.v) && ok(ref) ? t.v - ref : null, good = d == null || !t.good ? null : d * t.good > 0;
+    const dl = !ok(t.v) ? null : d == null ? el('span', {class: 'delta flat', text: seven ? `no figure in the 7 plant days before to compare with. Next: see ${t.money ? 'Coverage on Realisation' : 'Files per day on Data health'}` : 'no earlier day with a figure yet'})
+      : chgNone(Math.abs(d).toFixed(t.dp)) ? noChg(vs)   // MB1 (change 9)
+      : el('span', {class: 'delta ' + (good == null ? 'flat' : good ? 'up-good' : 'up-bad'), text: `${d > 0 ? '▲ +' : '▼ −'}${amt(d)} ${vs}`});
+    const y = seven && ok(t.v) && ok(t.prev) ? t.v - t.prev : null, yd = y == null ? null : el('div', {class: 'note bryest', text: `${addDays(t.prev_day, 1) !== day ? `vs ${dfmt(t.prev_day)}` : LATEST && LATEST.latest !== day ? 'vs the day before' : 'vs yesterday'}: ${chgNone(Math.abs(y).toFixed(t.dp)) ? 'no change' : (y > 0 ? '+' : '−') + amt(y)}`});
     const why = t.fig === 'erpm_gap_t' ? 'no figure: no quality that ran has a target RPM. Next: set targets on Targets'
       : t.money ? 'no figure: the day is not priced or its costing is not in. Next: see Coverage on Realisation'
       : 'no figure for the day. Next: see Files per day on Data health';
     const vals = (t.spark || []).map((x) => x[1]);
     const pl = BRIEF_PLACES.find((x) => x.id === t.place), opens = pl ? `Opens ${pl.card}${pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : ''}` : '';
     const tile = el('div', {class: 'card kpi brtile', role: 'button', tabindex: 0, title: opens},
-      el('div', {class: 'label', text: t.name + ' ›'}), el('div', {class: 'val'}, el('span', {class: 'brbig', text: big}), ok(t.v) && unit ? el('small', {text: unit}) : null),
+      el('div', {class: 'label', text: t.name + ' ›'}), el('div', {class: 'val'}, el('span', {class: 'brbig' + (big.length > 8 ? ' long' : ''), text: big}), ok(t.v) && unit ? el('small', {text: unit}) : null),
       ok(t.v) ? (t.note ? el('div', {class: 'note', text: t.note}) : null) : el('div', {class: 'note', text: why}),   // MB1: the looms Over break-even counts
-      dl, el('div', {class: 'note onph', text: opens}), vals.filter(ok).length > 1 ? spark(vals, {aria: `${t.name}, this month`, title: (t.spark || []).map((x) => `${dfmt(x[0])} ${ok(x[1]) ? brNum(x[1], '', t.dp) : '—'}`).join(' · ')}) : null);
+      dl, yd, el('div', {class: 'note onph', text: opens}), vals.filter(ok).length > 1 ? spark(vals, {aria: `${t.name}, this month`, title: (t.spark || []).map((x) => `${dfmt(x[0])} ${ok(x[1]) ? brNum(x[1], '', t.dp) : '—'}`).join(' · ')}) : null);
     const go = () => brOpen({place: t.place});
     tile.addEventListener('click', go); tile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     box.append(tile);
@@ -288,11 +293,16 @@ function brBoard(board) {
 }
 
 // ---- One finding
+// MB5 (18): the tag names the check, and says what it means here; a brief written before MB5 has no name
+const brDoubtPill = (f, E) => el('span', {class: 'pill warn', text: 'data doubt' + (brDoubtOf(f, E) ? ': ' + brDoubtOf(f, E) : '')});
+const brDoubtSay = (f, E) => (brDoubtOf(f, E) ? 'Without the entries this check questions, a figure here could turn, or move by a tenth or more.' : 'One of the app\'s data checks questions a figure this rests on.') + ' Next: see ';
+// … and where to go: the pricing checks have a card of their own, every other is on Data issues
+const BR_DOUBT_AT = {'looms not priced': ['Coverage on Realisation', 'real-cover'], 'priced on a guess': ['Guessed links on Actions', 'act-guess'], 'fabric not picked': ['Guessed links on Actions', 'act-guess']};
+const brDoubtGo = (f, E, tail) => { const g = BR_DOUBT_AT[brDoubtOf(f, E)]; return [el('button', {type: 'button', class: 'link', text: g ? g[0] : 'Data issues', onclick: () => g ? brOpen({place: g[1]}) : brView('issues')}), g ? '.' : tail]; };
 function brFinding(f, B, E) {
   const c = el('div', {class: 'card brfind' + (f.doubt ? ' attn' : '')},
-    el('div', {class: 'cardhead'}, el('h3', {}, brText(f.title, B, E)), f.doubt ? el('span', {class: 'pill warn', text: 'data doubt'}) : null),
-    f.doubt ? el('p', {class: 'note brdoubt'}, 'One of the app\'s data checks questions a figure this rests on. Next: see ',
-      el('button', {type: 'button', class: 'link', text: 'Data issues', onclick: () => brView('issues')}), ' on this tab.') : null,
+    el('div', {class: 'cardhead'}, el('h3', {}, brText(f.title, B, E)), f.doubt ? brDoubtPill(f, E) : null),
+    f.doubt ? el('p', {class: 'note brdoubt'}, brDoubtSay(f, E), ...brDoubtGo(f, E, ' on this tab.')) : null,
     el('p', {class: 'brpara'}, brText(f.text, B, E)));
   const ch = brChart(f, B, E); if (ch) c.append(ch);
   const based = brBased(f, E);
@@ -324,9 +334,9 @@ function tbCard(tab) {
     const B = {day, claims: p.claims}, E = p.ev || {};
     say(brText(p.bottom, B, E), null);
     body.push(el('ol', {class: 'tblist'}, ...(p.findings || []).map((f) => el('li', {class: 'tbfind'},
-      el('div', {class: 'tbhead'}, el('b', {}, brText(f.title, B, E)), tbHeldTxt(f) ? el('span', {class: 'pill muted', title: `Since ${dfmt(f.since)}`, text: tbHeldTxt(f)}) : null, f.doubt ? el('span', {class: 'pill warn', text: 'data doubt'}) : null),
+      el('div', {class: 'tbhead'}, el('b', {}, brText(f.title, B, E)), tbHeldTxt(f) ? el('span', {class: 'pill muted', title: `Since ${dfmt(f.since)}`, text: tbHeldTxt(f)}) : null, f.doubt ? brDoubtPill(f, E) : null),
       el('p', {class: 'tbtext'}, brText(f.text, B, E)),
-      f.doubt ? el('p', {class: 'note'}, 'One of the app\'s data checks questions a figure this rests on. Next: see ', el('button', {type: 'button', class: 'link', text: 'Data issues', onclick: () => brView('issues')}), '.') : null,
+      f.doubt ? el('p', {class: 'note'}, brDoubtSay(f, E), ...brDoubtGo(f, E, '.')) : null,
       el('span', {class: 'brlinks'}, ...(f.links || []).map((k) => brLink(k, tab)))))));
   }
   for (const m of (p && p.told) || []) body.push(el('p', {class: 'note tbtold'}, 'In the Daily Brief: ', m.title ? brText(m.title, r.brief, r.evidence || {}) : null, ' ', toBrief('Read it there ›'), day !== D.latest ? ` (pick ${dfmt(day)} with the date chip there)` : null));
@@ -364,7 +374,7 @@ function pageBrief() {
   s.append(el('div', {class: 'card brbottom'}, ...(B.bottom || []).map((t) => el('p', {}, brText(t, B, E)))));
   const also = tbAlso(B);   // CQ5: the tabs whose own brief has a finding this one does not carry
   if (also.length) s.append(el('p', {class: 'note bralsotabs'}, 'Also on the tabs: ', ...also.flatMap((x, i) => [i ? ' · ' : null, el('button', {type: 'button', class: 'link', onclick: () => { setTab(x.tab); window.scrollTo(0, 0); }, text: `${TB_NAME[x.tab]} (${x.n}) ›`})])));
-  s.append(brBoard(r.board));
+  s.append(brBoard(r.board, day));
   for (const S of B.sections || []) {
     s.append(el('h3', {class: 'brsec', text: S.heading}));
     s.append(el('div', {class: 'brlist'}, ...(S.findings || []).map((f) => brFinding(f, B, E))));
@@ -379,6 +389,7 @@ function pageBrief() {
 // What a candidate the brief did not touch is, in plain words
 function brKind(x) {
   if (x.kind === 'day') return 'a large move on the day';
+  if (x.kind === 'run') return 'beams numbered in a row break together';   // MB5
   if (x.kind === 'streak') return `${x.dir === 'up' ? 'rising' : 'falling'} ${x.n} days in a row`;
   if (x.kind === 'drift') return `a steady ${x.slope > 0 ? 'rise' : 'fall'} over ${x.n} days`;
   if (x.kind === 'shift') return `a step ${x.after > x.before ? 'up' : 'down'} from ${dfmt(x.from)}`;
@@ -498,7 +509,7 @@ function diStateLines(r) {
     if (n.prompt) out.push(`Prompt generated ${diWhen(n.prompt)}${r.still ? ', still found 3 days later. Next: check the fix was made at the source' : ''}.`);
   }
   if (r.sec === 'V6') out.push(r.kgroup === 'off' ? `Check switched off for this entry${n.always && n.always.reason ? ': ' + n.always.reason : ''}. The sweep does not raise it again for this entry.`
-    : `Known, ${r.kgroup === 'not_error' ? 'not an error' : 'wrong, cannot be fixed'}${n.known && n.known.reason ? ': ' + n.known.reason : ''}. ${r.kgroup === 'not_error' ? 'Figures built on it carry no data doubt.' : 'Figures built on it keep their data doubt.'} The app opens it again by itself if its value changes.`);
+    : `Known, ${r.kgroup === 'not_error' ? 'not an error' : 'wrong, cannot be fixed'}${n.known && n.known.reason ? ': ' + n.known.reason : ''}. ${r.kgroup === 'not_error' ? 'Figures built on it carry no data doubt.' : 'A figure it could turn or move by a tenth or more keeps its data doubt.'} The app opens it again by itself if its value changes.`);
   if (r.sec === 'V5') out.push(`Covered by ${r.covered_by || 'a correction'}: the app uses the corrected figure; the plant's own entry is kept as it was.`);
   if (r.sec === 'V7') out.push(diHow(r));
   return out;

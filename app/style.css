@@ -764,8 +764,13 @@ dialog.wks::backdrop{background:rgba(0,0,0,.38)}
 /* Round C1 (audit #18): the full-width Break-even tile keeps the other tiles' sparkline shape */
 .kpis.act .actbe .spark,.kpis.act .actbe .spk,.kpis.act [data-gapfill] .spark,.kpis.act [data-gapfill] .spk{max-width:280px}
 .actview{scroll-margin-top:70px}.actview .cardhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}.actview .actclose{margin-left:auto}
+/* MB5: a warping job on Work on these first, and the tick under every job */
+.prio-tick{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px}.prio-tick .note{flex:0 1 auto;min-width:0}.prio-tick .err{flex-basis:100%;margin:0}
+.prio-run .tablebox{margin:4px 0}.prio-runs{margin-top:8px}
+td .ticksay{display:inline-block;white-space:normal;max-width:230px}
 .prio-co{margin:2px 0 4px}
 .actblk{padding:8px 0;border-top:1px solid var(--line)}.actblk.tot{font-weight:600}.actblk-h{margin-bottom:2px}
+.gbqblk{padding:10px 0 2px;font-weight:700;font-size:13px}   /* MB4: Group by quality over a phone's blocks */
 .actblk-b{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;font-variant-numeric:tabular-nums}
 
 /* Round A8: the Quality period bar's week line, the count of head groups worse (pointing on a laptop, shown under the line on a phone) */
@@ -832,7 +837,7 @@ dialog.wks::backdrop{background:rgba(0,0,0,.38)}
 .bralso li{margin:2px 0}
 /* N chain N3: the Fabric comparison view's lines */
 .fclist li{margin:0 0 9px}.fcwhat{overflow-wrap:anywhere}.fcnext{font-size:13px;margin-top:1px}.fcpart>summary .note{white-space:nowrap}
-.brbig{white-space:nowrap}
+.brbig{white-space:nowrap}.brbig.long{font-size:.72em}
 .brdoubt{margin:4px 0 0}
 .brtile .val{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:3px}
 .brtile .val small{margin-left:0}

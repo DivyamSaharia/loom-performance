@@ -414,11 +414,12 @@ const NAV_STATIC = {
     () => { const r = typeof briefFor === 'function' && D ? briefFor(D.latest) : null; return r && !r.withdrawn ? 'Not covered in this brief' : null; },
     () => typeof DI_SEARCH === 'function' ? DI_SEARCH() : null],   // Round D3 push 3: the Data issues view's sections (they open the view)
   bot: [],   // B chain BOT-2: Ask (the Admin's only) has no card to find: the tab itself, and "Ask the data" under a question
-  realisation: [() => fxIsOwner() && BRIEFS.rows ? 'Today on this tab' : null, 'Corrections', 'Coverage', 'Trend', 'By loom / By head group', 'By loom over time', 'Per folded pick: sale value to profit', 'Realisation lost to beam stops', 'By width'],   // Round V2: By loom over time
+  realisation: [() => fxIsOwner() && BRIEFS.rows ? 'Today on this tab' : null, 'Corrections', 'Where the month will end: a pace, not a forecast', 'Coverage', 'Trend', 'By loom / By head group', 'By loom over time', 'What each quality earns, and the price it needs / What each loom earns', 'Per folded pick: sale value to profit', 'Realisation lost to beam stops', 'By width'],   // Round V2: By loom over time
   data: ['Last 30 days', 'Files per day', 'Backup age', () => canEdit() ? 'Reload data' : null, 'Days', 'Files', 'Other alerts', 'Settings in use'],
   links: [() => typeof fxGuessOn === 'function' && fxGuessOn() && typeof fxIsAdmin === 'function' && fxIsAdmin() ? 'Guessed links report' : null, 'Head-group links'], masters: ['Fabrics', 'Yarns', 'Switches', 'History'], approvals: [],
   fabric: ['Fabrics', 'About this read', 'Recent reads'], access: ['Requests', 'People', 'Add someone directly']};
 const NAV_ALT = {'By loom / By head group': ['By loom', 'By head group'],
+  'What each quality earns, and the price it needs / What each loom earns': ['What each quality earns, and the price it needs', 'What each loom earns'],   // MB4
   'Current vs benchmark, best and target, by loom': ['Current vs benchmark, best and target, by loom', 'Current vs benchmark, best and target, by head group'],
   'Current vs benchmark and best, by loom': ['Current vs benchmark and best, by loom', 'Current vs benchmark and best, by head group']};   // Round A2: Pressure has no target   // Round F links   // a card whose heading follows its own switch
 const navGrp = (t) => (GROUPS.find((g) => g[1].includes(t)) || ['', []])[0];

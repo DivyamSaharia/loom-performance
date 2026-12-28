@@ -260,8 +260,21 @@ async function addOvrRow(o) {   // admin only; append-only: a wrong row is put r
   const {error} = await c.from('loom_overrides').insert(Object.assign({}, o, {set_by: ME && ME.email}));
   if (error) throw sbFail(error);
 }
+// MB5 (app audit change 33; 0024): the jobs ticked done on Work on these first. Every role reads them; only the Admin adds a row, and an untick is a new row.
+// A failed read says so on the card and stops nothing else.
+let TICKS = {rows: [], err: ''};
+async function loadTicks() {
+  try { TICKS = {rows: await sbRows('job_ticks', (q) => q.select('id, day, job, what, looms, quality, done, set_at').order('id', {ascending: false}).limit(1000)), err: ''}; }
+  catch (e) { TICKS = {rows: TICKS.rows, err: 'The ticked jobs could not be read. Next: tap Refresh.'}; }
+}
+async function addTick(o) {
+  const c = await sbClient();
+  const {error} = await c.from('job_ticks').insert(o);
+  if (error) throw sbFail(error);
+  await loadTicks();
+}
 async function loadStateDb() {
-  const [tg, asg] = await Promise.all([sbRows('targets', (q) => q.select('id, width, hg, cfm, rpm, main, at')), sbRows('assignments', (q) => q.select('style, head_group, is_new, status, at').eq('status', 'pending')), loadChkSet()]);
+  const [tg, asg] = await Promise.all([sbRows('targets', (q) => q.select('id, width, hg, cfm, rpm, main, at')), sbRows('assignments', (q) => q.select('style, head_group, is_new, status, at').eq('status', 'pending')), loadChkSet(), loadTicks()]);
   applyState({targets: tg.map((t) => ({id: t.id, width: String(t.width || ''), hg: String(t.hg || ''), cfm: t.cfm == null ? null : +t.cfm, rpm: t.rpm == null ? null : +t.rpm, main: t.main == null ? null : +t.main, at: t.at || ''})),
               assignments: asg});
 }

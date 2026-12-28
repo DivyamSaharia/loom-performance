@@ -201,7 +201,7 @@ function benchSummary(w, hg, A, nowLabel, opts = {}) {
   // WD2: warp breaks against the warp benchmark, the middle loom-day (the median) beside it, and the picks lost above the benchmark
   const wb = wpBench(D, D.latest).of(w, hg), wr = rows[rows.length - 1], wd = opts.date || D.latest, wL = (D.loomdays || []).filter((x) => x.date === wd && String(x.width) === String(w) && x.hg === hg && (opts.loom ? x.loom === opts.loom : x.run >= MIN_RUN()));
   const wl = wb && A ? bkLost(D, D.latest, !opts.loom && cqBasis() === 'run' ? cqRecs(D, wL) : wL, 'warp', [wd]) : null;
-  if (wl) wr[2] = el('span', {}, f2(A.warpRate), el('div', {class: 'note wpn', text: `${wb.v > 0 ? `${f2(A.warpRate / wb.v)}× · ` : ''}${wl.v == null ? 'picks lost —' : opts.loom ? lostTxt(wl.rows[0].lost) : wl.v > 0 ? `${lostLk(wl.v)} lakh picks lost` : 'no picks lost'}`}));
+  if (wl) wr[2] = el('span', {}, f2(A.warpRate), el('div', {class: 'note wpn', text: `${wb.v > 0 ? `${bkTimes(A.warpRate / wb.v, 2)} · ` : ''}${wl.v == null ? 'picks lost —' : opts.loom ? lostTxt(wl.rows[0].lost) : wl.v > 0 ? `${lostLk(wl.v)} lakh picks lost` : 'no picks lost'}`}));
   wr[3] = el('span', {}, wb ? f2(wb.v) : '—', wb ? el('div', {class: 'note wpn', text: wpTxt(wb)}) : null, ok(b.warp_med) ? el('div', {class: 'note wpn'}, 'middle loom-day ', btn(b.warp_med, 'warp_rate', f2)) : null);
   const t2 = el('table');
   // Round C3 (audit #23): a Range column, the Targets tab's small bar (now, benchmark tick, best dot, target diamond)
@@ -400,6 +400,7 @@ function hgView(hg, w, date) {
       HGF_TABS.includes(TAB) ? el('button', {class: 'link', type: 'button', text: `Show only this head group on ${TITLES[TAB] || TAB} ›`, onclick: () => { closePanel(); hgfSet(hg, w); }}) : null),
     card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)} · ${cqName()}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date, A0}),
       G.low && L60.length ? el('p', {class: 'note', text: `${cqLowTxt(G.h)}, so no figure for the day on Running only. Next: pick As run on Quality, or another day.`}) : null, ot ? el('p', {class: 'note', text: ot}) : null),
+    typeof fxHgEarnBlock === 'function' ? fxHgEarnBlock(hg, w, date) : null,   // MB4: Admin and Owner only
     typeof fxHgFoldBlock === 'function' ? fxHgFoldBlock(hg, w, date) : null,   // Round A8 (scope item 2): owner only
     card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, `Each loom against the head group benchmark, best and target · ${cqName()}${cqBasis() === 'run' ? ' (a loom that ran only in a changeover shift: As run)' : ''}`,
       L.length ? loomTable(LB, {range: true, ctx: {hg, w}}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),

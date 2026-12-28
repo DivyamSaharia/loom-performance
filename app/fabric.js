@@ -81,7 +81,8 @@ function fxCorrSeen() {
   fxRpc('fm_corrections_seen', {p_id: top}).then((v) => { fxSet.corrections_seen = v; setCorrectionsBadge(0); }, () => {});
 }
 // MB3 (rebuild spec 3.F): said once here, as one line, and once in the hourly notification (realisation_notice.py method_line)
-const FX_FOLDNOTE = 'Folding rule changed (decided 25 Dec 2026): each quality\'s folding % now stays at the last day folding was caught up, so cloth folded late no longer moves realisation or profit. The last 31 days announced were worked again on it once; that is no correction. Next: nothing to do.';
+const fxFoldNote = () => 'Folding rule changed (decided 25 Dec 2026): each quality\'s folding % now stays at the last day folding was caught up (after ' + LIM('fold_held_max') + ' costing days without one, the day nearest to normal), so cloth folded late no longer moves realisation or profit. The last 31 days announced were worked again on it once; that is no correction. Folded cost per pick in November moved once too, as its 30 costing days now count October\'s picks. Next: nothing to do.';
+const fxFoldNotes = () => notePh(fxFoldNote(), 'Folding rule changed (decided 25 Dec 2026): each quality\'s folding % stays at the last day folding was caught up, so late folding no longer moves realisation or profit. Past days were worked again on it once; that is no correction. Next: nothing to do.');   // on a phone, 280 characters or fewer
 function fxCorrectionsCard(cors) {
   // Round B2 (Q4): corrections are worked on Actual only, as the hourly notification, whatever the switch at the top says;
   // on Plant file the card says so, since this tab's profit then differs from it by the POWER correction
@@ -89,7 +90,7 @@ function fxCorrectionsCard(cors) {
   const title = 'Corrections', what = 'Days already announced in the hourly notification whose realisation or profit (loom cost basis) later moved by ' + fxCorMin() + ' or more, As sold, as in the notification.'
     + (onPf ? ' Worked on Actual, as the notification. With Plant file chosen, this tab\'s profit uses POWER as the plant entered it, so it differs from these figures by the POWER correction.' : '');
   if (!cors) return card(title, what, el('p', {class: 'err', text: `Could not load the corrections${FXCOR_ERR ? ` (${FXCOR_ERR})` : ''}. Press the Refresh icon (the round arrow) to try again; if it keeps failing, the daily run's notification still carries every correction.`}));
-  if (!cors.length) return card(title, what, el('p', {class: 'note', text: 'No corrections yet. Nothing to do: a day shows here, and in the hourly notification, if its figures move by ' + fxCorMin() + ' or more after it was announced (the last 31 days are checked every hour the daily run runs, 10:40 to 16:40 IST).'}), el('p', {class: 'note', text: FX_FOLDNOTE}));
+  if (!cors.length) return card(title, what, el('p', {class: 'note', text: 'No corrections yet. Nothing to do: a day shows here, and in the hourly notification, if its figures move by ' + fxCorMin() + ' or more after it was announced (the last 31 days are checked every hour the daily run runs, 10:40 to 16:40 IST).'}), ...fxFoldNotes());
   const seen = fxCorSeen(), arrow = (o, n, k) => `${fxMoney(o[k])} → ${fxMoney(n[k])}`;
   const arrowCell = (o, n, k) => el('span', {style: 'white-space:normal'}, el('span', {style: 'white-space:nowrap', text: `${fxMoney(o[k])} →`}), ' ', el('span', {style: 'white-space:nowrap', text: fxMoney(n[k])}));   // 18 Nov 2026: breaks after the arrow on a laptop
   const chg = (o, n, k) => ok(o[k]) && ok(n[k]) ? (n[k] - o[k] >= 0 ? '+' : '') + fxMoney(n[k] - o[k]) : '—';
@@ -110,7 +111,7 @@ function fxCorrectionsCard(cors) {
           chg(x.o, x.n, 'real'), chg(x.o, x.n, 'profit_lc'), arrowCell(x.o, x.n, 'real'), arrowCell(x.o, x.n, 'profit_lc'), arrowCell(x.o, x.n, 'sale'),
           (() => { const w = fxWhen(x.c.created_at), i = w.indexOf(', '); return i < 0 ? w + ' IST' : el('span', {}, el('span', {style: 'white-space:nowrap', text: w.slice(0, i + 1)}), ' ', el('span', {style: 'white-space:nowrap', text: w.slice(i + 2) + ' IST'})); })()].map((v, i) => el('td', {class: i >= 2 && i <= 6 ? 'num' : null}, v)))), [2, 3, 4, 5, 6]);
   return card(title, `${what} Last sent ${fxWhen(cors[0].created_at)} IST. Tap a day to open it.`, body,
-    el('p', {class: 'note', text: FX_FOLDNOTE}),
+    ...fxFoldNotes(),
     el('p', {class: 'note', text: '"new" marks a day not read yet; "—" is a figure that could not be worked out (nothing priced, no costing day, or for the loom cost basis no loom data), or a profit told before the loom cost method of 24 Nov 2026 (the method changed again on 25 Nov 2026: the 2 paise a pick came out, then the folded basis came in), never a zero; a day is re-checked at the folding shortage it was told with, so a move only from the shortage is never a correction; corrections sent before 23 Nov 2026 have no loom cost figure. The last 31 days are checked every hour the daily run runs (10:40 to 16:40 IST); the card keeps the last 30 corrections sent. The phone notice for a correction names the days only.'}));
 }
 // After sign-in (the admin and the Owner role): settings for the nav (the Realisation item shows only when switched on) and the badges.
@@ -233,8 +234,8 @@ function fxSTxt(S, short) {
   if (!S || !S.s) return `no folding shortage yet, so no realisation (shrinkage is counted in it). Next: ${typeof tcNext === 'function' ? tcNext() : 'see Files per day on Data health'}`;
   const pc = (v) => (v * 100).toFixed(1) + '%', go = short ? '' : '; see By quality under Folding shortage on Actions';
   // MB3 (rebuild spec 3.F): the held day of the figures, and of a month already closed
-  if (S.held && !S.weighted) return `after each quality's own folding % (${S.closed ? `${fxMonthName(S.month)} closed on ${dfmt(S.at)}` : foldNow(S.held) ? `up to ${dfmt(S.at)}` : `folding % held at ${dfmt(S.at)}`}; the plant's over ${S.held.n} costing days: ${pc(S.ps)}, for comparison${go})`;
-  if (S.weighted) return `after each quality's own folding %${short ? '' : ` (its months weighted by its picks in the period; the plant's: ${S.months.map((m) => `${fxMonthName(m.m)} ${pc(m.s)}${m.closed == null || !m.at ? '' : m.closed ? `, closed on ${dfmt(m.at)}` : `, ${m.now ? 'up to' : 'held at'} ${dfmt(m.at)}`}`).join('; ')}${S.out.length ? `; left out, no figure: ${S.out.map(fxMonthName).join(', ')}` : ''}${go})`}`;
+  if (S.held && !S.weighted) return `after each quality's own folding % (${S.closed ? `${fxMonthName(S.month)}'s folding settled on ${dfmt(S.at)}` : foldNow(S.held) ? `up to ${dfmt(S.at)}` : `folding % held at ${dfmt(S.at)}`}; the plant's over ${S.held.n} costing days: ${pc(S.ps)}, for comparison${go})`;
+  if (S.weighted) return `after each quality's own folding %${short ? '' : ` (its months weighted by its picks in the period; the plant's: ${S.months.map((m) => `${fxMonthName(m.m)} ${pc(m.s)}${m.closed == null || !m.at ? '' : m.closed ? `, settled on ${dfmt(m.at)}` : `, ${m.now ? 'up to' : 'held at'} ${dfmt(m.at)}`}`).join('; ')}${S.out.length ? `; left out, no figure: ${S.out.map(fxMonthName).join(', ')}` : ''}${go})`}`;
   return `after each quality's own folding % (this month's, up to ${dfmt(S.at)}${S.fallback ? `; ${dfmt(D.latest)} has no figure yet, so the latest day's is used` : ''}; the plant's own ${pc(S.ps)}, for comparison${go})`;
 }
 const fxMonthName = (m) => new Date(m + '-01T00:00:00Z').toLocaleString('en-IN', {month: 'short', timeZone: 'UTC'});
@@ -1264,10 +1265,10 @@ function pageRealisation() {
 const FXSP = {};
 vcReg('w2-fx-periods', (raw) => vcObj(FXSP, raw));
 const FXSP_OK = ['day', '7', '14', '30', 'mtd', 'range'];
-// WD3 (spec 6a): By loom and By loom over time have Since beam changeover while they are Loom-wise ('beam'; each loom from its own start); Head-group-wise goes back to the
+// WD3 (spec 6a): By loom, By loom over time and What each loom earns (MB4) have Since beam changeover while they are Loom-wise ('beam'; each loom from its own start); Head-group-wise goes back to the
 // period used before it (FXSP['<card>:was']). Not on Realisation lost to beam stops: a loom's present beam has had no beam stop yet, so it would be ₹0 on every loom
-const FXSP_BEAM = {by: 'fx-by', ot: 'fx-ot'};
-const fxPer = (id) => { const v = FXSP[id] === 'beam' ? (FXSP_BEAM[id] && bv(FXSP_BEAM[id]) === 'loom' ? 'beam' : FXSP[id + ':was']) : FXSP[id]; return v === 'beam' || (FXSP_OK.includes(v) && !(id === 'trend' && v === 'day')) ? v : 'mtd'; };
+const FXSP_BEAM = {by: () => bv('fx-by') === 'loom', ot: () => bv('fx-ot') === 'loom', earn: () => FXEARNV === 'loom'}, fxBeamOk = (id) => !!FXSP_BEAM[id] && FXSP_BEAM[id]();
+const fxPer = (id) => { const v = FXSP[id] === 'beam' ? (fxBeamOk(id) ? 'beam' : FXSP[id + ':was']) : FXSP[id]; return v === 'beam' || (FXSP_OK.includes(v) && !(id === 'trend' && v === 'day')) ? v : 'mtd'; };
 const fxEnd = () => (D && D.latest) || (COST && COST.days || []).map((d) => d.date).concat(FX.loomdays.map((x) => x.date)).sort().pop() || fxToday();
 const fxDays = () => [...new Set((D && D.complete_days || []).concat(D && D.latest ? [D.latest] : []))].filter((d) => d >= FX_START).sort();
 function fxRange(id) {
@@ -1287,7 +1288,7 @@ function fxPerBar(id, redraw, extra, wk, one) {   // one (WD3): the period of th
   // audit 20 Dec 2026: the span reads as on every other period bar ("24 Nov – 30 Nov · 7 days": the first and last day it
   // holds; it read "7 days to 30 Nov · 7 days"); a period with no day keeps its own words
   const span = n ? (inP[0] === inP[n - 1] ? dfmt(inP[0]) : `${dfmt(inP[0])} – ${dfmt(inP[n - 1])}`) : R.label;
-  const opts = [['day', 'Last day', 'Day'], ['7', '7 days', '7d'], ['14', '14 days', '14d'], ['30', '30 days', '30d'], ['mtd', 'Month to date', 'MTD'], ['beam', 'Since beam changeover', 'Beam'], ['range', 'Dates', 'Dates']].filter(([v]) => (id !== 'trend' || v !== 'day') && (v !== 'beam' || (FXSP_BEAM[id] && bv(FXSP_BEAM[id]) === 'loom')));
+  const opts = [['day', 'Last day', 'Day'], ['7', '7 days', '7d'], ['14', '14 days', '14d'], ['30', '30 days', '30d'], ['mtd', 'Month to date', 'MTD'], ['beam', 'Since beam changeover', 'Beam'], ['range', 'Dates', 'Dates']].filter(([v]) => (id !== 'trend' || v !== 'day') && (v !== 'beam' || fxBeamOk(id)));
   const sg = el('div', {class: opts.length > 6 ? 'seg seg7' : 'seg', role: 'group', 'aria-label': 'Period'}, opts.map(([v, t, sh]) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', 'aria-label': t,
     onclick: (ev) => { if (v === 'beam' && FXSP[id] !== 'beam') FXSP[id + ':was'] = fxPer(id); FXSP[id] = v; lsSet('w2-fx-periods', FXSP); redrawCard(ev.currentTarget, redraw); }}, el('span', {class: 'lgl', text: t}), el('span', {class: 'sml', text: sh}))));
   return el('div', {class: 'toolbar perbar stickper', 'data-fxper': id}, sg, cur === 'range' ? rngCtl(fxDays(), redraw) : null, extra || null,
@@ -1301,7 +1302,8 @@ const fxWkRows = (end) => fxRows({from: fcAddDays(end, -(2 * WK_N - 1)), to: end
 const FX_WK = {
   cov: {what: 'Share of picks priced', fig: (t) => t.picks ? 100 * t.coverage : null, better: 'up', fmt: f1, unit: '%', dunit: 'points'},
   real: {what: 'Realisation per folded pick', fig: (t) => t.priced ? t.real_fp : null, better: 'up', fmt: fxPaise, unit: 'paise'},
-  lc: {what: 'Profit per folded pick (loom cost basis)', fig: (t) => t.lc_ld ? t.profit_lc_pp : null, better: 'up', fmt: fxPaise, unit: 'paise'}};
+  lc: {what: 'Profit per folded pick (loom cost basis)', fig: (t) => t.lc_ld ? t.profit_lc_pp : null, better: 'up', fmt: fxPaise, unit: 'paise'},
+  earn: {what: 'Earns a loom a day', fig: (t) => t.earns_n ? t.earns_ld : null, better: 'up', fmt: fxMoney}};   // MB4
 function fxWk(k, end) {
   const S = FX_WK[k];
   return wkPill(wkBy(fxWkRows(end), end, (r) => r.date, (L) => S.fig(fcSum(L)), S.better), {...S, basis: FXBASIS});
@@ -1434,8 +1436,8 @@ function drawRealisation0(box, pend) {
   const seg = (lab, opts, cur, set) => el('div', {class: 'seg', role: 'group', 'aria-label': lab}, opts.map(([v, t]) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', text: t, onclick: () => { set(v); drawRealisation(box, pend); }})));
   // 12 Nov 2026: tiles as on the day picked at the top of the app (the end of the period), laid out like the Actions tiles:
   // the day's figure in ₹ lakh, the change against the average of the days before it, and the last 7 days as a line.
-  const asOf = end, CD = (D.complete_days || []).filter((d) => d <= asOf), last7 = CD.slice(-7), prior = CD.filter((d) => d < asOf).slice(-7);
-  const spanFrom = [last7[0], prior[0], (last7[0] || asOf).slice(0, 7) + '-01', asOf].filter(Boolean).sort()[0];
+  const asOf = end, CD = (D.complete_days || []).filter((d) => d <= asOf), last7 = CD.slice(-7), prior = plantBefore(asOf);   // MB5: the 7 plant days before, as on every tile
+  const spanFrom = [last7[0], prior[0], (last7[0] || asOf).slice(0, 7) + '-01', asOf, paceFrom(asOf)].filter(Boolean).sort()[0];   // MB4: and the days the month's pace needs
   const span = fxRows({from: spanFrom, to: asOf}, false, true), byDay = new Map();   // Round A7: the tiles at the date chip's s
   for (const r of span) { if (!byDay.has(r.date)) byDay.set(r.date, []); byDay.get(r.date).push(r); }
   const sumDays = (ds) => fcSum(ds.flatMap((d) => byDay.get(d) || []));
@@ -1445,7 +1447,7 @@ function drawRealisation0(box, pend) {
   // costed: false = priced loom-days, true = costed (a costing day), 'lc' = with a loom cost profit (Round Y)
   const hasOf = (t, costed) => costed === 'lc' ? t.lc_ld : costed ? t.costed_ld : t.priced_ld;
   const dayVal = (d, k, costed) => { const t = sumDays([d]); return hasOf(t, costed) ? t[k] : null; };
-  const avgPrior = (k, costed) => { const v = prior.map((d) => dayVal(d, k, costed)).filter(ok); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; };
+  const avgPrior = (k, costed) => priorMean(prior.map((d) => [dayVal(d, k, costed), 1]));
   // Round C1 (audit #7): under ₹1 lakh the tiles show rupees (−₹321), not "−₹0.00 lakh"; a figure that rounds to zero has no
   // minus sign. lkU gives the unit beside it ("lakh", or none for rupees).
   const lk = (x) => fxLk(x), lkU = (x) => fxLkU(x);
@@ -1462,8 +1464,8 @@ function drawRealisation0(box, pend) {
       el('div', {class: 'note', text: has ? `${ok(t[ppk]) ? fxPaise(t[ppk]) + ' paise per folded pick' : 'per folded pick: costing not in yet'} · ${fxMoney(t[ldk])} per loom per day${sub ? ' · ' + sub : ''}` : (costed && t.priced_ld ? `no costing for ${dfmt(asOf)} yet: profit shows once that day's costing file is read${sp ? '. The line shows the days that have it' : ''}` : noLd(t, t === MT) || 'nothing priced')}), d,
       sp ? el('div', {class: 'kfoot'}, sp) : null);
   };
-  const dl = (k, costed) => { const c = dayVal(asOf, k, costed), p = avgPrior(k, costed), big = ok(p) && fcLkBig(c - p);   // Round C1: a change under ₹1 lakh in rupees
-    return ok(c) ? delta(c, p, true, (x) => big ? '₹' + (x / 1e5).toFixed(2) : '₹' + Math.round(x).toLocaleString('en-IN'), big ? ' lakh' : '') : null; };
+  const dl = (k, costed) => { const c = dayVal(asOf, k, costed), {v: p, n} = avgPrior(k, costed), big = ok(p) && fcLkBig(c - p);   // Round C1: a change under ₹1 lakh in rupees
+    return ok(c) ? delta(c, p, true, (x) => big ? '₹' + (x / 1e5).toFixed(2) : '₹' + Math.round(x).toLocaleString('en-IN'), big ? ' lakh' : '', n) : null; };
   const spv = (k, costed) => spk(last7.map((d) => dayVal(d, k, costed)), k === 'sale' ? 'Sale value' : k === 'real' ? 'Realisation' : 'Profit (loom cost basis)');
   // Round Y (design item 1): Profit on the loom cost basis as the headline (₹ lakh, paise/pick, ₹ per loom per day over the
   // loom-days running, and the loom cost not recovered it includes, which opens Coverage).
@@ -1588,10 +1590,12 @@ function drawRealisation0(box, pend) {
     !DT.loomdays ? el('p', {class: 'note', text: `${dfmt(asOf)} is not in the realisation analysis yet: it has no loom-days here, so its tiles show "—" (the loom tabs and the Daily Brief read the day's loom data directly). A day's loom-days come in with the next fabric read, which the first Daily run from 09:00 IST and the first from 15:00 IST start. Next: wait for that read, or press Check now on Fabric health; the tiles fill in once it has run.`})
     : el('p', {class: 'note', text: `${dfmt(asOf)}: ${fxLakh(DT.picks)} lakh picks in ${DT.loomdays} loom-days, ${DT.priced_ld} priced${((t) => t ? ` (${t})` : '')(pfNote([asOf]))}. Sale value and realisation are on folded metres, ${fxSTxt(span.S)}; per-pick figures are per A-grade folded pick (picks × (1 − its quality's folding %) − B grade picks − cut piece picks)${DT.nofold_ld ? `; ${DT.nofold_ld} priced loom-day${DT.nofold_ld === 1 ? ' has' : 's have'} no A-grade folded picks yet (no costing or folding figures for the day): left out of the per folded pick figures, their rupees count. Next: ${tcNext()}` : ''}. The tiles are the day picked at the top (and its month to date); each card below has its own period and names its shortage when it differs.`}),
     fxBNote(byDay.get(asOf) || [], asOf),
+    fxPaceCard(span, asOf),   // MB4
     fxCardFn(() => { const cr = rowsOf('cov'); return fxCoverageCard(fcCoverage(cr), fxPerBar('cov', redraw, null, fxWk('cov', end)), fcReconcile(fxRows(RG.cov, true), fxInput().costing), cr); }),   // K chain R2: each card by its build function
     fxCardFn(trendCardB),
     fxCardFn(() => fxByCard(box, fabPending, rowsOf('by'), RG.by, grow, colsOf, nums, redraw)),
     fxCardFn(() => fxOverTimeCard(rowsOf('ot'), RG.ot, redraw)),   // Round V2, item 4a
+    fxCardFn(() => fxEarnCard(rowsOf('earn'), RG.earn, redraw)),   // MB4
     fxCardFn(wfCardB),
     fxCardFn(() => fxBeamLossCard(redraw)),   // BM chain BM4
     card('By width', 'Click a row for its loom-days. Profit on the loom cost basis' + fxBOn() + '; a width\'s profit includes the loom cost not recovered of its looms not priced, so its realisation − folded cost − that loom cost ÷ its A-grade folded picks = its profit per folded pick.', fxPerBar('width', redraw, null, fxWk('real', end)),
@@ -1615,6 +1619,92 @@ function fxWidthBars(byW, all) {
     {aria: 'Realisation against cost per folded pick by width', axis: 'paise per A-grade folded pick', fmt: fxPaise, labelW: 120, wideText: true, nosort: true}) : null,
     R.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--muted-2);opacity:.55'}), 'realisation covering the cost'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--good)'}), 'profit'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'cost not covered'), el('span', {class: 'lg', text: 'beside each bar: realisation · profit, paise per folded pick'})) : null,
     out.length ? el('p', {class: 'note', text: `Not drawn, no loom cost profit in this period: ${out.join(', ')}. Next: see Coverage on this tab.`}) : null];
+}
+// ---- MB4 (Divyam, 25 Dec 2026; app audit changes 25, 26 and 32; money, so Admin and Owner only, as this tab): what a quality and a loom earns (fcEarnOf), the price a quality needs
+// (fcPriceNeed), and the month at this pace (monthPace, calc.js). By quality | By loom, and prices as billed | after vatav, are kept with the email.
+let FXEARNV = 'q', FXEARNP = 'bill';
+vcOne('w2-fx-earn-view', ['q', 'loom'], (v) => { FXEARNV = v; });
+vcOne('w2-fx-earn-price', ['bill', 'net'], (v) => { FXEARNP = v; });
+const FX_EARNQ = 'What each quality earns, and the price it needs', FX_EARNL = 'What each loom earns';
+const fxMet = (x) => !ok(x) ? '—' : '₹' + f2(x);   // ₹ a metre
+// The prices of one quality as shown, to the paisa, so that now − even = room on the screen too. net: after vatav (× (1 − vatav)), else as billed
+function fxPriceAt(N, net) {
+  const k = net ? 1 - ((N && N.vat) || 0) : 1, r2 = (v) => Math.round(v * 100) / 100, at = (v) => ok(v) ? r2(v * k) : null, now = at(N && N.now), even = at(N && N.even);
+  return {now, even, never: at(N && N.never), room: ok(now) && ok(even) ? r2(now - even) : null};
+}
+const fxRoomTxt = (v) => v === 0 ? 'at its price' : `${fxMet(Math.abs(v))} ${v < 0 ? 'short' : 'spare'}`;
+const fxRoom = (v) => !ok(v) ? el('span', {text: '—'}) : el('span', {class: 'pill ' + (v < 0 ? 'bad' : 'good'), 'data-sort': String(v), text: fxRoomTxt(v)});
+const FX_NOLC_NEXT = 'pick a longer period, or see Files per day on Data health';
+// The words on a quality's prices: where they rest on part of its loom-days, or on a price that changed. '' when there is nothing to say
+const fxPriceWhy = (N, next) => [N.changed ? `its price changed in these days (each day is worked at its own; "now" is the one of ${dfmt(N.date)})` : '', N.other ? `${N.other} loom-day${N.other === 1 ? '' : 's'} on another fabric record left out of its prices` : '',
+  N.why === 'no loom cost profit' ? 'no loom-day on its latest fabric record has its loom cost and cost lines yet, so its Never below and Price to break even are not known (' + (next || FX_NOLC_NEXT) + ')' : ''].filter(Boolean).join('; ');
+// The same words for a list of qualities; on a phone, when the list is long, each reason once with how many it is true of, and what to do
+function fxPriceNote(L) {
+  const no = L.filter((g) => g.N.why === 'no loom cost profit').length, rest = L.filter((g) => g.N.changed || g.N.other).length;
+  return !L.length ? [] : noteMax(`Prices: ${L.map((g) => `${g.name}: ${fxPriceWhy(g.N)}`).join('. ')}.`, ['Prices:',
+    no ? `${no} ${no === 1 ? 'quality has' : 'qualities have'} no Never below and Price to break even yet, as no loom-day on ${no === 1 ? 'its' : 'their'} latest fabric record has its loom cost and cost lines. Next: ${FX_NOLC_NEXT}.` : '',
+    rest ? `${rest} ${rest === 1 ? 'quality\'s prices rest' : 'qualities\' prices rest'} on part of ${rest === 1 ? 'its' : 'their'} loom-days, or on a price that changed in these days.` : '', 'Each is named on a laptop.'].filter(Boolean).join(' '));
+}
+const fxEarnNext = (w) => w === 'the day\'s cost lines are not in' || w === 'no costing for the day' ? tcNext() : fxLcNext(w);
+// What these rows' loom-days left out of the card were, in one line ([]: none); of: what the rows are, for a phone's short words when the list is long
+const fxEarnOut = (list, of = 'rows') => !list.length ? [] : noteMax(`Loom-days left out, never counted as ₹0: ${list.map((x) => `${x.name} (${x.E.out}: ${x.E.why})`).join('; ')}. Next: ${fxEarnNext(list[0].E.why)}.`,
+  `Loom-days left out, never counted as ₹0: ${list.reduce((a, x) => a + x.E.out, 0)}, of ${list.length} ${of} (most: ${list[0].E.why}). Each is named on a laptop. Next: ${fxEarnNext(list[0].E.why)}.`);
+// Worst first, on its main figure (the one that earns least); By loom also Since beam changeover, each loom over its own days (fxBeamRows, as By loom above it)
+function fxEarnCard(rows, range, redraw) {
+  const LB = range.beam || null; if (LB) rows = fxBeamRows(rows, LB);
+  const q = FXEARNV === 'q', from = (l) => LB ? LB.by.get(+l).days[0] : range.from, net = FXEARNP === 'net', title = q ? FX_EARNQ : FX_EARNL, hf = q ? null : hgf(), RF = hf ? rows.filter((r) => hgfIn(r, hf)) : rows;
+  const seg = (lab, opts, cur, set) => el('div', {class: 'seg', role: 'group', 'aria-label': lab}, opts.map(([v, x]) => el('button', {type: 'button', 'aria-pressed': cur === v ? 'true' : 'false', text: x, onclick: (e) => { set(v); redrawCard(e.currentTarget, redraw); }})));
+  const G = fcGroup(RF, q ? (r) => r.hg + '|' + r.width : (r) => String(r.loom)).map((g) => ({...g, name: q ? g.key.replace('|', ' · ') : loomQ(g.key, from(g.key), range.to), E: fcEarnOf(g.rows), N: q ? fcPriceNeed(g.rows) : null}));
+  const P = G.filter((g) => g.E.ld > 0).sort((a, b) => a.E.earns_ld - b.E.earns_ld), T = fcEarnOf(RF), gaps = G.filter((g) => !g.priced_ld), wait = G.filter((g) => g.priced_ld && !g.E.ld);
+  if (typeof wkPut === 'function') {
+    const g = P[0], n = q ? P.find((x) => ok(x.N.even)) : null;
+    wkPut('K16', g ? {name: g.name, ld: g.E.ld, real: g.E.real, stop: g.E.stop, fix: g.E.fix} : null);
+    wkPut('K17', n ? {name: n.name, now: n.N.now, avg: n.N.avg, units: n.N.units, prof: n.N.prof, earns: n.N.earns, vat: n.N.vat || 0, ld: n.N.ld} : null);
+  }
+  const bar = [fxPerBar('earn', redraw, null, fxWk('earn', fxEnd())), el('div', {class: 'toolbar'}, seg('What each earns, by', [['q', 'By quality'], ['loom', 'By loom']], FXEARNV, (v) => { FXEARNV = v; vcSet('w2-fx-earn-view', v); }),
+    q ? seg('Prices', [['bill', 'Prices as billed'], ['net', 'After vatav']], FXEARNP, (v) => { FXEARNP = v; vcSet('w2-fx-earn-price', v); }) : null, hgfBar(rows, q ? {hgView: 'By quality'} : {}))];
+  const sub = `${range.label} · ₹ a loom a day${q ? `, and ₹ a metre ${net ? 'after vatav' : 'as billed'}` : ''}${fxBTxt()}`;
+  if (hf && !RF.length) return card(title, sub, ...bar, hgfEmpty((n) => `No loom ran ${n} in this period`, {period: true}));
+  if (LB && !RF.length) return card(title, sub, ...bar, perEmpty(range), perBeamNote(LB));
+  if (!P.length) return card(title, sub, ...bar, el('p', {class: 'empty', text: !T.out ? 'Nothing priced in this period. Next: see Coverage on this tab.' : `Nothing to show yet: ${T.why}. Next: ${fxEarnNext(T.why)}.`}));
+  const m = (v) => el('span', {'data-sort': String(Math.round(v)), text: fxMoney(v)}), loss = (v) => el('span', {'data-sort': String(Math.round(v)), style: v < 0 ? 'color:var(--bad)' : null, text: fxMoney(v)});
+  const days = (g, n, name) => el('button', {class: 'link', type: 'button', 'data-sort': String(n), title: 'Open the loom-days behind this row', text: `${g.loomdays > n ? `${n} of ${g.loomdays}` : n} loom-day${n === 1 && g.loomdays <= n ? '' : 's'}`, onclick: () => fxDaysPanel(name, `${range.label} · ${FXBASIS}`, g.rows, false)});
+  const mt = (v) => el('span', {'data-sort': ok(v) ? String(v) : null, text: fxMet(v)});
+  const line = (g) => { const x = q ? fxPriceAt(g.N, net) : null, [h, w] = q ? g.key.split('|') : [];
+    return [[el('span', {}, q ? hgLink(h, w, range.to) : loomLinkQ(g.key, from(g.key), range.to), g.guess_ld ? ' ' : null, g.guess_ld ? fxGuessTag(g) : null, LB ? el('div', {class: 'note', text: beamSince(LB.by.get(+g.key))}) : null, el('div', {}, days(g, g.E.ld, g.name))), ...(LB ? [String(LB.by.get(+g.key).days.length)] : []),
+      m(g.E.real_ld), el('b', {'data-sort': String(Math.round(g.E.earns_ld)), text: fxMoney(g.E.earns_ld)}), loss(g.E.profit_ld), ...(q ? [mt(x.now), mt(x.never), mt(x.even), fxRoom(x.room)] : [])],
+      [g.name, ...(LB ? [LB.by.get(+g.key).days.length] : []), Math.round(g.E.real_ld), Math.round(g.E.earns_ld), Math.round(g.E.profit_ld), ...(q ? [x.now, x.never, x.even, x.room] : [])], q ? null : +g.key]; };
+  const tot = [el('span', {}, el('b', {text: hf ? hgfTot('All priced') : `All priced ${q ? 'qualities' : 'looms'}`}), el('div', {class: 'note', text: `${T.ld} loom-day${T.ld === 1 ? '' : 's'}`})), ...(LB ? [''] : []), fxMoney(T.real_ld), el('b', {text: fxMoney(T.earns_ld)}), fxMoney(T.profit_ld), ...(q ? ['', '', '', ''] : [])];
+  const unit = net ? '₹ a metre, after vatav' : '₹ a metre, billed', L = P.map((g) => line(g)), why = P.filter((g) => q && fxPriceWhy(g.N)), short = q ? P.filter((g) => { const x = fxPriceAt(g.N, net); return ok(x.room) && x.room < 0; }) : P.filter((g) => g.E.profit_ld < 0), dead = P.filter((g) => g.E.earns_ld < 0), nk = q ? P.filter((g) => !ok(fxPriceAt(g.N, net).room)).length : 0;
+  return card(title, sub, ...bar,
+    el('p', {class: 'fxlead'}, el('b', {text: nk === P.length ? 'No price to break even is known yet' : short.length ? `${short.length} of ${P.length} ${q ? (P.length === 1 ? 'quality is' : 'qualities are') : (P.length === 1 ? 'loom is' : 'looms are')} ${q ? 'below the price to break even' : 'at a loss after the full loom cost'}` : `No ${q ? 'quality is below the price to break even' : 'loom is at a loss after the full loom cost'}`}), nk && nk < P.length ? ` (${nk} of ${P.length} not known yet)` : null,
+      `. A loom that earns less than about ${fxMoney(T.fix_ld)} a day, its share of the costs that run either way, is at a loss; as long as it earns anything, it brings in more than a loom that stands.${dead.length ? ` ${dead.length === 1 ? `${dead[0].name} earns` : `${dead.length} earn`} less than nothing.` : ''}`),
+    actTable('earn', [q ? 'Quality' : 'Loom', ...(LB ? [['Days', 'since its beam changeover']] : []), ['Realisation', '₹ a loom a day'], ['Earns', '₹ a loom a day'], ['Profit (loom cost)', '₹ a loom a day'], ...(q ? [['Price now', unit], ['Never below', unit], ['Price to break even', unit], ['Short or spare', '₹ a metre']] : [])], L, q ? [1, 2, 3, 4, 5, 6, 7] : LB ? [1, 2, 3, 4] : [1, 2, 3], tot, false, {b: LB ? 'c3' : 'c2', d: 'a'}),
+    ...notePh(`Earns = realisation less the costs that stop when the loom stops: its compressor share, the other power, cut pieces, warping, transport and packing. Profit (loom cost) also takes its share of what runs either way: instalment, staff, labour, maintenance and the rest.${q ? ' Price to break even: the price at which profit would have been ₹0. Never below: the price at which it earns nothing; under it every metre costs more than it brings in, and the loom is better standing.' : ''} Next: ${q ? 'where one is short, charge at least its price to break even, or give its looms to a quality that earns more' : 'on a loom that earns little, plan a quality that earns more at its next beam'}.`,
+      `Earns = realisation less the costs that stop with the loom; profit also takes its share of the rest. ${q ? 'At its price to break even profit is ₹0; at Never below it earns nothing. Next: where one is short, raise its price, or give its looms to a quality that earns more.' : 'Next: on a loom that earns little, plan a quality that earns more at its next beam.'}`),
+    hf ? el('p', {class: 'note', text: `Only the loom-days on ${hgfName(hf)}: a loom's days on another quality are left out.`}) : null,
+    LB ? perBeamNote(LB) : null,
+    ...fxPriceNote(why),
+    ...fxEarnOut([...P, ...wait].filter((g) => g.E.out > 0).sort((a, b) => b.E.out - a.E.out), q ? 'qualities' : 'looms'),
+    P.some((g) => g.loomdays > g.E.ld + g.E.out) ? el('p', {class: 'note', text: `"n of m loom-days": the others were not priced, or are left out as named here, so they are in no figure of the row. Next: see Coverage on this tab.`}) : null,
+    ...(gaps.length ? noteMax(`Not priced, so no figure (never ₹0): ${gaps.map((g) => g.name).join('; ')}. Next: see Coverage on this tab.`, `Not priced, so no figure (never ₹0): ${gaps.length} ${q ? 'qualities' : 'looms'}. Next: see Coverage on this tab.`) : []),
+    fxGuessLine(RF, 'These figures'));
+}
+// The month at this pace for sale value, realisation and profit, from the tiles' own rows (the month to date tiles are its "so far"). rows: the tiles' rows from paceFrom(asOf)
+function fxPaces(rows, asOf) {
+  const V = fcDayRs(rows), whole = new Set((D && D.complete_days) || []);
+  return [['Sale value', 'sale'], ['Realisation', 'real'], ['Profit (loom cost)', 'profit']].map(([name, k]) => ({name, k, p: monthPace(Object.keys(V).map((d) => ({date: d, v: V[d][k], w: cqDayWt(D, d), part: !whole.has(d)})), asOf)}));
+}
+function fxPaceCard(rows, asOf) {
+  const L = fxPaces(rows, asOf), from = [asOf.slice(0, 8) + '01', ...L.map((x) => x.p.a0).filter(Boolean)].sort()[0], M = rows.filter((r) => r.date >= from && r.date <= asOf);   // the month and the 7 days of the average
+  const pf = pfNote(new Set(M.map((r) => r.date)));   // MB2: in the sale value and the realisation, never in the profit
+  // What the pace is of: as the month to date tiles, which are dimmed below FX_COVER_MIN and name the loom cost not recovered in the profit
+  const S = fcSum(rows.filter((r) => r.date.slice(0, 7) === asOf.slice(0, 7) && r.date <= asOf)), cov = S.coverage, part = cov != null && fxPct(cov) !== '100%', what = [part ? `Priced: ${fxPct(cov)} of the month's picks so far. Sale value and realisation are of that part alone, not of every loom.` : '',
+    S.unrec > 0 ? `Profit (loom cost) also takes off ${fxMoney(S.unrec)} of loom cost not recovered so far (${fcNpTxt(S, false)}), with no realisation beside it, so it reads lower than the plant's real profit.` : ''].filter(Boolean);
+  if (typeof wkPut === 'function') { const x = L.find((y) => y.k === 'real').p; wkPut('K18', x.pace != null ? {what: 'Realisation', so: x.so, n: x.n, avg: x.avg, left: x.left, days: PACE_N} : null); }
+  return card(PACE_T, `${wLabel()}${fxBTxt()}`, ...paceBody(L.map(({name, p}) => ({name, p, so: rsLk(p.so), avg: rsLk(p.avg), pace: rsLk(p.pace)})), ['Realisation', 'Profit (loom cost)'], `to change where it ends, look for the looms that earn little: "${FX_EARNL}" on this tab (By loom, on "${FX_EARNQ}")`, cov != null && cov < FX_COVER_MIN ? ` Only ${fxPct(cov)} of the picks so far are priced: see the note under the table.` : '', 'see Coverage on this tab (not priced), or Files per day on Data health (no file)'),
+    what.length ? el('p', {class: 'note', text: `${what.join(' ')} Next: see Coverage on this tab.`}) : null,
+    pf ? el('p', {class: 'note', text: `Sale value and realisation: ${pf}.`}) : null, fxGuessLine(M, 'These figures'));
 }
 // Round W (Divyam, 20 Nov 2026): the Break-even realisation tile, owner only (the Realisation tab is). The day on the date
 // chip, as the tiles beside it: the same break-even as the Actions tile (fxBreakEven; Round A1), set against the Realisation
@@ -2038,10 +2128,10 @@ function fxHgOf(rows, w, hg) {
 const fxLcNext = (why) => why === 'no loom ran' ? 'pick another day with the date chip' : why === 'no fabric data for the day' ? 'see Coverage on the Realisation tab' : 'see Files per day on Data health';
 function fxHgCells(P0, w, hg, mode) {
   if (!fxOn()) return null;
-  if (!fxAll()) return [el('td', {class: 'num'}, el('span', {class: 'note', text: '…'})), el('td', {class: 'num'})];
+  if (!fxAll()) return [el('td', {class: 'num'}, el('span', {class: 'note', text: '…'})), el('td', {class: 'num'}), el('td', {class: 'num'})];
   const P = fxP(P0), inD = fxOne(P) ? 'on this day' : 'in this period';   // Round A8: a day or the Quality bar's period
   const h = hg === 'Unassigned' ? null : fxHgPer(P, w, hg);
-  if (!h) return [el('td', {class: 'num'}, el('span', {class: 'pill muted', text: 'not priced', title: `No priced loom-day for this head group ${inD}: see Coverage on the Realisation tab`})), el('td', {class: 'num'})];
+  if (!h) return [el('td', {class: 'num'}, el('span', {class: 'pill muted', text: 'not priced', title: `No priced loom-day for this head group ${inD}: see Coverage on the Realisation tab`})), el('td', {class: 'num'}), el('td', {class: 'num'})];
   const marg = h.margin == null ? null : el('span', {class: 'pill ' + (h.margin >= 0 ? 'good' : 'bad'), title: 'Margin over loom cost: the realisation above the loom cost of the loom-days with a loom cost profit, as a % of that loom cost', text: `${h.margin >= 0 ? '+' : '−'}${Math.abs(h.margin * 100).toFixed(0)}% over loom cost`});
   const nm = {bm: 'benchmark', best: 'best', tgt: 'target'}[mode] || 'benchmark', RR = fxHgRef(h, mode), ref = RR ? RR.ref : null;
   const miss = RR && RR.miss ? ` · ${RR.miss} loom-day${RR.miss === 1 ? '' : 's'} with no ${nm} effective RPM or minutes left out` : '';
@@ -2049,7 +2139,15 @@ function fxHgCells(P0, w, hg, mode) {
   const why = Object.keys(h.lc_gaps || {})[0];
   return [el('td', {class: 'num'}, el('div', {class: 'mv'}, el('div', {class: 'v'}, fxPaise(h.real_fp), fxGuessTag(h.T)), el('div', {class: 'ref', text: `${fxMoney(h.real_ld)} /loom/day${h.coverage < 1 - 1e-9 ? ` · ${fxPct(h.coverage)} priced` : ''}`}))),
     el('td', {class: 'num', 'data-sort': h.profit_pp == null ? null : String(h.profit_pp)}, el('div', {class: 'mv', 'data-htip': tip}, el('div', {class: 'v', text: h.profit_pp == null ? '—' : fxPaise(h.profit_pp)}),
-      el('div', {class: 'ref', text: h.profit_pp == null ? (why || 'no costing day') + '. Next: ' + fxLcNext(why || 'no costing day') : `${fxMoney(h.profit_ld)} /loom/day`}), marg ? el('div', {}, marg) : null))];
+      el('div', {class: 'ref', text: h.profit_pp == null ? (why || 'no costing day') + '. Next: ' + fxLcNext(why || 'no costing day') : `${fxMoney(h.profit_ld)} /loom/day`}), marg ? el('div', {}, marg) : null)),
+    fxEarnCell(h, w)];
+}
+// MB4: what it earns a loom a day (fcEarnOf), on the rows of the profit beside it, with how far its price now is from the price to break even (billed)
+function fxEarnCell(h, w) {
+  const E = fcEarnOf(h.R), x = fxPriceAt(fcPriceNeed(h.R), false), short = !ok(x.room) ? null : x.room === 0 ? 'at its price' : `${fxMet(Math.abs(x.room))} a metre ${x.room < 0 ? 'short' : 'spare'}`;
+  const part = E.ld && E.out > 0 ? el('div', {class: 'ref', text: `on ${E.ld} of ${E.ld + E.out} loom-days`, title: `Left out, never counted as ₹0: ${E.out} (${E.why}). Next: ${fxEarnNext(E.why)}`}) : null;
+  return el('td', {class: 'num', 'data-sort': E.ld ? String(Math.round(E.earns_ld)) : null}, el('div', {class: 'mv'}, el('div', {class: 'v'}, E.ld ? fxMoney(E.earns_ld) : '—', E.ld ? fxGuessTag(h.T) : null), part,
+    el('div', {class: 'ref', text: E.ld ? short || 'price to break even not known yet. Next: pick a longer period' : `${E.why || 'no costing day'}. Next: ${fxEarnNext(E.why || 'no costing for the day')}`, title: ok(x.even) ? `Price now ${fxMet(x.now)}, to break even ${fxMet(x.even)}, never below ${fxMet(x.never)} a metre, as billed` : E.ld ? 'No loom-day on its latest fabric record has its loom cost yet' : null})));
 }
 // Quality, Current vs reference (13 Nov 2026): total loom realisation = looms ran × the head group's realisation per loom-day.
 // Unpriced looms are not guessed: with fewer priced, the cell shows the priced looms' total and says how many.
@@ -2088,7 +2186,7 @@ function fxRealWords(A, T, mix) {
   return {short: `per A-grade folded pick${m1 ? ' · ' + m1 : ''}${cov}`, full: `per A-grade folded pick, ${fxSTxt(A.S, true)} · ${top}${cov}`};
 }
 function fxActionTiles(kpi, last7, spk) {
-  const out = [], pr = priorDates();
+  const out = [], pr = plantBefore(D.latest);   // MB5: the 7 plant days before
   if (fxOn()) {
     const A = fxAll();
     const T = (dates) => A ? fcSum(A.rows.filter((r) => dates.includes(r.date) && inW(r.width))) : null;
@@ -2097,7 +2195,7 @@ function fxActionTiles(kpi, last7, spk) {
     // Round A7 (design): realisation per A-grade folded pick for the day; a gap until the day's costing is in (its rupees still count)
     const has = cur && cur.priced > 0, hasF = has && ok(cur.real_fp), RW = hasF ? fxRealWords(A, cur, mix) : null;
     if (typeof wkPut === 'function') wkPut('B2:real', hasF ? {real: cur.real, picks: cur.afold} : null);   // Round J
-    out.push(actTap(kpi('Realisation per pick', !A ? '…' : hasF ? fxPaise(cur.real_fp) : '—', hasF ? 'paise per folded pick' : '', hasF && prv && ok(prv.real_fp) ? delta(cur.real_fp, prv.real_fp, true, (x) => x.toFixed(2), ' paise') : null,
+    out.push(actTap(kpi('Realisation per pick', !A ? '…' : hasF ? fxPaise(cur.real_fp) : '—', hasF ? 'paise per folded pick' : '', hasF && prv && ok(prv.real_fp) ? delta(cur.real_fp, prv.real_fp, true, (x) => x.toFixed(2), ' paise', pr.filter((d) => { const t = T([d]); return ok(t.real_fp); }).length) : null,
       !A ? 'loading the fabric masters' : hasF ? RW.short : has ? `costing for ${dfmt(D.latest)} not in yet: realisation per folded pick needs the day's B grade and cut pieces. Next: ${tcNext()}` : 'nothing priced on this day',
       spk(last7.map((d) => { const t = T([d]); return t && t.priced ? t.real_fp : null; }), f2, 'Realisation per folded pick, paise')), 'real'));   // Round A1: opens Realisation per pick by quality
     if (hasF && typeof kpiCap === 'function') kpiCap(out[out.length - 1], RW.full);   // Round C2b (audit #28): 3 lines; in full at the top of its view
@@ -2112,7 +2210,7 @@ function fxActionTiles(kpi, last7, spk) {
     const N = fnMap(), nv = (d) => { const x = N.get(d); return x ? x.v : null; }, cn = cd ? N.get(cd.date) : null;
     const prev = foldNormPer(N, pr), has = cn && ok(cn.v);
     if (typeof wkPut === 'function') wkPut('B2:fold', has ? fnWk(cd) : null);   // Round J
-    const ft = kpi('Folded cost per pick', has ? pn(cn.v, 2) : '—', has ? 'paise' : '', has ? delta(cn.v, prev, false, (x) => x.toFixed(2), ' paise') : null,
+    const ft = kpi('Folded cost per pick', has ? pn(cn.v, 2) : '—', has ? 'paise' : '', has ? delta(cn.v, prev, false, (x) => x.toFixed(2), ' paise', pr.filter((d) => ok(nv(d))).length) : null,
       has ? `whole plant, ${fnTxt(cn)}${typeof bName === 'function' && bName() ? ', ' + bName() : ''} · cost per pick made ${pn(cd.cpp, 2)}` : cd ? `the costing for ${dfmt(D.latest)} has no folded cost or OPEX figure. Next: ${tcNext()}` : `no costing day for ${dfmt(D.latest)} yet${last && ok(nv(last.date)) ? ` · ${dfmt(last.date)}: ${pn(nv(last.date), 2)} paise` : ''}`,
       spk(last7.map(nv), f2, 'Folded cost per pick, paise'));
     out.push(fxOn() ? actTap(ft, 'fq') : ft);   // Round A3 (item 8): the owner's tile opens Folded cost per pick by quality
@@ -2248,9 +2346,9 @@ function fxBeTrendCard() {
 // is not known keeps its plain bar (faded) and its reason, never a cost of 0.
 function fxRealTgt(date) {
   const {s} = fxFoldIn(date);
-  if (!fcSOk(s)) return {why: 'no folding shortage yet'};
+  if (!fcSOk(s)) return {why: 'no folding figures this month yet'};
   const R = fxTgtFoldQ(date, date, s), T = R.T;
-  if (!T) return {why: 'no folding shortage yet'};
+  if (!T) return {why: 'no folding figures this month yet'};
   const out = R.out.find((o) => o.date === date);
   if (out) return {why: out.why};
   return {T, map: new Map(T.groups.map((g) => [g.key, g]))};
@@ -2436,7 +2534,7 @@ function fxRealQCard() {
 // register, each quality's own folding % (Round A10), each day's cut piece picks and floor PICK, and the analysis rows from a date.
 function fxFoldIn(date) {
   const A = fxAll(), bq = COST.bq || {}, reg = bq.reg || [], regDays = (bq.days || []).filter((d) => d.reg).map((d) => d.date), days = foldSrc();
-  // Round A10: each quality's own folding % as at the day (fxSQDay), while the month has a figure of its own (foldShort)
+  // Round A10: each quality's own folding % as at the day (fxSQDay), while the month has a figure of its own (foldShort). MB3 holds the %, but with no costing day of the month whole there is no cut piece figure to take off either, so no A-grade folded picks: the cards say "no folding figures" (MB4)
   const fs = foldShort(days, reg, regDays, date), q = fs && ok(fs.s) ? fxSQDay(date) : null, s = q && fcSOk(q) ? q : null, fold = {};
   for (const x of foldDays(days, reg, regDays, date)) { const cd = days.find((d) => d.date === x.date); if (!x.why && cd && cd.metres > 0) fold[x.date] = {C: x.C, w: cd.picks * 1e5 / cd.metres}; }
   const pick = (from) => { const R = A.rows.filter((r) => r.date >= from && r.date <= date); R.lday = A.rows.lday; return R; };
@@ -2521,7 +2619,7 @@ function fxHeatFold(P0, w, hg, mode) {
 function fxHeatFoldPer(P, w, hg, mode, head) {
   const name = {bm: 'benchmark', best: 'best', tg: 'target'}[mode], Nm = name.charAt(0).toUpperCase() + name.slice(1);
   const days = fxDays().filter((d) => d >= P.from && d <= P.to).map((d) => { const F = fxFqDay(d, mode);
-    if (!fcSOk(F.s)) return {date: d, why: 'no folding shortage yet'};
+    if (!fcSOk(F.s)) return {date: d, why: 'no folding figures'};
     const o = F.now.out.find((x) => x.date === d); return o ? {date: d, why: o.why} : {date: d, F: F.now, R: F.ref}; });
   const g = fcFoldPool(days, hg + '|' + String(w)), outT = (L) => L.length ? `\n${L.length} day${L.length === 1 ? '' : 's'} left out (no figure): ${L.map((o) => `${dfmt(o.date)} (${o.why})`).join(', ')}. Next: ${tcNext()}.` : '';
   // Round A10 (Round A8 (b)): the days left out are named in the tip whatever the cell shows (from the days, not only the pool)
@@ -2574,7 +2672,7 @@ function fxLoomFold(from, to) {
   const s = fxFqPer(from, to).s, I = fxFoldIn(D.latest), rows = I.pick(from), M = fxMinutes(), P = (r) => r.synth ? (r.lpicks || 0) : (r.picks || 0), lp = new Map();
   for (const r of rows) { if (r.plant) continue; const q = r.date + '|' + r.loom + '|' + r.hg; lp.set(q, (lp.get(q) || 0) + P(r)); }
   const at = (r) => { if (r.plant) return 1; const q = r.date + '|' + r.loom + '|' + r.hg, e = fxRefErpm(r.width, r.hg, 'bm'), min = M.get(q), p = lp.get(q); return !ok(e) ? null : min > 0 && p > 0 ? e * min * pf(r.width, r.hg) / FC_PICKS_PER_INCH / p : 1; };
-  const F = s ? fcLoomFold(rows, I.reg, I.fold, s, from, to, at) : {by: new Map(), days: [], out: fxDays().filter((d) => d >= from && d <= to).map((date) => ({date, why: 'no folding shortage yet'}))};
+  const F = s ? fcLoomFold(rows, I.reg, I.fold, s, from, to, at) : {by: new Map(), days: [], out: fxDays().filter((d) => d >= from && d <= to).map((date) => ({date, why: 'no folding figures'}))};
   A.lf.set(k, F); return F;
 }
 // Round A6 (Divyam, 25 Nov 2026, answer 1 b): the view by width (each quality on its width, as before) or all widths
@@ -2655,7 +2753,7 @@ function fxFoldQCard() {
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bar)'}), `folded cost per pick, ${wd}`), el('span', {class: 'lg'}, legendShape('diamond'), `target folded cost, ${wd}`)),
     qo.length ? el('p', {class: 'note', text: `No folded cost per pick for ${wd} (not drawn, never 0): ${qo.map(fxFqName).join('; ')}; the table says why. Next: ${tcNext()}.`}) : null] : [];
   return card(title, sub, pbar, bar,
-    el('p', {class: 'note', style: 'background:var(--accent-soft);color:var(--accent-ink);padding:8px 10px;border-radius:8px', text: `Each quality at its own folding % (the plant's ${s.held && !s.weighted ? `over ${s.held.n} costing days: ` : ''}${(100 * s.ps).toFixed(1)}%, ${s.weighted ? 'its months weighted by their picks' : s.held ? `${s.closed ? 'closed on' : foldNow(s.held) ? 'up to' : 'folding % held at'} ${dfmt(s.at)}` : one || s.date === D.latest ? `month to date, ${fs.days} of ${fs.of} days` : `up to ${dfmt(s.at)}`}), taken off its picks before its own B grade and cut piece picks; the targets use the same figures. See By quality under Folding shortage.`}),
+    el('p', {class: 'note', style: 'background:var(--accent-soft);color:var(--accent-ink);padding:8px 10px;border-radius:8px', text: `Each quality at its own folding % (the plant's ${s.held && !s.weighted ? `over ${s.held.n} costing days: ` : ''}${(100 * s.ps).toFixed(1)}%, ${s.weighted ? 'its months weighted by their picks' : s.held ? `${s.closed ? 'settled on' : foldNow(s.held) ? 'up to' : 'folding % held at'} ${dfmt(s.at)}` : one || s.date === D.latest ? `month to date, ${fs.days} of ${fs.of} days` : `up to ${dfmt(s.at)}`}), taken off its picks before its own B grade and cut piece picks; the targets use the same figures. See By quality under Folding shortage.`}),
     dayOut ? el('p', {class: 'note', text: `${dfmt(D.latest)} has no figure of its own: ${dayOut.why}. Next: ${tcNext()}. The month to date columns still show the days that have one.`}) : null,
     !one && Fd.out.length ? el('p', {class: 'note', text: `Left out of the period (never counted as 0): ${Fd.out.map((o) => `${dfmt(o.date)} (${o.why})`).join(', ')}. Next: ${tcNext()}.`}) : null,
     !one && Td.out.length ? el('p', {class: 'note', text: `Left out of the period's target: ${Td.out.map((o) => `${dfmt(o.date)} (${o.why})`).join(', ')}. Next: ${tcNext()}.`}) : null,
@@ -2729,6 +2827,24 @@ function fxHgFoldBlock(hg, w, date) {
     el('p', {class: 'note', text: `Loom cost ÷ its A-grade folded picks, at its quality's own folding % (${fxSQName(Q.s, hg, w)}). Target: at target CFM, best main pressure and target effective RPM, with no B grade and no cut pieces. A loom-day left out is named, never counted as 0.`}),
     Q.Fm.out.length ? el('p', {class: 'note', text: `Left out of the month to date (never counted as 0): ${Q.Fm.out.map((o) => `${dfmt(o.date)} (${o.why})`).join(', ')}. Next: ${tcNext()}.`}) : null,
     open, chip);
+}
+// MB4: in a head group's panel, what it earns and the price it needs, for the day and month to date, billed and after vatav (Admin and Owner only). The rows of What each quality earns on
+// Realisation (a plant figure's loom-days too), so its month to date is that card's
+function fxHgEarnBlock(hg, w, date) {
+  if (!fxOn() || !COST || !hg || hg === 'Unassigned') return null;
+  const title = 'What it earns, and the price it needs', sub = `${dfmt(date)} and month to date · ${w} cm${fxBTxt()}`;
+  if (!fxAll()) return card(title, sub, el('p', {class: 'note', text: 'Loading the fabric masters… If this stays, press Refresh (the round arrow).'}));
+  const at = (from) => { const R = (fxPerRows({from, to: date}) || []).filter((r) => r.hg === hg && r.width === String(w)); return {R, E: fcEarnOf(R), N: fcPriceNeed(R)}; }, X = [at(date), at(date.slice(0, 8) + '01')];
+  if (!X[1].E.ld && X[1].N.now == null) return card(title, sub, el('p', {class: 'empty', text: X[1].R.length ? 'Not priced this month, so no figure (never ₹0). Next: see Coverage on the Realisation tab.' : `It did not run this month up to ${dfmt(date)}, so no figure. Next: pick a day it ran with the date chip.`}));
+  const m = (k) => X.map(({E}) => E.ld ? fxMoney(E[k]) : '—'), pr = (k) => X.map(({N}) => { const b = fxPriceAt(N, false), n = fxPriceAt(N, true); return ok(b[k]) ? el('span', {}, fxMet(b[k]), el('div', {class: 'note', text: `${fxMet(n[k])} after vatav`})) : '—'; });
+  const why = fxPriceWhy(X[1].N, 'see Files per day on Data health'), out = X[0].E.ld ? null : X[0].E.why || (X[0].R.length ? 'it was not priced on this day' : 'it did not run on this day');
+  return card(title, sub, actTable('earn-hg', ['', 'The day', 'Month to date'], [['Loom-days', ...X.map(({E}) => String(E.ld))], ['Realisation, ₹ a loom a day', ...m('real_ld')], [el('b', {text: 'Earns, ₹ a loom a day'}), ...m('earns_ld')], ['Profit (loom cost), ₹ a loom a day', ...m('profit_ld')],
+      ['Price now, ₹ a metre billed', ...pr('now')], ['Never below, ₹ a metre billed', ...pr('never')], ['Price to break even, ₹ a metre billed', ...pr('even')], ['Short or spare, ₹ a metre billed', ...X.map(({N}) => fxRoom(fxPriceAt(N, false).room))]].map((r) => [r]), [1, 2], null, true),
+    ...notePh('Earns = realisation less the costs that stop when the loom stops (compressor share, other power, cut pieces, warping, transport, packing). Never below: under that price every metre costs more than it brings in. Next: every quality side by side is in "What each quality earns, and the price it needs", on Realisation.', 'Earns = realisation less the costs that stop with the loom. Never below: it earns nothing there.'),
+    fxGuessLine(X[1].R, 'These figures'),   // Round GL1: the day is in the month
+    out ? el('p', {class: 'note', text: `No figure for ${dfmt(date)}: ${out}. Next: ${X[0].E.why ? fxEarnNext(out) : X[0].R.length ? 'see Coverage on the Realisation tab' : 'pick a day it ran with the date chip'}.`}) : null,
+    ...fxEarnOut([{name: dfmt(date), E: X[0].E}, {name: 'month to date', E: X[1].E}].filter((x) => x.E.ld && x.E.out > 0)), why ? el('p', {class: 'note', text: `Month to date: ${why}.`}) : null,
+    el('button', {class: 'link', type: 'button', text: `Open ${FX_EARNQ} ›`, onclick: () => { closePanel(); const was = FXEARNV; FXEARNV = 'q'; if (was !== 'q' && TAB === 'realisation') render(); navGoCard('realisation', FX_EARNQ); }}));
 }
 // Round A8 (scope item 3): Costing's Production by quality head group, the owner's columns. Each costing head group is
 // matched to the loom data's quality across both widths by its Style-map name (hg0, fcFqAll), case and spaces aside; a name

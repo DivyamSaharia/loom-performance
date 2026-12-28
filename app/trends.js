@@ -399,7 +399,7 @@ function detail(T, i) {
   if (T.m === 'eff') out.push(el('span', {text: `line ${f0(R.line)}`}));
   else if (T.m === 'warp') { const rr = [ok(R.bm) ? `benchmark ${f2(R.bm)}` : '', ok(R.line) ? `beam line ${f2(R.line)}` : ''].filter(Boolean); if (rr.length) out.push(el('span', {text: rr.join(' · ')}));
     const lt = trLost(T, p); if (lt) out.push(el('span', {text: lt})); if (p.A && ok(p.A.warp)) out.push(el('span', {text: `${f0(p.A.warp)} breaks`})); }
-  else if (T.m === 'weft') { if (ok(R.bm)) out.push(el('span', {text: `benchmark ${f2(R.bm)}${R.bm > 0 && !p.other ? ` · ${f1(p.v / R.bm)} times` : ''}`})); if (p.other) out.push(el('span', {class: 'note', text: `on ${p.rhg}: the line is ${T.pts.at(-1).rhg || 'the current quality'}'s, so this day is not judged`}));
+  else if (T.m === 'weft') { if (ok(R.bm)) out.push(el('span', {text: `benchmark ${f2(R.bm)}${R.bm > 0 && !p.other ? ` · ${bkTimesW(p.v / R.bm)}` : ''}`})); if (p.other) out.push(el('span', {class: 'note', text: `on ${p.rhg}: the line is ${T.pts.at(-1).rhg || 'the current quality'}'s, so this day is not judged`}));
     const lt = trLost(T, p); if (lt) out.push(el('span', {text: lt})); if (p.A && ok(p.A.weft)) out.push(el('span', {text: `${f0(p.A.weft)} breaks`})); }
   else if (HRS_M[T.m]) { const h = p.h; if (T.s.kind === 'hg') out.push(el('span', {text: `${f1((T.m === 'off_hl' ? h.off : h[HRS_M[T.m]]) / 60)} h over ${T.m === 'off_hl' ? h.n : h.k} loom${(T.m === 'off_hl' ? h.n : h.k) === 1 ? '' : 's'}${T.m === 'off_hl' && h.last ? `, ${h.last} of them off all day and counted under ${h.last === 1 ? 'its' : 'their'} last quality` : ''}`})); }
   else {

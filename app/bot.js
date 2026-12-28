@@ -74,11 +74,11 @@ async function botStatus(force) {
 
 // ---------------------------------------------------------------- the tools' base: the brief's, on this page's data
 // What the base is built from (a new data load, costing, masters or data issues builds it again)
-const botSig = () => [LATEST, COST, typeof FX !== 'undefined' ? FX : null, ISSUES && ISSUES.rows, CCHK, BRIEFS.rows];   // CQ5: the stored briefs, for the tab_brief tool
+const botSig = () => [LATEST, COST, typeof FX !== 'undefined' ? FX : null, ISSUES && ISSUES.rows, CCHK, BRIEFS.rows, typeof TICKS !== 'undefined' ? TICKS.rows : null];   // CQ5: the stored briefs, for the tab_brief tool
 const botFresh0 = () => !!BOTC.base && !!BOTC.sig && botSig().every((v, i) => v === BOTC.sig[i]);
 // The brief's input (pipeline/brief_pack.py gather) from what the page holds: the latest loom data (panna applied, as the
 // screens), the costing (Actual is COST.days), the masters as read, the saved targets (with their saved time, for target
-// changes), the rate approvals (dates only), the corrections' days and the data issues with the
+// changes), the rate approvals (dates only), the corrections' days with what each moved, and the data issues with the
 // last good sweep. tgs: the targets rows.
 function botInp(tgs) {
   const L = LATEST || D;
@@ -89,11 +89,12 @@ function botInp(tgs) {
   return {
     loom: L, costing: COST || {}, masters: raw, targets: tgs || [], tg: TG, single: [...SINGLE],
     rates: raw ? (raw.sale_rates || []).map((r) => ({fabric_uid: r.fabric_uid, field: r.field, eff_from: r.eff_from, created_at: r.created_at, mode: r.mode})) : [],
-    corrections: cor.map((c) => ({id: c.id, created_at: c.created_at, days: (c.days || []).filter((d) => d && typeof d === 'object').map((d) => ({date: d.date}))})),
+    corrections: cor.map((c) => ({id: c.id, created_at: c.created_at, days: (c.days || []).filter((d) => d && typeof d === 'object').map((d) => ({date: d.date, old: d.old, new: d.new}))})),   // MB5 (18): old and new, so a correction under a tenth is no doubt
     issues: ISSUES && Array.isArray(ISSUES.rows) ? {
       rows: ISSUES.rows.map((r) => ({key: r.key, check: r.check, state: r.state, what: r.what, days: r.days, figs: r.figs, lvl: r.lvl, looms: r.looms})),
       notes: (ISSUES.notes || []).map((n) => ({id: n.id, issue_key: n.issue_key, kind: n.kind, known_kind: n.known_kind, created_at: String(n.created_at)})),
       at: good.length ? good[good.length - 1] : null} : undefined,
+    ticks: typeof TICKS !== 'undefined' ? TICKS.rows : [],   // MB5: the jobs ticked done, as events on their looms
     briefs: botBriefsOf([...new Set((BRIEFS.rows || []).map((r) => String(r.day).slice(0, 10)))].map(briefFor)),
     limits: (CCHK && CCHK.limits) || {}, wcost: typeof stopsCost === 'function' ? stopsCost(COST && COST.days) : null, made_at: new Date().toISOString()};
 }
@@ -313,7 +314,7 @@ function botLink(k, i) {
 // BM1: a data check that touches a figure used, in its own words, its looms with their quality, and its next step
 function botDoubtLine(c) {
   const what = loomsQText(String(c.what || ''), c.from, c.to).replace(/[.\s]+$/, ''), iss = !c.next || /Data issues/.test(c.next), nx = String(c.next || '').replace(/[.\s]+$/, '');
-  return el('p', {class: 'note botdoubt'}, `Data doubt: ${what}. Next: ${iss ? 'see ' : nx + '.'}`, iss ? el('button', {type: 'button', class: 'link', text: 'Data issues ›', onclick: () => brView('issues')}) : null);
+  return el('p', {class: 'note botdoubt'}, `Data doubt${c.name ? ` (${c.name})` : ''}: ${what}. Next: ${iss ? 'see ' : nx + '.'}`, iss ? el('button', {type: 'button', class: 'link', text: 'Data issues ›', onclick: () => brView('issues')}) : null);
 }
 // ---------------------------------------------------------------- BM1: the charts and tables of an answer
 // botVisual (bot_calc.js) works every value; here they are drawn with the app's own helpers, as the brief's evidence charts: no
@@ -323,18 +324,19 @@ function botVisDraw(v, id) {
   try { d = P ? botVisual(P, v) : null; } catch (e) { d = null; }
   if (!d) return el('p', {class: 'note botleft', text: 'This chart could not be drawn on the data now loaded. Next: ask again.'});
   const F = d.fig ? botFigDef(P, d.fig) : null, box = el('div', {class: 'botvis', 'data-vis': d.kind}, el('h4', {text: d.title}));
-  const rs = F && F.unit.startsWith('₹'), fmt = (x) => rs ? botShow(F, x).replace(/ a loom a day$| a day$/, '') : fwN(x, F.dp) + (F.unit === '%' || F.unit.startsWith('% of') ? '%' : ''), ax = F ? `${F.name}, ${F.unit.split(' (')[0]}` : '';
+  const rs = F && F.unit.startsWith('₹'), fmt = (x) => rs ? botShow(F, x).replace(/ a loom a day$| a day$/, '') : fwN(x, F.dp) + (F.unit === '%' || F.unit.startsWith('% of') ? '%' : ''), ax = F ? `${F.name}, ${F.unit.split(' (')[0]}` : '',
+    say = (x) => F && F.unit === BK_TB && x > BK_XMAX ? `over ${BK_XMAX}` : fmt(x);   // MB5 (29): a printed multiple, as on the screens and in the brief; the axis keeps its numbers
   const gone = (R) => { const g = R.filter((r) => r.v == null); return g.length ? el('p', {class: 'note', text: `No figure: ${g.map((r) => r.name).join(', ')}. ${g[0].why || ''} Next: ${g[0].next || 'ask about days with a figure.'}`}) : null; };
   if (d.kind === 'line') {
     const cc = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
     const series = d.series.map((s, i) => ({name: s.name, key: 's' + i, vals: s.vals, color: cc[i]})).concat(d.ref ? [{name: d.ref.name, key: 'ref', vals: d.ref.vals, color: 'var(--muted)'}] : []);
-    box.append(lineChart({id, dates: d.dates, series, fmt, aria: `${d.title}: ${d.series.map((s) => s.name).join(', ')}`, noread: true, breaks: true}));
+    box.append(lineChart({id, dates: d.dates, series, fmt: say, aria: `${d.title}: ${d.series.map((s) => s.name).join(', ')}`, noread: true, breaks: true}));
     if (d.series.length === 1 && !d.ref) box.append(el('p', {class: 'note', text: d.series[0].name}));
     if (d.ref_why) box.append(el('p', {class: 'note', text: `${d.ref_why.why} Next: ${d.ref_why.next}`}));
     const miss = d.series.reduce((a, s) => a + s.vals.filter((x) => x == null).length, 0);
     if (miss) box.append(el('p', {class: 'note', text: 'A break in a line is a day with no figure. Next: ask about that day for its reason.'}));
   } else if (d.kind === 'bars') {
-    const R = d.rows.filter((r) => r.v != null), rows = R.map((r) => ({label: r.name, v: r.v, val: r.v, text: fmt(r.v), title: `${r.name}: ${r.shown}`}));
+    const R = d.rows.filter((r) => r.v != null), rows = R.map((r) => ({label: r.name, v: r.v, val: r.v, text: say(r.v), title: `${r.name}: ${r.shown}`}));
     box.append((R.some((r) => r.v < 0) ? signedBars0 : hbars0)(rows, {fmt, aria: d.title, axis: ax, labelW: 220, labelShare: 0.52}));
     const g = gone(d.rows); if (g) box.append(g);
   } else if (d.kind === 'target') {

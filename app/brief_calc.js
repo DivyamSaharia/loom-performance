@@ -107,7 +107,7 @@ const BC_FIGS = {
   weft: {name: 'Weft breaks', unit: 'a day', dp: 0, side: 'loom', agg: 'mean', good: -1, add: true, noscan: true, lv: BC_ALL},
   weft_rate: {name: 'Weft break rate', unit: 'per 100k machine picks', dp: 2, side: 'loom', agg: 'ratio', good: -1, lv: BC_ALL},
   weft_h: {name: 'Hours stopped on weft breaks', unit: 'loom-h a day', dp: 1, side: 'loom', agg: 'mean', good: -1, add: true, lv: BC_ALL},
-  weft_x: {name: 'Weft breaks against the benchmark', unit: 'times the benchmark', dp: 2, side: 'loom', agg: 'last', good: -1, noscan: true, wf: true, lv: ['quality', 'loom']},
+  weft_x: {name: 'Weft breaks against the benchmark', unit: BK_TB, dp: 2, side: 'loom', agg: 'last', good: -1, noscan: true, wf: true, lv: ['quality', 'loom']},
   weft_gain: {name: 'Picks lost to weft breaks above the benchmark', unit: 'lakh a day', dp: 3, side: 'loom', agg: 'last', good: -1, noscan: true, wf: true, lv: BC_ALL},
   warp_lost: {name: 'Picks lost to warp breaks above the benchmark', unit: 'lakh a day', dp: 3, side: 'loom', agg: 'last', good: -1, noscan: true, wf: true, lv: BC_ALL},
   // CQ chain CQ4 (23 Dec 2026; clean quality plan sections 9, 10 and 13.4): the compressor against what its base load and the floor's air explain (calc.js cpDays), and
@@ -177,6 +177,17 @@ const BC_FIGS = {
   gap_run: {name: 'Realisation gap from running', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: 1, add: true, noshare: true, noscan: true, gs: true, lv: ['quality']},
   gap_beam: {name: 'Realisation gap from beam stops', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: 1, add: true, noshare: true, noscan: true, gs: true, lv: ['quality']},
   gap_chg: {name: 'Realisation gap from changeover shifts', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: 1, add: true, noshare: true, noscan: true, gs: true, lv: ['quality']},
+  // MB4 (Divyam, 25 Dec 2026; app audit changes 25, 26 and 32): what a loom-day earns (realisation less the costs that stop with the loom: fcEarns); how far the price now is above the price a quality needs
+  // (fcPriceNeed: Price to break even, and Never below), a share of the price now, as no pack and no tool result holds a rate or a price; and the month at this pace (monthPace: the month so far + the last 7
+  // plant days' average × the days left; a pace, never a forecast). noscan, and ask: worked when asked, in no series
+  earns_ld: {name: 'Earns a loom a day', unit: '₹ a loom a day', dp: 0, side: 'money', agg: 'ratio', good: 1, noscan: true, ask: true, lv: ['quality', 'loom']},
+  price_room: {name: 'Price now above the price to break even', unit: '% of the price now (− = short)', dp: 1, side: 'money', agg: 'ratio', good: 1, noscan: true, ask: true, lv: ['quality']},
+  price_floor: {name: 'Price now above its Never below price', unit: '% of the price now (− = short)', dp: 1, side: 'money', agg: 'ratio', good: 1, noscan: true, ask: true, lv: ['quality']},
+  sale_pace: {name: 'Sale value, the month at this pace', unit: '₹ for the month at this pace', dp: 0, side: 'money', agg: 'last', good: 1, noscan: true, ask: true, pace: 'sale', lv: BC_FW},
+  real_pace: {name: 'Realisation, the month at this pace', unit: '₹ for the month at this pace', dp: 0, side: 'money', agg: 'last', good: 1, noscan: true, ask: true, pace: 'real', lv: BC_FW},
+  profit_pace: {name: 'Profit (loom cost), the month at this pace', unit: '₹ for the month at this pace', dp: 0, side: 'money', agg: 'last', good: 1, noscan: true, ask: true, pace: 'profit', lv: BC_FW},
+  cost_pace: {name: 'Total cost, the month at this pace', unit: '₹ for the month at this pace', dp: 0, side: 'cost', agg: 'last', good: -1, noscan: true, ask: true, pace: 'cost', lv: ['floor']},
+  cpp_pace: {name: 'Cost per pick made, the month at this pace', unit: 'paise', dp: 2, side: 'cost', agg: 'last', good: -1, noscan: true, ask: true, pace: 'cpp', lv: ['floor']},
   // MB1 (app audit change 3): the cost Profit (loom cost) takes off, the loom cost not recovered inside it, so on the same days realisation − cost_lc = profit and their
   // changes add up to the rupee. noscan: cost_rs is the one scanned; this one is told beside profit (bcPartsWhy holds a finding to it)
   cost_lc: {name: 'Loom cost', unit: '₹ a day', dp: 0, side: 'money', agg: 'mean', good: -1, noscan: true, lv: BC_ALL},
@@ -244,12 +255,15 @@ function bcBase(inp) {
   bcCompressor(P, L, inp);   // CQ4
   bcLoomNames(P, L);   // K chain R3
   bcCostDays(P, C, L);
+  P.before7 = bcPrior(P, T);   // MB5 (app audit change 34)
   bcMoneyBase(P, inp, L, C);
   bcHours(P, L); bcBeamSince(P, L, inp.tg || {});   // WD3
+  bcWarpJobs(P, L);   // MB5
   P.figs = bcFigList(P);
   P.events = bcEvents(P, inp, L, C);
   P.checks = bcChecks(P, inp, L, C);
   bcGuessPack(P, inp);   // Round GL1: guessed links (only while the switch is On: inp.masters.guesses)
+  bcDoubts(P, inp, L, C);   // MB5 (18)
   bcBeams(P, L);   // BM chain BM1: the day's beam states and the beams due
   P.places = BRIEF_PLACES;
   P.covers = {loom: !!T, costing: !!(T && P.cost[T]), money: !!(T && P.money && P.money.priced[T])};
@@ -302,6 +316,15 @@ function bcBeamRs(P, lv, from, to) {
   let rs = 0, n = 0, pk = 0, gk = 0;
   for (const d of D) { const L = R.filter((x) => x.d === d), t = fcStandLoss(L); if (t.rs == null) continue; n++; rs += t.rs; for (const x of L) if (bcOk(x.realPp) && bcOk(x.rpm)) { const q = x.min * x.rpm * x.pf; pk += q; gk += q * x.g; } }
   return n ? Object.assign({v: rs / n, n, of: ds.length, w: rs}, gk > 0 ? {guessed: gk / pk} : {}) : none('the looms that stood for a beam are not priced');
+}
+// ---- MB chain MB5 (app audit change 30): the beams numbered in a row that break together with one still on a loom (beamRunsNow in calc.js), as Work on
+// these first and Warp breaks show them. wjobs: [{lv (the cloth), names (the beams), looms (each beam's, in the same order), now (the looms that carry one still), from (the day
+// the last of them went on), least (times the cloth's other beams, the least of them), lost: {loom: picks a day above those beams}}]
+function bcWarpJobs(P, L) {
+  if (!L.beams || typeof beamRunsNow !== 'function') return;
+  const R = beamRunsNow(L).runs.filter((r) => (P.levels || {})['q|' + r.width + '|' + r.hg]); if (!R.length) return;
+  P.wjobs = R.map((r) => ({lv: `q|${r.width}|${r.hg}`, names: r.beams.map((o) => o.no), looms: r.beams.map((o) => o.b.loom), now: r.now, from: r.beams.map((o) => (o.b.on ? o.b.on.day : P.days[0])).sort().pop(),
+    least: +Math.min(...r.beams.map((o) => (o.x == null ? BEAM_RUN_X : o.x))).toFixed(2), lost: Object.fromEntries(r.beams.filter((o) => !o.b.off).map((o) => [o.b.loom, bcOk(o.lost) ? Math.round(o.lost) : null]))}));
 }
 // ---- BM chain BM3 (22 Dec 2026; beam balance design 5.9 and 8): the Beam history card's four views in words, by the screens' own rules (beamRank,
 // beamEnds, beamLength, beamFallsBy in calc.js), over every beam in the data. keep(beam); len: a beam length to try (m), or null. The pack carries it for
@@ -440,8 +463,8 @@ function bcWeftFig(P, fig, lv, from, to) {
 }
 // CQ2: half a day. A figure that falls (or a cost that rises) only because one shift was shut: the day's amounts, and every figure that spreads a day's fixed
 // cost over its picks. Never compared on such a day by the scan, and never told as a move (bcShutWhy).
-const BC_HALF_OK = ['comp_air', 'comp_base', 'comp_over', 'comp_over_rs', 'comp_rise', 'comp_rise_rs', 'line_p', 'line_n', 'real_fp', 'coverage', 'fold_mtd', 'fold_used', 'fold_behind', 'floor_p', 'main', 'weft_x', 'weft_gain', 'warp_lost', 'weft_rs'];
-const bcIsShut = (P, d) => (P.shut || []).some((x) => x.day === d);
+const BC_HALF_OK = ['comp_air', 'comp_base', 'comp_over', 'comp_over_rs', 'comp_rise', 'comp_rise_rs', 'line_p', 'line_n', 'real_fp', 'coverage', 'fold_mtd', 'fold_used', 'fold_behind', 'floor_p', 'main', 'weft_x', 'weft_gain', 'warp_lost', 'weft_rs', 'sale_pace', 'real_pace', 'profit_pace', 'cost_pace', 'cpp_pace'];
+const bcIsShut = (P, d) => (P.shut || []).some((x) => x.day === d), bcDayWt = (P, d) => bcIsShut(P, d) ? 0.5 : 1;   // bcDayWt: the day's weight in an average a day (calc.js cqDayWt)
 const bcHalf = (P, fig) => { const F = bcFigDef(P, fig); return !!F && !BC_HALF_OK.includes(fig) && (F.side !== 'loom' || F.agg !== 'ratio'); };
 function bcShutWhy(P, c) {
   if (!(P.shut || []).length || !bcHalf(P, c.fig) || ['value', 'total', 'days', 'share', 'rank'].includes(c.stat)) return null;
@@ -527,6 +550,11 @@ function bcPlantFigs(P, L) {
 // Those in a figure's window, and in words: "incl. the plant's own figure for loom 1 (Sushi Voile 64), whose reading is missing" ('' with none)
 const bcPfIn = (P, lv, from, to) => (P.plant_figs || []).filter((x) => x.d >= from && x.d <= to && x.k.includes(lv));
 const bcPfTxt = (R) => !R.length ? '' : `incl. the plant's own figure for ${pfWords(R.map((x) => ({loom: x.l, date: x.d, hg: x.q})))}, whose reading is missing`;
+// A costing day's figures that rest on folding: fd = the folding days (foldDays), f = the day's own, nf = its picks made after the normal shortage. bcLeave works them again without a day in doubt (MB5)
+function bcFoldPart(fd, f, nf, date) {
+  const q = foldHeld(fd, date) ? fcShortQ(fd, [], date) : null;
+  return {af: nf, fbd: f ? f.fbd : null, fbm: f ? f.fbm : null, fmtd: f && bcOk(f.mtd) ? f.mtd : null, ...(q && bcOk(q.ps) ? {fu: q.ps, fuh: q.at, fun: q.mdays, ...(foldNow(q.held) ? {fuc: 1} : q.held && q.held.forced ? {fuf: 1} : {})} : {})};
+}
 // ---- Costing side, on Actual (costing.json `days`): one record per costing day. The folding figures come from the folding
 // set (days_entered where the file has it, as foldSrc: picks, afold, metres, cut and B grade are the same in both sets).
 function bcCostDays(P, C, L) {
@@ -540,16 +568,25 @@ function bcCostDays(P, C, L) {
   const FNm = foldNorm(days, FB.fd);
   for (const d of days) {
     if (!(d.picks > 0)) continue;
-    const pk = d.picks * 1e5, f = fdOf.get(d.date), B = bcBeDay(d, ldAll(L), d.date), ln = {}, fnx = FNm.get(d.date) || {}, fu = foldHeld(FB.fd, d.date) ? fcShortQ(FB.fd, [], d.date) : null;
+    const pk = d.picks * 1e5, f = fdOf.get(d.date), B = bcBeDay(d, ldAll(L), d.date), ln = {}, fnx = FNm.get(d.date) || {}, bg = d.bgrade || {}, fr = (bcOk(bg.loss) ? bg.loss : 0) - (bcOk(bg.rev) ? bg.rev : 0) + (bcOk(d.cut) ? d.cut : 0);
     for (const x of d.lines || []) if (x && x.n && bcOk(x.a)) { ln[x.n] = x.a; lines.add(x.n); }
     // MB1 (change 4): tot = the day's rupees themselves (costTot), the Total cost tile; cost is worked back from the cost per pick, rounded, and stays that figure's base
-    cost[d.date] = {pk, cost: bcOk(d.cpp) ? d.cpp * pk / 100 : null, ...(bcOk(costTot(d)) ? {tot: costTot(d)} : {}), af: bcOk(fnx.v) ? fnx.nf : null, fcost: bcOk(fnx.v) ? fnx.rs : null, fbd: f ? f.fbd : null, fbm: f ? f.fbm : null, ...(fu && bcOk(fu.ps) ? {fu: fu.ps, fuh: fu.at, fun: fu.mdays, ...(foldNow(fu.held) ? {fuc: 1} : fu.held && fu.held.forced ? {fuf: 1} : {})} : {}),
+    cost[d.date] = {pk, cost: bcOk(d.cpp) ? d.cpp * pk / 100 : null, ...(bcOk(costTot(d)) ? {tot: costTot(d)} : {}), fcost: bcOk(fnx.v) ? fnx.rs : null, ...(bcOk(fnx.v) && fr ? {fr} : {}), ...bcFoldPart(FB.fd, f, bcOk(fnx.v) ? fnx.nf : null, d.date),
       bl: d.bgrade && bcOk(d.bgrade.loss) ? d.bgrade.loss : null, cut: bcOk(d.cut) ? d.cut : null, m: bcOk(d.metres) ? d.metres : null, lines: ln,
-      fA: f && !f.why ? f.A + f.B + f.C : null, fP: f && !f.why ? f.P : null, fmtd: f && bcOk(f.mtd) ? f.mtd : null, fwhy: f && f.why ? f.why : null,
+      fA: f && !f.why ? f.A + f.B + f.C : null, fP: f && !f.why ? f.P : null, fwhy: f && f.why ? f.why : null,
       bec: B.cost, bel: B.running};
   }
   P.cost = cost; P.lines = [...lines].sort();
-  P.fb = FB;
+  // MB5: what the held day and the normal shortage are worked from, so a day in doubt can be left out of them (bcFoldLess): [day, production picks and A-grade folded picks (lakh), metres, 1 = one of the days above]
+  const act = new Set(days.map((d) => d.date)), first = fsrc.length ? fsrc.reduce((a, d) => (d.date < a ? d.date : a), fsrc[0].date) : '', raw = (C.fold_early || []).filter((d) => d.date < first).concat(fsrc.filter((d) => !P.day || d.date <= P.day)), had = new Set(raw.map((d) => d.date));
+  P.fb = Object.assign({}, FB, {raw: raw.concat(days.filter((d) => !had.has(d.date))).map((d) => [d.date, d.picks ?? null, d.afold ?? null, d.metres ?? null, act.has(d.date) ? 1 : 0]).sort((a, b) => a[0].localeCompare(b[0]))});
+}
+// The folding figures without those of the days in S (MB5): each day's month to date, how far folding was behind and the normal shortage as at it, then every held day from them → {fd, nf: day → its picks made after the normal shortage}
+function bcFoldLess(P, S) {
+  const R = P.fb.raw.map(([date, picks, afold, metres, act]) => ({date, picks, afold: S.has(date) ? null : afold, metres, act})), at = new Map(R.map((d, i) => [d.date, i])), N = foldNorm(R), run = {};
+  const fd = P.fb.fd.map((x) => { const ym = x.date.slice(0, 7), m = run[ym] || (run[ym] = {f: 0, P: 0, n: 0}), out = S.has(x.date), y = out ? {date: x.date, why: 'left out', s: null} : x; if (!y.why) { m.f += x.A + x.B + x.C; m.P += x.P; m.n += 1; }
+    return Object.assign({}, y, {mtd: m.P > 0 ? 1 - m.f / m.P : null, mtdDays: m.n}, foldAsAt(R, at.get(x.date), N)); });
+  return {fd, nf: new Map([...foldNorm(R.filter((d) => d.act), fd)].map(([d, x]) => [d, x.nf]))};
 }
 // ---- Money: the priced loom-day rows at no shrinkage (fcAnalyse, As sold, costs on Actual, the loom cost basis), worked
 // again at each window's own folding figures by bcMoneyAt. The loom data's loom-days (as the realisation notice reads
@@ -583,6 +620,10 @@ function bcMoneyBase(P, inp, L, C) {
     gp.set(x.date + '|' + x.loom + '|' + x.hg, o);
   }
   for (const r of keep) if (!r.gap && !r.plant) Object.assign(r, gp.get(r.date + '|' + r.loom + '|' + r.hg));
+  // MB4: for what a loom-day earns and the price a quality needs: fix (the loom's share of what runs either way, ₹), the record it is valued on, pv0 (the part of its sale value that moves with the
+  // price, ₹) and px, its price against that record's last one, only where another: rupees and a ratio, so still no rate a metre is kept
+  const lastP = new Map(); for (const r of rows) if (!r.gap && r.price > 0) { const o = lastP.get(r.fabric); if (!o || r.date > o.d) lastP.set(r.fabric, {d: r.date, p: r.price}); }
+  rows.forEach((r, i) => { const o = keep[i]; if (r.fix != null && r.profit_lc != null) o.fix = f6(r.fix); if (r.gap || !(r.pv0 > 0)) return; o.fabric = r.fabric; o.pv0 = f6(r.pv0); const x = r.price / lastP.get(r.fabric).p; if (Math.abs(x - 1) > 1e-9) o.px = f6(x); });
   P.money = {rows: keep, qld, priced};
 }
 // ---- WD3 (section 6): each quality's and loom's hours lost to weft and warp and powered down, by day (calc.js stopTrend): P.hrs[level][day] = [n, wt, off, kw, weft, warp, k]
@@ -618,7 +659,7 @@ function bcBeamSince(P, L, TG) {
 }
 // The figures that can be read since a beam changeover (the 14-day grades, the beam's own hours and the changeover hours cannot)
 const BC_SINCE = ['picks', 'eff', 'rpm', 'erpm', 'erpm_gap_t', 'erpm_gap_b', 'erpm_t', 'erpm_b', 'cfm', 'air_cfm', 'apk', 'main', 'warp', 'warp_rate', 'weft', 'weft_rate', 'weft_h', 'weft_hl', 'warp_hl', 'off_hl', 'off_h', 'lost_h',
-  'eff_ro', 'rpm_ro', 'erpm_ro', 'cfm_ro', 'apk_ro', 'warp_ro', 'weft_ro', 'sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'cost_lf', 'cost_lc', 'real_ld', 'profit_ld', 'coverage'];
+  'eff_ro', 'rpm_ro', 'erpm_ro', 'cfm_ro', 'apk_ro', 'warp_ro', 'weft_ro', 'sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'cost_lf', 'cost_lc', 'real_ld', 'profit_ld', 'earns_ld', 'coverage'];
 // → {P (the pack with that loom's change day cut), from, to, n, txt, half (the change day), why, next}; P null with why when there is no figure yet
 function bcSince(P, lv) {
   const none = (why, next) => ({P: null, why, next});
@@ -749,6 +790,7 @@ function bcCostFig(P, F, fig, from, to) {
   const mean = (get) => { const v = C.map(get).filter(bcOk); return {v: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, n: v.length, of: ds.length, w: v.length}; };
   const x100 = (o) => Object.assign(o, {v: bcOk(o.v) ? o.v * 100 : null});
   if (F.line) return x100(ratio((c) => c.lines[F.line], (c) => bcOk(c.lines[F.line]) ? c.pk : null));
+  if (F.pace) return bcCostPace(P, F.pace, to, ds.length);   // MB4
   switch (fig) {
     case 'cpp': return x100(ratio((c) => c.cost, (c) => c.pk));
     case 'fcpp': return x100(ratio((c) => c.fcost, (c) => c.af));
@@ -776,6 +818,25 @@ function bcGapFig(P, fig, lv, ds, from, to) {
   const sum = (A, f) => A.reduce((a, r) => a + r.real * f(r), 0), tot = sum(Q, (r) => 1 - r.fb), beam = sum(S, (r) => r.gb), chg = sum(S, (r) => r.gc), n = new Set(Q.map((r) => r.date)).size, v = {gap_rs: tot, gap_beam: beam, gap_chg: chg, gap_run: tot - beam - chg}[fig];
   return g({v: v / n, n, of: ds.length, w: v}, fcSum(Q, false));
 }
+// ---- MB4: the month at this pace, as at a window's last day (monthPace, calc.js), with what it is made of: so (the month so far), sd (its days), sto (its last day), avg, a0 and a1 (the 7 plant days),
+// left (days), gaps (days of the month with no figure). Costs on Actual; money at the folding figures of that month to date, as its tiles
+const bcPaceOut = (p, of) => p.pace == null ? {v: null, n: 0, of, w: 0, why: p.why === 'few' ? `under ${PACE_N} plant days with a figure so far` : 'no figure in that month yet'}
+  : {v: p.pace, n: p.n, of, w: 1, pace: {so: p.so, sd: p.n, sto: p.to, avg: p.avg, a0: p.a0, a1: p.a1, halves: p.halves, left: p.left, end: p.end, gaps: p.gaps}};
+// The first day a pace rests on: the month's first, or the first of its 7 plant days when that is in the month before
+const bcPaceFrom = (o, to) => [to.slice(0, 8) + '01', o.pace && o.pace.a0].filter(Boolean).sort()[0];
+function bcCostPace(P, k, to, of) {
+  const at = (get) => monthPace(Object.keys(P.cost).map((d) => ({date: d, v: get(P.cost[d]), w: bcDayWt(P, d)})), to), C = at((c) => c.tot ?? c.cost); if (k === 'cost') return bcPaceOut(C, of);
+  const K = at((c) => bcOk(c.tot ?? c.cost) ? c.pk : null), r = (a, b) => bcOk(a) && b > 0 ? 100 * a / b : null, o = bcPaceOut(C, of);   // cost per pick made: the two at the same pace, the one ÷ the other
+  return o.v == null ? o : Object.assign(o, {v: r(C.pace, K.pace), pace: Object.assign(o.pace, {so: r(C.so, K.so), avg: r(C.avg, K.avg)})});
+}
+function bcMoneyPace(P, k, lv, to, of) {
+  const c = bcC(P), key = lv + '|' + to; if (!c.p) c.p = new Map();
+  if (!c.p.has(key)) { const R = fcAtS(P.money.rows.filter((r) => r.date >= paceFrom(to) && r.date <= to), bcSAt(P, to.slice(0, 8) + '01', to)).filter(bcLvRow(lv)); c.p.set(key, {V: fcDayRs(R), R}); }
+  const {V, R} = c.p.get(key), o = bcPaceOut(monthPace(Object.keys(V).map((d) => ({date: d, v: V[d][k], w: bcDayWt(P, d), part: !P.days.includes(d)})), to), of), f0 = bcPaceFrom(o, to), gp = o.v != null ? fcSum(R.filter((r) => r.date >= f0)).guessed : 0;   // its guesses: over the month and the 7 days of its average, as on the card
+  // what it is of, as the card says: the share of the month's picks that is priced, and the loom cost not recovered inside the profit
+  if (o.v != null) { const S = fcSum(R.filter((r) => r.date >= to.slice(0, 8) + '01')); Object.assign(o.pace, {priced: S.coverage}, k === 'profit' && S.unrec > 0 ? {unrec: S.unrec, np_txt: fcNpTxt(S, false)} : {}); }
+  return o.v != null && gp > 0 ? Object.assign(o, {guessed: gp}) : o;
+}
 // LD: Σ loom cost ÷ Σ A-grade folded picks of a quality's or a loom's loom-days, priced or not, at the window's own folding figures; a loom-day with no CFM reading on a day with a
 // compressor is left out, as by quality (fcFoldByQuality). A day with no loom cost or no folding figures has none
 function bcCostLoom(P, lv, ds, from, to) {
@@ -793,6 +854,7 @@ function bcMoneyFig(P, fig, lv, from, to) {
   if (fig === 'weft_rs') return bcWeftFig(P, fig, lv, from, to);   // CQ3
   if (BC_GAPF.includes(fig)) return bcGapFig(P, fig, lv, ds, from, to);   // CQ4
   if (fig === 'cost_lf') return bcCostLoom(P, lv, ds, from, to);   // LD
+  if (BC_FIGS[fig].pace) return bcMoneyPace(P, BC_FIGS[fig].pace, lv, to, ds.length);   // MB4
   const k = bcLvKind(lv), withU = k === 'floor' || k === 'width';
   if (fig === 'be') {
     let c = 0, l = 0, n = 0;
@@ -804,12 +866,17 @@ function bcMoneyFig(P, fig, lv, from, to) {
   if (!c.s.has(mk)) {
     const R = bcMoneyAt(P, from, to).filter(bcLvRow(lv)), ds2 = (pred) => new Set(R.filter(pred).map((r) => r.date)).size;
     const half = (pred) => new Set(R.filter((r) => r.part && pred(r)).map((r) => r.date)).size * 0.5;   // WD3: a day cut to one shift is half a day in an amount a day
-    c.s.set(mk, {t: fcSum(R, withU), pd: ds2((r) => !r.gap), ld: ds2((r) => !r.gap && r.profit_lc != null), ph: half((r) => !r.gap), lh: half((r) => !r.gap && r.profit_lc != null), fd: ds2((r) => !r.gap && r.afold != null), ud: ds2((r) => r.lcost_gap != null), ad: ds2(() => true)});
+    c.s.set(mk, {t: fcSum(R, withU), pd: ds2((r) => !r.gap), ld: ds2((r) => !r.gap && r.profit_lc != null), ph: half((r) => !r.gap), lh: half((r) => !r.gap && r.profit_lc != null), fd: ds2((r) => !r.gap && r.afold != null), ud: ds2((r) => r.lcost_gap != null), ad: ds2(() => true), R});
   }
   const {t, pd, ld, fd, ud, ad, ph, lh} = c.s.get(mk);
   // Round GL1 (guessed links design 6): a money figure whose priced picks include a guessed loom-day carries guessed = that
   // share of its priced picks (0 to 1); none: no key, so every figure with no guess is exactly as before
   const o = (v, n, w) => Object.assign({v: bcOk(v) ? v : null, n: bcOk(v) ? n : 0, of: ds.length, w}, bcOk(v) && t.gp > 0 ? {guessed: t.guessed} : {});
+  if (fig === 'price_room' || fig === 'price_floor') {   // MB4: the price needed, as a share of the price now
+    const N = fcPriceNeed(c.s.get(mk).R), x = fig === 'price_room' ? N.even : N.never;
+    return x == null ? {v: null, n: 0, of: ds.length, w: 0, ...(N.why === 'not priced' ? {why: 'not priced on these days'} : {nolc: true, why: 'its price is known, but no loom-day on its latest fabric record has its loom cost and cost lines yet, so the price it needs cannot be worked out yet'})}
+      : Object.assign(o(100 * (N.now - x) / N.now, N.days, N.ld), N.changed ? {price_changed: true} : {}, N.other ? {other_ld: N.other} : {});
+  }
   switch (fig) {
     case 'sale': return o(pd ? t.sale / (pd - ph) : null, pd, t.priced);
     case 'real': return o(pd ? t.real / (pd - ph) : null, pd, t.priced);
@@ -820,6 +887,7 @@ function bcMoneyFig(P, fig, lv, from, to) {
     case 'cost_fp': return o(withU ? t.cost_fp_u : t.cost_fp, ld, t.afold_lc);
     case 'real_ld': return o(t.real_ld, pd, t.priced_ld);
     case 'profit_ld': return o(t.profit_lc_ld, ld, t.lc_run_ld);
+    case 'earns_ld': return o(t.earns_ld, ld, t.earns_n);   // MB4
     // MB1 (audit change 2): over every loom that ran (fcOverBe), so the gap × the looms is the profit; np = the looms not priced among them, na = those with no CFM reading, left out
     case 'over_be': return Object.assign(o(fcOverBe(t).over, ld, t.lc_run_ld), t.unrec_ld ? {np: t.unrec_ld, np_txt: fcNpTxt(t, from === to)} : {}, t.noair_ld ? {na: t.noair_ld} : {}, {over_txt: fcOverTxt(t, from === to)});
     case 'unrec': return o(ud ? t.unrec / ud : null, ud, t.unrec_ld);
@@ -831,6 +899,31 @@ function bcMoneyFig(P, fig, lv, from, to) {
 function bcDaily(P, fig, lv, from, to) {
   const F = bcFigDef(P, fig); if (!F) return [];
   return bcWinDays(P, F.side, from, to).map((d) => [d, bcFig(P, fig, lv, d, d).v]);
+}
+
+// ---- MB5 (Divyam, 26 Dec 2026; app audit change 34): one comparison for every arrow: the average of the 7 plant days before the day, the same days as the
+// tiles on Actions, Costing and Realisation (calc.js priorPlant). {from, to, n} or null with no earlier day. A pack made before MB5 has no `before7`, and is
+// checked and drawn by the rules it was written under.
+function bcPrior(P, day) {
+  const c = bcC(P); if (!c.pr) c.pr = new Map(); if (c.pr.has(day)) return c.pr.get(day);
+  const B = day ? priorPlant(P.days, Object.entries(P.cost || {}).filter(([, c]) => c.pk > 0).map(([date, c]) => ({date, picks: c.pk})), day) : [];
+  const o = B.length ? {from: B[0], to: B[B.length - 1], n: B.length} : null; c.pr.set(day, o); return o;
+}
+// A figure's average over those days → {v, n (days with a figure)}: a rate from the days' own totals (bcFig); an amount or a figure as at a day from the days' own
+// values, a loom-side amount with a shut shift's day counting a half (as Actions counts it) and set against the day's own part of a whole day
+const BC_WHOLE = ['looms', 'floor_p'], BC_MADE = ['prod_m'];   // BC_MADE: the costing file's metres are output too, so they go by the half day as its picks do
+// of: a level above this one, whose move is told in parts: a day it has a figure for and this level none is a 0 (a quality that did not run), so the parts add up to the move
+function bcAvg7(P, fig, lv, day = P.day, of = null) {
+  const F = bcFigDef(P, fig), B = bcPrior(P, day); if (!F || !B) return {v: null, n: 0};
+  if (F.agg === 'ratio') { const x = bcFig(P, fig, lv, B.from, B.to); return {v: x.v, n: x.n}; }
+  const half = (F.side === 'loom' ? F.agg === 'mean' && !BC_WHOLE.includes(fig) : BC_MADE.includes(fig)), wt = (d) => half && bcIsShut(P, d) ? 0.5 : 1;
+  const on = of ? new Set(bcDaily(P, fig, of, B.from, B.to).filter((x) => bcOk(x[1])).map((x) => x[0])) : null, r = priorMean(bcDaily(P, fig, lv, B.from, B.to).map(([d, v]) => [on && on.has(d) && !bcOk(v) ? 0 : v, wt(d)]), wt(day));
+  return wt(day) < 1 ? Object.assign(r, {half: true}) : r;   // half: the day had one shift shut, so v is half an average day
+}
+// Is this window the 7 plant days before a one-day claim? (packs of MB5 on)
+function bcIs7(P, c) {
+  if (!P.before7 || !c || c.from !== c.to || !c.vs) return false;
+  const B = bcPrior(P, c.to); return !!B && c.vs.from === B.from && c.vs.to === B.to;
 }
 
 // ================================================================ 5. The figures and levels in the pack, and every series
@@ -855,7 +948,7 @@ function bcSeriesAll(P) {
   for (const fig of Object.keys(P.figs)) {
     const F = bcFigDef(P, fig);
     if (F.side === 'money' && !P.money) continue;
-    if (F.hl) continue;   // WD3: worked when asked (bcFig), not scanned
+    if (F.hl || F.ask) continue;   // WD3, MB4: worked when asked (bcFig), not scanned
     const d0 = (F.side === 'loom' ? P.days : Object.keys(P.cost).sort())[0];
     if (!d0) continue;
     for (const kind of F.lv) for (const lv of bcLvOf(P, kind)) {
@@ -918,7 +1011,7 @@ function bcStat(P, c) {
   if ((k === 'loom' || F.side === 'money') && P.days.length && (c.from < P.days[0] || (c.vs && c.vs.from && c.vs.from < P.days[0]))) return {v: null, why: `${F.side === 'money' ? 'money' : 'loom'} figures reach back to ${P.days[0]} only (the loom data's 60 days)`};
   const W = (f, t) => bcFig(P, c.fig, c.lv, f, t);
   const pts = () => bcDaily(P, c.fig, c.lv, c.from, c.to);
-  const vs = () => c.vs && c.vs.from && c.vs.to ? W(c.vs.from, c.vs.to) : null;
+  const vs = () => bcIs7(P, c) ? bcAvg7(P, c.fig, c.lv, c.to) : c.vs && c.vs.from && c.vs.to ? W(c.vs.from, c.vs.to) : null;   // MB5: the tiles' own average
   switch (c.stat) {
     case 'value': return {v: W(c.from, c.to).v};
     case 'days': return {v: W(c.from, c.to).n};
@@ -996,7 +1089,8 @@ function bcWho(P, fig, lv, d0, d1) {
   const F = bcFigDef(P, fig); if (!F || !F.add) return null;
   const k = bcLvKind(lv), kids = k === 'floor' ? bcLvOf(P, 'quality') : k === 'width' ? bcLvOf(P, 'quality').filter((q) => q.split('|')[1] === lv.split('|')[1]) : [];
   if (!kids.length) return null;
-  const o = kids.map((q) => { const a = bcFig(P, fig, q, d1, d1).v, b = bcFig(P, fig, q, d0, d0).v; return {lv: q, d: (bcOk(a) ? a : 0) - (bcOk(b) ? b : 0)}; }).filter((x) => x.d !== 0);
+  const o = kids.map((q) => { const a = bcFig(P, fig, q, d1, d1).v, b = P.before7 && d1 === P.day ? bcAvg7(P, fig, q, d1, lv).v : bcFig(P, fig, q, d0, d0).v;   // MB5: the move is against the 7 plant days before, so who moved it is too
+    return {lv: q, d: (bcOk(a) ? a : 0) - (bcOk(b) ? b : 0)}; }).filter((x) => x.d !== 0);
   return o.sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 3);
 }
 // The events within 2 days of a day that can bear on a level: the level's own (a loom's changeover), or one with no level
@@ -1041,12 +1135,14 @@ function bcScanAll(P) {
       // CQ2: a half day (a shift the plant was shut) is no point of a series of amounts, so the scan never compares it with whole days
       const pts = s.filter((x) => bcOk(x[1]) && !(bcIsShut(P, x[0]) && bcHalf(P, fig)));
       if (!pts.length || pts[pts.length - 1][0] !== T || pts.length < BC_MIN_PTS) continue;
-      const v = pts[pts.length - 1][1], prev = pts[pts.length - 2], base = {fig, lv, day: T, said: said.has(fig + '|' + lv), doubt: bcDoubtOf(P, fig, lv, T, T).length > 0};
+      const v = pts[pts.length - 1][1], prev = pts[pts.length - 2], base = {fig, lv, day: T, said: said.has(fig + '|' + lv), doubt: false};   // MB5: the doubt is worked on the candidates kept (bcScan, tbScan)
       if (BC_BEAMWHY.includes(fig)) { const b = bcBeamWhy(P, lv, T); if (b) base.beam = b; }   // BM2: the loom stood in a beam stop that day (its events may back a "because")
       const add = (o) => out.push(Object.assign({}, base, o));
       if (prev) {
-        const dv = v - prev[1], z = bcRobust(pts.slice(-31, -1).map((x) => x[1]), v);
-        if (z != null && Math.abs(z) >= 2) add({kind: 'day', from: T, to: T, vs: {from: prev[0], to: prev[0]}, change: dv, z, rs: bcRs(P, fig, lv, dv), who: bcWho(P, fig, lv, prev[0], T)});
+        const z = bcRobust(pts.slice(-31, -1).map((x) => x[1]), v);
+        // MB5 (app audit change 34): the day's move is against the average of the 7 plant days before, as on every tile
+        if (z != null && Math.abs(z) >= 2) { const a = P.before7 ? bcAvg7(P, fig, lv) : {v: null}, w = bcOk(a.v) ? P.before7 : {from: prev[0], to: prev[0]}, dv = v - (bcOk(a.v) ? a.v : prev[1]);
+          add({kind: 'day', from: T, to: T, vs: {from: w.from, to: w.to}, change: dv, z, rs: bcRs(P, fig, lv, dv), who: bcWho(P, fig, lv, prev[0], T)}); }
       }
       for (const dir of ['up', 'down']) { const n = bcStreak(pts, dir); if (n >= 3) add({kind: 'streak', dir, n, from: pts[pts.length - 1 - n][0], to: T, rs: bcRs(P, fig, lv, v - pts[pts.length - 1 - n][1])}); }
       // drift: the longest window ending on the day whose slope holds (|t| ≥ 3, at least 5 days)
@@ -1075,16 +1171,23 @@ function bcScanAll(P) {
   }
   // CQF (spec 13.1): folding behind is a finding only at half a day's production or more, or on the day it clears; no rupees, it is timing
   const fbs = ((P.series.fold_behind || {}).floor || []).filter((x) => bcOk(x[1])), fbl = fbs[fbs.length - 1], fbp = fbs[fbs.length - 2];
-  if (fbl && fbl[0] === T && (fbl[1] >= BC_BEHIND || (fbp && fbp[1] >= BC_BEHIND))) out.push({fig: 'fold_behind', lv: 'floor', day: T, said: said.has('fold_behind|floor'), doubt: bcDoubtOf(P, 'fold_behind', 'floor', T, T).length > 0,
+  if (fbl && fbl[0] === T && (fbl[1] >= BC_BEHIND || (fbp && fbp[1] >= BC_BEHIND))) out.push({fig: 'fold_behind', lv: 'floor', day: T, said: said.has('fold_behind|floor'), doubt: false,
     kind: 'behind', clears: fbl[1] < BC_BEHIND, from: T, to: T, value: fbl[1], metres: P.cost[T] ? P.cost[T].fbm : null, rs: null, z: 4});   // z: its place among the candidates with no rupees
   // CQ3 (plan section 4): the looms graded D or E on weft breaks, most picks lost first: the grade, how many of its last days it was over 2 times the benchmark, and the picks lost a day it ran (WD2)
   const wr = bcWfRows(P, 'floor', T).filter((r) => 'DE'.includes(r.g || '-') && r.fd > 0).map((r) => { const q = bcWfPp(P, T).get(`${r.l}|${r.w}|${r.hg}`); return {r, rs: q ? r.pk * q.pp / 100 : null}; }).sort((a, b) => b.r.pk - a.r.pk || b.r.x - a.r.x).slice(0, BC_WFTOP);
-  for (const {r, rs} of wr) out.push({fig: 'weft_x', lv: 'l|' + r.l, day: T, said: said.has('weft_x|l|' + r.l), doubt: bcDoubtOf(P, 'weft_x', 'l|' + r.l, T, T).length > 0, kind: 'grade', from: T, to: T, grade: r.g, quality: `${r.hg} · ${r.w}`, value: r.x,
+  for (const {r, rs} of wr) out.push({fig: 'weft_x', lv: 'l|' + r.l, day: T, said: said.has('weft_x|l|' + r.l), doubt: false, kind: 'grade', from: T, to: T, grade: r.g, quality: `${r.hg} · ${r.w}`, value: r.x,
     over: r.o, of: r.of, consistent: r.c === 1, lost_lakh: +(r.pk / 1e5).toFixed(3), estimated: r.e === 1 || undefined, rs, z: r.x});
   // CQ4 (plan sections 9 and 10): the base load up: always a candidate and never cut, until the level is back or it is marked Known in Data issues; one that has ended,
   // for 30 days, until a brief written after it has told it. near: what changed within 2 days of its first day (no cause without one)
-  const up = (P.rises || []).filter((g) => !g.seen && (g.open || (g.to >= bcAdd(T, -29) && !g.told))).map((g) => ({fig: 'comp_base', lv: 'floor', day: T, said: said.has('comp_base|floor') || said.has('comp_rise|floor'), doubt: bcDoubtOf(P, 'comp_base', 'floor', g.from, g.to).length > 0,
+  const up = (P.rises || []).filter((g) => !g.seen && (g.open || (g.to >= bcAdd(T, -29) && !g.told))).map((g) => ({fig: 'comp_base', lv: 'floor', day: T, said: said.has('comp_base|floor') || said.has('comp_rise|floor'), doubt: false,
     kind: 'rise', open: g.open, from: g.from, to: g.to, days: g.days, pct: g.pct, kwh: g.kwh, kwh_day: +(g.kwh / g.days).toFixed(0), before: g.base, rs: bcOk(g.rs) ? Math.round(g.rs / g.days) : null, rs_total: g.rs, near: bcNear(P, 'floor', g.from), not_told: !g.open || undefined}));
+  // MB5 (30): beams numbered in a row that break together, one candidate for the run, never one a loom, and never cut. Its rupees: the picks its looms lose a day above the
+  // cloth's other beams at each loom's own realisation per pick; none when a loom of it is not priced
+  for (const j of P.wjobs || []) {
+    const pp = bcWfPp(P, T), [, w, ...hg] = j.lv.split('|'), V = j.now.map((l) => { const q = pp.get(`${l}|${w}|${hg.join('|')}`), v = j.lost[l]; return v === 0 ? 0 : q && bcOk(v) ? v * q.pp / 100 : null; }), e = (P.events || []).find((x) => x.kind === 'beams in a row' && x.lv === j.lv && x.beams.join() === j.names.join());
+    up.push({fig: 'warp_ro', lv: j.lv, day: T, said: said.has('warp_ro|' + j.lv) || j.now.some((l) => said.has('warp_rate|l|' + l) || said.has('warp_ro|l|' + l)), doubt: false, kind: 'run', from: j.from, to: T, beams: j.names, looms: j.looms, now: j.now, event: e ? e.id : null,
+      lost_lakh: +(j.now.reduce((a, l) => a + (j.lost[l] || 0), 0) / 1e5).toFixed(3), rs: V.every(bcOk) ? V.reduce((a, b) => a + b, 0) : null, z: j.least, place: 'warp-runs'});
+  }
   return {up, out};
 }
 function bcScan(P, all) {
@@ -1092,7 +1195,7 @@ function bcScan(P, all) {
   // biggest first: rupees a day where they convert (100 kept), then the rest by robust distance or length (50 kept)
   const rs = out.filter((c) => bcOk(c.rs)).sort((a, b) => b.rs - a.rs).slice(0, 100);
   const other = out.filter((c) => !bcOk(c.rs)).sort((a, b) => (Math.abs(b.z || 0) + (b.n || 0) / 3) - (Math.abs(a.z || 0) + (a.n || 0) / 3)).slice(0, BC_CANDS - rs.length);
-  return up.concat(rs, other).map((c, i) => Object.assign({id: 'k' + (i + 1)}, c));
+  return up.concat(rs, other).map((c, i) => Object.assign({id: 'k' + (i + 1)}, bcCandDoubt(P, c)));
 }
 
 // ================================================================ 8. Events and the data checks
@@ -1134,8 +1237,14 @@ function bcEvents(P, inp, L, C) {
         h: +s.h.toFixed(1), left_m: r0(s.fin), early: s.kind === 'early' || undefined});
     }
   }
+  // MB5 (30): beams warped one after another that break together, on the day the last of them went on (or the first day the data has)
+  for (const j of P.wjobs || []) ev.push({kind: 'beams in a row', date: j.from < first ? first : j.from, lv: j.lv, beams: j.names, looms: j.looms, now: j.now, what: `three or more of five beams numbered in a row break over ${BEAM_RUN_X} times this cloth's other beams: one warping job, the beam first, then the loom`});
+  // MB5 (33): a job of Work on these first ticked done, on the day it was ticked: its loom from then on, set against the 7 plant days before; other: what else than the job's quality it ran in those days, so the two sides are not one quality.
+  // before and after are the windows a claim can stand on; after is whole once 7 plant days have passed
+  for (const t of ticksDone(inp.ticks)) if (t.looms.length && P.days.includes(t.t)) { const D = plantDaysOf(L.complete_days, C.days).filter((d) => d <= T), b = D.filter((d) => d < t.t).slice(-TICK_SIDE), a = D.filter((d) => d > t.t).slice(0, TICK_SIDE), at = (l) => ({kind: 'job ticked done', date: t.t, lv: 'l|' + l, loom: l, name: `Loom ${l}${bcLoomQ(L, l, t.t)}`, quality: t.quality, what: t.what.slice(0, 200), days_after: a.length, ...((O) => (O.length ? {other: O} : {}))([...new Set((L.loomdays || []).filter((x) => +x.loom === l && x.run > 0 && x.hg !== t.quality && x.hg0 !== t.quality && (b.includes(x.date) || a.includes(x.date))).map((x) => x.hg))])});
+    for (const l of t.looms) if ((P.levels || {})['l|' + l]) ev.push(Object.assign(at(l), b.length ? {before: {from: b[0], to: b[b.length - 1]}} : {}, a.length ? {after: {from: a[0], to: a[a.length - 1]}} : {})); }
   for (const x of P.shut || []) ev.push({kind: 'plant shut', date: x.day, shift: x.shift});   // CQ2: near every level; the day is a half day
-  if (inp.folding_rule && T) ev.push({kind: 'folding rule changed', date: T, what: 'each quality\'s folding % is now held at the last day folding was caught up, so late folding no longer moves realisation or profit; the days before were worked again once'});   // MB3: only in the first brief after it (brief_pack.py gather)
+  if (inp.folding_rule && T) ev.push({kind: 'folding rule changed', date: T, what: 'each quality\'s folding % is now held at the last day folding was caught up (or the day nearest to normal), so late folding no longer moves realisation or profit; the days before were worked again once'});   // MB3: only in the first brief after it (brief_pack.py gather)
   for (const d of (C.excluded || [])) if (d) ev.push({kind: 'dropped costing day', date: typeof d === 'string' ? d : d.date});
   for (const [d, why] of Object.entries(C.skipped_why || {})) ev.push({kind: 'costing day left out', date: d, why: String(why).slice(0, 140)});
   return ev.filter((e) => e.date && (!T || e.date <= T)).sort((a, b) => a.date.localeCompare(b.date)).map((e, i) => Object.assign({id: 'e' + (i + 1)}, e));
@@ -1151,7 +1260,7 @@ function bcChecks(P, inp, L, C) {
   // its states (isDoubt: resolved, covered, switched off and Known "not an error" carry none); only the pricing gaps, which
   // need the money engine, are still worked out here. No list (before 0021, or no good sweep yet) = the checks gathered as before.
   if (inp.issues && Array.isArray(inp.issues.rows) && inp.issues.at) {   // only after a good sweep: an empty list is never a clean day
-    for (const x of isDoubt(inp.issues.rows, inp.issues.notes, T)) out.push({kind: x.kind, what: x.what, days: x.days, figs: x.figs.filter((f) => BC_FIGS[f] || f.startsWith('line:')), lvs: x.lvs, next: x.next, issue: x.issue});
+    for (const x of isDoubt(inp.issues.rows, inp.issues.notes, T)) out.push({kind: x.kind, name: x.name, what: x.what, days: x.days, figs: x.figs.filter((f) => BC_FIGS[f] || f.startsWith('line:')), lvs: x.lvs, next: x.next, issue: x.issue, q: x.q});
     if (P.money && T) bcNotPriced(P, T, out);
     return out.map((x, i) => Object.assign({id: 'd' + (i + 1)}, x));
   }
@@ -1160,24 +1269,24 @@ function bcChecks(P, inp, L, C) {
   for (const m of L.missed || []) if (m && m.date) nmiss[m.date] = (nmiss[m.date] || new Set()).add(m.loom);
   for (const d of P.days) nrun[d] = bcOk(bcFig(P, 'looms', 'floor', d, d).v) ? bcFig(P, 'looms', 'floor', d, d).v : 0;
   const wide = (d) => nmiss[d] && nrun[d] > 0 && nmiss[d].size / nrun[d] >= 0.05;
-  for (const m of L.missed || []) if (m && m.date && (!d31 || m.date >= d31) && (!T || m.date <= T)) out.push({kind: 'missed loom reading', what: `loom ${m.loom}${bcLoomQ(L, m.loom, m.date) || ' (quality not known)'}: ${m.kind === 'shift' ? `missing from shift ${m.shift}'s file${m.plant > 0 ? `; the costing file gives it ${Math.round(m.plant)} m, ${m.np ? 'and no picks per inch, so it is in no total' : 'counted as a plant figure'}` : ''}` : 'run + stopped under the day\'s minutes'}${m.likely ? ' (likely missed)' : ''}`, days: [m.date], figs: BC_LOOMF.concat(BC_MONEYF), lvs: ['l|' + m.loom].concat(m.hg ? ['q|' + String(m.width) + '|' + m.hg] : [], wide(m.date) ? ['floor', 'w|' + String(m.width || '')] : []), next: 'see Missed loom readings on Data health'});
+  for (const m of L.missed || []) if (m && m.date && (!d31 || m.date >= d31) && (!T || m.date <= T)) out.push({kind: 'missed loom reading', name: 'loom reading missing', q: {by: 'loom', looms: [m.loom]}, what: `loom ${m.loom}${bcLoomQ(L, m.loom, m.date) || ' (quality not known)'}: ${m.kind === 'shift' ? `missing from shift ${m.shift}'s file${m.plant > 0 ? `; the costing file gives it ${Math.round(m.plant)} m, ${m.np ? 'and no picks per inch, so it is in no total' : 'counted as a plant figure'}` : ''}` : 'run + stopped under the day\'s minutes'}${m.likely ? ' (likely missed)' : ''}`, days: [m.date], figs: BC_LOOMF.concat(BC_MONEYF), lvs: ['l|' + m.loom].concat(m.hg ? ['q|' + String(m.width) + '|' + m.hg] : [], wide(m.date) ? ['floor', 'w|' + String(m.width || '')] : []), next: 'see Missed loom readings on Data health'});
   if (T) {
     const nocfm = (L.loomdays || []).filter((x) => x.date === T && x.run > 0 && !(bcOk(x.cfm) && x.cfm > 0));
-    if (nocfm.length) out.push({kind: 'no CFM reading', what: `${nocfm.length} loom${nocfm.length === 1 ? '' : 's'} ran with no CFM reading`, days: [T], figs: ['cfm', 'air_cfm', 'apk', 'profit', 'profit_fp', 'cost_fp', 'cost_lc', 'profit_ld', 'over_be'], lvs: nocfm.map((x) => 'l|' + x.loom).concat(['floor', 'w|190', 'w|280']), next: 'see Files per day on Data health'});
+    if (nocfm.length) out.push({kind: 'no CFM reading', name: 'no CFM reading', q: {by: 'loom', looms: nocfm.map((x) => x.loom)}, what: `${nocfm.length} loom${nocfm.length === 1 ? '' : 's'} ran with no CFM reading`, days: [T], figs: ['cfm', 'air_cfm', 'apk', 'profit', 'profit_fp', 'cost_fp', 'cost_lc', 'profit_ld', 'over_be'], lvs: nocfm.map((x) => 'l|' + x.loom).concat(['floor', 'w|190', 'w|280']), next: 'see Files per day on Data health'});
     // CQF (spec 13.2): one list, the loom names and the costing file's names still not sure (costNameOld left out), each once
     const un = [...new Set([...(L.unassigned || []), ...(C.unassigned || []).filter((u) => !costNameOld(u, C.as_of || T))].map((u) => String(u.style || u)))];
-    if (un.length) out.push({kind: 'needs a head group', what: `${un.length} style${un.length === 1 ? '' : 's'} waiting for a head group`, days: [T], figs: BC_LOOMF.concat(BC_MONEYF), lvs: [], next: 'see Needs a head group on Actions'});
+    if (un.length) out.push({kind: 'needs a head group', name: 'head group missing', what: `${un.length} style${un.length === 1 ? '' : 's'} waiting for a head group`, days: [T], figs: BC_LOOMF.concat(BC_MONEYF), lvs: [], next: 'see Needs a head group on Actions'});
   }
-  for (const [d, ck] of Object.entries(C.checks_failed || {})) if (!d31 || d >= d31) out.push({kind: 'costing check failed', what: Array.isArray(ck) ? ck.join(', ').slice(0, 200) : String(ck).slice(0, 200), days: [d], figs: Object.keys(BC_FIGS).filter((k) => BC_FIGS[k].side !== 'loom').concat(P.lines.map((n) => 'line:' + n)), lvs: null, next: 'see Sheet checks on Costing'});
-  for (const [d, c] of Object.entries(P.cost)) if (c.fwhy && (!d31 || d >= d31)) out.push({kind: 'folding figure missing', what: c.fwhy, days: [d], figs: BC_FOLDF, lvs: null, next: 'see Folding shortage by day on Actions'});
+  for (const [d, ck] of Object.entries(C.checks_failed || {})) if (!d31 || d >= d31) out.push({kind: 'costing check failed', name: 'costing check failed', q: {by: 'day'}, what: Array.isArray(ck) ? ck.join(', ').slice(0, 200) : String(ck).slice(0, 200), days: [d], figs: Object.keys(BC_FIGS).filter((k) => BC_FIGS[k].side !== 'loom').concat(P.lines.map((n) => 'line:' + n)), lvs: null, next: 'see Sheet checks on Costing'});
+  for (const [d, c] of Object.entries(P.cost)) if (c.fwhy && (!d31 || d >= d31)) out.push({kind: 'folding figure missing', name: 'folding figure missing', q: {by: 'fold'}, what: c.fwhy, days: [d], figs: BC_FOLDF, lvs: null, next: 'see Folding shortage by day on Actions'});
   if (P.money && T) bcNotPriced(P, T, out);
-  for (const c of inp.corrections || []) { const ds = (c.days || []).map((x) => x && x.date).filter(Boolean); if (ds.length && (!d31 || ds.some((d) => d >= d31))) out.push({kind: 'realisation corrected', what: 'the realisation or profit of an announced day moved', days: ds, figs: BC_MONEYF, lvs: null, next: 'see Corrections on Realisation'}); }
+  for (const c of inp.corrections || []) { const ds = (c.days || []).map((x) => x && x.date).filter(Boolean); if (ds.length && (!d31 || ds.some((d) => d >= d31))) out.push({kind: 'realisation corrected', name: 'realisation corrected since', q: {by: 'day', check: 'X4', entry: 'correction ' + c.id}, what: 'the realisation or profit of an announced day moved', days: ds, figs: BC_MONEYF, lvs: null, next: 'see Corrections on Realisation'}); }
   return out.map((x, i) => Object.assign({id: 'd' + (i + 1)}, x));
 }
-// a gap in pricing is shown as Coverage; it questions the money figures only when a tenth of the day's picks or more sit in it
+// a gap in pricing is shown as Coverage; it tags an amount of money only where a tenth of the level's picks or more sit in it (bcDue)
 function bcNotPriced(P, T, out) {
   const R = bcMoneyAt(P, T, T), cov = fcCoverage(R);
-  for (const r of (cov.reasons || []).slice(0, 8)) out.push({kind: 'not priced', what: `${r.reason}${bcOk(r.share) ? `: ${Math.round(r.share * 100)}% of picks` : ''}`, days: [T], figs: BC_MONEYF, lvs: r.share >= 0.1 ? null : [], next: r.go === 'links' ? 'see Head-group links' : 'see Coverage on Realisation'});
+  for (const r of (cov.reasons || []).slice(0, 8)) out.push({kind: 'not priced', name: 'looms not priced', q: {by: 'gap', id: r.reason, soft: r.soft}, what: `${r.reason}${bcOk(r.share) ? `: ${Math.round(r.share * 100)}% of picks` : ''}`, days: [T], figs: BC_MONEYF, lvs: null, next: r.go === 'links' ? 'see Head-group links' : 'see Coverage on Realisation'});
 }
 // ---- Round GL1 (guessed links design section 6): with the guess store (inp.masters.guesses, given only while link_guesses_on
 // is On), each open sure guess is a data check on the money figures of the levels it reaches (the floor, its width, its
@@ -1196,8 +1305,8 @@ function bcGuessPack(P, inp) {
     if (g.outcome === 'sure') {
       const lvs = new Set(['floor', 'w|' + g.width]);
       for (const r of mine) { lvs.add('l|' + r.loom); if (r.hg && r.hg !== 'Unassigned') lvs.add('q|' + r.width + '|' + r.hg); }
-      add.push({kind: 'guessed link', what: `${nm(g)} priced on a guessed fabric since ${g.first_day}`, days: days.length ? days : [g.first_day], figs: BC_MONEYF.slice(), lvs: [...lvs], next: 'Approve or fix on Actions', guess: g.id});
-    } else add.push({kind: 'fabric to pick', what: `${nm(g)}: its fabric is not sure, so its looms are an unlinked gap`, days: [g.last_day || g.first_day].filter(Boolean), figs: BC_MONEYF.slice(), lvs: [], next: 'Pick its fabric on Actions', guess: g.id});
+      add.push({kind: 'guessed link', name: 'priced on a guess', q: {by: 'guess', id: g.id}, what: `${nm(g)} priced on a guessed fabric since ${g.first_day}`, days: days.length ? days : [g.first_day], figs: BC_MONEYF.slice(), lvs: [...lvs], next: 'Approve or fix on Actions', guess: g.id});
+    } else add.push({kind: 'fabric to pick', name: 'fabric not picked', what: `${nm(g)}: its fabric is not sure, so its looms are an unlinked gap`, days: [g.last_day || g.first_day].filter(Boolean), figs: BC_MONEYF.slice(), lvs: [], next: 'Pick its fabric on Actions', guess: g.id});
   }
   const n0 = (P.checks || []).length;
   P.checks = (P.checks || []).concat(add.map((x, i) => Object.assign({id: 'd' + (n0 + i + 1)}, x)));
@@ -1244,10 +1353,211 @@ function bcPartsWhy(P, claims, ids, text) {
   }
   return out;
 }
-// The checks that touch a figure on a level over a window
-function bcDoubtOf(P, fig, lv, from, to) {
-  const f0 = BC_ASRUN[fig] || (fig.startsWith('comp_') ? 'comp_kwh' : null) || (fig === 'chg_h' ? 'lost_h' : ['weft_x', 'weft_gain', 'weft_rs'].includes(fig) ? 'weft_rate' : fig === 'warp_lost' ? 'warp_rate' : fig);   // CQ2: a doubt on a figure is one on its Running only twin
-  return (P.checks || []).filter((c) => c.figs.includes(f0) && (!c.lvs || c.lvs.includes(lv)) && c.days.some((d) => d >= from && d <= to));
+// ================================================================ 8b. When a data check tags a claim (MB5; Divyam, 26 Dec 2026, app audit change 18)
+// A check names the entries it questions (issues_calc.js IS_DOUBTS); a claim carries "data doubt" only when leaving those entries out would turn its direction or move its figure by a tenth. The entries:
+// loom-days, a cost line's rupees on a day, a guess's rows, or whole days, each left out of a copy of the pack that the claim is worked on again (bcLeave). Where a figure cannot be worked again (a grade of
+// 14 days, a beam's hours, the compressor's own, a costing quality's metres) the share left out decides, the same tenth; a check with nothing to single out tags every claim it touches. A pack made before
+// MB5 has no `dbt`: it is held to the rule it was written by (any claim on a figure, level and day that a check names).
+const BC_DOUBT_BY = 0.1, BC_DOUBT_DAYS = 31;
+const bcE = (c) => c.e || {u: 1};   // a check with no entries named: nothing to single out
+// What a loom-day earns, the room to the two prices and the month at this pace (MB4) rest on the entries of the figure they are worked from
+const BC_DOUBT_AS = {earns_ld: 'profit', price_room: 'profit', price_floor: 'profit', sale_pace: 'sale', real_pace: 'real', profit_pace: 'profit', cost_pace: 'cost_rs', cpp_pace: 'cpp'};
+const bcDoubtFig = (fig) => BC_DOUBT_AS[fig] || BC_ASRUN[fig] || (fig.startsWith('comp_') ? 'comp_kwh' : null) || (fig === 'chg_h' ? 'lost_h' : ['weft_x', 'weft_gain', 'weft_rs'].includes(fig) ? 'weft_rate' : fig === 'warp_lost' ? 'warp_rate' : fig);   // CQ2: a doubt on a figure is one on its Running only twin
+// The pack's part of it: P.lds = {lv: [level ids], d: {day: [[loom, its share of the loom's picks that day, quality, warp type, warp yarn (places in lv; −1 = none)], …]}}, the loom-days of the last 31 days (a loom missing
+// from the file that day: share 0), and on each check `e` (what it questions) and `size` (how much of the floor's picks, or of the day's cost, that is)
+function bcDoubts(P, inp, L, C) {
+  P.dbt = 1;
+  const T = P.day, lo = T ? bcAdd(T, 1 - BC_DOUBT_DAYS) : '', on = new Set(P.days.filter((d) => d >= lo)), ids = new Map(), lv = [], d = {}, g = new Map(), WL = Array.isArray(L.warp_links) ? L.warp_links : null;
+  const at = (k) => { if (!P.levels[k]) return -1; if (!ids.has(k)) { ids.set(k, lv.length); lv.push(k); } return ids.get(k); }, put = (day, r) => (d[day] || (d[day] = [])).push(r);
+  for (const x of L.loomdays || []) if (x.run > 0 && on.has(x.date)) { const k = x.date + '|' + x.loom; (g.get(k) || g.set(k, []).get(k)).push(x); }
+  for (const R of g.values()) {
+    const p = R.reduce((a, x) => a + (x.picks || 0), 0);
+    for (const x of R) { const w = String(x.width), t = WL ? wtOfL(WL, x, x.date) : null;
+      put(x.date, [+x.loom, +(p > 0 ? (x.picks || 0) / p : 1 / R.length).toFixed(4), x.hg && x.hg !== 'Unassigned' ? at(`q|${w}|${x.hg}`) : -1, t ? at('wt|' + t.type) : -1, t && t.type !== 'unknown' && t.yarn_key ? at('wy|' + t.yarn_key) : -1]); }
+  }
+  for (const m of L.missed || []) if (m && on.has(m.date) && !g.has(m.date + '|' + m.loom)) { g.set(m.date + '|' + m.loom, []); put(m.date, [+m.loom, 0, m.hg && m.hg !== 'Unassigned' ? at(`q|${m.width}|${m.hg}`) : -1, -1, -1]); }
+  P.lds = {lv, d};
+  const X = {L, C, inp, M: null, on};
+  for (const c of P.checks || []) { c.e = bcDoubtSet(P, c, X); delete c.q; c.size = bcDoubtSize(P, c); }
+}
+// What a check questions, on its own days: {l: [looms]}, {q: [quality levels], x: {day: [looms]}, s: {day: share of the file's metres}}, {n: [cost lines]}, {g: guess id}, {p: why not priced} (soft: priced, not costed yet), {f: 1} (its days' folding and B grade), {all: 1} (the whole days) or {u: 1} (nothing to single out). w: 1 = what is in doubt is which quality it is, so a loom's own readings, its width's and the floor's stand
+function bcDoubtSet(P, c, X) {
+  const q = c.q || {by: 'none'}, en = String(q.entry || '');
+  if (q.check === 'X4') {   // a correction puts in doubt only the days it moved by a tenth or turned; a figure not told before is no move
+    const k = ((X.inp.corrections || []).find((x) => 'correction ' + x.id === en) || {}).days || [], mv = (d, f) => { const o = (d.old || {})[f], n = (d.new || {})[f]; return bcOk(o) && bcOk(n) && (Math.sign(o) !== Math.sign(n) || Math.abs(n - o) >= BC_DOUBT_BY * Math.abs(n)); };
+    if (k.length && k.every((d) => d && d.old && d.new)) c.days = c.days.filter((day) => k.some((d) => d.date === day && (mv(d, 'real') || mv(d, 'profit_lc'))));
+    return {all: 1};
+  }
+  if (q.by === 'day') return {all: 1};
+  if (q.by === 'fold') return {f: 1};
+  if (q.by === 'guess') return {g: q.id};
+  if (q.by === 'gap') return {p: q.id, ...(q.soft ? {soft: 1} : {})};
+  if (q.by === 'loom' || q.by === 'which') return (q.looms || []).length ? {l: q.looms.map(Number), ...(q.by === 'which' ? {w: 1} : {})} : {u: 1};
+  if (q.by === 'line') {
+    if (q.check === 'C15' || en === 'power_units') return P.lines.includes('POWER') ? {n: ['POWER']} : {all: 1};
+    const own = en.startsWith('line ') ? en.slice(5).replace(/ \d{4}-\d\d-\d\d$/, '') : null; if (own != null && P.lines.includes(own)) return {n: [own]};
+    let t = String(c.what || ''); const n = []; for (const l of P.lines.slice().sort((a, b) => b.length - a.length)) if (t.includes(l)) { n.push(l); t = t.split(l).join(' '); }
+    return n.length ? {n} : {all: 1};
+  }
+  return q.by === 'name' ? bcDoubtName(P, c, q.check, en, X) : {u: 1};
+}
+// A quality or a style name as each check writes it → the quality's loom-days, a style's own, and the rows of the costing file under it
+function bcDoubtName(P, c, id, entry, X) {
+  const roots = new Set(), names = [], e = entry.replace(/ \d{4}-\d\d-\d\d$/, '').replace(/^(quality|root|head group|link|guess|name|spelling|style|fabric) /, ''), prod = (day) => (((X.C.days || []).find((d) => d.date === day) || {}).prod || []).filter((p) => p && p.tm > 0);
+  let w = null, m;
+  if (id === 'C20') { m = e.match(/^(.*) · (\d+)$/); roots.add(m ? m[1] : e); w = m ? m[2] : null; }
+  else if (id === 'G5') { m = e.match(/^(.*) (\d+)$/); roots.add(m ? m[1] : e); w = m ? m[2] : null; }
+  else if (id === 'F1' || id === 'F8') { m = e.match(/^(.*)\|(\d+)$/); const k = m ? m[1] : e; if (id === 'F8' && k.startsWith(FC_NM)) names.push(isBase(k.slice(FC_NM.length))); else roots.add(fcHgName(k)); w = m ? m[2] : null; }
+  else if (id === 'F7') { m = e.match(/^(.*) (\d+)$/); names.push(isBase(m ? m[1] : e)); w = m ? m[2] : null; }
+  else if (id === 'F3') { const uid = e.split(' ')[0]; if (!X.M && X.inp.masters) X.M = fcMasters(X.inp.masters); for (const [k, es] of Object.entries((X.M || {}).links || {})) if ((es || []).some((x) => x && x.value && (String(x.value.greige) === uid || String(x.value.rfd) === uid))) { const [n] = k.split('|'); if (n.startsWith(FC_NM)) names.push(isBase(n.slice(FC_NM.length))); else roots.add(fcHgName(n)); } }
+  else if (['C26', 'F2', 'F9', 'G2', 'X1'].includes(id)) roots.add(e);
+  else if (['L13', 'G3', 'C25'].includes(id)) names.push(isBase(e));
+  else { names.push(isBase(e)); for (const d of c.days) for (const p of prod(d)) if (p.q === e && p.root) roots.add(p.root); }   // a costing row: its own name, and the quality it is
+  if (!roots.size && !names.length) return {u: 1};
+  const q = Object.entries(P.levels).filter(([, o]) => o.kind === 'quality' && (roots.has(o.hg0) || roots.has(o.hg)) && (!w || o.width === w)).map(([k]) => k), x = {}, s = {}, days = new Set(c.days);
+  if (names.length) for (const r of X.L.loomdays || []) if (r.run > 0 && days.has(r.date) && (!w || String(r.width) === w) && (r.styles || []).some((t) => names.includes(isBase(t)))) { const a = x[r.date] || (x[r.date] = []); if (!a.includes(+r.loom)) a.push(+r.loom); }
+  for (const d of days) { const R = prod(d), t = R.reduce((a, p) => a + p.tm, 0), v = R.filter((p) => names.includes(isBase(p.q)) || (!names.length && roots.has(p.root))).reduce((a, p) => a + p.tm, 0); if (v > 0) s[d] = +(v / t).toFixed(4); }
+  if (!q.length && !Object.keys(x).length && !Object.keys(s).length && roots.size && !names.length) return {u: 1};
+  return {...(q.length ? {q} : {}), ...(Object.keys(x).length ? {x} : {}), s, w: 1};
+}
+// The entries of a list of checks, laid out by day: {all: days, f: days of folding figures, n: day → lines, s: day → share, g: guess ids, ld: day → loom → which of its rows ('all' or places in lds.d[day]), abs: day → looms with no reading at all}
+function bcOut(P, D) {
+  const O = {all: new Set(), f: new Set(), n: new Map(), s: new Map(), g: new Set(), ld: new Map(), abs: new Map()}, LD = P.lds || {lv: [], d: {}}, of = (m, d, f) => m.get(d) || m.set(d, f()).get(d);
+  for (const c of D) { const e = bcE(c);
+    if (e.g) O.g.add(e.g);
+    const qi = e.q ? new Set(e.q.map((k) => LD.lv.indexOf(k)).filter((i) => i >= 0)) : null, looms = e.l ? new Set(e.l) : null;
+    for (const d of c.days) {
+      if (e.all) { O.all.add(d); continue; }
+      if (e.f) { O.f.add(d); continue; }
+      if (e.n) for (const n of e.n) of(O.n, d, () => new Set()).add(n);
+      if (e.s && e.s[d] > 0) O.s.set(d, Math.min(1, Math.max(O.s.get(d) || 0, e.s[d])));
+      const xs = e.x && e.x[d] ? new Set(e.x[d]) : null; if (!qi && !looms && !xs) continue;
+      const R = LD.d[d] || [], seen = new Set();
+      R.forEach((r, i) => { if (!((looms && looms.has(r[0])) || (xs && xs.has(r[0])) || (qi && qi.has(r[2])))) return; seen.add(r[0]); if (r[1] === 0 && !((P.parts['l|' + r[0]] || {})[d])) of(O.abs, d, () => new Set()).add(r[0]); else of(of(O.ld, d, () => new Map()), r[0], () => new Set()).add(i); });
+      if (looms) for (const l of looms) if (!seen.has(l) && !((P.parts['l|' + l] || {})[d])) of(O.abs, d, () => new Set()).add(l);
+    } }
+  return O;
+}
+// Is a loom's row of the day (or, i null, a loom with no reading) in a level?
+function bcInLv(P, lv, d, loom, i) {
+  const k = bcLvKind(lv); if (k === 'floor') return true; if (k === 'loom') return lv.slice(2) === String(loom); if (k === 'width') return ((P.levels['l|' + loom] || {}).width || '') === lv.slice(2);
+  const j = P.lds.lv.indexOf(lv), R = P.lds.d[d] || [], n = k === 'quality' ? 2 : k === 'warptype' ? 3 : 4; return j >= 0 && (i != null ? R[i][n] === j : R.some((r) => r[0] === loom && r[1] === 0 && r[n] === j));
+}
+// The part of a level's picks a day that the entries hold. gone: only the looms with no reading at all (what an amount is short by), each at the level's own average loom
+function bcOutShare(P, O, lv, d, cost, gone) {
+  if (!gone && (O.all.has(d) || (cost && O.f.has(d)))) return 1;
+  const a = (P.parts[lv] || {})[d], f = ((P.pf || {})[lv] || {})[d], all = (a ? a.fp : 0) + (f ? f.fp : 0), n = a ? a.looms : 0, none = [...(O.abs.get(d) || [])].filter((l) => bcInLv(P, lv, d, l, null)).length;
+  let out = 0; if (!gone) for (const [l, I] of O.ld.get(d) || []) { const p = (P.parts['l|' + l] || {})[d]; if (p) for (const i of I) if (bcInLv(P, lv, d, l, i)) out += p.fp * P.lds.d[d][i][1]; }
+  const miss = none * (n ? all / n : 1), t = all + miss, v = t > 0 ? (out + miss) / t : none ? 1 : 0;
+  return cost && !gone && O.s.has(d) ? Math.max(O.s.get(d), O.ld.get(d) ? 0 : v) : v;
+}
+// … over a window, each day by the level's picks (a day the level has none on weighs one average day only when it is all that is left out)
+function bcOutWin(P, O, lv, from, to, cost, gone) {
+  let a = 0, b = 0; const ds = (cost ? Object.keys(P.cost) : P.days).filter((d) => d >= from && d <= to), w = (d) => { const p = (P.parts[lv] || {})[d], f = ((P.pf || {})[lv] || {})[d]; return (p ? p.fp : 0) + (f ? f.fp : 0) || (cost && P.cost[d] ? P.cost[d].pk : 0); };
+  for (const d of ds) { const v = bcOutShare(P, O, lv, d, cost, gone), k = w(d) || (v > 0 ? 1 : 0); a += v * k; b += k; }
+  return b > 0 ? a / b : 0;
+}
+// A copy of the pack without the entries: loom-days taken off every level they are in, a line's rupees off the day's cost (and off each loom's loom cost in the same part), a guess's rows, and whole days emptied
+function bcLeave(P, O) {
+  const Q = Object.assign({}, P), cow = (k) => { const B = Q[k] = Object.assign({}, P[k]), own = new Set(); return (lv) => { if (!B[lv]) return null; if (!own.has(lv)) { own.add(lv); B[lv] = Object.assign({}, B[lv]); } return B[lv]; }; };
+  const parts = cow('parts'), util = cow('util'), hrs = cow('hrs'), pf = P.pf ? cow('pf') : () => null, rowOut = new Set();
+  for (const d of O.all) for (const [k, get] of [['parts', parts], ['util', util], ['hrs', hrs]].concat(P.pf ? [['pf', pf]] : [])) for (const lv of Object.keys(P[k] || {})) if (P[k][lv][d]) delete get(lv)[d];
+  if (O.all.size) for (const k of ['press', 'comp', 'line']) if (P[k]) { Q[k] = Object.assign({}, P[k]); for (const d of O.all) delete Q[k][d]; }
+  const less = (get, lv, d, by, f, gone) => { const D = get(lv), a = D && D[d]; if (!a || !by) return; const o = Array.isArray(a) ? a.map((v, i) => bcOk(v) ? Math.max(0, v - f * (by[i] || 0)) : v) : Object.assign({}, a);
+    if (!Array.isArray(o)) for (const k of Object.keys(o)) if (k !== 'looms' && k !== 'hf' && bcOk(o[k])) o[k] = Math.max(0, o[k] - f * (by[k] || 0));
+    if (o.looms != null && gone) o.looms -= 1; if (Array.isArray(o) ? !(o[0] > 0.01) : (o.looms != null && o.looms <= 0) || (o.fp != null && gone && lv.startsWith('l|'))) delete D[d]; else D[d] = o; };
+  const plant = (d, l) => { for (const x of P.plant_figs || []) if (x.d === d && +x.l === l) for (const lv of x.k) { const D = pf(lv), a = D && D[d]; if (!a) continue; const o = {fp: a.fp - x.fp, n: Math.max(0, a.n - 1)}; if (o.fp > 1) D[d] = o; else delete D[d]; } };
+  for (const [d, M] of O.ld) { if (O.all.has(d)) continue; const R = P.lds.d[d];
+    for (const [l, I] of M) {
+      const mine = R.map((r, i) => i).filter((i) => R[i][0] === l), full = mine.every((i) => I.has(i)), lp = (P.parts['l|' + l] || {})[d], lh = (P.hrs || {})['l|' + l], lu = ((P.util || {})['l|' + l] || {})[d], w = (P.levels['l|' + l] || {}).width, by = new Map(), f = [...I].reduce((a, i) => a + R[i][1], 0);
+      for (const lv of ['floor', 'l|' + l].concat(w ? ['w|' + w] : [])) by.set(lv, [full ? 1 : f, full]);
+      for (const n of [2, 3, 4]) for (const i of I) { const j = R[i][n]; if (j < 0) continue; const lv = P.lds.lv[j], o = by.get(lv) || by.set(lv, [0, mine.every((z) => R[z][n] !== j || I.has(z))]).get(lv); o[0] += R[i][1]; }
+      for (const [lv, [k, gone]] of by) { less(parts, lv, d, lp, k, gone); if (lh && lh[d]) less(hrs, lv, d, lh[d], k, gone); if (full && lu && !/^(q|wt|wy)\|/.test(lv)) { if (lv.startsWith('l|')) delete util(lv)[d]; else less(util, lv, d, lu, 1, true); } }
+      if (full) { rowOut.add(d + '|' + l); plant(d, l); } else for (const i of I) rowOut.add(`${d}|${l}|${R[i][2] < 0 ? 'Unassigned' : P.lds.lv[R[i][2]].split('|').slice(2).join('|')}`);
+    } }
+  for (const [d, S] of O.abs) if (!O.all.has(d)) for (const l of S) { rowOut.add(d + '|' + l); plant(d, l); }
+  const cut = new Map();
+  // the folding figures of a day (a whole day's are among them): everything that rests on them is worked again from the days left, on that day and every later one: the folding %s (bcSAt), the month to date, how far
+  // folding is behind, the held day and its folding %, the normal shortage. The day itself has no shortage and no B grade of its own, and its folded cost is without its B grade and cut pieces.
+  const FO = new Set([...O.f, ...O.all]), F0 = [...FO].sort()[0], FL = FO.size && P.fb.fd.some((x) => FO.has(x.date)) ? bcFoldLess(P, FO) : null; if (FL) Q.fb = Object.assign({}, P.fb, {fd: FL.fd});
+  if (O.all.size || O.n.size || O.f.size) { Q.cost = Object.assign({}, P.cost);
+    if (FL) { const own = new Map(FL.fd.map((x) => [x.date, x])); for (const d of Object.keys(P.cost)) if (d >= F0) { const {fu, fuh, fun, fuc, fuf, ...c} = P.cost[d]; Q.cost[d] = Object.assign(c, bcFoldPart(FL.fd, own.get(d), bcOk(c.fcost) ? FL.nf.get(d) : null, d)); } }
+    for (const d of O.f) if (P.cost[d]) { const c = Q.cost[d]; Q.cost[d] = Object.assign({}, c, {bl: null, fA: null, fP: null, ...(bcOk(c.fcost) && c.fr ? {fcost: c.fcost - c.fr, fr: 0} : {})}); }
+    for (const d of O.all) if (P.cost[d]) Q.cost[d] = {pk: P.cost[d].pk, cost: null, af: null, fcost: null, fbd: null, fbm: null, bl: null, cut: null, m: null, lines: {}, fA: null, fP: null, fmtd: null, fwhy: null, bec: null, bel: null};
+    for (const [d, S] of O.n) { const c = Q.cost[d]; if (!c || O.all.has(d)) continue; const a = [...S].reduce((t, n) => t + (c.lines[n] || 0), 0), t = c.tot ?? c.cost, m = (v) => bcOk(v) ? v - a : v;
+      Q.cost[d] = Object.assign({}, c, {cost: m(c.cost), ...(bcOk(c.tot) ? {tot: m(c.tot)} : {}), fcost: m(c.fcost), bec: m(c.bec), lines: Object.fromEntries(Object.entries(c.lines).filter(([n]) => !S.has(n)))}); if (t > 0) cut.set(d, a / t); } }
+  if (P.money) Q.money = Object.assign({}, P.money, {rows: P.money.rows.filter((r) => !O.all.has(r.date) && !rowOut.has(r.date + '|' + r.loom) && !rowOut.has(`${r.date}|${r.loom}|${r.hg}`) && !(r.guess && O.g.has(r.guess)))
+    .map((r) => { const k = cut.get(r.date); if (!k) return r; const o = Object.assign({}, r); for (const f of ['lcost', 'lcost_gap']) if (bcOk(r[f])) o[f] = r[f] * (1 - k); return o; })});
+  return Q;
+}
+// Of a figure's checks, those whose entries are left out on this level: not the ones on which quality a loom ran, where the loom's own reading is what counts
+const bcWhichOk = (F, lv) => F.side === 'loom' && !F.wf && !BC_VS_REF.includes(F.name) && ['floor', 'width', 'loom'].includes(bcLvKind(lv));
+const bcOutKey = (P, D, F, lv) => bcWhichOk(F, lv) ? D.filter((x) => !bcE(x).w) : D;
+// Does a check touch the claim's own data: an entry of it on the claim's level and days?
+function bcTouch(P, c, F, lv, W) {
+  const e = bcE(c), days = c.days.filter((d) => W.some(([a, b]) => d >= a && d <= b)); if (!days.length) return false;
+  if ((e.u || e.g || (c.lvs || []).includes('wt|unknown')) && c.lvs && !c.lvs.includes(lv)) return false;
+  if (e.u || e.all || e.g) return true; if (e.f) return F.side !== 'loom'; if (e.n) return F.side !== 'loom'; if (e.p) return bcGapPart(P, [c], F, lv, W) > 0;
+  if (e.w && bcWhichOk(F, lv)) return false;
+  const O = bcOutOf(P, [c]); return days.some((d) => (F.side === 'cost' && O.s.has(d)) || [...(O.ld.get(d) || [])].some(([l, I]) => [...I].some((i) => bcInLv(P, lv, d, l, i))) || [...(O.abs.get(d) || [])].some((l) => bcInLv(P, lv, d, l, null)));
+}
+// The figures measured against a quality's own target or benchmark: there a wrong quality moves the floor's too
+const BC_VS_REF = ['erpm_gap_t', 'erpm_gap_b', 'erpm_t', 'erpm_b'].map((k) => BC_FIGS[k].name);
+// The part of a level's picks not priced, for the reasons these checks give, on their days: what an amount of money is short by (a figure a pick or a loom is on the priced ones alone, and Coverage tells the gap itself)
+function bcGapPart(P, D, F, lv, W) {
+  const E = D.filter((c) => bcE(c).p); if (!E.length || !P.money || F.side !== 'money' || F.agg !== 'mean') return 0; const own = /^(Profit|Loom cost)/.test(F.name);
+  return Math.max(...W.map(([a, b]) => { const R = bcMoneyAt(P, a, b).filter(bcLvRow(lv)), t = R.reduce((s, r) => s + r.picks, 0); return t > 0 ? R.filter((r) => E.some((c) => c.days.includes(r.date) && (bcE(c).soft ? own && !r.gap && !r.costed : r.gap === bcE(c).p))).reduce((s, r) => s + r.picks, 0) / t : 0; }));
+}
+const bcOutOf = (P, D) => { const c = bcC(P), k = D.map((x) => x.id).join(); if (!c.dq) c.dq = new Map(); if (!c.dq.has(k)) c.dq.set(k, {O: bcOut(P, D), Q: null}); return c.dq.get(k).O; };
+const bcLeaveOf = (P, D) => { bcOutOf(P, D); const o = bcC(P).dq.get(D.map((x) => x.id).join()); return o.Q || (o.Q = bcLeave(P, o.O)); };
+// How much of a claim's picks (or cost) a check's entries hold: what the checks of a tag are ordered by
+function bcDoubtPart(P, c, F, lv, W) {
+  if (bcE(c).u) return 2; if (bcE(c).p) return bcGapPart(P, [c], F, lv, W);
+  return Math.max(...W.map(([a, b]) => { if (!bcE(c).n) return bcOutWin(P, bcOutOf(P, [c]), lv, a, b, F.side === 'cost', false); let x = 0, y = 0; for (const [d, k] of Object.entries(P.cost)) if (d >= a && d <= b) { y += k.tot ?? k.cost ?? 0; if (c.days.includes(d)) x += bcE(c).n.reduce((t, n) => t + (k.lines[n] || 0), 0); } return y > 0 ? x / y : 0; }));
+}
+// The checks that tag a claim {fig, lv, from, to, stat, vs, …}, the one with most of its data first; [] = none does
+function bcDue(P, c) {
+  const F = bcFigDef(P, c.fig); if (!F || !(P.checks || []).length || !c.from || !c.to) return [];
+  const f0 = bcDoubtFig(c.fig);
+  if (!P.dbt) return P.checks.filter((x) => x.figs.includes(f0) && (!x.lvs || x.lvs.includes(c.lv)) && x.days.some((d) => d >= c.from && d <= c.to));
+  const C = bcC(P), key = JSON.stringify([c.fig, c.lv, c.from, c.to, c.stat, c.vs, c.dir, c.line, c.order, c.of, c.since]); if (!C.du) C.du = new Map(); if (C.du.has(key)) return C.du.get(key);
+  const put = (v) => { C.du.set(key, v); return v; }, back = (o) => F.wf ? bcAdd(o.to, 1 - WF.win) : F.pace ? [o.to.slice(0, 8) + '01', bcAdd(o.to, 1 - PACE_N)].sort()[0] : o.from, W = [[back(c), c.to]].concat(c.vs && c.vs.from && c.vs.to ? [[back(c.vs), c.vs.to]] : []);   // back: a grade reads its 14 days, a month's pace the month and its last 7 days
+  const D = P.checks.filter((x) => x.figs.includes(f0)), hit = D.filter((x) => bcTouch(P, x, F, c.lv, W)); if (!hit.length) return put([]);
+  if (!hit.some((x) => bcE(x).u) && !bcMoves(P, c, F, D, W)) return put([]);
+  // the one named: of those with most of the claim's data, the first that turns or moves it on its own; else the largest
+  const L = hit.map((x) => [x, bcDoubtPart(P, x, F, c.lv, W)]).sort((x, y) => y[1] - x[1]).map((x) => x[0]), i = L.slice(0, 8).findIndex((x) => bcE(x).u || bcMoves(P, c, F, [x], W));
+  return put(i > 0 ? [L[i]].concat(L.filter((x, j) => j !== i)) : L);
+}
+// Would leaving out what these checks question turn the claim or move it by a tenth?
+function bcMoves(P, c, F, D, W) {
+  if (bcGapPart(P, D, F, c.lv, W) >= BC_DOUBT_BY - 1e-12) return true;
+  // the figure is worked again without the entries; one that cannot be (a grade of 14 days, a beam's hours) goes by the share left out, as a cost figure does for loom-days and for metres
+  const again = !(F.wf || F.beam || ['chg_h', 'weft_rs', 'beam_rs'].includes(c.fig)), K = bcOutKey(P, D, F, c.lv), O = bcOutOf(P, K), cost = F.side === 'cost', rows = cost && (O.ld.size || O.s.size || O.abs.size) ? Object.assign({}, O, {all: new Set(), f: new Set()}) : null;
+  const share = (o, gone) => Math.max(...W.map(([a, b]) => bcOutWin(P, o, c.lv, a, b, cost, gone))) >= BC_DOUBT_BY - 1e-12;
+  if (again ? (rows ? share(rows, false) : F.agg === 'mean' && share(O, true)) : share(O, false)) return true;
+  if (!again) return false;
+  const k = ['days', undefined, null].includes(c.stat) ? Object.assign({}, c, {stat: 'value'}) : c, a = bcStat(P, k).v; if (!bcOk(a)) return false;
+  const b = bcStat(bcLeaveOf(P, K), k).v, dp = bcStatDp(P, k), r = (v) => +v.toFixed(dp) || 0;
+  return !bcOk(b) || (r(a) !== r(b) && (Math.sign(r(a)) !== Math.sign(r(b)) || Math.abs(b - a) >= BC_DOUBT_BY * Math.abs(a) - 1e-12));
+}
+// The name of the check that tags a claim, kept with its evidence for the finding's tag ({} = none)
+const bcDoubtTag = (P, c) => { const D = P.dbt ? bcDue(P, c) : []; return D.length ? {doubt: D[0].name} : {}; };
+// A stored finding's: the first of its claims that has one ('' = a brief written before MB5)
+const brDoubtOf = (f, E) => { for (const id of (f && f.claims) || []) if (E && E[id] && E[id].doubt) return E[id].doubt; return ''; };
+// The checks that tag a figure's own value on a level over a window
+const bcDoubtOf = (P, fig, lv, from, to) => bcDue(P, {fig, lv, from, to, stat: 'value'});
+// How much a check questions, in words (its newest day in the pack)
+function bcDoubtSize(P, c) {
+  const e = bcE(c), d = c.days.filter((x) => P.days.includes(x) || P.cost[x]).slice(-1)[0], pc = (v) => v >= 0.01 ? Math.round(100 * v) + '%' : 'under 1%';
+  if (e.u) return 'not known'; if (e.p) { const v = d ? bcGapPart(P, [c], {side: 'money', agg: 'mean', name: 'Profit'}, 'floor', [[d, d]]) : 0; return v > 0 ? `${pc(v)} of the day's picks` : 'none of the day\'s picks'; } if (e.f) return c.days.length === 1 ? 'the day\'s folding figures' : `${c.days.length} days' folding figures`; if (e.all) return c.days.length === 1 ? 'the whole day' : c.days.length ? `${c.days.length} whole days` : 'none'; if (!d) return 'none in the data';
+  if (e.n) { const k = P.cost[d], t = k && (k.tot ?? k.cost), v = k ? e.n.reduce((a, n) => a + (k.lines[n] || 0), 0) : 0; return t > 0 && v > 0 ? `${pc(v / t)} of the day's cost` : 'none of the day\'s cost'; }
+  if (e.g) { const R = ((P.money || {}).rows || []).filter((r) => r.date === d && !r.gap), t = R.reduce((a, r) => a + r.picks, 0), v = R.filter((r) => r.guess === e.g).reduce((a, r) => a + r.picks, 0); return t > 0 && v > 0 ? `${pc(v / t)} of the day's priced picks` : 'none of the day\'s priced picks'; }
+  const O = bcOut(P, [c]), v = bcOutShare(P, O, 'floor', d, false, false), s = O.s.get(d); return v > 0 ? `${pc(v)} of the day's picks` : s > 0 ? `${pc(s)} of the day's metres` : 'none of the day\'s picks';
+}
+// A candidate's doubt, on the claim it will most likely be told as: a day's move with the value itself, anything else its value on the day (a rise: over its days)
+function bcCandDoubt(P, c) {
+  const at = {fig: c.fig, lv: c.lv, from: c.kind === 'rise' ? c.from : c.day, to: c.kind === 'rise' ? c.to : c.day, stat: 'value'}, D = c.kind === 'day' && c.vs && P.dbt ? bcDue(P, Object.assign({}, at, {stat: 'change', vs: c.vs})) : [], E = D.length ? D : bcDue(P, at);
+  c.doubt = E.length > 0; if (c.doubt && E[0].name) c.check = E[0].name; return c;
 }
 
 // ================================================================ 9. Places a brief may link to
@@ -1288,7 +1598,7 @@ const BRIEF_PLACES = [
   {id: 'weft-fix', tab: 'utilisation', card: 'Looms to fix first', width: true, hl: ['loom']},
   {id: 'weft-why', tab: 'utilisation', card: 'What is behind it', width: true, view: ['Weft yarn', 'Days since beam change', 'Line and shift', 'Restart time'], hl: ['weftyarn']},   // WD2: hl = the looms behind that yarn, open under the chart
   {id: 'util', tab: 'utilisation', card: 'Other lost time', period: true, since: true, width: true, hl: ['loom']},
-  {id: 'warp-q', tab: 'warp', card: 'By quality', width: true, view: ['Breaks', 'Rate'], wt: true, hl: ['hg']},
+  {id: 'warp-q', tab: 'warp', card: 'By quality', width: true, view: ['Picks lost', 'Breaks', 'Rate'], wt: true, hl: ['hg']},
   // B chain WT (design section 6): Warp breaks → By warp type, its period, width and level; wt on warp-q = the Warp type box
   {id: 'warp-type', tab: 'warp', card: 'By warp type', period: true, width: true, view: ['Warp type', 'Warp yarn'], hl: ['warptype', 'warpyarn']},
   {id: 'missed', tab: 'data', card: 'Missed loom readings', hl: ['loom']},
@@ -1304,6 +1614,8 @@ const BRIEF_PLACES = [
   // BM chain BM3 (beam balance design section 8): Warp breaks → Break rate by beam (the tab's period), and Beam history on one of its four views
   {id: 'beam-rate', tab: 'warp', card: 'Break rate by beam', period: true, width: true, hl: ['loom']},
   {id: 'beam-hist', tab: 'warp', card: 'Beam history', width: true, view: ['Ranking', 'Start and end', 'Length', 'Long falls'], hl: ['loom', 'hg']},
+  // MB5 (app audit change 30): Warp breaks → Beams in a row that break, every beam in the data
+  {id: 'warp-runs', tab: 'warp', card: 'Beams in a row that break', width: true, hl: ['loom', 'hg']},
   // BM chain BM4 (beam balance design 5.7): Realisation → Realisation lost to beam stops, its own period, a loom outlined
   {id: 'beam-loss', tab: 'realisation', card: 'Realisation lost to beam stops', period: true, width: true, hl: ['loom'], money: true},
   // CQ chain CQ5 (24 Dec 2026): the cards the brief and the bot could not open; each opens on the page's own choices (bench: on the figure of its view and
@@ -1352,6 +1664,10 @@ const BRIEF_PLACES = [
   {id: 'real-cover', tab: 'realisation', card: 'Coverage', width: true, hl: [], money: true},
   {id: 'real-over', tab: 'realisation', card: 'By loom over time', width: true, hl: [], money: true},
   {id: 'real-steps', tab: 'realisation', card: 'Per folded pick', width: true, hl: [], money: true},
+  // MB4: what each quality and loom earns and the price a quality needs (its own period, By quality or By loom, a row outlined); the month at this pace, on Realisation and on Costing
+  {id: 'real-earns', tab: 'realisation', card: 'What each quality earns, and the price it needs', alt: ['What each loom earns'], period: true, since: true, width: true, view: ['By quality', 'By loom'], hl: ['hg', 'loom'], money: true},
+  {id: 'real-pace', tab: 'realisation', card: 'Where the month will end', width: true, hl: [], money: true},
+  {id: 'cost-pace', tab: 'costing', card: 'Where the month will end', hl: []},
   // WD chain LD (24 Dec 2026): the loom dashboard, a full-screen page over whatever tab is open (page: no card, no visit). hl = the loom (needed), view = the measure drawn, day = the day picked on it
   {id: 'loom', tab: 'loom', card: 'Loom dashboard', page: true, view: ['Efficiency', 'RPM', 'Effective RPM', 'CFM', 'Weft breaks', 'Warp breaks', 'Cost per pick folded'], hl: ['loom']}
 ];
@@ -1376,7 +1692,7 @@ function bcLinkWhy(P, k) {
   if (k.since != null && !(pl.since && k.since === 'beam')) return `${pl.id}: since is beam (each loom since its own beam changeover), on a place that lists looms or a loom's Trend only`;   // WD3
   if (k.since != null && (k.from || k.to)) return `${pl.id}: since beam is a period of its own: give it or from and to, not both`;
   if (k.since != null && pl.id === 'stops-trend' && !(k.hl && k.hl.kind === 'loom')) return `${pl.id}: since beam needs the loom (hl)`;
-  if (k.since != null && ((k.hl && k.hl.kind === 'hg') || k.view === 'By head group')) return `${pl.id}: since beam is for looms, not for a head group`;
+  if (k.since != null && ((k.hl && k.hl.kind === 'hg') || k.view === 'By head group' || k.view === 'By quality')) return `${pl.id}: since beam is for looms, not for a head group`;
   if (k.ref != null && !(pl.ref || []).includes(k.ref)) return `${pl.id}: ref must be one of ${(pl.ref || ['none']).join(', ')}`;
   if (k.view != null && !(pl.view || []).includes(bpView(pl, k.view))) return `${pl.id}: view must be one of ${(pl.view || ['none']).join(', ')}`;
   if (k.sort != null && !(pl.sort && typeof k.sort === 'object' && typeof k.sort.basis === 'string' && k.sort.basis.length <= 60)) return `${pl.id}: no Sorting basis to set, or it needs {basis, desc}`;
@@ -1408,6 +1724,7 @@ const BRIEF_COVER = {
   'c:actions|needs a head group': 'no: a form (a new style name named and linked to its fabric)',
   'c:actions|beams': 'beams', 'c:actions|gating plan': 'gating',   // BM chain BM2
   'c:actions|work on these first': 'prio',
+  'c:actions|did the fix work?': 'no: the brief and the bot are told of each tick as an event, on its loom or on the floor; the before and after stand on the card',   // MB chain MB5; the brief's follow-up of a fix is Round MB7
   'c:actions|where the saving is': 'saving',
   'c:actions|trend': 'act-trend',
   'c:actions|production check: loom readings vs the costing file': 'prodchk',
@@ -1451,6 +1768,7 @@ const BRIEF_COVER = {
   'c:warp|by warp type': 'warp-type',   // B chain WT
   'c:warp|loom-wise: rangila twill, # cm': 'warp-loom',
   'c:warp|break rate by beam': 'beam-rate', 'c:warp|beam history · ranking': 'beam-hist',   // BM chain BM3
+  'c:warp|beams in a row that break': 'warp-runs',   // MB chain MB5
   'c:warp|trend': 'warp-trend',
   'c:warp|flagged looms': 'warp-flag',
   'c:warp|qualities breaking at over twice the width median': 'warp-over',
@@ -1487,6 +1805,7 @@ const BRIEF_COVER = {
   'c:realisation|trend': 'real-trend',
   'c:realisation|by loom / by head group': 'real-by',
   'c:realisation|by loom over time': 'real-over',
+  'c:realisation|what each quality earns, and the price it needs / what each loom earns': 'real-earns', 'c:realisation|where the month will end: a pace, not a forecast': 'real-pace', 'c:costing|where the month will end: a pace, not a forecast': 'cost-pace',   // MB4
   'c:realisation|per folded pick: sale value to profit': 'real-steps',
   'c:realisation|realisation lost to beam stops': 'beam-loss',   // BM chain BM4
   'c:realisation|by width': 'real-width',
@@ -1514,12 +1833,16 @@ const BC_CAUSE = /\bbecause\b/i;
 const BC_MON = '(Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|June?|July?|Aug(ust)?|Sept?(ember)?|Oct(ober)?|Nov(ember)?|Dec(ember)?)';
 // The text left once claims, events, dates, loom numbers, widths and the digits of a quality's name are taken out: it must
 // hold no digit (every figure is a claim, so a mistyped number cannot reach the screen)
+// MB5: the comparison's own name, "the 7 plant days before" (or after a tick), is no typed figure: the 7, or the days there are before the pack's day
+const bcNo7 = (P, t) => !P || !P.before7 ? t : t.replace(/\b(\d+) plant days (before|after)\b/gi, (m, n, w) => +n === PRIOR_N || +n === P.before7.n ? ' '.repeat(n.length) + m.slice(n.length) : m);
 function bcDigitsLeft(P, text) {
   let t = String(text).replace(/\{(c\w+|e\d+)\}/g, ' ');
   // K chain R3: "Loom 37 (Rangila Twill 54)" (or a list number with its brackets): the brackets of a loom in the pack, as its
   // level names them, are taken out first, so a quality's "+1" or "last ran 1 Dec" is not a typed number
   t = t.replace(/\b(\d{1,2}) \(([^()]*)\)/g, (m, n, q) => P.levels && P.levels['l|' + n] && P.levels['l|' + n].q && P.levels['l|' + n].q === q ? n : m);
   for (const n of bcQNames(P)) if (/\d/.test(n)) t = t.split(n).join(' ');
+  for (const n of (P.wjobs || []).flatMap((j) => j.names).sort((a, b) => b.length - a.length)) if (/\d/.test(n)) t = t.split(n).join(' ');   // MB5: the beams of a warping job, by their numbers
+  t = bcNo7(P, t);
   t = t.replace(new RegExp(`\\b\\d{1,2}(st|nd|rd|th)? ${BC_MON}\\b( \\d{4})?`, 'g'), ' ').replace(new RegExp(`\\b${BC_MON} \\d{1,2}\\b`, 'g'), ' ')
     .replace(/\b\d{4}-\d\d-\d\d\b/g, ' ').replace(/\b(190|280) cm\b/g, ' ');
   // loom numbers only for looms in the pack ("loom 37", "looms 12, 14 and 20")
@@ -1533,6 +1856,15 @@ const bcQNames = (P) => [...new Set(bcLvOf(P, 'quality').map((q) => q.split('|')
  .sort((a, b) => b.length - a.length);
 // CQF (spec 13.1): a sentence that puts a cost, realisation or profit down to what was folded that day
 const bcFoldCause = (s) => /\b(costs?|profits?|realisation|paise|rupees?|₹)/i.test(s) && /\b(because|due to|since|as|after|from|with|caused by|driven by)\b[^.;]*(\b(metres?|picks?|cloth|fabric)\s+(was\s+|were\s+|got\s+)?folded\b(?!\s+pick)|\b(late|early|less|more|slow|little|behind-hand)\s+folding\b|\bfolding\s+(ran|lagged|was|fell|caught)\b)/i.test(s);
+// MB5 (app audit change 34): a floor figure with an arrow on a tile is told by the tile's own comparison, so it is never up in a sentence and down on its tile. Against one
+// other day only where the sentence says so ("the day before", or its date), and never in the headline (head). A pack made before MB5 has no before7: no rule.
+const bcArrowFigs = () => BC_BOARD.map((x) => x[0]).concat(['rpm', 'air_cfm', 'off_h', 'sale', 'real', 'cost_rs']);
+function bcArrowWhy(P, c, s, head) {
+  if (!P.before7 || !c || !['change', 'pct_change'].includes(c.stat) || c.lv !== 'floor' || c.from !== c.to || !c.vs || c.vs.from !== c.vs.to || bcIs7(P, c) || !bcArrowFigs().includes(c.fig)) return null;
+  if (!head && (/\bday before\b/i.test(s) || new RegExp(`\\b${+c.vs.from.slice(8)} ${BC_MON}\\b`).test(s))) return null;
+  const B = bcPrior(P, c.to);
+  return `sets ${bcFigDef(P, c.fig).name} against one day, and its tile's arrow is against the average of the 7 plant days before: use vs {"from": "${B ? B.from : '…'}", "to": "${B ? B.to : '…'}"}${head ? '' : ', or say "the day before" in the same sentence'}`;
+}
 function bcTextWhy(P, text, claims, where) {
   const out = [];
   const refs = [...String(text).matchAll(/\{(c\w+|e\d+)\}/g)].map((m) => m[1]);
@@ -1546,6 +1878,7 @@ function bcTextWhy(P, text, claims, where) {
     const cs = [...s.matchAll(/\{(c\w+)\}/g)].map((m) => m[1]).filter((r) => claims[r]);
     if (BC_CAUSE.test(s) && !(/\{e\d+\}/.test(s) || cs.some((r) => ['share', 'mix', 'rate'].includes(claims[r].stat) || claims[r].who))) out.push(`${where}: "because" needs an event ({e…}) or a share, mix or rate claim in the same sentence; else say "at the same time as"`);
     if (bcFoldCause(s)) out.push(`${where}: says a cost, realisation or profit moved with the metres folded: folding lags the looms, so that is timing, never a cause; leave it out, or say how far folding is behind on its own`);   // CQF
+    for (const r of cs) { const y = bcArrowWhy(P, claims[r], s, where === 'bottom line 1'); if (y) out.push(`${where}: {${r}} ${y}`); }   // MB5
     for (const r of cs) {
       const c = claims[r]; if (!['change', 'pct_change', 'slope', 'mix', 'rate'].includes(c.stat) || !bcOk(c.value) || c.value === 0) continue;
       const near = s.slice(Math.max(0, s.indexOf('{' + r + '}') - 60), s.indexOf('{' + r + '}') + r.length + 40);
@@ -1612,9 +1945,10 @@ function bcCheck(P, B, tab) {
       const L = Array.isArray(f.links) ? f.links : [];
       if (!L.length || L.length > 2) why.push(`${fw}: one or two Open links`);
       L.forEach((k, n) => { const y = bcLinkWhy(P, k); if (y) why.push(`${fw}, link ${n + 1}: ${y}`); });
-      // data doubt: a claim on a figure a data check questions (that figure, level and days)
-      const dq = cs.filter((c) => claims[c]).flatMap((c) => bcDoubtOf(P, claims[c].fig, claims[c].lv, claims[c].from, claims[c].to));
-      if (dq.length && !f.doubt) why.push(`${fw}: rests on a figure a data check questions (${dq[0].kind}: ${dq[0].what}); mark it doubt: true`);
+      // data doubt: a claim that turns, or moves by a tenth, without the entries a data check questions (bcDue); MB5: and no tag where none does
+      const dq = cs.filter((c) => claims[c]).flatMap((c) => bcDue(P, claims[c]).map((x) => [c, x]));
+      if (dq.length && !f.doubt) why.push(P.dbt ? `${fw}: without the entries a data check questions, {${dq[0][0]}} turns or moves by a tenth or more (${dq[0][1].name}: ${dq[0][1].what}); mark it doubt: true` : `${fw}: rests on a figure a data check questions (${dq[0][1].kind}: ${dq[0][1].what}); mark it doubt: true`);
+      if (P.dbt && f.doubt && !dq.length) why.push(`${fw}: doubt: true, but leaving out what the data checks question turns none of its claims and moves none by a tenth: leave doubt out`);
       // Round GL1 (guessed links design 6): a finding on a figure priced partly on a guessed link says "guessed"
       const gs = cs.filter((c) => claims[c]).map((c) => bcGuessedOf(P, claims[c].fig, claims[c].lv, claims[c].from, claims[c].to)).filter((v) => v > 0);
       if (gs.length && !/\bguessed\b/i.test(String(f.title || '') + ' ' + String(f.text || ''))) why.push(`${fw}: rests on a figure priced partly on a guessed link (${Math.round(Math.max(...gs) * 100)}% of its priced picks); say "guessed" and its share`);
@@ -1645,7 +1979,7 @@ function bcFoldNote(c) {
 }
 
 // ================================================================ 11. What is stored with a brief
-// The scoreboard (eleven tiles drawn by code, the same every day): the day, the day before with a figure, and the month's days.
+// The scoreboard (eleven tiles drawn by code, the same every day): the day, the average of the 7 plant days before (its arrow, MB5), the day before with a figure, and the month's days.
 const BC_BOARD = [['picks', 'floor', 'act-picks'], ['eff', 'floor', 'act-eff'], ['erpm_gap_t', 'floor', 'q-grid'], ['weft_rate', 'floor', 'weft-q'], ['cfm', 'floor', 'act-cfm'], ['cpp', 'floor', 'cpp'],
   ['fcpp', 'floor', 'act-fq'], ['real_fp', 'floor', 'act-real'], ['profit', 'floor', 'real-trend'], ['over_be', 'floor', 'act-be'], ['fold_mtd', 'floor', 'act-fold']];
 function bcBoard(P) {
@@ -1656,7 +1990,7 @@ function bcBoard(P) {
     // MB1: Over break-even names the looms it counts that have no price
     const x = fig === 'over_be' ? bcFig(P, fig, lv, T, T) : null, hu = fig === 'fold_mtd' && P.cost[T] && bcOk(P.cost[T].fu) ? P.cost[T] : null,
       note = x && bcOk(x.v) ? {note: `over ${x.over_txt}`} : hu ? {note: bcFoldNote(hu)} : {};
-    return {fig, lv, place, ...note, name: F.name, unit: F.unit, dp: F.dp, good: F.good, money: F.side === 'money', v, prev: pr ? pr[1] : null, prev_day: pr ? pr[0] : null, spark: s};
+    return {fig, lv, place, ...note, name: F.name, unit: F.unit, dp: F.dp, good: F.good, money: F.side === 'money', v, prev: pr ? pr[1] : null, prev_day: pr ? pr[0] : null, ...(P.before7 ? ((a) => ({avg: a.v, avg_n: a.n, ...(a.half ? {avg_half: 1} : {})}))(bcAvg7(P, fig, lv)) : {}), spark: s};
   });
 }
 // The evidence of each claim: its daily values over its window and the week before it (line), or the five levels of its
@@ -1673,16 +2007,16 @@ function bcEvidence(P0, B) {
       .sort((a, b) => (F.good < 0 ? a.v - b.v : b.v - a.v));
     let bars = null;
     if (rank) { const i = rank.findIndex((x) => x.lv === c.lv); bars = rank.slice(0, 5); if (i >= 5) bars = bars.slice(0, 4).concat([rank[i]]); }
-    out[id] = {fig: c.fig, lv: c.lv, name: F.name, unit: F.unit, dp: F.dp, good: F.good, from: c.from, to: c.to, ...(c.since ? {since: (P.bsp[c.lv.slice(2)] || {}).txt} : {}), line, bars, base: bcFig(P, c.fig, c.lv, c.from, c.to)};
+    out[id] = {fig: c.fig, lv: c.lv, name: F.name, unit: F.unit, dp: F.dp, good: F.good, from: c.from, to: c.to, ...(c.since ? {since: (P.bsp[c.lv.slice(2)] || {}).txt} : {}), line, bars, base: bcFig(P, c.fig, c.lv, c.from, c.to), ...bcDoubtTag(P0, c)};
   }
   return out;
 }
 // Not covered in this brief: the scan's largest candidates by rupees a day that no claim touches (the same figure and level)
 function bcNotCovered(P, B, n = 8) {
-  const said = new Set(Object.values((B && B.claims) || {}).map((c) => c.fig + '|' + c.lv));
-  return (P.cands || []).filter((c) => bcOk(c.rs) && !said.has(c.fig + '|' + c.lv))
+  const said = new Set(Object.values((B && B.claims) || {}).map((c) => c.fig + '|' + c.lv)), run = (c) => c.kind === 'run' && c.now.some((l) => said.has('warp_rate|l|' + l) || said.has('warp_ro|l|' + l));   // MB5: a warping job is told by its looms too
+  return (P.cands || []).filter((c) => bcOk(c.rs) && !said.has(c.fig + '|' + c.lv) && !run(c))
     .filter((c, i, a) => a.findIndex((x) => x.fig === c.fig && x.lv === c.lv) === i).slice(0, n)
-    .map((c) => ({id: c.id, kind: c.kind, fig: c.fig, lv: c.lv, name: (bcFigDef(P, c.fig) || {}).name, lvname: bcLvName(c.lv, P), rs: c.rs, from: c.from, to: c.to, place: bcPlaceOf(c.fig),
+    .map((c) => ({id: c.id, kind: c.kind, fig: c.fig, lv: c.lv, name: (bcFigDef(P, c.fig) || {}).name, lvname: bcLvName(c.lv, P), rs: c.rs, from: c.from, to: c.to, place: c.place || bcPlaceOf(c.fig),
       dir: c.dir || null, n: c.n || null, hi: c.hi != null ? c.hi : null, up: c.up != null ? c.up : null, slope: c.slope != null ? c.slope : null, before: c.before != null ? c.before : null, after: c.after != null ? c.after : null}));
 }
 // The place a figure is best opened at (for the scoreboard and Not covered)
@@ -1691,7 +2025,7 @@ function bcPlaceOf(fig) {
   if (String(fig).startsWith('line:')) return 'cpp-mtd';
   return {picks: 'act-picks', eff: 'act-eff', rpm: 'erpm-cmp', erpm: 'erpm-cmp', erpm_gap_t: 'q-grid', erpm_gap_b: 'q-grid', erpm_t: 'erpm-cmp', erpm_b: 'erpm-cmp', eff_ro: 'q-cur', rpm_ro: 'q-cur', erpm_ro: 'q-cur', cfm_ro: 'q-cur', apk_ro: 'q-cur', warp_ro: 'q-cur', chg_h: 'chg-pairs', cfm: 'act-cfm', air_cfm: 'act-cfm', apk: 'cfm-cmp', main: 'press-floor', floor_p: 'press-floor', line_p: 'press-floor', line_n: 'press-floor', comp_kwh: 'cfm-air', comp_air: 'cfm-air', comp_base: 'cfm-air', comp_over: 'cfm-air', comp_over_rs: 'cfm-air', comp_rise: 'cfm-air', comp_rise_rs: 'cfm-air',
     warp: 'warp-q', warp_rate: 'warp-q', weft: 'weft-q', weft_rate: 'weft-q', weft_h: 'stops-24', weft_x: 'weft-fix', weft_gain: 'weft-fix', warp_lost: 'warp-q', weft_rs: 'weft-fix', off_h: 'act-off', weft_hl: 'stops-trend', warp_hl: 'stops-trend', off_hl: 'stops-trend', lost_h: 'util', beam_h: 'beams', beam_chg: 'beams', beam_open: 'beams', beam_due: 'gating', beam_rs: 'beam-loss', eff_nb: 'act-eff', looms: 'act-picks', cpp: 'cpp', fcpp: 'act-fq', cost_rs: 'cpp', bgrade_rs: 'cpp-mtd', cut_rs: 'cpp-mtd', prod_m: 'prodchk',
-    fold_s: 'act-fold', fold_behind: 'act-fold', fold_mtd: 'act-fold', fold_used: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', cost_lf: 'act-fq', cost_lc: 'real-trend', real_ld: 'real-by', profit_ld: 'real-by', profit_ld_b: 'q-grid', profit_ld_t: 'q-grid', gap_rs: 'q-grid', gap_run: 'q-grid', gap_beam: 'q-grid', gap_chg: 'q-grid',
+    fold_s: 'act-fold', fold_behind: 'act-fold', fold_mtd: 'act-fold', fold_used: 'act-fold', sale: 'real-trend', real: 'real-trend', real_fp: 'act-real', profit: 'real-trend', profit_fp: 'act-real', cost_fp: 'act-fq', cost_lf: 'act-fq', cost_lc: 'real-trend', real_ld: 'real-by', profit_ld: 'real-by', earns_ld: 'real-earns', price_room: 'real-earns', price_floor: 'real-earns', sale_pace: 'real-pace', real_pace: 'real-pace', profit_pace: 'real-pace', cost_pace: 'cost-pace', cpp_pace: 'cost-pace', profit_ld_b: 'q-grid', profit_ld_t: 'q-grid', gap_rs: 'q-grid', gap_run: 'q-grid', gap_beam: 'q-grid', gap_chg: 'q-grid',
     unrec: 'real-trend', coverage: 'real-trend', be: 'act-be', over_be: 'act-be'}[fig] || (F.side === 'money' ? 'real-trend' : 'act-picks');
 }
 // What Brief load stores with a brief that passed: the check, the scoreboard, the evidence and Not covered
@@ -1716,7 +2050,8 @@ function brClaim(c, ev) {
   if (!c) return '—';
   const u = brUnit((ev && ev.unit) || '', c), dp = ev && bcOk(ev.dp) ? ev.dp : 2, v = c.value;
   switch (c.stat) {
-    case 'value': case 'highest': case 'lowest': case 'total': return brNum(v, c.stat === 'total' ? u.replace(/ a day$/, '') : u, dp);
+    case 'value': case 'highest': case 'lowest': case 'total': if (u === BK_TB && v > BK_XMAX) return `over ${BK_XMAX} ${u}`;   // MB5 (29), as on the screens
+      return brNum(v, c.stat === 'total' ? u.replace(/ a day$/, '') : u, dp);
     case 'change': case 'mix': case 'rate': return brNum(v, u, dp, true);
     case 'pct_change': return brNum(v, '%', 1, true);
     case 'slope': return brNum(v, u.replace(/ a day$/, ''), dp + 1, true) + ' a day';
@@ -1742,8 +2077,8 @@ const TB_HOME = {
   pressure: ['main', 'floor_p', 'line_p', 'line_n'],
   utilisation: ['weft', 'weft_rate', 'weft_ro', 'weft_h', 'weft_x', 'weft_gain', 'weft_rs', 'weft_hl', 'warp_hl', 'off_hl', 'off_h', 'lost_h', 'beam_h', 'beam_chg', 'beam_open', 'beam_due', 'eff_nb'],
   warp: ['warp', 'warp_rate', 'warp_ro', 'warp_lost'],
-  costing: ['cpp', 'fcpp', 'cost_rs', 'bgrade_rs', 'cut_rs', 'prod_m', 'fold_s', 'fold_behind', 'fold_mtd', 'fold_used'],
-  realisation: ['sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'cost_lf', 'cost_lc', 'real_ld', 'profit_ld', 'beam_rs', 'unrec', 'coverage', 'be', 'over_be']
+  costing: ['cpp', 'fcpp', 'cost_rs', 'bgrade_rs', 'cut_rs', 'prod_m', 'fold_s', 'fold_behind', 'fold_mtd', 'fold_used', 'cost_pace', 'cpp_pace'],
+  realisation: ['sale', 'real', 'real_fp', 'profit', 'profit_fp', 'cost_fp', 'cost_lf', 'cost_lc', 'real_ld', 'profit_ld', 'earns_ld', 'price_room', 'price_floor', 'sale_pace', 'real_pace', 'profit_pace', 'beam_rs', 'unrec', 'coverage', 'be', 'over_be']
 };
 const tbHome = (fig) => String(fig).startsWith('line:') ? 'costing' : TB_TABS.find((t) => TB_HOME[t].includes(fig)) || null;
 // The floor under a tab's list: where a move converts to rupees, worth this share of the day's realisation; where it does not, well outside the figure's
@@ -1775,7 +2110,7 @@ function tbRs(P, c, dv) {
 }
 // Does it clear the tab's floor? big = its rupees over the least that counts (null: it does not convert)
 function tbCounts(P, c, dv, big) {
-  if (c.kind === 'rise' || c.kind === 'behind') return true;
+  if (c.kind === 'rise' || c.kind === 'behind' || c.kind === 'run') return true;
   if (c.kind === 'grade') return !!c.consistent || (big != null && big >= 1);
   if (TB_CONTEXT.includes(c.fig) || (bcLvKind(c.lv) === 'quality' && TB_VOLUME.includes(c.fig))) return false;
   if (/^w[ty]\|/.test(c.lv) && c.fig !== 'warp_rate') return false;   // a warp type or yarn is told by its break rate, on Warp breaks
@@ -1803,9 +2138,9 @@ function tbScan(P, all, tabLast) {
     const G = Object.values(L).map((A) => A.sort((a, b) => b.score - a.score)).sort((a, b) => b[0].score - a[0].score || (a[0].c.lv < b[0].c.lv ? -1 : 1));
     let looms = 0; const keep = G.filter((A) => !A[0].c.lv.startsWith('l|') || ++looms <= TB_LOOMS).slice(0, TB_KEEP);
     o[t].more = G.length - keep.length;
-    o[t].cands = keep.map((A, i) => { const {c, dv, m} = A[0], w = [], seen = new Set([c.fig]);
+    o[t].cands = keep.map((A, i) => { const {c, dv, m} = A[0], w = [], seen = new Set([c.fig]); bcCandDoubt(P, c);
       for (const x of A.slice(1)) if (!seen.has(x.c.fig) && w.length < 3) { seen.add(x.c.fig); w.push({fig: x.c.fig, kind: x.c.kind, from: x.c.from, move: bcOk(x.dv) ? +x.dv.toPrecision(6) : null}); }
-      return Object.assign({id: `${t}-${i + 1}`}, c, {move: bcOk(dv) ? +dv.toPrecision(6) : null, worth: m.rs != null ? Math.round(m.rs) : null, worth_est: m.est || undefined, with: w, name: bcLvName(c.lv, P), place: bcPlaceOf(c.fig)}, tbHeld(P, c)); });
+      return Object.assign({id: `${t}-${i + 1}`}, c, {move: bcOk(dv) ? +dv.toPrecision(6) : null, worth: m.rs != null ? Math.round(m.rs) : null, worth_est: m.est || undefined, with: w, name: bcLvName(c.lv, P), place: c.place || bcPlaceOf(c.fig)}, tbHeld(P, c)); });
   }
   return o;
 }
@@ -1856,7 +2191,7 @@ function bcTabsCheck(P, B, X) {
     const y = tbPartWhy(P, t, S, p);
     if (y.length) { left[t] = y; tabs[t] = Object.assign({left: true}, told); continue; }
     const at = (f) => S.open.findIndex((c) => c.id === f.cand), F = p.findings.slice().sort((a, b) => at(a) - at(b)), ev = {};   // biggest first, by code
-    for (const [id, c] of Object.entries(p.claims)) { const d = bcFigDef(P, c.fig); ev[id] = {fig: c.fig, lv: c.lv, name: d.name, unit: d.unit, dp: d.dp}; }
+    for (const [id, c] of Object.entries(p.claims)) { const d = bcFigDef(P, c.fig); ev[id] = {fig: c.fig, lv: c.lv, name: d.name, unit: d.unit, dp: d.dp, ...bcDoubtTag(P, c)}; }
     tabs[t] = Object.assign({bottom: p.bottom, claims: p.claims, ev, findings: F.map((f) => { const c = S.open[at(f)];
       return {id: f.id, cand: f.cand, title: f.title, text: f.text, claims: f.claims, links: f.links, ...(f.doubt ? {doubt: true} : {}), day_n: c.day_n || 1, since: c.from, ...(bcOk(c.so_far) ? {so_far: c.so_far, so_far_unit: c.so_far_unit} : {})}; })}, told);
   }
@@ -1874,7 +2209,7 @@ function tbPartWhy(P, t, S, p) {
     if (!c) { const m = S.told.find((x) => x.cand === f.cand); out.push(m ? `${w}: the main brief tells ${f.cand} already ("${m.title}"): leave it out, the page links to it` : `${w}: cand must be one of ${S.open.map((x) => x.id).join(', ')}`); return; }
     if (used.has(c.id)) out.push(`${w}: ${c.id} is told twice`); used.add(c.id);
     const own = tbFigs(c); if (c.kind === 'rise') { own.add('comp_rise'); own.add('comp_rise_rs'); } if (c.kind === 'grade') { own.add('weft_gain'); own.add('weft_rs'); own.add('weft_ro'); }
-    if (!(f.claims || []).some((id) => q[id] && q[id].lv === c.lv && own.has(q[id].fig))) out.push(`${w}: needs a claim on ${c.fig} at ${c.lv}, what ${c.id} is about`);
+    if (!(f.claims || []).some((id) => q[id] && q[id].lv === c.lv && own.has(q[id].fig)) && !(c.kind === 'run' && (f.claims || []).some((id) => q[id] && c.now.some((l) => q[id].lv === 'l|' + l) && own.has(q[id].fig)))) out.push(`${w}: needs a claim on ${c.fig} at ${c.lv}, what ${c.id} is about`);
     if (typeof f.text === 'string' && f.text.length > TB_LIM.text) out.push(`${w}: ${TB_LIM.text} characters at most`);
     if (!(Array.isArray(f.links) && f.links.some((k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return pl && pl.tab === t; }))) out.push(`${w}: one link must open a card of this tab (${BRIEF_PLACES.filter((x) => x.tab === t).map((x) => x.id).join(', ')})`);
   });

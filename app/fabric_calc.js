@@ -207,6 +207,8 @@ function fcYarnCost(M, f, d) {
 // app's g = 1 ÷ (1 − RFD shortage) greige metres per RFD metre): sale per RFD metre = price × (1 − VATAV − brokering) −
 // processing × g − transport. Realisation = sale − standard yarn cost. Both returned per greige metre, so metres woven ×
 // these = rupees. Matches the fabric app's "realisation without VATAV" × metres.
+// MB4: price = the price a metre as billed, vat its vatav (a share), k = the rupees of sale value a greige metre gains for each
+// rupee on the billed price (greige: 1 − VATAV; RFD: (1 − VATAV − brokering) ÷ g). fcPriceNeed works the price needed with them.
 function fcPerMetre(M, f, d) {
   const missing = [];
   const price = fcNum(f.price);
@@ -214,16 +216,16 @@ function fcPerMetre(M, f, d) {
   const yc = fcYarnCost(M, f, d);
   missing.push(...yc.missing);
   const vat = fcPct(f.vatav_pct);
-  let sale = null, g = 1;
+  let sale = null, g = 1, k = null;
   if (price != null && price > 0) {
     if (f.finish === 'RFD') {
       const sh = fcPct(f.rfd_shortage_pct);   // blank = 0%, as the fabric app computes it (Divyam, 10 Nov 2026: Salsa Butty RFD has none)
       g = sh < 1 ? 1 / (1 - sh) : null;
       if (g == null) missing.push('RFD shortage');
-      else sale = (price * (1 - vat - fcPct(f.brokering_pct)) - (fcNum(f.processing_charge) ?? 0) * g - (fcNum(f.transport_charge) ?? 0)) / g;
-    } else sale = price * (1 - vat);
+      else { sale = (price * (1 - vat - fcPct(f.brokering_pct)) - (fcNum(f.processing_charge) ?? 0) * g - (fcNum(f.transport_charge) ?? 0)) / g; k = (1 - vat - fcPct(f.brokering_pct)) / g; }
+    } else { sale = price * (1 - vat); k = 1 - vat; }
   }
-  return {sale, rm: yc.rm, real: sale != null && yc.rm != null ? sale - yc.rm : null, g, missing: [...new Set(missing)], yarns: yc.yarns};
+  return {sale, rm: yc.rm, real: sale != null && yc.rm != null ? sale - yc.rm : null, g, price, vat, k, missing: [...new Set(missing)], yarns: yc.yarns};
 }
 
 // ---- the day's cost per pick, from the costing data (the days of the basis chosen at the top, Round B2; Actual by default)
@@ -231,6 +233,9 @@ function fcPerMetre(M, f, d) {
 // analysis applies it to every pick of every loom without its B grade part, and charges each loom its own B grade metres at
 // the day's net B grade loss per B grade metre, so B grade is neither shared out nor counted twice (Divyam, 10 Nov 2026).
 // Round E2 (29 Nov 2026): that charge is the method before E2 (inp.e2 === false only); B grade is now valued in sale value.
+// MB4 (Divyam, 25 Dec 2026; app audit change 25): the lines of the statement that stop when a loom stops, beside its compressor share, the rest of POWER and
+// the cut piece loss (which the loom cost method already takes by air and by picks)
+const FC_STOP_LINES = ['WARPING', 'TRANSPORT', 'TRANSPORT RFD DISPATCH', 'TRANSPORT RFD RECIVED', 'PACKING'];
 function fcCostDay(day) {
   if (!day || !ok(day.fcpp) || !ok(day.afold) || day.afold <= 0) return null;
   const b = day.bgrade || {};
@@ -242,7 +247,9 @@ function fcCostDay(day) {
   // is (Round A5, 25 Nov 2026; day.pfix is not read).
   const pw = day.power && ok(day.power.amount) ? day.power.amount : null;
   return {date: day.date, fold, bpart, base: fold - bpart, bnet, bm: ok(b.m) ? b.m : null, has_rev: ok(b.rev), afold: day.afold,
-          pw, cut: ok(day.cut) ? day.cut : 0};
+          pw, cut: ok(day.cut) ? day.cut : 0,
+          // MB4: warping, transport and packing of the day, as its statement has them (a line it does not have is in no cost of the day, so in no figure); null when the day carries no lines
+          stop: Array.isArray(day.lines) ? day.lines.reduce((a, l) => a + (l && FC_STOP_LINES.includes(l.n) && ok(l.a) ? l.a : 0), 0) : null};
 }
 
 // ---- one analysis run. inp: {M, loomdays: [{date, loom, width, hg, fpicks, styles}], costing: [costing day], reg: [{date,
@@ -451,6 +458,7 @@ function fcAnalyse(inp) {
     if (pm.missing.length) { r.gap = pm.missing.includes('sale rate') ? 'no sale rate in force' : 'no yarn cost: ' + pm.missing.join(', '); continue; }
     r.sale0 = r.metres * pm.sale;   // Round A7: before the folding shortage (woven metres); r.sale and r.real are on folded metres
     r.real0 = r.metres * pm.real;
+    r.price = pm.price; r.vat = pm.vat; r.pv0 = r.metres * pm.k * pm.price;   // MB4: the billed price, its vatav, and the part of sale value that moves with the price (before the folding shortage)
     r.spm = pm.sale; r.rpm = pm.real; r.ppi = ppi;   // Round E2: A grade's sale value and realisation a metre, and the PPI (a B grade metre's value)
     const sr = snull ? null : fcSOf(S, r);
     if (sr == null) { r.gap = 'no folding shortage yet'; r.sale0 = r.real0 = null; continue; }
@@ -927,6 +935,8 @@ function fcLoomCost(rows, cost, running, picksOf, inp) {
     // Round E2: B grade is off the cost side, so only the method before E2 (a legacy run) still carries it per loom here
     L.bper = inp.e2 === false && !(rows.bday && rows.bday.has(d)) ? L.bnet : 0;
     if (Ptot > 0) { L.pp = pickPool / Ptot; L.per = (L.other + L.bper) / L.n; } else { L.pp = 0; L.per = (L.other + L.bper + pickPool) / L.n; }   // no picks woven at all: the whole day per loom
+    // MB4: what a loom's share holds that runs whether it weaves or not: the other heads less warping, transport and packing. null: the day's lines or its POWER line are not there, so the two cannot be told apart
+    L.fix = c.stop != null && L.pw != null && Ptot > 0 ? (L.other - c.stop) / L.n : null;
     L.pick = pickPool; L.ptot = Ptot;   // Round A6: the picks the per pick part is shared over (fcTargetFoldByQuality takes each row's cut piece share off)
     const ran = new Set(looms.map((x) => String(x.loom)));
     for (const x of looms) {
@@ -944,7 +954,7 @@ function fcLoomCost(rows, cost, running, picksOf, inp) {
         rs.forEach((r, i) => {
           const share = P > 0 ? r.picks / P : (i === 0 ? 1 : 0);   // no picks at all: the whole loom part on its first record
           const parts = {loom: L.per * share, comp: cpart * share, pick: (r.picks || 0) * L.pp}, lc = parts.loom + parts.comp + parts.pick;
-          r.lrun = true; r.lc = parts; if (noAir) r.noair = true;   // Round A3: its compressor part is unknown (fcFoldByQuality makes its quality a gap)
+          r.lrun = true; r.lc = parts; if (L.fix != null) r.fix = L.fix * share; if (noAir) r.noair = true;   // Round A3: its compressor part is unknown (fcFoldByQuality makes its quality a gap)
           if (!r.gap && r.costed && noAir) { r.lc_gap = FC_NOAIR; r.lc_noair = lc; }
           else if (!r.gap && r.costed) { r.lcost = lc; r.profit_lc = r.real - lc - (r.bleg ? r.bcharge : 0); }   // Round E2: no B grade on the cost side
           else { r.lcost_gap = lc; u += lc; }
@@ -959,7 +969,7 @@ function fcLoomCost(rows, cost, running, picksOf, inp) {
     for (const r of rows) {
       if (r.date !== d || ran.has(String(r.loom)) || r.synth) continue;
       const lc = (r.picks || 0) * L.pp;
-      r.lc = {loom: 0, comp: 0, pick: lc};
+      r.lc = {loom: 0, comp: 0, pick: lc}; if (L.fix != null) r.fix = 0;
       if (!r.gap && r.costed) { r.lcost = lc; r.profit_lc = r.real - lc - (r.bleg ? r.bcharge : 0); r.lc_norun = true; }
       else if (lc > 0) { r.lcost_gap = lc; L.unrec += lc; nu.add(String(r.loom)); }
     }
@@ -967,6 +977,50 @@ function fcLoomCost(rows, cost, running, picksOf, inp) {
   }
   for (const r of rows) if (!r.gap && r.costed && r.profit_lc == null && !r.lc_gap) r.lc_gap = (lday[r.date] && lday[r.date].why) || 'no loom data for the day';
   return lday;
+}
+// ---- MB4 (Divyam, 25 Dec 2026; app audit changes 25 and 26): what a loom-day earns, and the price a quality needs.
+// Earns = realisation − the costs that stop when the loom stops: its compressor share, the rest of POWER, cut pieces, warping, transport and packing, each as the loom cost
+// method already shares it (fcLoomCost). So Earns = Profit (loom cost) + r.fix, the loom's share of what runs either way (instalment, staff, labour, maintenance and the other
+// heads), and the two tie to the rupee. null where the row has no loom cost profit, or its day has no lines or no POWER line (never ₹0).
+const fcEarns = (r) => r && !r.gap && r.profit_lc != null && r.fix != null ? r.profit_lc + r.fix : null;
+// What a set of rows earns, every figure on one set of loom-days: those with a loom cost profit whose day's cost lines are in. → rupees: real − stop = earns, earns − fix = profit, over ld
+// loom-days (*_ld = a loom a day); out = the priced loom-days left out, with why (the biggest reason's); null figures when none is left. A loom's cost with no price for its cloth is in none.
+function fcEarnOf(rows) {
+  const P = (rows || []).filter((r) => !r.gap), C = P.filter((r) => fcEarns(r) != null), sz = fcLds(P), n = (L) => sz(new Set(L.map((r) => r.date + '|' + r.loom))), ld = n(C), t = {ld, out: n(P) - ld, why: null, real: null, stop: null, earns: null, fix: null, profit: null, real_ld: null, stop_ld: null, earns_ld: null, fix_ld: null, profit_ld: null};
+  if (t.out > 0) { const w = new Map(); for (const r of P) if (fcEarns(r) == null) { const k = r.lc_gap || (r.profit_lc == null ? 'no costing for the day' : 'the day\'s cost lines are not in'); w.set(k, (w.get(k) || 0) + r.picks); } t.why = [...w].sort((a, b) => b[1] - a[1])[0][0]; }
+  if (!ld) return t;
+  const sum = (f) => C.reduce((a, r) => a + f(r), 0);
+  t.real = sum((r) => r.real); t.earns = sum(fcEarns); t.profit = sum((r) => r.profit_lc); t.stop = t.real - t.earns; t.fix = t.earns - t.profit;
+  for (const k of ['real', 'stop', 'earns', 'fix', 'profit']) t[k + '_ld'] = t[k] / ld;
+  return t;
+}
+// The prices a quality needs over a set of its rows. The spec: break even = price now − profit a folded metre; never below = price now − what it earns a folded metre, both
+// after vatav, and ÷ (1 − vatav) as billed. Here: the price at which Σ profit (Σ earns) of these rows would have been 0, the rest held: (Σ price part of sale value − Σ profit) ÷
+// Σ (price part ÷ price). At one greige price the two are the same sum; an RFD price moves a greige metre by less than its vatav says (brokering, the RFD shortage), and a period
+// with two prices has each day at its own. What its B grade gives up against A grade is held as it is.
+// The rows of one record only: the one in force on the last priced day (a quality moved to another fabric, or from greige to RFD, has another price: those loom-days are counted in
+// other). now = its price on that day. r.price in rupees on the screens; the brief's pack holds no rate, only r.px (the price against the last one, left out when the same), so there the
+// answers are in shares of the price now. → {now, even, never, vat, ld, days, other, changed, fabric, date, why, and for the Working: units (₹ of sale value each ₹1 on the price brings), avg (the price
+// the period was valued at), prof and earns (₹)}
+function fcPriceNeed(rows) {
+  const R = (rows || []).filter((r) => !r.gap && r.fabric != null && r.pv0 > 0), pr = (r) => r.price ?? r.px ?? 1;
+  if (!R.length) return {now: null, even: null, never: null, why: 'not priced'};
+  const date = R.reduce((a, r) => r.date > a ? r.date : a, ''), onDay = new Map();
+  for (const r of R) if (r.date === date) onDay.set(r.fabric, (onDay.get(r.fabric) || 0) + r.picks);
+  const fabric = [...onDay].sort((a, b) => b[1] - a[1])[0][0], Q = R.filter((r) => r.fabric === fabric), last = Q.find((r) => r.date === date), ld = (L) => fcLds(L)(new Set(L.map((r) => r.date + '|' + r.loom)));
+  const o = {now: pr(last), vat: last.vat ?? null, even: null, never: null, ld: 0, days: 0, other: ld(R.filter((r) => r.fabric !== fabric)), changed: new Set(Q.map((r) => pr(r).toPrecision(9))).size > 1, fabric, date, why: null};
+  const C = Q.filter((r) => fcEarns(r) != null && r.s != null);
+  if (!C.length) return Object.assign(o, {why: 'no loom cost profit'});
+  let part = 0, units = 0, prof = 0, earns = 0;
+  for (const r of C) { const v = r.pv0 * (1 - r.s); part += v; units += v / pr(r); prof += r.profit_lc; earns += fcEarns(r); }
+  return Object.assign(o, {even: (part - prof) / units, never: (part - earns) / units, ld: ld(C), days: new Set(C.map((r) => r.date)).size, units, avg: part / units, prof, earns});
+}
+// Each day's rupees of a set of rows, for the month at its pace (monthPace, calc.js): {date: {sale, real, profit}}; null = no figure that day. A day with nothing priced puts its loom
+// cost not recovered in the profit, as the month to date does (unrec_only)
+function fcDayRs(rows) {
+  const o = {};
+  for (const g of fcGroup(rows, (r) => r.date, true)) o[g.key] = {sale: g.priced_ld ? g.sale : null, real: g.priced_ld ? g.real : null, profit: g.lc_ld ? g.profit_lc : g.unrec_only ? -g.unrec : null};
+  return o;
 }
 // ---- Round A3, item 8 (Divyam, 24 Nov 2026): the folded cost per pick of each quality (head group × width), on the loom
 // cost method. Each quality carries its own loom cost (the compressor by its air, the rest of POWER (on the chosen basis) + cut piece
@@ -1245,7 +1299,7 @@ function fcReconcile(rows, costing) {
 // run + stopped minutes (fxRefRows)
 function fcShareRow(r, f, cmin) {
   const sc = (v) => typeof v === 'number' && isFinite(v) ? v * f : v, o = fcScaleRow(r, f);
-  for (const k of ['lcost', 'lcost_gap', 'lpicks', 'profit_lc']) if (k in r) o[k] = sc(r[k]);
+  for (const k of ['lcost', 'lcost_gap', 'lpicks', 'profit_lc', 'fix']) if (k in r) o[k] = sc(r[k]);
   return Object.assign(o, {part: 0.5, cmin});
 }
 // How many loom-days a set of 'date|loom' keys is: a loom-day cut to one shift (part) is a half
@@ -1255,10 +1309,11 @@ const FC_PFNAME = 'plant figure whose costing name has no head group';   // MB2
 function fcSum(rows, withU = true) {
   // Round E2: bgive = the sale value the priced rows' B grade gives up against A grade (sale and real are after it); bm = their
   // B grade metres valued; bnov_ld = priced loom-days whose B grade is not valued (no costing day yet: no B grade figures)
+  // MB4: earns = what the priced loom-days with a loom cost earn (fcEarns), over earns_n loom-days, earns_ld a loom a day; never less a loom cost not recovered (a loom not priced earns no known figure)
   const t = {picks: 0, priced: 0, costed: 0, metres: 0, sale: 0, real: 0, bgive: 0, bm: 0, loomdays: 0, priced_ld: 0, costed_ld: 0, gaps: {},
              lc_priced: 0, lcost: 0, lc_costed: 0, lc_bgive: 0, unrec: 0, unrec_ld: 0, lc_ld: 0, lc_gaps: {}, norun_ld: 0, nopick_ld: 0, noair_ld: 0, lc_real: 0, lc_metres: 0, fmetres: 0, gp: 0};
   const bnov = new Set(), gld = new Set();
-  const ld = new Set(), pld = new Set(), cld = new Set(), lld = new Set(), uld = new Set(), rld = new Set(), nld = new Set(), npld = new Set(), ald = new Set();
+  const ld = new Set(), pld = new Set(), cld = new Set(), lld = new Set(), uld = new Set(), rld = new Set(), nld = new Set(), npld = new Set(), ald = new Set(), eld = new Set();
   // Round A7: the folded basis. fp: priced rows with A-grade folded picks; fl: of those, the rows with a loom cost profit (the
   // identity realisation − folded cost = profit holds on them exactly); U on the days that have A-grade folded picks only
   const F = {A: 0, real: 0, sale: 0, ld: new Set(), lA: 0, lreal: 0, lcost: 0, lb: 0, lg: 0, lprof: 0, lld: new Set(), U: 0, nofold: new Set(), days: new Set()};   // lb: the method before E2's own B grade (a legacy run) only; lg: B grade below A rate (E2)
@@ -1274,6 +1329,7 @@ function fcSum(rows, withU = true) {
     if (r.guess) { t.gp += r.picks; gld.add(k); }   // Round GL1: priced on a guessed link
     t.bgive += r.bgive || 0; t.bm += r.bv ? r.bmv || 0 : 0; if (!r.costed && !r.bleg) bnov.add(k);
     if (r.costed) { t.costed += r.picks; cld.add(k); }
+    if (fcEarns(r) != null) { t.earns = (t.earns || 0) + fcEarns(r); eld.add(k); }   // MB4
     if (r.profit_lc != null) { t.lc_costed += r.picks; t.lc_priced += r.profit_lc; t.lcost += r.lcost; t.lc_real += r.real; t.lc_bgive += r.bgive || 0; lld.add(k); if (r.lrun) rld.add(k); if (r.lc_norun) nld.add(k); }
     else if (r.lc_gap) { t.lc_gaps[r.lc_gap] = (t.lc_gaps[r.lc_gap] || 0) + r.picks; if (r.lc_gap === FC_NOAIR) ald.add(k); }
   }
@@ -1297,6 +1353,7 @@ function fcSum(rows, withU = true) {
   // lc_real = the realisation of the loom-days the profit is on
   t.noair_ld = sz(new Set([...ald].filter((k) => !rld.has(k) && !lld.has(k))));
   t.profit_lc = t.lc_ld ? t.lc_priced - t.unrec : null;
+  t.earns_n = sz(eld); t.earns = t.earns_n ? t.earns : null; t.earns_ld = t.earns_n ? t.earns / t.earns_n : null;   // MB4
   // Round A7: every per-pick realisation and profit is per A-grade folded pick (design 2026-11-25). real_pp stays the
   // realisation per woven pick (now after shrinkage), used inside the rupee valuations only (lost picks × it); no screen shows
   // it as "per pick". A ≤ 0 or no folding figures = a gap (null), never 0.
@@ -1326,7 +1383,7 @@ function fcScaleRow(r, f) {
   // Round A7: A-grade folded picks scale with the picks (its B grade and cut piece picks scale too, as Folded cost by quality's reference)
   // Round E2 (design section 3): its B grade metres scale with the picks and are valued by the same rule (bgive scales)
   const o = Object.assign({}, r, {picks: sc(r.picks), metres: sc(r.metres), sale: sc(r.sale), real: sc(r.real), sale0: sc(r.sale0), real0: sc(r.real0), fmetres: sc(r.fmetres), bcharge: sc(r.bcharge),
-    afold: sc(r.afold), afB: sc(r.afB), afC: sc(r.afC), bm: sc(r.bm), bsp: sc(r.bsp), bmv: sc(r.bmv), bgive: sc(r.bgive), bg0: sc(r.bg0)});
+    afold: sc(r.afold), afB: sc(r.afB), afC: sc(r.afC), bm: sc(r.bm), bsp: sc(r.bsp), bmv: sc(r.bmv), bgive: sc(r.bgive), bg0: sc(r.bg0), pv0: sc(r.pv0)});
   if (r.profit_lc != null) o.profit_lc = o.real - r.lcost - (r.bleg ? o.bcharge : 0);
   return o;
 }
@@ -1578,6 +1635,19 @@ function fcBeCost(day) {
   const pool = k.base * day.afold * 1e5;   // Round A3 (Divyam, 24 Nov 2026; Q3): the loom cost method's own total, on the day's basis
   return {total: pool, pool, bnet: k.bnet};
 }
+// MB5 (app audit change 33): what a ticked job brought in rupees a day. rows: tickEffect's ({loom, d (picks a whole day more), on: [{date, hg}] (both sides' days)});
+// at(date, loom, hg) → that loom-day's totals {priced (its priced picks), real (their realisation), gp (its picks priced on a guessed link)} or null. Each loom's picks ×
+// its own realisation per priced pick over both sides, so a change of price is not taken for a better loom, and a day not priced is left out, never ₹0
+// → {v, pp: [each loom's paise a pick], guessed (the share of the priced picks on a guessed link), guess_ld (its loom-days)}; null when a loom has no priced day
+function fcTickRs(rows, at) {
+  let v = 0, P = 0, gp = 0, ld = 0; const pp = [];
+  for (const r of rows || []) {
+    const F = r.on.map((x) => at(x.date, r.loom, x.hg)).filter((x) => x && x.priced > 0 && fwOk(x.real)), p = F.reduce((a, x) => a + x.priced, 0); if (!(p > 0)) return null;
+    const m = F.reduce((a, x) => a + x.real, 0) / p; v += r.d * m; pp.push(100 * m); P += p;
+    for (const x of F) if (x.gp > 0) { gp += x.gp; ld++; }
+  }
+  return pp.length ? {v, pp, guessed: gp / P, guess_ld: ld} : null;
+}
 // What fixing a loom is worth a day (Actions, "Work on these first"), with the quality's realisation factored in: lost picks
 // (costing basis) at that loom-day's realisation per pick where it is priced, else at the cost per pick that runs whether
 // or not the loom weaves (the fixed + attendance-following paise per pick), plus the air and pressure rupees.
@@ -1822,6 +1892,16 @@ const WKLF = {
       : fwOut(`${d.name}, ${d.date}: realisation ${fwR(d.real)} − loom cost ${fwR(d.cost)} a loom per day, on the ${d.n} loom-day${d.n === 1 ? '' : 's'} with a loom cost`, fwR(v), 'of profit a loom per day', v); },
   K12: (d) => { if (!d || !fwOk(d.pp) || !(d.picks > 0)) return null; const v = d.picks * d.pp / 100;
     return fwOut(`Loom ${d.loom}${d.q || ''}: ${fwN(d.picks)} lost picks × ${fwP(d.pp)} paise of realisation per pick`, fwR(v), 'a day', v); },   // K chain R2: d.q, the quality in brackets
+  // MB4: what a loom-day earns (the first quality or loom of the card), the price a quality needs, and the month at this pace
+  K16: (d) => { if (!d || !(d.ld > 0) || !fwOk(d.real)) return null; const e = d.real - d.stop, v = e / d.ld;
+    const ld = fwN(d.ld, d.ld % 1 ? 1 : 0);   // a loom's day cut to one shift is half a loom-day
+    return fwOut(`${d.name}, ${ld} loom-day${d.ld === 1 ? '' : 's'}: realisation ${fwR(d.real)} − the costs that stop when the loom stops ${fwR(d.stop)} = ${fwR(e)}; less ${fwR(d.fix)}, its share of what runs either way, = profit (loom cost) ${fwR(e - d.fix)}. Earns: ${fwR(e)} ÷ ${ld}`, fwR(v), 'a loom a day', v); },
+  K17: (d) => { if (!d || !(d.units > 0) || !fwOk(d.prof)) return null; const m = (x) => (x < 0 ? '−₹' : '₹') + Math.abs(x).toFixed(2), br = (x) => x < 0 ? `(${m(x)})` : m(x), p = d.prof / d.units, e = d.earns / d.units, v = d.avg - p, a = Math.abs(d.avg - d.now) > 0.005;
+    return fwOut(`${d.name}, over ${fwN(d.ld)} loom-days: ₹1 more on the price${d.vat ? ` (${(100 * d.vat).toFixed(1).replace(/\.0$/, '')}% vatav off it)` : ''} brings ${fwR(d.units)} of sale value. Profit ${fwR(d.prof)} ÷ that = ${m(p)} a metre; it earns ${fwR(d.earns)} ÷ that = ${m(e)} a metre. ${a ? `These days were valued at ${m(d.avg)} on average; the price now is ${m(d.now)}` : `Price now ${m(d.now)}`}. Never below: ${m(d.avg)} − ${br(e)} = ${m(d.avg - e)}. To break even: ${m(d.avg)} − ${br(p)}`, m(v), 'a metre, billed', v); },
+  K18: (d) => { if (!d || !fwOk(d.so)) return null; const v = d.so + (fwOk(d.avg) ? d.avg * d.left : 0);
+    return fwOut(`${d.what}: ${fwR(d.so)} over the month's ${d.n} day${d.n === 1 ? '' : 's'} so far${d.left && fwOk(d.avg) ? ` + ${fwR(d.avg)} a day over the last ${d.days} plant days × ${d.left} day${d.left === 1 ? '' : 's'} left` : ', and no day left'}${fcLkBig(v) ? ` = ${fwR(v)}; on the card in lakh, ${fwR(v)} ÷ 1,00,000` : ''}`, fcLk(v), fcLkU(v), v); },
+  K19: (d) => { if (!d || !fwOk(d.d) || !fwOk(d.pp)) return null; const v = d.d * d.pp / 100;   // MB5
+    return fwOut(`Loom ${d.loom} on ${d.q}: ${d.d < 0 ? '−' : '+'}${fwN(Math.abs(d.d))} picks a day × ${fwP(d.pp)} paise of realisation per pick`, (v > 0 ? '+' : '') + fwR(v), 'a day', v); },
   K13: (d) => { if (!d || !(d.picks > 0)) return null; const v = 100 * d.real / d.picks;
     return fwOut(`${d.date}: realisation ${fwR(d.real)} ÷ ${fwN(d.picks)} A-grade folded picks × 100`, fwP(v), 'paise per folded pick', v); },
   K14: (d) => { if (!d || !fwOk(d.now) || !fwOk(d.tgt)) return null; const v = d.now - d.tgt;

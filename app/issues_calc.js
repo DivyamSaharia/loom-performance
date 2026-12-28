@@ -1328,10 +1328,45 @@ function isLine(m, sweep) {
   return `Data issues: ${c.new} new, ${c.standing} standing${c.resolved ? `, ${c.resolved} resolved` : ''}${nr ? ` (${nr} check${nr === 1 ? '' : 's'} could not run)` : ''}. Next: open Data issues on the Daily Brief tab.`;
 }
 
+// ================================================================ 8b. What each check puts in doubt (MB5, app audit change 18; Divyam, 26 Dec 2026)
+// The Toyota monitor's readings can be missing but are taken as right: a check that only finds a reading odd stays in Data issues and never tags a finding. Every other check: [its name in a tag, five words
+// at most, the entries it questions, and the figures it can tag when they are fewer than the check's own: a Production check questions the file's metres, as the loom readings are taken as right]. loom = the
+// loom-days it names, which = which quality those looms ran, name = a quality or a style name (its loom-days, and its rows in the costing file), line = the cost lines it names, fold = its days' folding and B grade figures, day = its whole days, none =
+// nothing that can be singled out. brief_calc.js (bcDoubtSet, bcDue) leaves those entries out and tags a claim only when that turns its direction or moves its figure by a tenth.
+const IS_ODD = new Set(['L4', 'L6', 'L7', 'L8', 'L9', 'L12', 'L18', 'L21']);
+const IS_DOUBTS = {
+  L1: ['shift file missing', 'day'], L2: ['looms missing from the file', 'loom'], L3: ['loom minutes missing', 'loom'], L5: ['one shift file used twice', 'day'], L10: ['no CFM reading', 'loom'],
+  L13: ['style with no head group', 'name'], L14: ['loom style flips and returns', 'which'], L15: ['style code names another quality', 'which'], L16: ['loom quality override ended', 'which'], L17: ['loom not in Machine master', 'loom'],
+  L19: ['shift file of another day', 'day'], L20: ['loom listed twice', 'loom'], L22: ['shift file cut short', 'day'], L23: ['main pressure not read', 'day'], L24: ['loom and costing qualities differ', 'which'],
+  C1: ['costing file missing', 'day'], C2: ['two costing files', 'day'], C3: ['costing file not read', 'day'], C4: ['costing file repeats a day', 'day'], C5: ['errors in the costing file', 'day'], C6: ['cost statement does not add', 'day'],
+  C7: ['month total does not tie', 'line'], C11: ['cost rate changed', 'line'], C12: ['stopped day costed as normal', 'day'], C14: ['head count far from usual', 'line'], C15: ['POWER units too low', 'line'],
+  C17: ['compressor kWh repeated', 'day'], C18: ['compressor kWh far off', 'day'], C19: ['floor pressure stepped', 'day'], C20: ['Production check does not agree', 'name', ['prod_m', 'fold_s']], C21: ['shift metres blank', 'name'], C23: ['PICK changed', 'name'],
+  C24: ['PICK blank', 'name'], C25: ['costing name not matched', 'name'], C26: ['loom counts differ', 'name'], C27: ['B grade the same daily', 'fold'], C28: ['B grade entry disagrees', 'loom'], C29: ['B grade on stopped loom', 'loom'],
+  C30: ['B grade above production', 'loom'], C31: ['B grade rate missing', 'day'], C32: ['B grade rate changed', 'day'], C33: ['B grade lines cancel out', 'day'], C34: ['B grade register blank', 'fold'], C36: ['folding figures missing', 'fold'],
+  C37: ['folding far from usual', 'fold'], C38: ['stock does not tie', 'day'], C39: ['costing file of another day', 'day'], C40: ['month totals not restarted', 'day'], C41: ['costing file unfinished', 'fold'], C42: ['production picks do not tie', 'name'],
+  C43: ['new name, different PICK', 'name'], C44: ['compressor reading late', 'day'], C45: ['compressor uses more', 'none'],
+  G1: ['setting missing', 'none'], G2: ['head group not listed', 'name'], G3: ['style mapped to another quality', 'name'], G4: ['loom with no width', 'loom'], G5: ['no target saved', 'name'],
+  B1: ['beam file missing', 'day'], B2: ['beam file not read', 'day'], B3: ['beam file behind', 'day'], B4: ['new beam length missing', 'loom'], B5: ['beam number not changed', 'loom'], B6: ['beam number on two looms', 'loom'],
+  B7: ['beam balance raised', 'loom'], B8: ['beam file changed later', 'loom'],
+  F1: ['no fabric link', 'name'], F2: ['picks per inch differ', 'name'], F3: ['shortage % missing', 'name'], F7: ['name linked elsewhere', 'name'], F8: ['fabric link guessed', 'name'], F9: ['two qualities, one head group', 'name'],
+  W1: ['fabric in two warp types', 'loom'], W2: ['no warp yarn', 'loom'], W3: ['warp yarns differ', 'loom'],
+  X1: ['quality folding % odd', 'name'], X2: ['cost far off the month', 'day'], X4: ['realisation corrected since', 'day'], X5: ['data late', 'none'], X6: ['two screens disagree', 'none'], X7: ['folding off its normal', 'none'],
+  'G-missing': ['entry left blank', ''], 'G-repeated': ['same figure repeated', ''], 'G-range': ['figure outside its limits', ''], 'G-sign': ['wrong sign', ''], 'G-band': ['figure far off usual', ''], 'G-jump': ['one-day jump', ''], 'G-slip': ['slip of the hand', '']
+};
+// → {odd} or {name, kind}. A generic scan goes by its entry: a loom's blank reading can tag and any other finding on a loom's reading is only odd; in the costing file a line, a quality, else the day
+function isDoubtKind(check, src, entry) {
+  const g = String(check).startsWith('G-'), D = IS_DOUBTS[check];
+  if (IS_ODD.has(check) || (g && src === 'loom' && check !== 'G-missing')) return {odd: true};
+  if (!D) return {name: 'a data check', kind: 'none'};
+  return {name: D[0], ...(D[2] ? {figs: D[2]} : {}), kind: !g ? D[1] : src === 'loom' ? 'loom' : /^(line |power_units)/.test(entry) ? 'line' : /^quality /.test(entry) ? 'name' : 'day'};
+}
+// A stored issue's key is check|src|entry|episode, and an entry may hold a bar itself → its entry
+const isEntryOf = (key) => String(key || '').split('|').slice(2, -1).join('|');
+
 // ================================================================ 9. The brief's data doubt from the stored list (design section 10)
 // rows: the stored data_issues rows; day: the brief's day. An issue doubts the figures it touches on its days (within the last
 // 31 days), unless it is resolved, covered by a correction, switched off, or Known as "not an error". Known as "wrong, cannot
-// be fixed" keeps its doubt. → bcChecks' entries {kind, what, days, figs, lvs, next}
+// be fixed" keeps its doubt. → bcChecks' entries {kind, name, what, days, figs, lvs, next, issue, q (MB5: what it questions, for bcDoubtSet)}
 function isDoubt(rows, notes, day) {
   const N = isNotesOf(notes), d31 = day ? isAdd(day, -30) : null, out = [];
   for (const r of rows || []) {
@@ -1342,7 +1377,9 @@ function isDoubt(rows, notes, day) {
     if (!ds.length && (r.days || []).length) continue;
     // B chain WT: W1 and W2 (lvl 'warptype') question the Not known warp level
     const lvs = r.lvl === 'loom' && (r.looms || []).length ? (r.looms || []).map((l) => 'l|' + l) : r.lvl === 'warptype' ? ['wt|unknown'] : null;
-    out.push({kind: 'data issue', what: String(r.what || '').slice(0, 200), days: ds.length ? ds : [day].filter(Boolean), figs: r.figs || [], lvs, next: 'see Data issues on the Daily Brief tab', issue: r.key});
+    const src = r.src || String(r.key || '').split('|')[1], entry = isEntryOf(r.key), K = isDoubtKind(r.check, src, entry);
+    if (K.odd) continue;   // MB5 (18): a reading that only looks odd is a data issue, never a doubt
+    out.push({kind: 'data issue', name: K.name, what: String(r.what || '').slice(0, 200), days: ds.length ? ds : [day].filter(Boolean), figs: (r.figs || []).filter((x) => !K.figs || K.figs.includes(x)), lvs, next: 'see Data issues on the Daily Brief tab', issue: r.key, q: {by: K.kind, check: r.check, entry, looms: r.looms || []}});
   }
   return out;
 }

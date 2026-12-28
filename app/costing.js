@@ -90,11 +90,6 @@ function cPeriod(g) {
 }
 function pickDay(d) { CDATE = d; render(); window.scrollTo(0, 0); }
 function kpiC(label, big, unit, note) { return el('div', {}, el('div', {class: 'kpi'}, el('div', {class: 'label', text: label}), el('div', {class: 'big'}, big, unit ? el('small', {text: unit}) : null), note ? (note.nodeType ? note : el('div', {class: 'note', text: note})) : null)); }
-function dlt(cur, prev, goodUp, fmt, unit = '') {
-  if (!ok(cur) || !ok(prev)) return el('span', {class: 'delta flat', text: 'no prior day'});
-  const d = cur - prev; if (chgNone(fmt(Math.abs(d)))) return noChg('vs previous day');   // MB1 (change 9)
-  return el('span', {class: 'delta ' + ((goodUp ? d > 0 : d < 0) ? 'up-good' : 'up-bad'), text: (d > 0 ? '▲ +' : '▼ −') + fmt(Math.abs(d)) + unit + ' vs previous day'});
-}
 // K chain R2 (K2 part 1): the period groups whose period only their own card reads redraw that card alone (cardFn /
 // redrawCard); 'cpp' stays on render() (Realisation against cost per pick reads its period), 'trends' too (its bar sits
 // above a grid of cards, outside any one card).
@@ -272,7 +267,7 @@ function moveCard(cur) {
     waterfall(steps, `Bridge of cost per pick made from ${refName} to ${dfmt(cur.date)}`),
     el('div', {class: 'legend'}, sw('var(--bad)', 'pushed cost per pick made up'), sw('var(--good)', 'pulled it down'), sw('var(--muted-2)', avg ? 'average and day totals' : 'day totals', true)),
     (() => { const t = table(['Driver', ['Change', `₹ vs ${avg ? 'the average day' : dfmt(B.label)}`], ['Effect', 'paise per pick'], 'Type'], rows, [2]); t.classList.add('bridge'); return t; })(),
-    el('p', {class: 'note', text: `The effects add up exactly to the change (each shown to 2 decimals, rounded so the figures shown add up too). Volume is what ${who}'s total cost would have been per pick at ${dfmt(cur.date)}'s picks; each line is its change in rupees divided by ${dfmt(cur.date)}'s picks.${avg ? ` The average day is each line's rupees, the cut piece loss and the picks averaged over ${span}, so its cost per pick made is the picks-weighted average: total cost ÷ total picks over those days.${BMODE === 'month' ? ` It includes ${dfmt(cur.date)} and every costing day of ${mon} uploaded so far.` : ''}` : ''}`}),
+    el('p', {class: 'note', text: `The effects add up exactly to the change (each shown to 2 decimals, rounded so the figures shown add up too). Volume is what ${who}'s total cost would have been per pick at ${dfmt(cur.date)}'s picks; each line is its change in rupees divided by ${dfmt(cur.date)}'s picks.${avg ? ` The average day is each line's rupees, the cut piece loss and the picks averaged over ${span}, so its cost per pick made is the picks-weighted average: total cost ÷ total picks over those days.${BMODE === 'month' ? ` It includes ${dfmt(cur.date)} and every costing day of ${mon} uploaded so far.` : ''}` : ''} The arrows on the tiles above compare with the 7 plant days before instead, so they can show a different move.`}),
     vs ? el('p', {class: 'scopenote', text: `Volume, in two parts: looms running ${pn(vs.looms0, 2)} → ${pn(vs.looms1, 2)} accounts for ${sg(vs.picks_looms, 2)} lakh picks, and picks per running loom ${f0(vs.ppl0)} → ${f0(vs.ppl1)} for ${sg(vs.picks_perloom, 2)} lakh. Together ${sg(vs.picks_change, 2)} lakh${Math.abs(vs.picks_change) > 0.005 ? `, so ${Math.round(Math.abs(vs.picks_looms / vs.picks_change) * 100)}% of the change in picks came from the number of looms running` : ''}.`}) : null);
 }
 // Cost per pick split by cost type, day by day (weekly on request): fixed per day, follows attendance, follows output, lumpy,
@@ -495,17 +490,20 @@ function pageCosting() {
     el('span', {class: 'pill lime', text: `Costing: up to ${dfmt(last.date)}`}), D && !isPlant() ? el('span', {class: 'pill muted', text: `Looms: up to ${dfmt(D.latest)}`}) : null,
     cur.date !== last.date ? el('button', {class: 'ghost', type: 'button', text: 'Back to latest', onclick: () => { CDATE = ''; render(); }}) : null, basisSeg()));
   // CQ2: a day the plant was shut for a shift is costed whole (its fixed cost was real) and says so
-  if (D && cqShutOn(D, cur.date).length) s.append(el('p', {class: 'note shutnote', text: `Plant shut on ${dfmt(cur.date)}, shift ${cqShutOn(D, cur.date).join(' and ')}: a half day's production carries the whole day's fixed cost, so cost per pick made is high for that reason. The day is kept in costing.`}));
+  const NL = newestL(), shutC = NL ? cqShutOn(NL, cur.date) : [];
+  if (shutC.length) s.append(el('p', {class: 'note shutnote', text: `Plant shut on ${dfmt(cur.date)}, shift ${shutC.join(' and ')}: a half day's production carries the whole day's fixed cost, so cost per pick made is high for that reason. Picks are compared with half the average of the 7 plant days before. The day is kept in costing.`}));
   // Round B1: no Power units switch here any more; the app-wide basis switch sits in the Day row above
   // MB1 (Divyam, 25 Dec 2026; app audit change 24): a note about a day leaves the top of the page NOTE_DAYS after that day; Data health keeps it (powerNotes)
   const pfb = !isPlant() && !bPlant() && COST.pfix ? notesNew(COST.pfix.below) : [];
   if (pfb.length) s.append(el('p', {class: 'note', text: `On ${pfb.map(dfmt).join(', ')} the Actual POWER units fall below the compressor's own units. Next: check the plant's entry with the plant.`}));
 
   // ---- headline numbers
-  const pk = prev ? (cur.picks / prev.picks - 1) : null;
+  // MB5 (app audit change 34): every arrow against the 7 plant days before, as on Actions; a day with one shift shut weighs a half in the picks
+  const wt = (d) => NL ? cqDayWt(NL, d) : 1, half = wt(cur.date) < 1, B7 = plantBefore(cur.date), A7 = costPrior(D0.filter((d) => B7.includes(d.date)), wt), p7 = ok(A7.picks) ? A7.picks * wt(cur.date) : null, pk = p7 > 0 ? cur.picks / p7 - 1 : null;
+  const nf = B7.filter((d) => ok((fnMap().get(d) || {}).v)).length;
   if (typeof wkPut === 'function') {   // Round J: the figures the tiles and cards below are drawn with, for their Working
     wkPut('J1', {total: cur.total, cut: cur.cut, picks: cur.picks}); wkPut('J2', fnWk(cur));
-    wkPut('J3:picks', {picks: cur.picks, prev: prev && prev.picks, prevDate: prev && dfmt(prev.date)}); wkPut('J3:total', {total: cur.total, cut: cur.cut, bl: ((cur.lines || []).find((l) => l.n === 'B GRADE') || {}).a, picks: cur.picks, cpp: cur.cpp}); wkPut('J3:m', {metres: cur.metres, picks: cur.picks, looms: cur.looms});
+    wkPut('J3:picks', {picks: cur.picks, prev: p7, n: A7.n, half}); wkPut('J3:total', {total: cur.total, cut: cur.cut, bl: ((cur.lines || []).find((l) => l.n === 'B GRADE') || {}).a, picks: cur.picks, cpp: cur.cpp}); wkPut('J3:m', {metres: cur.metres, picks: cur.picks, looms: cur.looms});
     wkPut('J4', {fixed: cur.fixed_amt, total: cur.total}); wkPut('J5', {amount: cur.mtd.amount, cut: cur.mtd.cut || 0, picks: cur.mtd.picks, days: cur.mtd.days});
     wkPut('J6', cur.ly ? {ly: cur.ly.cpp, lyDate: dfmt(cur.ly.date), cpp: cur.cpp} : null);
     const T = {}; for (const l of cur.lines) T[l.t] = (T[l.t] || 0) + l.a;
@@ -516,12 +514,12 @@ function pageCosting() {
     wkPut('J15', cur.stock ? {closing: cur.stock.closing, produced: cur.stock.produced, dispatch: cur.stock.dispatch} : null);
   }
   s.append(el('div', {class: 'kpis'},
-    kpiC('Cost per pick made (incl. cut piece loss)', pn(cur.cpp, 2), 'paise', dlt(cur.cpp, prev && prev.cpp, false, (x) => x.toFixed(2), ' paise')),
-    kpiC('Folded cost per pick', ok(fnV(cur)) ? pn(fnV(cur), 2) : NA, ok(fnV(cur)) ? 'paise' : '', ok(fnV(cur)) ? el('div', {}, dlt(fnV(cur), prev && fnV(prev), false, (x) => x.toFixed(2), ' paise'), el('div', {class: 'note', text: fnTxt(fnDay(cur))}))
+    kpiC('Cost per pick made (incl. cut piece loss)', pn(cur.cpp, 2), 'paise', delta(cur.cpp, A7.cpp, false, (x) => x.toFixed(2), ' paise', A7.n)),
+    kpiC('Folded cost per pick', ok(fnV(cur)) ? pn(fnV(cur), 2) : NA, ok(fnV(cur)) ? 'paise' : '', ok(fnV(cur)) ? el('div', {}, delta(fnV(cur), foldNormPer(fnMap(), B7), false, (x) => x.toFixed(2), ' paise', nf), el('div', {class: 'note', text: fnTxt(fnDay(cur))}))
       : `the day's file has no folded cost or OPEX figure. Next: ${tcNext()}`),
-    kpiC('Picks', pn(cur.picks, 2), 'lakh', ok(pk) ? chgNone(Math.abs(pk * 100).toFixed(1)) ? noChg('vs previous day') : el('span', {class: 'delta ' + (pk >= 0 ? 'up-good' : 'up-bad'), text: `${pk >= 0 ? '▲ +' : '▼ −'}${Math.abs(pk * 100).toFixed(1)}% vs previous day`}) : null),
+    kpiC('Picks', pn(cur.picks, 2), 'lakh', ok(pk) ? chgNone(Math.abs(pk * 100).toFixed(1)) ? noChg(priorVs(A7.n, half)) : el('span', {class: 'delta ' + (pk >= 0 ? 'up-good' : 'up-bad'), text: `${pk >= 0 ? '▲ +' : '▼ −'}${Math.abs(pk * 100).toFixed(1)}% ${priorVs(A7.n, half)}`}) : null),
     // MB1 (app audit change 4): the total the cost per pick is made of, so the one ÷ the Picks tile is the other; the file's smaller total and the difference are in its Working
-    kpiC('Total cost (incl. cut piece loss)', rs(costTot(cur)), '', dlt(costTot(cur), prev && costTot(prev), false, rs)),
+    kpiC('Total cost (incl. cut piece loss)', rs(costTot(cur)), '', delta(costTot(cur), A7.total, false, rs, '', A7.n)),
     kpiC('Metres produced', f0(cur.metres), 'm', `${pn(cur.looms, 1)} looms running · ${f0(cur.ppl)} picks per loom`),
     kpiC('Fixed per day', pc(cur.fixed_share), '', `${rs(cur.fixed_amt)} of the day's cost does not change with output`),
     kpiC('Month to date', pn(cur.mtd.cpp, 2), 'paise', `as folded ${pn(cur.mtd.fcpp, 2)}: ÷ the picks folded this month`),
@@ -735,6 +733,7 @@ function pageCosting() {
         ['Cut piece loss', rs(cur.cut || 0), avgD(mCut), rs(mCut), pn((cur.mtd.cut || 0) / (cur.mtd.picks * 1e5) * 100, 2)],
         el('tr', {}, el('td', {}, el('b', {text: 'Total incl. cut piece loss'})), el('td', {class: 'num', text: rs(cur.total + (cur.cut || 0))}), el('td', {class: 'num', text: avgD(ok(cur.mtd.amount) ? cur.mtd.amount + mCut : null)}), el('td', {class: 'num', text: rs(cur.mtd.amount + (cur.mtd.cut || 0))}), el('td', {class: 'num', text: pn(cur.mtd.cpp, 2)}))].filter(Boolean), [1, 2, 3, 4]),
     el('p', {class: 'note', text: `Average a day = the month total ÷ the ${MTDD.n} costing day${MTDD.n === 1 ? '' : 's'} so far${isPlant() ? '' : ', the same on both bases'}.${MTDD.out.length ? ` Not costing days: ${MTDD.out.map((x) => dfmt(x)).join(', ')} (left out of costing by a day rule, or no costing file). Next: ${isPlant() ? 'tell the owner if one of them should have been costed' : 'a missing file shows in Files per day on Data health'}.` : ''}`})));
+  s.append(costPaceCard(cur));   // MB4
 
   // ---- 7. file health (not in the plant view, which ends with who is signed in)
   if (isPlant()) {
@@ -1238,6 +1237,33 @@ function powerRuleCard() {
 // widths. Never falls back to another day. Arithmetic: targetCost, foldShort, packRate in calc.js.
 const tcOwner = () => typeof fxIsOwner === 'function' && fxIsOwner();
 const tcNext = () => tcOwner() ? 'see Files per day on Data health' : 'tell the owner';
+// ---- MB4 (Divyam, 25 Dec 2026; app audit change 32): Where the month will end, one body for Realisation (sale value, realisation, profit) and Costing (total cost, picks, cost per pick made).
+// L: [{name, p (monthPace, calc.js), so, avg, pace: the three figures in words}]; say: what the pace is of, for the line on top (names of L); next: what to do with it; warn: a word more on that line; gone: where to look for a day with no figure
+function paceBody(L, say, next, warn = '', gone = tcNext()) {
+  const A = L.filter((x) => x.p.pace != null), S = A.filter((x) => say.includes(x.name)), f = [...(S.length ? S : A)].sort((a, b) => b.p.to.localeCompare(a.p.to))[0], days = (n) => `${n} day${n === 1 ? '' : 's'}`, same = (get) => new Set(A.map((x) => JSON.stringify(get(x.p)))).size < 2;
+  const word = (x) => x.p.why === 'few' ? `under ${PACE_N} plant days with a figure so far` : 'no figure this month yet', next0 = (x) => x.p.why === 'few' ? `it shows from the ${PACE_N}th plant day with a figure` : gone;
+  if (!f) return [el('p', {class: 'empty', text: `No pace yet: ${word(L[0])}. Next: ${next0(L[0])}.`})];
+  const late = S.filter((x) => x.p.to !== f.p.to), gap = same((p) => p.gaps) ? [f] : A, part = [...new Set(A.flatMap((x) => x.p.parts))].sort(), half = [...new Set(A.flatMap((x) => x.p.halves))].sort();
+  return [
+    el('p', {class: 'fxlead'}, el('b', {text: f.p.left ? `${days(f.p.left)} left after ${dfmt(f.p.to)}. ` : `${dfmt(f.p.to)} is the month's last day: this is the month itself. `}), `${f.p.left ? 'At the pace of the last ' + PACE_N + ' plant days the month would end at ' : ''}${S.map((x) => `${x.pace} ${x.name.toLowerCase()}`).join(' and ')}.${late.map((x) => ` ${x.name} is in only to ${dfmt(x.p.to)}, so it has ${days(x.p.left)} left at its own pace.`).join('')}${warn}`),
+    actTable('pace', ['', ['So far', 'this month'], ['A day', `last ${PACE_N} plant days`], ['Days left', 'in the month'], ['The month', 'at this pace']],
+      L.map((x) => [[x.name, el('span', {}, x.so, x.p.n ? el('div', {class: 'note', text: `${days(x.p.n)}, to ${dfmt(x.p.to)}`}) : null), x.avg, x.p.left == null ? '—' : String(x.p.left), x.p.pace != null ? el('b', {text: x.pace}) : el('span', {class: 'note', text: `— ${word(x)}. Next: ${next0(x)}`})],
+        [x.name, x.p.so, x.p.avg, x.p.left, x.p.pace]]), [1, 2, 3, 4], null, true),
+    ...notePh(`A pace, never a forecast: the month so far + the average of the last ${PACE_N} plant days${f.p.a0 ? ` (${dfmt(f.p.a0)} to ${dfmt(f.p.a1)})` : ''} × the days left, each day left taken as a plant day like those. A holiday or a long stop changes it. Next: ${next}.`,
+      `A pace, never a forecast: the month so far + the last ${PACE_N} plant days' average${f.p.a0 ? ` (${dfmt(f.p.a0)} to ${dfmt(f.p.a1)})` : ''} × the days left. Next: ${next}.`),
+    ...gap.filter((x) => x.p.gaps.length).map((x) => el('p', {class: 'note', text: `${gap.length > 1 ? x.name + ': d' : 'D'}ays of the month with no figure, left out of the month so far and never filled in: ${x.p.gaps.map((d) => dfmt(d)).join(', ')}. Next: ${gone}.`})),
+    half.length ? el('p', {class: 'note', text: `${half.map((d) => dfmt(d)).join(', ')}: the plant was shut in one shift, so it counts as half a day in the average; its amounts are in the month so far as they are.`}) : null,
+    part.length ? el('p', {class: 'note', text: `${part.map((d) => dfmt(d)).join(', ')}: not whole in the loom data yet, so in the month so far and not in the average. Next: nothing to do; it is worked again when the rest of its shifts are in.`}) : null].filter(Boolean);
+}
+const PACE_T = 'Where the month will end: a pace, not a forecast', rsLk = (v) => !ok(v) ? '—' : fcLk(v) + (fcLkU(v) ? ' lakh' : '');
+// Costing's: total cost, picks and cost per pick made, on the basis chosen at the top (every role: the plant's own cost, as the tiles above)
+function costPaceCard(cur) {
+  const at = (get) => monthPace(cDays().map((d) => ({date: d.date, v: get(d), w: cqDayWt(D, d.date)})), cur.date), C = at(costTot), K = at((d) => costTot(d) != null && d.picks > 0 ? d.picks * 1e5 : null), r = (a, b) => ok(a) && b > 0 ? 100 * a / b : null;
+  const M = Object.assign({}, C, {so: r(C.so, K.so), avg: r(C.avg, K.avg), pace: r(C.pace, K.pace)}), lk = (v) => ok(v) ? `${pn(v / 1e5, 2)} lakh` : '—', pa = (v) => ok(v) ? `${pn(v, 2)} paise` : '—';
+  if (typeof wkPut === 'function') wkPut('J23', C.pace != null && ok(M.pace) ? {so: C.so, n: C.n, avg: C.avg, left: C.left, days: PACE_N, pso: K.so, pavg: K.avg} : null);
+  return card(PACE_T, `whole plant, both widths together${bTxt()}`, ...paceBody([{name: 'Total cost (incl. cut piece loss)', p: C, so: rsLk(C.so), avg: rsLk(C.avg), pace: rsLk(C.pace)}, {name: 'Picks', p: K, so: lk(K.so), avg: lk(K.avg), pace: lk(K.pace)}, {name: 'Cost per pick made', p: M, so: pa(M.so), avg: pa(M.avg), pace: pa(M.pace)}],
+    ['Total cost (incl. cut piece loss)', 'Cost per pick made'], 'see Why cost per pick made moved, on this tab, for what moves it'));
+}
 const TC_CARD = 'Where the saving is';
 // Round A6 (25 Nov 2026): the looms at the floor pressure on an earlier day (Folded cost per pick by quality's month to date
 // target): each loom's highest main pressure over its shifts of min_run_min (60) minutes or more (the loom data's main_max, as the
@@ -1322,7 +1348,7 @@ function tcActionTiles(kpi) {
   const fs = tcShort(date);
   if (typeof wkPut === 'function') wkPut('B4', ok(fs.s) ? {A: fs.A, B: fs.B, C: fs.C, P: fs.P, days: fs.days, of: fs.of} : null);   // Round J
   out.push(ok(fs.s)
-    ? actTap(kpi('Folding shortage', f1(fs.s * 100), '%', null, `month to date, ${fs.days} of ${fs.of} days (${dfmt(fs.from)}–${dfmt(fs.to)}) · picks woven but not folded as A grade, B grade or cut pieces${foldUsedTxt(date)}`), 'fold')   // Round A1: opens Folding shortage by day
+    ? actTap(kpi('Folding shortage', f1(fs.s * 100), '%', null, `month to date, ${fs.days} of ${fs.of} days (${dfmt(fs.from)}–${dfmt(fs.to)})${actPhone() ? '' : ' · picks woven but not folded as A grade, B grade or cut pieces'}${foldUsedTxt(date)}`), 'fold')   // Round A1: opens Folding shortage by day; MB4: on a phone what it is stays in the Guide and the Working
     : kpi('Folding shortage', '—', '', null, fs.of ? `no day this month has all its figures yet (${fs.out.map((o) => `${dfmt(o.date)}: ${o.why}`).slice(0, 2).join('; ')})${foldUsedTxt(date)}. Next: ${tcNext()}.` : `no costing day this month up to ${dfmt(date)} yet${foldUsedTxt(date)}. Next: ${tcNext()}.`));
   if (typeof fxTargetTiles === 'function') out.push(...fxTargetTiles(kpi, tc, fs));
   return out;
