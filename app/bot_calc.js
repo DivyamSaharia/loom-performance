@@ -85,12 +85,15 @@ function botNoWhy(P, F, fig, lv, from, to) {
   return null;
 }
 // One figure on one level over a window: {fig, name, lv, level, from, to, v, shown, unit, n, of, doubt, why?, next?}
+const BOT_PF = ['sale', 'real', 'real_fp', 'real_ld', 'coverage', 'be'];
 function botRec(P, fig, lv, from, to) {
   const F = botFigDef(P, fig), base = {fig, name: F ? F.name : fig, lv, level: botLvName(P, String(lv || ''), from, to), from, to};
   const no = botNoWhy(P, F, fig, lv, from, to);
   if (no) return Object.assign(base, {v: null, shown: 'no figure', unit: F ? F.unit : null, n: 0, of: 0, doubt: []}, no);
   const r = botVal(P, fig, lv, from, to);
   const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {}, bcOk(r.v) && r.np_txt ? {not_priced: `${r.np_txt}: their cost counts, their realisation is not known`} : {}, bcOk(r.v) && r.na ? {left_out: `${r.na} loom${from === to ? '' : '-day'}${r.na === 1 ? '' : 's'} with no CFM reading: no loom cost, so in neither the profit nor the looms`} : {});   // MB1: Over break-even
+  // MB2: picks, looms and rupees that hold the plant's own figure for a loom whose reading is missing say so, always
+  if (bcOk(r.v) && (fig === 'picks' || fig === 'looms' || (F.side === 'money' && BOT_PF.includes(fig)))) { const t = bcPfTxt(bcPfIn(P, lv, from, to)); if (t) o.plant_figure = t; }
   if (BOT_GAPF[fig]) {
     const G = bcGapSides(P, fig, lv, from, to);
     if (!bcOk(r.v)) return r.of ? Object.assign(o, botGapWhy(P, fig, lv, from, to, G)) : Object.assign(o, {why: `There is no loom day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
@@ -356,7 +359,7 @@ const BOT_REV_MONEY = ['real', 'real_fp', 'cost_fp', 'cost_lf', 'profit_fp', 'pr
 // %, beside the average of the looms on the quality (calc.js loomDash: only its days on that quality, the same days for all, or on since beam each from its own beam)
 function botLoomPage(P, lv, per, to) {
   const L = (BOT_SRC.get(P) || {}).loom; if (!L || !L.machine) return {}; const o = loomDash(L, +String(lv).slice(2), to, per), C = o.C; if (!C.hg) return {};
-  const q = C.hg === 'Unassigned' ? 'no head group' : C.hg, say = {run: 'Running', weft: 'Weft stops', warp: 'Warp stops', beam: 'Beam change', other: 'Other stops', off: 'Powered down', ns: 'Cause not told'}, pc = (X) => STOP_PARTS.filter((k) => k !== 'ns' || X.S.ns > 0.5).map((k) => `${say[k]} ${fwN(100 * X.S[k] / X.tot, 1)}%`).join(', ');
+  const q = C.hg === 'Unassigned' ? 'no head group' : C.hg, say = {run: 'Running', weft: 'Weft stops', warp: 'Warp stops', beam: 'Beam change', other: 'Other stops', off: 'Powered down', ns: 'Cause not told', miss: 'Reading missing'}, pc = (X) => STOP_PARTS.filter((k) => (k !== 'ns' && k !== 'miss') || X.S[k] > 0.5).map((k) => `${say[k]} ${fwN(100 * X.S[k] / X.tot, 1)}%`).join(', ');
   return {quality_changeover: {quality: q, shown: C.found ? `on it since ${botDm(C.first)}, ${C.n} days` : `on it since before ${botDm(C.days[0])}, where the data starts`, ...(C.prev ? {before_it: C.prev === 'Unassigned' ? 'no head group' : C.prev} : {})},
     ...(o.parts.tot > 0 ? {time_shown: pc(o.parts), ...(o.avg.n > 1 ? {time_average_shown: `${pc(o.avg)} (its quality's ${o.avg.n} looms)`} : {}), time_note: `Share of 24 hours on the ${o.on.length} days it was on ${q}; a shut shift is taken out. A beam stop is in Beam change only.`} : {})};
 }

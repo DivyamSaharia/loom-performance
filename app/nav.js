@@ -94,7 +94,7 @@ function render() {
   for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.setAttribute('aria-pressed', b.dataset.w === W ? 'true' : 'false');
   for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === TAB) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
   const mb = $('#morebtn'); if (mb) { if (!MOB.includes(TAB)) mb.setAttribute('aria-current', 'page'); else mb.removeAttribute('aria-current'); }
-  const pendingNames = [...(D.unassigned || []), ...(typeof costNames === 'function' ? costNames().filter((u) => !u.old) : [])].filter((u) => !assigned[u.style]).length;   // CQF: the costing file's names not sure too
+  const pendingNames = [...(D.unassigned || []), ...(typeof costNames === 'function' ? costNames().filter((u) => !u.old) : [])].filter((u) => !assigned[u.style]).length + (typeof ovrOpen === 'function' ? ovrOpen().filter((x) => !x.saved).length : 0);   // CQF: the costing file's names not sure too; MB2: and the looms on another quality there
   for (const bd of document.querySelectorAll('[data-badge="actions"]')) { bd.hidden = !pendingNames; bd.textContent = pendingNames; }
   const nb = (D.benchmarks || []).filter((b) => inW(b.width)).length;
   for (const c of document.querySelectorAll('[data-count="benchmarks"]')) c.textContent = nb || '';

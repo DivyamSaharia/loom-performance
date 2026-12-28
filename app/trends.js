@@ -125,7 +125,7 @@ function trSlots(s, dates, hrs) {   // hrs (WD3): the hours measures' parts of t
     const by = loomRecs(s.loom), bp = dates.beam || null, cut = bp && bp.cut, H = hrs ? stopTrend(D, bp ? stopDaysBeam(D, [bp]) : stopDays(D, dates), s) : new Map();
     const U = new Map((D.util || []).filter((u) => u.loom === s.loom).map((u) => [u.date, u]));
     slots = dates.map((d) => { const part = cut && cut.day === d ? cut.sh : null, R0 = by.get(d) || [], R = part ? R0.map((x) => shiftRec(D, x, part)).filter(Boolean) : R0, r = mainRec(R), P = part ? stopShift(D, {loom: s.loom, date: d}, part) : null;
-      return {d, w, recs: R, r, A: r, hg: r ? r.hg : null, short: !!r && r.run < MIN_RUN(), util: P ? {run: P.run, stop: STOP_PARTS.reduce((a, k) => a + (k === 'run' || k === 'off' ? 0 : P[k]), 0), off: P.off} : U.get(d), beam: r ? r.beam : null, h: H.get(d) || null, part}; });
+      return {d, w, recs: R, r, A: r, hg: r ? r.hg : null, short: !!r && r.run < MIN_RUN(), util: P ? {run: P.run, stop: STOP_PARTS.reduce((a, k) => a + (k === 'run' || k === 'off' || k === 'miss' ? 0 : P[k]), 0), off: P.off, miss: P.miss} : U.get(d), beam: r ? r.beam : null, h: H.get(d) || null, part}; });
   } else {
     const set = new Set(dates);
     const by = new Map(dates.map((d) => [d, []]));
@@ -143,7 +143,7 @@ function slotVal(sl, m) {
   if (m === 'looms') return sl.looms != null ? sl.looms : null;
   // WD3: hours a loom a day; no loom with its warp and weft minutes told: a gap, never 0. Powered down 0 h is a real 0
   if (HRS_M[m]) { const h = sl.h; return !h ? null : m === 'off_hl' ? h.off / 60 / h.n : h.k ? h[HRS_M[m]] / 60 / h.k : null; }
-  if (REAL_M.has(m)) { const q = fxRecsReal(sl.d, sl.recs); return q ? (m === 'real_ld' ? q.real / q.n : q.real) : null; }
+  if (REAL_M.has(m)) { const q = fxRecsReal(sl.d, sl.recs, sl.looms != null ? {w: sl.w, hg: sl.hg} : null); return q ? (m === 'real_ld' ? q.real / q.n : q.real) : null; }
   if (m === 'hours') return sl.util ? sl.util.run / 60 : (A ? A.run / 60 : null);
   if (!A) return null;
   if (m === 'warp') return ok(A.warpRate) ? A.warpRate : ok(A.warp_rate) ? A.warp_rate : null;
@@ -413,8 +413,8 @@ function detail(T, i) {
   const A = p.A;
   if (A) {
     out.push(el('span', {text: `run ${f1(A.run / 60)} h · stopped ${f1(A.stop / 60)} h`}));
-    const fp = ok(A.fpicks) ? A.fpicks : (A.picks || 0) * pf(p.w, p.hg);
-    out.push(el('span', {text: `Picks ${f2(fp / PICK_LAKH)}`}));
+    const pl = pfOf(D, (d) => d === p.d, () => true).filter((x) => T.s.kind === 'loom' ? +x.loom === +T.s.loom : x.hg === T.s.hg && String(x.width) === String(T.s.w)), fp = (ok(A.fpicks) ? A.fpicks : (A.picks || 0) * pf(p.w, p.hg)) + pl.reduce((a, x) => a + x.fpicks, 0);   // MB2
+    out.push(el('span', {text: `Picks ${f2(fp / PICK_LAKH)}${pl.length ? `, incl. the plant figure for ${pfWords(pl)}` : ''}`}));
   }
   if (T.s.kind === 'hg' && !HRS_M[T.m]) out.push(el('span', {text: `${p.looms} loom${p.looms === 1 ? '' : 's'}`}));
   if (T.s.kind === 'loom') {
@@ -422,6 +422,7 @@ function detail(T, i) {
     if (p.short) out.push(el('span', {class: 'note', text: `ran under ${MIN_RUN()} min: not counted in the period figure`}));
     const other = (p.recs || []).filter((r) => r !== p.r);
     if (other.length) out.push(el('span', {class: 'note', text: 'also ran ' + other.map((r) => `${r.hg} for ${f1(r.run / 60)} h`).join(', ')}));
+    if (p.util && p.util.miss) out.push(el('span', {class: 'note', text: pfSay(T.s.loom, p.d) || 'Its reading is missing.'}));   // MB2
     if (!p.r && p.util && p.util.off) out.push(el('span', {class: 'note', text: `powered down ${f1(p.util.off / 60)} h`}));
   }
   if (p.A || (p.recs || []).length) out.push(el('button', {class: 'link', type: 'button', text: 'Open this day ›', onclick: () => T.s.kind === 'loom' ? openLoom(T.s.loom, p.d) : openHg(T.s.hg, T.s.w, p.d)}));
@@ -455,18 +456,18 @@ function hoursChart(T, o = {}) {
   pts.forEach((p, i) => {
     if (!(i % stepD) || i === n - 1) svg.append(svgText({x: x(i), y: H - 8, 'text-anchor': 'middle', 'font-size': 10.5, fill: muted}, dfmt(p.d)));
     const u = p.util || {run: p.A ? p.A.run : 0, stop: p.A ? p.A.stop : 0, off: 0};
-    const run = (u.run || 0) / 60, stop = (u.stop || 0) / 60, off = (u.off || 0) / 60;
+    const run = (u.run || 0) / 60, stop = (u.stop || 0) / 60, off = (u.off || 0) / 60, miss = (u.miss || 0) / 60;
     let top = 0;
-    for (const [h, fill] of [[run, css('--series') || '#2f5fc4'], [stop, css('--warn-dot') || css('--warn')], [off, css('--muted-2')]]) {
+    for (const [h, fill] of [[run, css('--series') || '#2f5fc4'], [stop, css('--warn-dot') || css('--warn')], [off, css('--muted-2')], [miss, css('--st-miss')]]) {
       if (h <= 0) continue;
       svg.append(svgEl('rect', {x: x(i) - bw / 2, y: y(top + h), width: bw, height: Math.max(0.5, y(top) - y(top + h)), fill, opacity: fill === css('--muted-2') ? 0.45 : 0.85}));
       top += h;
     }
     const t = svgText({x: x(i), y: Math.min(y(run) - 4, H - m.b - 4), 'text-anchor': 'middle', 'font-size': 10.5, fill: ink}, f1(run)); svg.append(t);
-    const tt = svgEl('title'); tt.textContent = `${dfmt(p.d)}: run ${f1(run)} h · stopped ${f1(stop)} h · powered down ${f1(off)} h`; t.append(tt);
+    const tt = svgEl('title'); tt.textContent = `${dfmt(p.d)}: run ${f1(run)} h · stopped ${f1(stop)} h · powered down ${f1(off)} h${miss ? ` · reading missing ${f1(miss)} h` : ''}`; t.append(tt);
   });
   const wrap = el('div', {class: 'trchart'}, el('div', {class: 'tablebox'}, svg),
-    el('div', {class: 'legend'}, ...[['Run', css('--series') || '#2f5fc4'], ['Stopped', css('--warn-dot') || css('--warn')], ['Powered down', css('--muted-2')]].map(([l, c]) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:${c}`}), l))));
+    el('div', {class: 'legend'}, ...[['Run', css('--series') || '#2f5fc4'], ['Stopped', css('--warn-dot') || css('--warn')], ['Powered down', css('--muted-2')], ...(pts.some((p) => p.util && p.util.miss) ? [['Reading missing', css('--st-miss')]] : [])].map(([l, c]) => el('span', {class: 'lg'}, el('span', {class: 'sq', style: `background:${c}`}), l))));
   return wrap;
 }
 const drawTrend = (T, o) => T.m === 'hours' && T.s.kind === 'loom' ? hoursChart(T, o) : trChart(T, o);

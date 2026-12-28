@@ -288,10 +288,14 @@ function loomStep(o) {
     bits.push(n > 1 ? `${S.i + 1} of ${n}${S.order === 'list' ? ' in this list\'s order' : o.where === 'dash' ? ' looms on this quality' : ''}` : `the only loom on this head group on ${day}`);
     if (o.where !== 'dash' || S.order === 'list') bits.push(hgName, `${g.w} cm`);   // the dashboard's head says the quality itself
     const ownName = own ? (own.hg === 'Unassigned' ? 'Unassigned (no head group)' : own.hg) : null;
-    if (own && own.src === 'last') bits.push(`no run on ${day}: last ran ${ownName} on ${dfmt(own.on)}`);
+    const pl = own && own.src === 'last' ? pfLoom(o.loom, o.date) : [];   // MB2: its reading is missing, it did run
+    if (pl.length) bits.push(`no reading on ${day}: the costing file gives it ${f0(pl.reduce((a, x) => a + (x.metres || 0), 0))} m of ${[...new Set(pl.map((x) => x.hg === 'Unassigned' ? `${x.name}, no head group yet` : x.hg))].join(' and ')}, a plant figure`);
+    else if (own && own.src === 'last' && pfNoPicks(o.loom, o.date).length) bits.push(`no reading on ${day}, and the costing file gives it no picks per inch, so it is in no total`);
+    else if (own && own.src === 'last') bits.push(`no run on ${day}: last ran ${ownName} on ${dfmt(own.on)}`);
     else if (own && S.order === 'list' && (own.hg !== g.hg || own.w !== g.w)) bits.push(`(on ${day} its main run was ${ownName} · ${own.w} cm)`);
     else if (own && own.changed) bits.push(`(changed over on ${day})`);
     if (n < 2) bits.push(`Next: open "${loomQ(o.loom, o.date)} ▾", then Another loom or head group…`);
+    else if (pl.length) bits.push(isPlant() ? 'Next: tell the owner' : 'Next: see Missed loom readings on Data health');
     else if (own && own.src === 'last') bits.push(`Next: press › for the next loom, or pick another day${o.where === 'card' ? ' with the date chip' : ''}`);
   }
   const list = el('div', {class: 'lslist', role: 'listbox', 'aria-label': `Looms of ${hgName || 'this head group'}`, hidden: true});

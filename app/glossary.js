@@ -15,6 +15,7 @@
 const GLOSS = [
   // the floor, the looms and their measures
   {t: 'loom-day', also: ['loom-days'], src: 'guess', d: 'One loom on one day: its minutes run, stopped and powered down, its picks, air and pressure. Most figures add loom-days up; a loom that ran two qualities that day has a loom-day on each.'},
+  {t: 'plant figure', also: ['plant figures'], src: 'guide', to: ['g-loomq', 'Plant figure (25 Dec 2026)'], d: 'A loom\'s metres and picks taken from the costing file\'s READING sheet (every loom\'s quality, shift by shift), as its own reading is missing from the Toyota file. In totals only, never in efficiency, RPM, CFM, breaks, grades or benchmarks.'},
   {t: 'head group', also: ['head groups', 'head-group'], src: 'guide', to: ['g-links'], d: 'A quality: every loom style name grouped under one name in the Config Sheet\'s Style map, benchmarked and targeted per loom width. A head group linked to a fabric is called by that fabric\'s name.'},
   {t: 'machine pick', also: ['machine picks'], src: 'working', d: 'One pick as the loom counts it: one weft thread laid across the warp. On a 280 cm loom weaving double panna one machine pick makes two fabric picks. Break rates and RPM are on machine picks; "picks" alone is always the output.'},
   {t: 'fabric picks', also: ['fabric pick'], src: 'working', to: ['g-panna'], d: 'Machine picks × panels (2 on a 280 cm loom weaving double panna). Picks on screen = fabric picks ÷ 39.37, shown in lakh, as the costing sheet counts them.'},
@@ -43,9 +44,8 @@ const GLOSS = [
   {t: 'median', src: 'working', to: ['g-warp'], d: 'The middle value: half the loom-days are above it and half below. The beam line and the flag line are worked from the median rate of warp breaks.'},
   {t: 'range bar', also: ['range bars'], src: 'guide', to: ['g-bench'], d: 'A small bar on one scale: lime for now, a tick for the benchmark, a green dot for the best and a hollow diamond for the target. A missing mark means that reference is not set.'},
   {t: 'bridge', src: 'guide', d: 'A chart that walks from one figure to another in steps that add up exactly to the change, each step a bar of its own.'},
-  {t: 'Excess', src: 'guide', d: 'How far a figure is over its reference (benchmark, best or target) where more is worse, such as air or pressure: now − the reference.'},
-  {t: 'Shortfall', src: 'guide', d: 'How far a figure is below its reference where less is worse, such as effective RPM or realisation: the reference − now.',
-    dp: 'How far a figure is below its reference where less is worse, such as effective RPM: the reference − now.'},
+  {t: 'Shortfall', also: ['Excess'], src: 'guide', d: 'How far a figure is on the wrong side of its reference (benchmark, best or target). Shortfall where less is worse, such as effective RPM or realisation: the reference − now. Excess where more is worse, such as air or pressure: now − the reference.',
+    dp: 'How far a figure is on the wrong side of its reference (benchmark, best or target). Shortfall where less is worse, such as effective RPM: the reference − now. Excess where more is worse, such as air or pressure: now − the reference.'},
   {t: 'picks short', also: ['lost picks', 'lost pick'], src: 'guide', d: 'The picks a loom did not make in the day because it ran below its reference: below the efficiency line, or its RPM under its reference.'},
   // run, stopped, powered down, warp and beam
   {t: 'powered down', src: 'working', to: ['g-utilisation'], d: 'Switched off: the minutes of the day a loom was neither running nor stopped, 1,440 − run − stopped. A loom missing from a shift file counts as off for that shift.'},

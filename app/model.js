@@ -53,6 +53,7 @@ function addErpm(data) {
   }
   // CQ chain CQ2: the benchmarks, bests, medians and drift alerts on Running only (calc.js cqApply), wherever the data is made ready
   if (typeof cqApply === 'function') cqApply(data);
+  if (typeof plantReady === 'function') plantReady(data);   // MB2: the plant's figures, for the quality of a loom whose reading is missing
 }
 
 function agg(L) {
@@ -90,6 +91,21 @@ function betterRecs(w, hg, m) {
   const L = (D.loomdays || []).filter((x) => String(x.width) === String(w) && x.hg === hg && x.eligible && ok(x[m]) && (m !== 'main_max' || x[m] > 0)
     && (hi ? x[m] >= R.value - 1e-9 : x[m] <= R.value + 1e-9)).sort((a, c) => hi ? c[m] - a[m] : a[m] - c[m]);
   return {list: L, n: L.length, full: false, local: true};
+}
+// ---- MB2 (Divyam, 25 Dec 2026): a loom whose reading is missing while the costing file gives it metres (calc.js plantFigs). Its picks, metres and realisation are in the totals, each marked
+// "plant figure"; pfOn: those of some days on the width shown; pfNote: the words beside a total ('' with none); pfSay: one loom on one day.
+const pfOn = (days, w = inW) => { const S = days instanceof Set ? days : new Set(days); return pfOf(D, (d) => S.has(d), w); };
+const pfNote = (days, w) => { const F = pfOn(days, w); return F.length ? `incl. the plant figure for ${pfWords(F)}` : ''; };
+const PF_TIP = 'Plant figure: this loom\'s reading is missing from the Toyota file, so the metres and picks are the costing file\'s own. Counted in totals only; never in efficiency, RPM, CFM, breaks, grades or benchmarks.';
+const pfTag = (t) => el('span', {class: 'pill warn pftag', title: PF_TIP, text: t || 'plant figure'});
+const pfLoom = (loom, d) => plantFigs(D).rows.filter((x) => +x.loom === +loom && x.date === d);
+// Its metres are known and its picks are not (no picks per inch on the sheet for the name): in no total, and said
+const pfNoPicks = (loom, d) => ((D && D.missed) || []).filter((m) => m.np && +m.loom === +loom && m.date === d);
+function pfSay(loom, d) {
+  const F = pfLoom(loom, d), N = pfNoPicks(loom, d);
+  if (!F.length) return N.length ? `Its reading is missing; the costing file gives it ${f0(N.reduce((a, m) => a + m.plant, 0))} m and no picks per inch, so it is in no total. Next: ${isPlant() ? 'tell the owner' : 'ask the plant to fill PICK on the READING sheet'}.` : '';
+  const sh = [...new Set(F.flatMap((x) => [...x.sh]))].sort(), q = [...new Set(F.map((x) => x.hg === 'Unassigned' ? `${x.name}, no head group yet` : x.hg))].join(' and ');
+  return `${sh.length === 2 ? 'Its reading is missing in both shifts' : `Its shift ${sh[0]} reading is missing`}; the costing file gives it ${f0(F.reduce((a, x) => a + (x.metres || 0), 0))} m of ${q}, counted in the totals as a plant figure.`;
 }
 const latestRecs = (minRun = MIN_RUN()) => (D.loomdays || []).filter((x) => x.date === D.latest && x.run >= minRun && inW(x.width));
 const priorDates = () => (D.complete_days || []).filter((d) => d < D.latest).slice(-7);

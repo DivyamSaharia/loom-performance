@@ -192,7 +192,8 @@ function pcDay(d) {
   if (!Array.isArray(cd.prod)) return {why: 'the costing file was read before this check existed. Next: nothing to do, it fills in at the next daily run (every hour, 10:40 to 16:40 IST)'};
   const L = (D.loomdays || []).filter((x) => x.date === d);
   if (!L.length) return {why: `no loom readings for ${dfmt(d)}. Next: ${pcNext()}`};
-  return {chk: prodCheck(L, cd.prod, pcNames(), PCHK)};
+  const rd = rdDay(D, d);   // MB2: the day's READING sheet; not known: the check by quality alone, and it says so
+  return {chk: prodCheck(L, cd.prod, pcNames(), PCHK, rd), rd: !!rd, rdWhy: rd ? null : rdIdx(D).not[d] || 'its READING sheet has not been read yet', rdNot: rd ? false : !!rdIdx(D).not[d]};
 }
 const pcM = (x) => ok(x) ? f0(x) : '—';
 const pcSg = (x, n = 0) => !ok(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '±') + (n ? Math.abs(x).toFixed(n) : Math.round(Math.abs(x)).toLocaleString('en-IN'));
@@ -200,13 +201,19 @@ const pcSg = (x, n = 0) => !ok(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '±')
 function pcRow(r, d, mx) {
   const gap = r.gapM != null ? pcSg(r.gapM) : el('span', {class: 'note', text: r.why || '—'});
   const looms = !r.looms.length ? '' : 'looms ' + (r.looms.length > 6 ? `${r.looms.slice(0, 6).join(', ')} +${r.looms.length - 6} more` : r.looms.join(', '));
-  const head = el('span', {}, r.name, looms ? el('div', {class: 'note', text: looms}) : null, r.qs && r.qs.length ? el('div', {class: 'note', text: 'file: ' + [...new Set(r.qs)].join(', ')}) : null);
+  // MB2: the names still waiting for a head group that sit on the same looms, the looms only one side counts, and every loom of the row on both sides
+  const one = prodOneTxt(r), w = r.wait && r.wait.length ? `with ${[...new Set(r.wait)].join(', ')}, waiting for its head group, on the same looms` : r.un ? 'neither the name nor its looms have a head group yet. Next: see Needs a head group on Actions' : '';
+  const head = el('span', {}, r.name, looms ? el('div', {class: 'note', text: looms}) : null, r.qs && r.qs.length ? el('div', {class: 'note', text: 'file: ' + [...new Set(r.qs)].join(', ')}) : null, w ? el('div', {class: 'note', text: w}) : null,
+    one.map((t) => el('div', {class: 'pcone', text: t + '.'})), r.by && r.by.length > 1 ? pcByLoom(r) : null);
   return [d ? dfmt(d) : null, head, r.width === 'both' ? 'both' : r.width ? r.width + ' cm' : '—', pcM(r.loomM), pcM(r.xlM),
     el('span', {class: r.flag ? 'pill bad' : null}, gap), r.pct != null ? (mx > 0 ? gapCell(pcSg(r.pct, 1) + '%', r.pct, mx, {tone: r.flag ? 'bad' : null}) : pcSg(r.pct, 1) + '%') : '—'].filter((c, i) => d || i);
 }
+// MB2: a row's looms, the largest difference first: its own reading's metres and the costing file's
+const pcByLoom = (r) => el('details', {class: 'pcby'}, el('summary', {text: `Loom by loom (${r.by.length})`}), el('div', {class: 'pclooms'}, r.by.slice(0, 40).map((o) => el('div', {}, el('span', {text: `Loom ${o.loom}`}), el('span', {class: 'note', text: `${o.m == null ? 'no reading' : f0(o.m) + ' m'} · file ${o.xl == null ? 'none' : f0(o.xl) + ' m'}${o.m != null && o.xl != null ? ` · ${pcSg(o.m - o.xl)} m` : ''}`})))));
+const pcRdNote = (x, d) => x.chk && !x.rd ? el('p', {class: 'note', text: `Compared by quality alone on ${dfmt(d)}: the looms behind a gap are not known, because ${x.rdWhy}. Next: ${!x.rdNot ? 'nothing to do, the daily run reads it (every hour, 10:40 to 16:40 IST)' : isPlant() ? 'tell the owner' : 'ask the plant to fill the READING sheet of that day\'s costing file'}.`}) : null;
 const pcLevels = () => `flagged over ${PCHK.pct}% and ${f0(PCHK.m)} m`;
 const PC_HEAD = ['Quality', 'Width', ['Loom', 'm'], ['File', 'm'], ['Gap', 'm'], 'Gap %'];
-const pcFoot = () => el('p', {class: 'note', text: 'Loom = the loom readings: each loom-day\'s picks ÷ the costing file\'s picks per inch for its quality. File = the costing file\'s production table, Day + Night metres. Gap = loom − file: + means the loom readings are higher, − the costing file is higher; the small bar under Gap % grows right for +, left for −, full at the table\'s largest gap. The file has no width column, so its lines are matched to a width by loom speed (RPM); "both" = compared across both widths. A row on one side only is named, never 0.'});
+const pcFoot = () => el('p', {class: 'note', text: 'Loom = the loom readings: each loom-day\'s picks ÷ the costing file\'s picks per inch for its quality. File = the costing file\'s production table, Day + Night metres. Gap = loom − file: + means the loom readings are higher, − the costing file is higher; the small bar under Gap % grows right for +, left for −, full at the table\'s largest gap. Each line takes the loom width its READING sheet gives the name (on a day without that sheet, by loom speed); "both" = compared across both widths. A name still waiting for its head group is counted with the quality its looms ran. A loom only one side counts is named, never 0.'});
 // Actions: the day's flagged rows and its missed readings (the date chip's day)
 function prodCheckActions() {
   const d = D.latest, x = pcDay(d), M = (D.missed || []).filter((m) => m.date === d);
@@ -218,9 +225,10 @@ function prodCheckActions() {
     body.push(F.length ? table(PC_HEAD, F.map((r) => pcRow(r, null, mx)), [2, 3, 4, 5])
       : el('p', {class: 'note', text: `No quality × width differs by more than ${PCHK.pct}% and ${f0(PCHK.m)} m on ${dfmt(d)}.`}));
   }
-  const sh = M.filter((m) => m.kind === 'shift'), st = M.filter((m) => m.kind === 'short');
+  const sh = M.filter((m) => m.kind === 'shift'), st = M.filter((m) => m.kind === 'short'), PF = pfOn([d], () => true);
+  if (x.chk && !x.rd) body.push(pcRdNote(x, d));
   const lk = x.chk ? st.filter((m) => missedLikely(m, x.chk)).length : 0;
-  body.push(el('p', {class: 'note'}, M.length ? `Missed loom readings: ${sh.length ? `${sh.length} loom-shift${sh.length === 1 ? '' : 's'} missing from a shift file (looms ${[...new Set(sh.map((m) => m.loom))].map((l) => l + loomQTxt(l, d)).join(', ')})` : 'no shift file short of looms'}; ${st.length} loom-day${st.length === 1 ? '' : 's'} under ${f0((D.settings || {}).missed_reading_min || 1380)} minutes run + stopped${lk ? `, ${lk} likely missed (its quality reads below the costing file)` : ''}.` : 'Missed loom readings: none on this day.',
+  body.push(el('p', {class: 'note'}, M.length ? `Missed loom readings: ${sh.length ? `${sh.length} loom-shift${sh.length === 1 ? '' : 's'} missing from a shift file (looms ${[...new Set(sh.map((m) => m.loom))].map((l) => l + loomQTxt(l, d)).join(', ')})` : 'no shift file short of looms'}; ${st.length} loom-day${st.length === 1 ? '' : 's'} under ${f0((D.settings || {}).missed_reading_min || 1380)} minutes run + stopped${lk ? `, ${lk} likely missed (its quality reads below the costing file)` : ''}.${PF.length ? ` The costing file gives metres for ${pfWords(PF)}: counted in the totals as a plant figure, and not as powered down.` : ''}` : 'Missed loom readings: none on this day.',
     M.length ? (isPlant() ? ' Next: tell the owner.' : ' Next: ask the plant for the missing readings.') : '',
     !isPlant() ? ' ' : null, !isPlant() ? el('button', {class: 'link', type: 'button', text: 'Open Data health ›', onclick: () => setTab('data')}) : null));
   return card(PC_TITLE, `${dfmt(d)} · by quality and loom width · ${pcLevels()}`, ...body, pcFoot());
@@ -229,7 +237,8 @@ function prodCheckActions() {
 function prodCheckCard() {
   const days = (D.complete_days || []).slice(-14).reverse(), rows = [], none = [];
   const fl = [];
-  for (const d of days) { const x = pcDay(d); if (!x.chk) none.push(`${dfmt(d)}: ${x.why}`); else for (const r of x.chk.rows) if (r.flag) fl.push([r, d]); }
+  const unread = [], alone = [];   // MB2: the days whose READING sheet is not read yet, and those whose sheet is not the day's own
+  for (const d of days) { const x = pcDay(d); if (x.chk && !x.rd) { if (x.rdNot) alone.push(`${dfmt(d)} (${x.rdWhy})`); else unread.push(dfmt(d)); } if (!x.chk) none.push(`${dfmt(d)}: ${x.why}`); else for (const r of x.chk.rows) if (r.flag) fl.push([r, d]); }
   const mx = gapMax(fl.map(([r]) => r.pct));
   for (const [r, d] of fl) rows.push(pcRow(r, d, mx));
   const lv = el('div', {class: 'meta'}, `Levels: a row is flagged when it differs by more than ${PCHK.pct}% and more than ${f0(PCHK.m)} m.`,
@@ -251,7 +260,9 @@ function prodCheckCard() {
   return card(PC_TITLE, `last ${days.length} days · by quality and loom width · ${pcLevels()}`, lv, edit,
     rows.length ? table(['Day', ...PC_HEAD], rows, [3, 4, 5, 6])
       : el('p', {class: 'note', text: 'No flagged row in these days.'}),
-    none.length ? el('ul', {class: 'note'}, none.map((t) => el('li', {text: t}))) : null, pcFoot());
+    none.length ? el('ul', {class: 'note'}, none.map((t) => el('li', {text: t}))) : null,
+    unread.length ? el('p', {class: 'note', text: `Compared by quality alone, their READING sheets not read yet: ${unread.join(', ')}. Next: nothing to do, the daily run reads them, a few days at a time (every hour, 10:40 to 16:40 IST).`}) : null,
+    alone.length ? el('p', {class: 'note', text: `Compared by quality alone, the looms not known: ${alone.join('; ')}. Next: ${pcNext() === 'tell the owner' ? 'tell the owner' : 'ask the plant to fill the READING sheet every day'}.`}) : null, pcFoot());
 }
 function missedCard() {
   const M0 = (D.missed || []).slice().sort((a, b) => b.date.localeCompare(a.date) || a.loom - b.loom), lim = f0((D.settings || {}).missed_reading_min || 1380);
@@ -263,8 +274,8 @@ function missedCard() {
   const chk = {}; const ck = (d) => (chk[d] = chk[d] || pcDay(d)).chk;
   const rows0 = M.map((m) => [dfmt(m.date), String(m.loom), m.width ? m.width + ' cm' : '—',
     m.kind === 'shift' ? `shift ${m.shift} file has no reading (it lists ${m.looms} of ${m.of} looms)` : `${f0(m.min)} minutes run + stopped, under ${lim}`,
-    m.kind === 'short' ? (m.hg || m.hg0 || '—') : '—',
-    m.kind === 'short' ? (missedLikely(m, ck(m.date)) ? el('span', {class: 'pill bad', text: 'likely missed'}) : el('span', {class: 'note', text: 'missed or powered down'})) : el('span', {class: 'pill bad', text: 'missed'})]);
+    m.kind === 'short' ? (m.hg || m.hg0 || '—') : [...new Set(pfLoom(m.loom, m.date).map((x) => x.hg === 'Unassigned' ? x.name : x.hg))].join(', ') || '—',
+    m.kind === 'short' ? (missedLikely(m, ck(m.date)) ? el('span', {class: 'pill bad', text: 'likely missed'}) : el('span', {class: 'note', text: 'missed or powered down'})) : m.plant > 0 ? el('span', {}, el('span', {class: 'pill bad', text: 'missed'}), el('div', {class: 'note', text: m.np ? `the costing file gives ${f0(m.plant)} m and no picks per inch: in no total. Next: ${isPlant() ? 'tell the owner' : 'ask the plant to fill PICK on the READING sheet'}` : `the costing file gives ${f0(m.plant)} m: plant figure`})) : el('span', {class: 'pill bad', text: 'missed'})]);
   const rows = rows0.map((c, i) => onM(M[i].loom, M[i].date) ? c : el('tr', {class: 'hgfgrey', title: 'On another quality that day'}, c.map((x) => el('td', {}, x))));
   // Round C3 (audit #45): above the table, a loom × day grid of the same readings: dark red a loom missing from a shift file,
   // pale red a loom-day under the minutes, outlined both; looms with the most such days first; a cell opens the loom on that day
@@ -280,7 +291,7 @@ function missedCard() {
     grid, grid ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad)'}), 'missing from a shift file'), el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:color-mix(in srgb, var(--bad) 40%, var(--soft))'}), `under ${lim} minutes`),
       el('span', {class: 'lg'}, el('span', {class: 'sq', style: 'background:var(--bad);outline:2px solid var(--ink);outline-offset:-2px'}), `missing and under ${lim} minutes`), el('span', {text: 'The number after each loom: its days here. Click or tap a cell to open that loom on that day; on a phone the loom\'s name opens it too.'})) : null,
     rows.length ? table(['Day', 'Loom', 'Width', 'What', 'Quality', 'Reading'], rows) : mf && M0.length ? null : el('p', {class: 'note', text: Array.isArray(D.missed) ? 'None in these days.' : 'Shows after the next daily run (every hour, 10:40 to 16:40 IST).'}),
-    el('p', {class: 'note', text: `A loom-day under ${lim} minutes is either missing part of a shift's readings or was powered down; "likely missed" when its quality reads below the costing file on the production check. The loom-day keeps the minutes and picks it has: it is never shown as 0. Next: ask the plant for the missing shift readings.`}));
+    el('p', {class: 'note', text: `A loom-day under ${lim} minutes is either missing part of a shift's readings or was powered down; "likely missed" when its quality reads below the costing file on the production check. The loom-day keeps the minutes and picks it has: it is never shown as 0. Where the costing file's READING sheet gives the loom metres for the missing shift, they are added to the totals as a plant figure and the shift is not powered down. Next: ask the plant for the missing shift readings.`}));
 }
 function ovrCard() {
   const P = D.loom_overrides, body = el('div', {}, el('div', {class: 'meta', text: 'Checking…'}));

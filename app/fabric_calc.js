@@ -413,6 +413,7 @@ function fcAnalyse(inp) {
     const P = (x.fpicks || 0) / FC_PICKS_PER_INCH;
     const r = {date: x.date, loom: x.loom, width: String(x.width), hg: x.hg, hg0: x.hg0 || x.hg, styles: x.styles || [], picks: P, metres: null, fabric: null, basis: null,
                sale: null, real: null, bcharge: null, costed: false, gap: null};
+    if (x.plant) r.plant = true;   // MB2: the plant's own figure for a loom-shift whose reading is missing (calc.js plantFigs): its metres are the costing file's, and its name had an answer or it has no price
     rows.push(r);
     if (!P) { r.gap = 'no picks'; continue; }
     // the loom-day's head group -> its fabric for this basis (Divyam, 10 Nov 2026: a head group is the quality, so one link
@@ -431,7 +432,7 @@ function fcAnalyse(inp) {
       const u = want === 'RFD' ? l.value.rfd : want === 'Greige' ? l.value.greige : null;
       outs.add(u != null ? 'u' + u + '|' + want : l.value.greige == null && l.value.rfd == null ? 'skip' : 'none');
     }
-    if (!gap && !outs.size) gap = 'unlinked style';
+    if (!gap && !outs.size) gap = r.plant && r.hg === 'Unassigned' ? FC_PFNAME : 'unlinked style';
     if (!gap && outs.size > 1) gap = 'styles linked to different fabrics on one loom-day';
     if (!gap && outs.has('skip')) gap = 'not valued (link says so)';
     if (!gap && outs.has('none')) gap = `no ${basis === 'RFD' ? 'RFD' : 'greige'} record linked`;
@@ -445,7 +446,7 @@ function fcAnalyse(inp) {
     if ((want === 'RFD') !== (f.finish === 'RFD')) { r.gap = `linked ${want === 'RFD' ? 'RFD' : 'greige'} record is now ${f.finish || 'blank'}`; continue; }   // review 9
     const ppi = fcNum(f.ppi);
     if (!ppi) { r.gap = 'no PPI'; continue; }
-    r.metres = P / ppi;
+    r.metres = r.plant && x.metres > 0 ? x.metres : P / ppi;
     const pm = fcPerMetre(M, f, x.date);
     if (pm.missing.length) { r.gap = pm.missing.includes('sale rate') ? 'no sale rate in force' : 'no yarn cost: ' + pm.missing.join(', '); continue; }
     r.sale0 = r.metres * pm.sale;   // Round A7: before the folding shortage (woven metres); r.sale and r.real are on folded metres
@@ -845,6 +846,7 @@ function fcLoomCost(rows, cost, running, picksOf, inp) {
       const o = lm.get(key);
       if (typeof x.air === 'number' && isFinite(x.air) && x.air > 0) o.air = (o.air || 0) + x.air;
       if (typeof x.picks === 'number' && isFinite(x.picks)) o.picks += x.picks;
+      if (x.plant) o.plant = true;
     }
     const looms = [...lm.values()];
     L.n = looms.length;
@@ -867,7 +869,8 @@ function fcLoomCost(rows, cost, running, picksOf, inp) {
     const ran = new Set(looms.map((x) => String(x.loom)));
     for (const x of looms) {
       const k = d + '|' + x.loom, rs = byLd.get(k) || [], P = picksOf.get(k) || 0;
-      const noAir = !L.nocomp && !(x.air > 0), cpart = L.nocomp || noAir ? 0 : x.air * L.rate;
+      // MB2: a loom with a shift's reading missing has no air for that shift, so its loom cost is not known for the day, as with no CFM reading at all; the air it has is still charged
+      const noAir = !L.nocomp && (!(x.air > 0) || !!x.plant), cpart = L.nocomp || !(x.air > 0) ? 0 : x.air * L.rate;
       let u = 0;
       if (!rs.length) {   // ran in the loom data, no fabric record (D2): its whole loom cost is not recovered
         const lp = x.picks || 0, lc = L.per + cpart + lp * L.pp;
@@ -1186,6 +1189,7 @@ function fcShareRow(r, f, cmin) {
 // How many loom-days a set of 'date|loom' keys is: a loom-day cut to one shift (part) is a half
 const fcLds = (rows) => { const h = new Map(); for (const r of rows || []) if (r.part) h.set(r.date + '|' + r.loom, r.part); return !h.size ? (S) => S.size : (S) => { let n = S.size; for (const [k, v] of h) if (S.has(k)) n -= 1 - v; return n; }; };
 const FC_NOAIR = 'no CFM reading for the loom';
+const FC_PFNAME = 'plant figure whose costing name has no head group';   // MB2
 function fcSum(rows, withU = true) {
   // Round E2: bgive = the sale value the priced rows' B grade gives up against A grade (sale and real are after it); bm = their
   // B grade metres valued; bnov_ld = priced loom-days whose B grade is not valued (no costing day yet: no B grade figures)
@@ -1274,7 +1278,7 @@ function fcGroup(rows, key, withU = false) {
 // Coverage of a set of rows as one bar: costed (priced with profit), priced only (no costing day yet) and gap picks, with
 // every gap reason, its picks and where it is put right ('links' = Head-group links, 'approvals' = Approvals, 'masters' = Fabric
 // masters, 'costing' = the Costing tab). Never zero and never guessed: a reason is listed with its picks, not valued.
-const FC_GAP_GO = (reason) => /^(unlinked style|no (greige|RFD) record linked|not valued|styles linked to different)/.test(reason) ? 'links'
+const FC_GAP_GO = (reason) => reason === FC_PFNAME ? 'actions' : /^(unlinked style|no (greige|RFD) record linked|not valued|styles linked to different)/.test(reason) ? 'links'
   : /^(no folding shortage|no folded cost for its B grade)/.test(reason) ? 'costing' : /^(no sale rate|no yarn cost)/.test(reason) ? 'approvals' : /^(fabric not in the masters|retired fabric|linked .* record is now|no PPI)/.test(reason) ? 'masters' : null;
 function fcCoverage(rows) {
   const t = fcSum(rows);
@@ -1483,7 +1487,7 @@ function fcBreakEven(cost, looms) { return typeof cost === 'number' && isFinite(
 // Over break-even (MB1, Divyam 25 Dec 2026, app audit change 2; it replaces "over the priced looms only" of 28 Nov): the profit (loom
 // cost) a loom a day over EVERY loom that ran, so the gap × those looms is the Profit tile, on every screen, in the brief and in the
 // bot. A loom with no price still costs money: it brings no realisation and its cost counts; it is named beside the figure (np).
-// A priced loom with no CFM reading has no loom cost profit (Round Y), so it is in neither the profit nor the looms it is shared over,
+// A priced loom with no CFM reading (or, MB2, with a shift's reading missing) has no loom cost profit (Round Y), so it is in neither the profit nor the looms it is shared over,
 // here as on the Profit tile; it is named too (na), and its realisation is left out of real with it.
 // t = fcSum of the day's (or period's) rows, both widths; running = the looms running (loom-days over a period), used only where no
 // loom has a loom cost profit. real = the realisation shared over the same looms (n), for the line drawn beside break-even: real − the
@@ -2123,13 +2127,13 @@ function fcOneStep(inp) {
     return ['190', '280'].map((w) => fcInForce(lnk(own.head_group, w), '9999-12-31')).filter(Boolean).map((e) => e.id);
   };
   const refuse = (why, next) => ({ok: false, why, next});
-  // ---- a costing-file name (no loom width): joins the group that carries the fabric now; answer only, no link
+  // ---- a costing-file name (no loom of its own): joins the group that carries the fabric now; answer only, no link
   if (!W.length) {
     const u = pickOf('');
     if (u == null) return refuse('no fabric picked', 'Next: pick its fabric, or No fabric yet to give it a head group');
     const cand = [...new Set(fcCarried(M, today).filter((c) => c.uid === +u).map((c) => c.root))];
     if (!cand.length) return refuse(`no loom has run ${fname(u)} yet`, 'Next: link its loom name first; this name then joins it');
-    // WD1: a head group that holds two qualities takes no costing name (the file has no loom width to tell them apart)
+    // WD1: a head group that holds two qualities takes no costing name (one saved answer cannot tell them apart)
     const mx = fcMixed(M, today, fcLdDays(ld)).filter((m) => cand.includes(m.root)); for (const m of mx) cand.splice(cand.indexOf(m.root), 1);
     if (!cand.length) return refuse(`${mx[0].root} holds two qualities, ${fcSidesTxt(mx[0])}`, `Next: split ${mx[0].root} on Head-group links first`);
     const root = prim(cand), ws = [...new Set(fcCarried(M, today).filter((c) => c.uid === +u && c.root === root).map((c) => c.width))].sort(), sh = shownOf(root, ws[0]), at = ws.join(' + ');   // WD1: with the loom width that head group runs on

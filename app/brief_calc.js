@@ -22,16 +22,18 @@ const bcAdd = (d, k) => { const t = new Date(d + 'T00:00:00Z'); t.setUTCDate(t.g
 // ================================================================ 1. The screens' tile glue, as pure functions
 // kpiSet's figures (Actions tiles) from the loom-days of the days asked (already cut to the width shown, run > 0), the
 // powered-down minutes of the same days and the number of days: the picks and Total CFM a day, the rest run-weighted (agg).
-function bcKpi(L, offMin, n) {
+// pf (MB2): the plant's figures of the same days (calc.js plantFigs): their picks are in the total, and in nothing else.
+function bcKpi(L, offMin, n, pf = []) {
   const A = agg(L); if (!A) return null;
-  return {picks_l: A.fpicks / PICK_LAKH / n, eff: A.eff, rpm: A.rpm, apk: A.apk, cfm: A.cfm, floor_cfm: A.air / 1440 / n, air: A.air / n, off_h: offMin / 60 / n,
+  return {picks_l: (A.fpicks + pf.reduce((a, x) => a + (x.fpicks || 0), 0)) / PICK_LAKH / n, eff: A.eff, rpm: A.rpm, apk: A.apk, cfm: A.cfm, floor_cfm: A.air / 1440 / n, air: A.air / n, off_h: offMin / 60 / n,
     weft_rate: A.weftRate, weft: ok(A.weft) ? A.weft / n : null, weft_h: L.some((x) => ok(x.weft_min)) ? L.reduce((a, x) => a + (ok(x.weft_min) ? x.weft_min : 0), 0) / 60 / n : null};   // CQ3
 }
 // The looms that ran each day for the loom cost basis (run minutes > 0, both widths): each loom's air (CFM × run minutes,
 // ft³; null with no CFM reading) and picks (fabric picks ÷ 39.37). A day the loom data holds with no loom running is [].
+// MB2: pass ldAll(L): a loom whose reading is missing ran too, by the costing file (plant: its picks, and no air known).
 function bcRunning(loomdays) {
   const r = {};
-  for (const x of loomdays || []) { if (!r[x.date]) r[x.date] = []; if (x.run > 0) r[x.date].push({loom: x.loom, width: String(x.width), hg: x.hg, hg0: x.hg0, air: bcOk(x.cfm) && x.cfm > 0 ? x.cfm * x.run : null, picks: bcOk(x.fpicks) ? x.fpicks / FC_PICKS_PER_INCH : 0}); }
+  for (const x of loomdays || []) { if (!r[x.date]) r[x.date] = []; if (x.run > 0 || x.plant) r[x.date].push({loom: x.loom, width: String(x.width), hg: x.hg, hg0: x.hg0, air: bcOk(x.cfm) && x.cfm > 0 ? x.cfm * x.run : null, picks: bcOk(x.fpicks) ? x.fpicks / FC_PICKS_PER_INCH : 0, ...(x.plant ? {plant: true} : {})}); }
   return r;
 }
 // The compressor's rupees on each day that has a reading (power.json), never borrowed.
@@ -46,9 +48,9 @@ function bcFoldBase(days, bq) {
   return {fd, fold, picks};
 }
 // Break-even per loom on one day: the loom cost basis's pool (OPEX + cut piece loss; Round E2: net B grade left it) on the costing day given
-// ÷ the looms that ran (any run time). No costing day = a gap.
+// ÷ the looms that ran (any run time; MB2: with ldAll's rows, one whose reading is missing too). No costing day = a gap.
 function bcBeDay(cd, loomdays, date) {
-  const running = new Set((loomdays || []).filter((x) => x.date === date && x.run > 0).map((x) => x.loom)).size;
+  const running = new Set((loomdays || []).filter((x) => x.date === date && (x.run > 0 || x.plant)).map((x) => x.loom)).size;
   const C = cd ? fcBeCost(cd) : null, cost = C ? C.total : null;
   return {cd, C, running, cost, be: fcBreakEven(cost, running)};
 }
@@ -234,6 +236,7 @@ function bcBase(inp) {
   const P = {v: BC_V, day: T, made_at: inp.made_at || null, days, basis: 'Actual', settings: L.settings || {}};
   P.shut = ((L.shut_shifts) || []).filter((x) => days.includes(x.date)).map((x) => ({day: x.date, shift: x.shift}));   // CQ2: the shifts the plant was shut
   bcLoomParts(P, L, inp.tg || {});
+  bcPlantFigs(P, L);   // MB2
   bcChangeovers(P, L);
   bcWeft(P, L);   // CQ3
   bcCompressor(P, L, inp);   // CQ4
@@ -496,6 +499,32 @@ function bcLoomParts(P, L, TG, recs = L.loomdays || [], util = L.util || []) {  
   P.press = {};
   for (const f of (L.pressure && L.pressure.floor) || []) if (inDays.has(f.date) && bcOk(f.floor) && f.floor > 0) P.press[f.date] = f.floor;   // K4: a floor of 0 is no reading
 }
+// ---- MB2 (Divyam, 25 Dec 2026; rebuild spec 3.E): the plant's own figures of the loom-shifts whose reading is missing (calc.js plantFigs), beside the parts and never in them, so only
+// Picks and Looms running (and, through the money rows, realisation) carry them: P.pf[level][day] = {fp (fabric picks), n (looms not in the parts' looms of that
+// level and day: on a quality or a warp, those that did not run it by their own reading, as a loom of two qualities is a loom of both)}; P.plant_figs = each one for the writer and the bot: {d, l, w, q, m (metres), fp, sh (the shifts missing), k (its levels)}. Neither is in a pack with none.
+function bcPlantFigs(P, L) {
+  const R = plantFigs(L).rows.filter((x) => P.days.includes(x.date)); if (!R.length) return;
+  const WL = Array.isArray(L.warp_links) ? L.warp_links : null, days = new Set(R.map((x) => x.date)), ran = new Set(), G = {}; P.plant_figs = [];
+  // the levels of a loom-day, as bcLoomParts has them: the floor, its width, the loom, its quality, and its warp type and yarn
+  const lvsOf = (x, put) => {
+    const w = String(x.width), A = [['floor', null], ['w|' + w, {kind: 'width', width: w}], ['l|' + x.loom, {kind: 'loom', width: w}]];
+    if (x.hg && x.hg !== 'Unassigned') A.push([`q|${w}|${x.hg}`, {kind: 'quality', width: w, hg: x.hg, hg0: x.hg0 || x.hg}]);
+    if (WL) { const t = wtOfL(WL, x, x.date); A.push(['wt|' + t.type, {kind: 'warptype', type: t.type, name: wtName(t.type)}]);
+      if (t.type !== 'unknown' && t.yarn_key) A.push(['wy|' + t.yarn_key, {kind: 'warpyarn', type: t.type, yarn: t.yarn_name, name: `${t.yarn_name} (${wtName(t.type)})`}]); }
+    if (put) for (const [lv, o] of A) if (o && !P.levels[lv]) P.levels[lv] = o;
+    return A.map((z) => z[0]);
+  };
+  for (const x of L.loomdays || []) if (x.run > 0 && days.has(x.date)) for (const lv of lvsOf(x)) ran.add(`${lv}#${x.date}|${x.loom}`);
+  for (const x of R) {
+    const lvs = lvsOf(x, true);
+    for (const lv of lvs) { const a = G[lv] || (G[lv] = {}), o = a[x.date] || (a[x.date] = {fp: 0, s: new Set()}); o.fp += x.fpicks; if (!ran.has(`${lv}#${x.date}|${x.loom}`)) o.s.add(x.loom); }
+    P.plant_figs.push({d: x.date, l: x.loom, w: x.width, q: x.hg, m: x.metres, fp: x.fpicks, sh: x.sh, k: lvs});
+  }
+  P.pf = Object.fromEntries(Object.entries(G).map(([lv, a]) => [lv, Object.fromEntries(Object.entries(a).map(([d, o]) => [d, {fp: o.fp, n: o.s.size}]))]));
+}
+// Those in a figure's window, and in words: "incl. the plant's own figure for loom 1 (Sushi Voile 64), whose reading is missing" ('' with none)
+const bcPfIn = (P, lv, from, to) => (P.plant_figs || []).filter((x) => x.d >= from && x.d <= to && x.k.includes(lv));
+const bcPfTxt = (R) => !R.length ? '' : `incl. the plant's own figure for ${pfWords(R.map((x) => ({loom: x.l, date: x.d, hg: x.q})))}, whose reading is missing`;
 // ---- Costing side, on Actual (costing.json `days`): one record per costing day. The folding figures come from the folding
 // set (days_entered where the file has it, as foldSrc: picks, afold, metres, cut and B grade are the same in both sets).
 function bcCostDays(P, C, L) {
@@ -508,7 +537,7 @@ function bcCostDays(P, C, L) {
   const FNm = foldNorm(days), upto = [...days].sort((a, b) => a.date.localeCompare(b.date));
   for (const d of days) {
     if (!(d.picks > 0)) continue;
-    const pk = d.picks * 1e5, f = fdOf.get(d.date), B = bcBeDay(d, L.loomdays, d.date), ln = {}, fnx = FNm.get(d.date) || {}, fbh = foldBehind(upto, d.date, FNm);
+    const pk = d.picks * 1e5, f = fdOf.get(d.date), B = bcBeDay(d, ldAll(L), d.date), ln = {}, fnx = FNm.get(d.date) || {}, fbh = foldBehind(upto, d.date, FNm);
     for (const x of d.lines || []) if (x && x.n && bcOk(x.a)) { ln[x.n] = x.a; lines.add(x.n); }
     // MB1 (change 4): tot = the day's rupees themselves (costTot), the Total cost tile; cost is worked back from the cost per pick, rounded, and stays that figure's base
     cost[d.date] = {pk, cost: bcOk(d.cpp) ? d.cpp * pk / 100 : null, ...(bcOk(costTot(d)) ? {tot: costTot(d)} : {}), af: bcOk(fnx.v) ? fnx.nf : null, fcost: bcOk(fnx.v) ? fnx.rs : null, fbd: fbh.days, fbm: fbh.m,
@@ -524,18 +553,18 @@ function bcCostDays(P, C, L) {
 // them) from the 1st of the month before the first costing month (each quality's own last month's figure needs it).
 // Round E2: and each row's B grade valuation (its metres, the rupees they give up, its source; no rate a metre is kept)
 // Round GL1: and 'guess' (the guessed link a row is priced on; kept only on such a row, so a pack with no guess is as before)
-const BC_ROW_KEEP = ['date', 'loom', 'hg', 'hg0', 'width', 'picks', 'gap', 'real0', 'sale0', 'metres', 'afB', 'afC', 'costed', 'lcost', 'bcharge', 'profit_lc', 'lcost_gap', 'lc_gap', 'lrun', 'lc_norun', 'synth', 'lpicks', 'bm', 'bsp', 'bmv', 'bv', 'bg0', 'bsrc', 'bwhy', 'guess', 'noair'];
+const BC_ROW_KEEP = ['date', 'loom', 'hg', 'hg0', 'width', 'picks', 'gap', 'real0', 'sale0', 'metres', 'afB', 'afC', 'costed', 'lcost', 'bcharge', 'profit_lc', 'lcost_gap', 'lc_gap', 'lrun', 'lc_norun', 'synth', 'lpicks', 'bm', 'bsp', 'bmv', 'bv', 'bg0', 'bsrc', 'bwhy', 'guess', 'noair', 'plant'];
 function bcMoneyBase(P, inp, L, C) {
   P.money = null;
   if (!inp.masters) return;
   const cdays = Object.keys(P.cost).sort();
   if (!cdays.length) return;
   const m0 = bcPrevMonth1(cdays[0]);
-  const lds = (L.loomdays || []).filter((x) => x.date >= m0 && (!P.day || x.date <= P.day))
-    .map((x) => ({date: x.date, loom: x.loom, width: String(x.width || ''), hg: x.hg || 'Unassigned', hg0: x.hg0 || '', fpicks: x.fpicks || 0, styles: x.styles || []}));
-  const qld = lds.map((x) => ({date: x.date, loom: x.loom, width: x.width, hg: x.hg, hg0: x.hg0, fpicks: x.fpicks}));
+  const lds = ldAll(L).filter((x) => x.date >= m0 && (!P.day || x.date <= P.day))
+    .map((x) => ({date: x.date, loom: x.loom, width: String(x.width || ''), hg: x.hg || 'Unassigned', hg0: x.hg0 || '', fpicks: x.fpicks || 0, styles: x.styles || [], ...(x.plant ? {plant: true, metres: x.metres} : {})}));
+  const qld = lds.filter((x) => !x.plant).map((x) => ({date: x.date, loom: x.loom, width: x.width, hg: x.hg, hg0: x.hg0, fpicks: x.fpicks}));
   const M = fcMasters(inp.masters), costing = (C.days || []).filter((d) => !P.day || d.date <= P.day);
-  const reg = (C.bq && C.bq.reg) || [], rows = fcAnalyse({M, loomdays: lds, costing, reg, basis: FC_ASSOLD, running: bcRunning(L.loomdays), comp: bcComp(L.power), fold: P.fb.fold, s: 0});
+  const reg = (C.bq && C.bq.reg) || [], rows = fcAnalyse({M, loomdays: lds, costing, reg, basis: FC_ASSOLD, running: bcRunning(ldAll(L)), comp: bcComp(L.power), fold: P.fb.fold, s: 0});
   // Round E2 (call 1): each B grade metre valued at its quality's folded cost per pick, month to date as at the brief's day, on
   // Actual (C.days), at each quality's own folding % (last month's: at its own last day), as the screens' fxBfc
   const T = P.day || cdays[cdays.length - 1], Q = fcShortQ(P.fb.fd, qld, T), Qp = fcShortQ(P.fb.fd, qld, fcAddDays(T.slice(0, 7) + '-01', -1));
@@ -550,7 +579,7 @@ function bcMoneyBase(P, inp, L, C) {
     if (b) { o.fb = f6(b.f); if (b.chg != null) { o.gb = f6(b.beam); o.gc = f6(b.chg); } } if (g) o.ft = f6(g.f);
     gp.set(x.date + '|' + x.loom + '|' + x.hg, o);
   }
-  for (const r of keep) if (!r.gap) Object.assign(r, gp.get(r.date + '|' + r.loom + '|' + r.hg));
+  for (const r of keep) if (!r.gap && !r.plant) Object.assign(r, gp.get(r.date + '|' + r.loom + '|' + r.hg));
   P.money = {rows: keep, qld, priced};
 }
 // ---- WD3 (section 6): each quality's and loom's hours lost to weft and warp and powered down, by day (calc.js stopTrend): P.hrs[level][day] = [n, wt, off, kw, weft, warp, k]
@@ -577,7 +606,7 @@ function bcBeamSince(P, L, TG) {
     Object.assign(o, {from: p.days[0], n: p.days.length, w: p.w, txt: beamSince(p)}); if (!p.cut) continue;
     const C = lqOf(L, n, p.cut.day).map((x) => shiftRec(L, x, p.cut.sh)).filter(Boolean), q = stopShift(L, {loom: n, date: p.cut.day}, p.cut.sh);
     o.cut = p.cut.day; o.share = Object.fromEntries(C.map((x) => [x.hg, x.share])); R.push(...C);
-    if (q) U.push({date: p.cut.day, loom: n, width: P.levels[lv].width, off: q.off, stop: STOP_PARTS.reduce((a, k) => a + (k === 'run' || k === 'off' ? 0 : q[k]), 0)});
+    if (q) U.push({date: p.cut.day, loom: n, width: P.levels[lv].width, off: q.off, stop: STOP_PARTS.reduce((a, k) => a + (k === 'run' || k === 'off' || k === 'miss' ? 0 : q[k]), 0)});
     const h = bcHrsOf(stopTrend(L, stopDaysBeam(L, [p]).filter((r) => r.d === p.cut.day), {kind: 'loom', loom: n}))[p.cut.day]; if (h) o.hrs = h;
   }
   const Q = {days: P.days}; bcLoomParts(Q, L, TG, R, U);
@@ -598,7 +627,8 @@ function bcSince(P, lv) {
   if (b.cut) {
     const set = (o, v) => { const a = Object.assign({}, (P[o] || {})[lv]); if (v) a[b.cut] = v; else delete a[b.cut]; return Object.assign({}, P[o], {[lv]: a}); };
     Q = Object.assign({}, P, {parts: set('parts', b.part), util: set('util', b.util), hrs: set('hrs', b.hrs)});
-    if (P.money) Q.money = Object.assign({}, P.money, {rows: P.money.rows.map((r) => String(r.loom) !== n || r.date !== b.cut ? r : b.share[r.hg] > 0 ? fcShareRow(r, b.share[r.hg]) : null).filter(Boolean)});
+    if (P.pf) Q.pf = set('pf', null);   // MB2: a day cut to one shift counts what that shift's own rows say
+    if (P.money) Q.money = Object.assign({}, P.money, {rows: P.money.rows.map((r) => String(r.loom) !== n || r.date !== b.cut ? r : r.plant ? null : b.share[r.hg] > 0 ? fcShareRow(r, b.share[r.hg]) : null).filter(Boolean)});
   }
   const o = {P: Q, from: b.from, to: P.day, n: b.n, txt: b.txt, half: b.cut || null, state: b.s};
   c.sb.set(lv, o); return o;
@@ -668,6 +698,11 @@ function bcLoomFig(P, fig, lv, from, to) {
     if (!(X.xr > 0) || X.xr < CQ_MIN_H * 60) return {v: null, n: 0, of: ds.length, w: 0, low: X.xr / 60, why: `under ${CQ_MIN_H} running hours left in the window (${(X.xr / 60).toFixed(1)} h) once changeovers, beam stops and shut shifts are taken out`};
     const [v, w] = {eff_ro: [100 * X.xr / (X.xr + X.xs), X.xr + X.xs], rpm_ro: [X.xp / X.xr, X.xr], erpm_ro: [X.xp / (X.xr + X.xs), X.xr + X.xs], cfm_ro: [X.xa / X.xr, X.xr], apk_ro: [X.xf > 0 ? 1000 * X.xa / X.xf : null, X.xf], warp_ro: [X.xp > 0 ? X.xw / X.xp * 1e5 : null, X.xp], weft_ro: [X.xq > 0 ? X.xb / X.xq * 1e5 : null, X.xq]}[fig];
     return {v: bcOk(v) ? v : null, n, of: ds.length, w};
+  }
+  const F0 = (P.pf || {})[lv];
+  if (F0 && (fig === 'picks' || fig === 'looms')) {   // MB2: with the plant's own figures, on every day with either
+    let n = 0, nw = 0, fp = 0, l = 0; for (const d of ds) { const o = D[d], q = F0[d]; if (!o && !q) continue; n++; nw += (o && o.hf) || 1; fp += (o ? o.fp : 0) + (q ? q.fp : 0); l += (o ? o.looms : 0) + (q ? q.n : 0); }
+    return !n ? {v: null, n: 0, of: ds.length, w: 0} : fig === 'picks' ? {v: fp / PICK_LAKH / nw, n, of: ds.length, w: fp} : {v: l / n, n, of: ds.length, w: l};
   }
   const S = {fp: 0, p: 0, r: 0, s: 0, a: 0, wb: 0, mw: 0, mr: 0, looms: 0, gm: 0, er_m: 0, er_p: 0, er_rm: 0, bm_m: 0, bm_p: 0, bm_rm: 0};
   let n = 0, nw = 0;
@@ -1120,7 +1155,7 @@ function bcChecks(P, inp, L, C) {
   for (const m of L.missed || []) if (m && m.date) nmiss[m.date] = (nmiss[m.date] || new Set()).add(m.loom);
   for (const d of P.days) nrun[d] = bcOk(bcFig(P, 'looms', 'floor', d, d).v) ? bcFig(P, 'looms', 'floor', d, d).v : 0;
   const wide = (d) => nmiss[d] && nrun[d] > 0 && nmiss[d].size / nrun[d] >= 0.05;
-  for (const m of L.missed || []) if (m && m.date && (!d31 || m.date >= d31) && (!T || m.date <= T)) out.push({kind: 'missed loom reading', what: `loom ${m.loom}${bcLoomQ(L, m.loom, m.date) || ' (quality not known)'}: ${m.kind === 'shift' ? `missing from shift ${m.shift}'s file` : 'run + stopped under the day\'s minutes'}${m.likely ? ' (likely missed)' : ''}`, days: [m.date], figs: BC_LOOMF.concat(BC_MONEYF), lvs: ['l|' + m.loom].concat(m.hg ? ['q|' + String(m.width) + '|' + m.hg] : [], wide(m.date) ? ['floor', 'w|' + String(m.width || '')] : []), next: 'see Missed loom readings on Data health'});
+  for (const m of L.missed || []) if (m && m.date && (!d31 || m.date >= d31) && (!T || m.date <= T)) out.push({kind: 'missed loom reading', what: `loom ${m.loom}${bcLoomQ(L, m.loom, m.date) || ' (quality not known)'}: ${m.kind === 'shift' ? `missing from shift ${m.shift}'s file${m.plant > 0 ? `; the costing file gives it ${Math.round(m.plant)} m, ${m.np ? 'and no picks per inch, so it is in no total' : 'counted as a plant figure'}` : ''}` : 'run + stopped under the day\'s minutes'}${m.likely ? ' (likely missed)' : ''}`, days: [m.date], figs: BC_LOOMF.concat(BC_MONEYF), lvs: ['l|' + m.loom].concat(m.hg ? ['q|' + String(m.width) + '|' + m.hg] : [], wide(m.date) ? ['floor', 'w|' + String(m.width || '')] : []), next: 'see Missed loom readings on Data health'});
   if (T) {
     const nocfm = (L.loomdays || []).filter((x) => x.date === T && x.run > 0 && !(bcOk(x.cfm) && x.cfm > 0));
     if (nocfm.length) out.push({kind: 'no CFM reading', what: `${nocfm.length} loom${nocfm.length === 1 ? '' : 's'} ran with no CFM reading`, days: [T], figs: ['cfm', 'air_cfm', 'apk', 'profit', 'profit_fp', 'cost_fp', 'cost_lc', 'profit_ld', 'over_be'], lvs: nocfm.map((x) => 'l|' + x.loom).concat(['floor', 'w|190', 'w|280']), next: 'see Files per day on Data health'});

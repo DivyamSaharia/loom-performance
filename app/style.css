@@ -941,9 +941,12 @@ body:not(.botok) [data-tab="bot"]{display:none!important}
 /* CQ2: what was taken out of a quality, under its name: wraps, so the column stays narrow */
 td .cqout{white-space:normal;max-width:230px}
 /* CQ chain CQ3 (23 Dec 2026): Stops. One colour for weft (--u-weft), greys for every other part; a weft grade is a letter with its colour */
-:root{--st-run:#e3e3e8;--st-warp:#5a5a62;--st-beam:#8b8b94;--st-other:#b3b3bb;--st-off:#34343a;--st-ns:#cdcdd4}
-:root[data-theme="dark"]{--st-run:#38383e;--st-warp:#b4b4bd;--st-beam:#85858e;--st-other:#5f5f68;--st-off:#e4e4ea;--st-ns:#4a4a52}
-@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--st-run:#38383e;--st-warp:#b4b4bd;--st-beam:#85858e;--st-other:#5f5f68;--st-off:#e4e4ea;--st-ns:#4a4a52}}
+.assign .asw{font-family:var(--f-body);color:var(--muted);font-weight:500}.assign .asrd{margin:4px 0 0}.assign .row>div>select{width:100%;max-width:100%;min-width:0;box-sizing:border-box}.asdif{display:grid;gap:8px;padding-bottom:4px;border-bottom:.5px solid var(--line)}
+@media (max-width:640px){.asdif .row{grid-template-columns:minmax(0,1fr)}.asdif .row>*{grid-column:1/-1}}
+.pcone{margin-top:4px;font-size:12.5px;color:var(--ink)}.pcby{margin-top:4px}.pcby summary{cursor:pointer;font-size:12px;color:var(--muted)}.pclooms{display:grid;gap:2px;margin:4px 0 2px;max-height:220px;overflow:auto}.pclooms>div{display:flex;gap:8px;flex-wrap:wrap}.pftag{white-space:nowrap}@media (max-width:640px){.pftag{white-space:normal}}
+:root{--st-run:#e3e3e8;--st-warp:#5a5a62;--st-beam:#8b8b94;--st-other:#b3b3bb;--st-off:#34343a;--st-ns:#cdcdd4;--st-miss:#f0d9a8}
+:root[data-theme="dark"]{--st-run:#38383e;--st-warp:#b4b4bd;--st-beam:#85858e;--st-other:#5f5f68;--st-off:#e4e4ea;--st-ns:#4a4a52;--st-miss:#6b5526}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--st-run:#38383e;--st-warp:#b4b4bd;--st-beam:#85858e;--st-other:#5f5f68;--st-off:#e4e4ea;--st-ns:#4a4a52;--st-miss:#6b5526}}
 .gr{display:inline-block;min-width:20px;padding:0 6px;border-radius:5px;font-size:12px;font-weight:700;line-height:19px;text-align:center;white-space:nowrap}
 .gr.gA{background:var(--good-soft);color:var(--good)}.gr.gB{background:var(--soft);color:var(--ink)}.gr.gC{background:var(--warn-soft);color:var(--warn)}.gr.gD{background:var(--bad-soft);color:var(--bad)}.gr.gE{background:var(--bad);color:var(--panel)}.gr.gn{background:transparent;color:var(--muted);outline:1px dashed var(--line);outline-offset:-1px}
 .grbar{display:flex;gap:2px;min-width:170px;max-width:300px}.grbar .gr{min-width:28px;padding:0 3px;font-size:11px}

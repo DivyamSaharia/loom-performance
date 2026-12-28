@@ -362,8 +362,9 @@ const ISSUE_CHECKS = [
    next: 'Ask the plant why the shift file lists fewer looms; a missing loom keeps the minutes it has (never 0)',
    run(X) {
      const g = {}; for (const m of X.L.missed || []) if (m.kind === 'shift') { const k = m.date + '|' + m.shift; (g[k] = g[k] || {date: m.date, shift: m.shift, looms: [], have: m.looms, of: m.of}).looms.push(m.loom); }
+     const pl = (x) => { const F = (X.L.missed || []).filter((m) => m.kind === 'shift' && m.date === x.date && m.shift === x.shift && isOk(m.plant) && !m.np).sort((p, q) => p.loom - q.loom), N = (X.L.missed || []).filter((m) => m.kind === 'shift' && m.date === x.date && m.shift === x.shift && m.np).map((m) => m.loom).sort((a, b) => a - b); return (F.length ? `; the costing file gives ${F.slice(0, 6).map((r) => `loom ${r.loom} ${Math.round(r.plant)} m`).join(', ')}${F.length > 6 ? ` and ${F.length - 6} more` : ''}, counted as the plant's figure` : '') + (N.length ? `; it gives loom${N.length === 1 ? '' : 's'} ${isLoomList(N)} metres and no picks per inch, so in no total` : ''); };   // MB2
      return Object.values(g).map((x) => ({entry: `day ${x.date} shift ${x.shift}`, days: [x.date], looms: x.looms.sort((a, b) => a - b),
-       what: `${isDm(x.date)}, shift ${x.shift}: ${x.looms.length} loom${x.looms.length === 1 ? '' : 's'} missing from the file (${x.have} of ${x.of} listed): looms ${isLoomList(x.looms)}`}));
+       what: `${isDm(x.date)}, shift ${x.shift}: ${x.looms.length} loom${x.looms.length === 1 ? '' : 's'} missing from the file (${x.have} of ${x.of} listed): looms ${isLoomList(x.looms)}${pl(x)}`}));
    }},
   {id: 'L3', src: 'loom', title: 'Loom-days under the day\'s minutes', sure: 'look', who: 'plant', route: 'plant', figs: IS_LOOMF, lvl: 'loom', needs: ['loom'],
    next: 'See Missed loom readings on Data health; ask the plant whether part of a shift\'s readings is missing',
@@ -474,16 +475,23 @@ const ISSUE_CHECKS = [
          what: `Loom ${o.loom}: its override to ${o.name || o.root} (from ${isDm(o.eff_from)}) ended by itself on ${isDm(o.ended)}, when the panel showed "${isTxt(o.ended_style)}"`};
      });
    }},
+  // MB2 (Divyam, 25 Dec 2026; rebuild spec 3.C.2)
+  {id: 'L24', src: 'loom', title: 'A loom\'s panel names one quality and the costing file another', sure: 'likely', who: 'admin', route: 'override', figs: ['looms', 'real', 'profit'], lvl: 'loom', needs: ['loom'],
+   next: 'Under Needs a head group on Actions, put the loom on the costing file\'s quality, or ask the plant to correct the costing file',
+   run(X) {
+     return rdDiffers(X.L).map((x) => ({entry: `loom ${x.loom} ${x.hg} > ${x.to.hg}`, days: x.days, looms: [x.loom],
+       what: `Loom ${x.loom}, ${isDays(x.days)}: its panel says ${x.styles.length ? isTxt(x.styles.join(', ')) : 'no name'} (${x.hg}), the costing file's READING sheet ${isTxt(x.to.name)} (${x.to.hg})`}));
+   }},
   {id: 'L17', src: 'loom', title: 'A loom the Machine master does not list, or a listed loom absent', sure: 'look', who: 'admin', route: 'config', figs: IS_LOOMF, lvl: 'loom', needs: ['loom'],
    next: 'Check the Machine master tab of the Config sheet against the floor',
    run(X, c) {
      const M = X.L.machine || {}, out = [], seen = new Map();
      for (const x of X.L.loomdays || []) { if (!M[String(x.loom)]) (seen.get(x.loom) || seen.set(x.loom, []).get(x.loom)).push(x.date); }
      for (const [loom, ds] of seen) out.push({entry: `loom ${loom} not listed`, days: [...new Set(ds)], looms: [loom], what: `Loom ${loom} is in the loom files but not in the Machine master`});
-     const last3 = c.cal.workList.slice(-3), off = new Map((X.L.util || []).map((u) => [u.date + '|' + u.loom, u]));
+     const last3 = c.cal.workList.slice(-3), off = new Map((X.L.util || []).map((u) => [u.date + '|' + u.loom, u])), PF = plantFigs(X.L).rows;   // MB2: a loom with the plant's figure is not absent, its reading is
      if (last3.length === 3) for (const [k, m] of Object.entries(M)) {
        if (m.active === false) continue;
-       const absent = last3.filter((d) => !(X.L.loomdays || []).some((x) => x.date === d && String(x.loom) === k) && !((off.get(d + '|' + k) || {}).off > 0));
+       const absent = last3.filter((d) => !(X.L.loomdays || []).some((x) => x.date === d && String(x.loom) === k) && !((off.get(d + '|' + k) || {}).off > 0) && !PF.some((x) => x.date === d && String(x.loom) === k));
        if (absent.length === 3) out.push({entry: `loom ${k} absent`, days: last3, looms: [+k], what: `Loom ${k} is listed as active but absent from the loom files on ${isDays(last3)}, with no powered-down record`});
      }
      return out;
@@ -685,10 +693,10 @@ const ISSUE_CHECKS = [
    run(X, c) {
      const names = prodNames(X.L.loomdays || []), set = X.pcset || {pct: 2, m: 100}, g = new Map();
      for (const d of X.C.days || []) {
-       const r = prodCheck((X.L.loomdays || []).filter((x) => x.date === d.date), d.prod || [], names, set);
+       const r = prodCheck((X.L.loomdays || []).filter((x) => x.date === d.date), d.prod || [], names, set, rdDay(X.L, d.date));   // MB2: loom by loom from the file's READING sheet, as the Production check
        for (const row of r.rows.filter((x) => x.flag)) { const k = `${row.name}${row.width ? ' · ' + row.width : ''}`; (g.get(k) || g.set(k, new Map()).get(k)).set(d.date, row); }
      }
-     return isGroupRuns(g, c, (k, r, rows) => { const x = rows.get(r[0]); return `${isTxt(k)}, ${isDays(r)}: ${x.why ? x.why : `loom readings ${x.gapM > 0 ? '+' : ''}${Math.round(x.gapM)} m (${x.pct > 0 ? '+' : ''}${x.pct.toFixed(1)}%) against the file on ${isDm(r[0])}`}${r.length > 1 ? ` (${r.length} days)` : ''}`; });
+     return isGroupRuns(g, c, (k, r, rows) => { const x = rows.get(r[0]); return `${isTxt(k)}, ${isDays(r)}: ${x.why ? x.why : `loom readings ${x.gapM > 0 ? '+' : ''}${Math.round(x.gapM)} m (${x.pct > 0 ? '+' : ''}${x.pct.toFixed(1)}%) against the file on ${isDm(r[0])}`}${r.length > 1 ? ` (${r.length} days)` : ''}${((o) => o.length ? `. ${isDm(r[0])}: ${o.slice(0, 2).join('; ')}` : '')(prodOneTxt(x))}`; });
    }},
   {id: 'C21', src: 'costing', title: 'Day or Night metres blank while the other is filled, or Day + Night not the total', sure: 'likely', who: 'plant', route: 'plant', figs: ['prod_m', 'fold_s'], lvl: 'quality', needs: ['costing'],
    next: 'Ask the plant to fill both shifts\' metres in the production table',
@@ -724,7 +732,7 @@ const ISSUE_CHECKS = [
      const out = [], by = new Map();
      // CQF (spec 13.2): the names still not sure; one also on the looms is listed once, as L13; a name the app matched is no second spelling
      const onLoom = new Set((X.L.unassigned || []).map((u) => String(u.style || u.name || u)));
-     for (const u of X.C.unassigned || []) { const n = u.style || u.name || u; if (onLoom.has(String(n)) || costNameOld(u, X.C.as_of)) continue; out.push({entry: `name ${isTxt(n)}`, days: (u.dates || [X.C.as_of]).filter(Boolean), what: `"${isTxt(n)}" in the costing file has no head group`}); }
+     for (const u of X.C.unassigned || []) { const n = u.style || u.name || u; if (onLoom.has(String(n)) || costNameOld(u, X.C.as_of)) continue; out.push({entry: `name ${isTxt(n)}`, days: (u.dates || [X.C.as_of]).filter(Boolean), what: `"${isTxt(n)}" in the costing file has no head group${((w) => w && w.w.length ? ` (its looms are ${w.w.join(' + ')} cm)` : '')(rdName(X.L, n))}`}); }
      const add = (name, root, d) => { if (!name || !root) return; const b = isBase(name); if (!by.has(b)) by.set(b, new Map()); const m = by.get(b); if (!m.has(root)) m.set(root, {names: new Set(), days: new Set()}); m.get(root).names.add(name); if (d) m.get(root).days.add(d); };
      for (const d of X.C.days || []) for (const p of d.prod || []) if (!p.auto) add(p.q, p.root, d.date);
      for (const x of X.L.loomdays || []) for (const s of x.styles || []) add(s, x.hg0, x.date);
@@ -735,7 +743,7 @@ const ISSUE_CHECKS = [
   {id: 'C26', src: 'costing', title: 'The file\'s loom count for a quality against the looms that ran it', sure: 'look', who: 'plant', route: 'override', figs: ['looms', 'prod_m', 'real'], lvl: 'quality', needs: ['costing', 'loom'],
    next: 'Ask the plant which looms wove the quality; a loom on the wrong quality needs a loom override',
    run(X, c) {
-     const ran = new Map(); for (const x of X.L.loomdays || []) if (x.run > 0 && x.hg0) { const k = x.date + '|' + x.hg0; (ran.get(k) || ran.set(k, new Set()).get(k)).add(x.loom); }
+     const ran = new Map(); for (const x of ldAll(X.L)) if ((x.run > 0 || x.plant) && x.hg0) { const k = x.date + '|' + x.hg0; (ran.get(k) || ran.set(k, new Set()).get(k)).add(x.loom); }
      const hits = new Map();
      for (const d of X.C.days || []) {
        const f = new Map(); for (const p of d.prod || []) if (p.root && isOk(p.looms)) f.set(p.root, (f.get(p.root) || 0) + p.looms);
@@ -794,14 +802,14 @@ const ISSUE_CHECKS = [
   {id: 'C29', src: 'costing', title: 'A B grade register entry for a loom that did not run that day', sure: 'look', who: 'plant', route: 'plant', figs: IS_FOLDF, lvl: 'loom', needs: ['costing', 'loom'],
    next: 'Ask the plant to check the entry\'s loom number in the B-GRADE register',
    run(X) {
-     const ran = new Set((X.L.loomdays || []).filter((x) => x.run > 0).map((x) => x.date + '|' + x.loom)), have = new Set((X.L.loomdays || []).map((x) => x.date));
+     const ran = new Set(ldAll(X.L).filter((x) => x.run > 0 || x.plant).map((x) => x.date + '|' + x.loom)), have = new Set((X.L.loomdays || []).map((x) => x.date));
      return isByDay((((X.C.bq || {}).reg) || []).filter((e) => e.loom != null && have.has(e.date) && !ran.has(e.date + '|' + e.loom) && !ran.has(isAdd(e.date, -1) + '|' + e.loom))
        .map((e) => ({d: e.date, loom: e.loom, text: `${e.m} m on loom ${e.loom}, which did not run that day or the day before`})), 'register entries on looms that did not run');
    }},
   {id: 'C30', src: 'costing', title: 'B grade metres above the loom\'s own production', sure: 'likely', who: 'plant', route: 'plant', figs: IS_FOLDF, lvl: 'loom', needs: ['costing', 'loom'],
    next: 'Ask the plant to check the entry\'s metres and loom',
    run(X) {
-     const m = new Map(); for (const x of X.L.loomdays || []) { const k = x.date + '|' + x.loom; m.set(k, (m.get(k) || 0) + (x.fpicks || 0)); }
+     const m = new Map(); for (const x of ldAll(X.L)) { const k = x.date + '|' + x.loom; m.set(k, (m.get(k) || 0) + (x.fpicks || 0)); }
      const sum = new Map(); for (const e of ((X.C.bq || {}).reg) || []) if (e.loom != null && isOk(e.m) && e.ppi > 0) { const k = e.date + '|' + e.loom; const o = sum.get(k) || {m: 0, ppi: e.ppi}; o.m += e.m; sum.set(k, o); }
      const xs = [];
      for (const [k, o] of sum) { const fp = m.get(k), mm = fp > 0 ? fp / 39.37 / o.ppi : null; if (mm != null && o.m > mm * 1.05 + 5) { const [d, l] = k.split('|'); xs.push({d, loom: +l, text: `${o.m} m on loom ${l}, above the ${Math.round(mm)} m it wove`}); } }

@@ -24,7 +24,7 @@ function shutTxt(days) {
 function kpiSet(dates) {
   const L = (D.loomdays || []).filter((x) => dates.includes(x.date) && inW(x.width) && x.run > 0);
   const off = (D.util || []).filter((u) => dates.includes(u.date) && inW(u.width)).reduce((s, u) => s + u.off, 0);
-  return bcKpi(L, off, dates.length > 1 ? dates.reduce((a, d) => a + cqDayWt(D, d), 0) : dates.length);   // CQ2: a day with one shift shut counts as half a day in an average
+  return bcKpi(L, off, dates.length > 1 ? dates.reduce((a, d) => a + cqDayWt(D, d), 0) : dates.length, pfOn(dates));   // CQ2: a day with one shift shut counts as half a day in an average
 }
 
 // ---------------------------------------------------------------- Actions (latest day only)
@@ -279,7 +279,7 @@ function pageActions() {
   const sp = (k, fmt, label) => spk(K7.map((r) => r.k ? r.k[k] : null), fmt, label);
   if (day && typeof wkPut === 'function') {   // Round J: the figures the tiles are drawn with, for their Working
     const L0 = (D.loomdays || []).filter((x) => x.date === D.latest && inW(x.width) && x.run > 0), A0 = agg(L0);
-    if (A0) { wkPut('A1', {fpicks: A0.fpicks, days: 1}); wkPut('A2:eff', {run: A0.run, tot: A0.run + A0.stop}); wkPut('A2:rpm', {picks: A0.picks, run: A0.run});
+    if (A0) { wkPut('A1', {fpicks: A0.fpicks + pfOn([D.latest]).reduce((a, x) => a + x.fpicks, 0), days: 1}); wkPut('A2:eff', {run: A0.run, tot: A0.run + A0.stop}); wkPut('A2:rpm', {picks: A0.picks, run: A0.run});
       wkPut('B1:cfm', {air: A0.air, run: A0.run}); wkPut('B1:total', {air: A0.air}); }
     wkPut('B1:off', {min: (D.util || []).filter((u) => u.date === D.latest && inW(u.width)).reduce((a, u) => a + u.off, 0)});
     if (A0) wkPut('B1:weft', ok(A0.weft) ? {wb: A0.weft, picks: L0.reduce((a, x) => a + (ok(x.weft) ? x.picks || 0 : 0), 0)} : null);
@@ -287,7 +287,7 @@ function pageActions() {
   }
   if (day) {
     kp.append(
-      actTap(kpi('Picks', f2(day.picks_l), 'lakh', delta(day.picks_l, pr && pr.picks_l, true, (x) => x.toFixed(2), ' lakh'), null, sp('picks_l', f2, 'Picks, lakh')), 'picks'),
+      actTap(kpi('Picks', f2(day.picks_l), 'lakh', delta(day.picks_l, pr && pr.picks_l, true, (x) => x.toFixed(2), ' lakh'), pfNote([D.latest]) || null, sp('picks_l', f2, 'Picks, lakh')), 'picks'),
       actTap(kpi('Efficiency', f1(day.eff), '%', delta(day.eff, pr && pr.eff, true, (x) => x.toFixed(1), ' pts'), effNb(), sp('eff', f1, 'Efficiency, %')), 'eff'),
       kpi('Speed while running', f0(day.rpm), 'RPM', delta(day.rpm, pr && pr.rpm, true, (x) => x.toFixed(0), ' RPM'), null, sp('rpm', f0, 'RPM')),
       kpi('Average CFM per loom', f1(day.cfm), 'CFM', delta(day.cfm, pr && pr.cfm, false, (x) => x.toFixed(1), ' CFM'), 'ft³/min while running, run-weighted', sp('cfm', f1, 'Average CFM per loom')),
@@ -407,15 +407,16 @@ function actOnBasis(recs) {
 const actLowNote = (R) => { const L = R.filter((r) => r.low); return L.length ? el('p', {class: 'note', text: `No figure, under ${CQ_MIN_H} running hours left: ${L.map((r) => `${r.hg} · ${r.width} (${f1(r.run / 60)} h)`).join(', ')}. Next: pick a longer period, or As run.`}) : null; };
 const actOutNote = (o, unit) => !o ? null : el('p', {class: 'note', text: `The rows are Running only; the Total is As run, as the tile. Between them: ${unit(o)}${cqOutTxt(o) ? ` (${cqOutTxt(o)})` : ''}.${cqNcTxt(o) ? ` ${cqNcTxt(o).replace(/^n/, 'N')}, so ${o.nobeam + o.unk + o.odd === 1 ? 'it stays' : 'they stay'} As run.` : ''}`});
 function actPicksCard() {
-  const P = perOf('act'), Q = actByQuality(perRecs(P, 0)), R = Q.rows, T = Q.total, lk = (q) => q.fpicks / PICK_LAKH, wd = P.one ? 'day' : 'period';
+  const P = perOf('act'), PF = pfOn(P.set), Q = actByQuality(perRecs(P, 0).concat(PF)), R = Q.rows, T = Q.total, lk = (q) => q.fpicks / PICK_LAKH, wd = P.one ? 'day' : 'period';
   if (!R.length) return card(ACTV.picks[0], actPerSub(P), actPerBar(P), actNone(P));
   const av = (q) => P.one ? [] : [f2(lk(q) / P.n)];
   return card(ACTV.picks[0], `${actPerSub(P)} · each quality's picks and its share of the ${wd}'s`, actPerBar(P),
     actQBars(R, {v: lk, text: (q) => `${f2(lk(q))} · ${actPct(q.share)}`, title: (q) => `${f2(lk(q))} lakh picks${P.one ? '' : ` (${f2(lk(q) / P.n)} a day)`}, ${actPct(q.share)} of the ${wd}'s picks`, aria: 'Picks by quality', axis: P.one ? 'Picks, lakh' : 'Picks in the period, lakh', sortLabel: 'Picks'}),
     actTable('picks', ['Head group', ['Looms', 'ran'], ['Picks', P.one ? 'lakh' : 'lakh in the period'], ...(P.one ? [] : [['Average', 'lakh a day']]), ['Share', `of the ${wd}'s picks`]],
-      R.map((q) => [[actHgCell(q), q.n, f2(lk(q)), ...av(q), actPct(q.share)], [q.hg, q.n, q.fpicks, ...(P.one ? [] : [q.fpicks / P.n]), q.share]]), P.one ? [1, 2, 3] : [1, 2, 3, 4], [el('b', {text: 'Total'}), T.n, el('b', {text: f2(lk(T))}), ...av(T), '100.0%']),
+      R.map((q) => [[q.pf.size ? el('span', {}, actHgCell(q), ' ', pfTag(`plant figure, ${q.pf.size} loom${q.pf.size === 1 ? '' : 's'}`)) : actHgCell(q), q.n, f2(lk(q)), ...av(q), actPct(q.share)], [q.hg, q.n, q.fpicks, ...(P.one ? [] : [q.fpicks / P.n]), q.share]]), P.one ? [1, 2, 3] : [1, 2, 3, 4], [el('b', {text: 'Total'}), T.n, el('b', {text: f2(lk(T))}), ...av(T), '100.0%']),
     el('p', {class: 'note', text: P.one ? 'Picks = fabric picks ÷ 39.37, in lakh, as on the tile; a loom that changed quality that day counts once in each quality it ran, so the Looms column can add up to more than the Total. Shown as bars rather than a pie: with this many qualities the slices of a pie would be too thin to compare.'
-      : `Picks = fabric picks ÷ 39.37, in lakh, added over the ${P.n} days; Average = that ÷ ${P.n}, every day of the period counted. A loom that ran two qualities counts once in each, so the Looms column can add up to more than the Total. The tile above stays on ${dfmt(D.latest)}.`}));
+      : `Picks = fabric picks ÷ 39.37, in lakh, added over the ${P.n} days; Average = that ÷ ${P.n}, every day of the period counted. A loom that ran two qualities counts once in each, so the Looms column can add up to more than the Total. The tile above stays on ${dfmt(D.latest)}.`}),
+    PF.length ? el('p', {class: 'note', text: `Plant figure: ${pfWords(PF)} sent no reading, so the costing file's own picks are counted here and in the Total; no efficiency, RPM or CFM has them. Next: ${isPlant() ? 'tell the owner' : 'see Missed loom readings on Data health'}.`}) : null);
 }
 function actEffCard() {
   const P = perOf('act'), {R, T, out} = actOnBasis(perRecs(P, 0)), line = EFF_BAD();
@@ -448,7 +449,8 @@ function actOffCard() {
   const O = offLooms(U, (D.loomdays || []).filter((x) => x.date === D.latest), D.loom_hg || {}), R0 = O.rows, hg = bv('a-off') === 'hg';
   // Round L1: the head group filter, Loom-wise only (rule 8): a loom is in when one of the qualities it ran that day (or its last) is the one picked
   const f = hgf(), R = f && !hg ? R0.filter((r) => r.width === f.w && r.hgs.includes(f.hg)) : R0, hx = R0.flatMap((r) => r.hgs.map((h) => ({hg: h, width: r.width})));
-  if (!R0.length) return card(ACTV.off[0], actSub(), el('p', {class: 'empty', text: 'No loom was powered down on this day: every loom ran or stood with power on all day. Nothing to do.'}));
+  const PF = pfOn([D.latest]), pfT = PF.length ? el('p', {class: 'note', text: `Not powered down: ${pfWords(PF)}. ${PF.length === 1 ? 'Its reading is' : 'Their readings are'} missing, and the costing file gives ${PF.length === 1 ? 'it' : 'them'} metres. Next: ${isPlant() ? 'tell the owner' : 'see Missed loom readings on Data health'}.`}) : null;   // MB2
+  if (!R0.length) return card(ACTV.off[0], actSub(), el('p', {class: 'empty', text: `No loom was powered down on this day: ${PF.length ? 'every loom with a reading' : 'every loom'} ran or stood with power on all day. Nothing to do.`}), pfT);
   const qText = (r) => r.hgs.length ? `${r.hgs.join(', ')} · ${r.width} cm${r.last ? ' (did not run that day: its last quality)' : ''}` : `${r.width} cm · no quality in the loom data`;
   let body;
   if (!hg && !R.length) body = [hgfEmpty()];
@@ -466,8 +468,8 @@ function actOffCard() {
       {aria: 'Powered down by head group', axis: 'Powered down, h', labelW: 150, limit: 15, more: 'head groups', nameLabel: 'Head group', sortLabel: 'Powered down'}),
       actTable('off-hg', ['Head group', ['Looms', 'which'], ['Powered down', 'h']], G.map((g) => [[`${g.hg} · ${g.width}`, g.looms.join(', '), f1(g.off / 60)], [g.hg, g.looms.length, g.off]]), [2], [el('b', {text: 'Total'}), `${R.length} loom${R.length === 1 ? '' : 's'}`, el('b', {text: f1(O.total / 60)})])];
   }
-  return card(ACTV.off[0], `${actSub()} · ${R.length} loom${R.length === 1 ? '' : 's'} powered down for part or all of the day`, el('div', {class: 'toolbar'}, bvSeg('a-off'), hgfBar(hx, {hgView: hg})), ...body,
-    el('p', {class: 'note', text: `Powered down = ${cqDayWt(D, D.latest) < 1 ? 'the 720 minutes the plant was open' : '1,440 minutes'} − minutes run − minutes stopped, loom by loom (under ${LIM('off_ignore_min')} minutes counts as 0); a loom missing from a shift file counts as powered down for that shift. A loom that did not run that day shows the last quality it ran. The rows add up to the Powered down tile.`}));
+  return card(ACTV.off[0], `${actSub()} · ${R.length} loom${R.length === 1 ? '' : 's'} powered down for part or all of the day`, el('div', {class: 'toolbar'}, bvSeg('a-off'), hgfBar(hx, {hgView: hg})), ...body, pfT,
+    el('p', {class: 'note', text: `Powered down = ${cqDayWt(D, D.latest) < 1 ? 'the 720 minutes the plant was open' : '1,440 minutes'} − minutes run − minutes stopped, loom by loom (under ${LIM('off_ignore_min')} minutes counts as 0); a loom missing from a shift file counts as powered down for that shift, unless the costing file gives it metres (then its reading is missing). A loom that did not run that day shows the last quality it ran. The rows add up to the Powered down tile.`}));
 }
 function actFloorCard() {
   const fl = (D.pressure.floor || []).slice(-1)[0];
@@ -497,6 +499,25 @@ function hgWidths(name, by) {
   return [...W].filter((w) => w === '190' || w === '280').sort().join(' + ');
 }
 const withW = (t, ws) => ws ? `${t} · ${ws}` : t;
+// ---- MB2 (Divyam, 25 Dec 2026; rebuild spec 3.C): the costing file's READING sheet names the quality on every loom, shift by shift (calc.js rdIdx), so the card suggests from it
+// The widths a name ran on: a loom name's looms; a costing name's looms in the sheet ([] = not known)
+const asWidths = (u) => u.costing ? ((rdName(D, u.style) || {}).w || []) : [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))].sort();
+const asWTxt = (u) => { const w = asWidths(u); return w.length ? w.join(' + ') : u.costing ? 'width not known' : ''; };
+// Does a head group run on the name's width? null = one of the two is not known. The warning before a Save that does not fit, in words ('' = none)
+const asOnW = (u, root) => { const w = asWidths(u), h = hgWidths(root).split(' + ').filter(Boolean); return !w.length || !h.length ? null : w.every((x) => h.includes(x)); };
+function asWarn(u, root, name) {
+  if (!root || asOnW(u, root) !== false) return '';
+  return `${name || root} runs on ${hgWidths(root)} cm, and ${u.style} ran on ${asWTxt(u)} cm${u.costing ? ' in the costing file' : ''}. Check it is the same quality before you save.`;
+}
+// What the sheet says of a name with no head group: {root, hg (null: its costing name has no head group yet either), why, sure}, or null
+function asReading(u) {
+  const f = (L) => L.length > 6 ? `${L.slice(0, 6).join(', ')} and ${L.length - 6} more` : L.length > 1 ? `${L.slice(0, -1).join(', ')} and ${L[L.length - 1]}` : String(L[0]), n = (k, of) => `${k} of ${of} shift${of === 1 ? '' : 's'}`;
+  if (u.costing) { const g = rdCostGuess(D, u.style); if (!g) return null; const b = g.rows[0], of = [...new Set(g.rows.flatMap((r) => r.looms))].sort((x, y) => x - y);
+    if (!g.sure) return {root: null, sure: false, why: `The costing file has it on loom${of.length === 1 ? '' : 's'} ${f(of)}, which ran more than one quality by ${of.length === 1 ? 'its' : 'their'} own loom file${of.length === 1 ? '' : 's'} (${b.hg} the most, ${n(b.n, g.of)}), so nothing is suggested from it`};
+    return {root: b.root, hg: b.hg, w: b.w, sure: g.sure, why: `The costing file has it on loom${b.looms.length === 1 ? '' : 's'} ${f(b.looms)}, which ran ${b.hg} by ${b.looms.length === 1 ? 'its' : 'their'} own loom file${b.looms.length === 1 ? '' : 's'} on ${n(b.n, g.of)}`}; }
+  const g = rdLoomGuess(D, u.style); if (!g) return null;
+  return {root: g.root, hg: g.hg, w: g.w, sure: !!g.root, why: `The costing file calls ${g.looms.length === 1 ? 'this loom' : 'these looms'} ${g.name} on ${n(g.n, g.of)}${g.root ? '' : ', and that name has no head group yet either. Next: give both the same one'}`};
+}
 // What a saved name went to: the fabric its head group is linked to on the name's own widths ("Glass 63 · 190"), not the Style-map name; with no link
 // (or before the masters load) the head group's name on screen
 function asSavedAs(u) {
@@ -508,7 +529,7 @@ function asSavedAs(u) {
   return by.size ? [...by].map(([n, w]) => `${n} · ${w.join(' + ')}`).join(', ') : a.head_group;
 }
 const AS_NOHG = 'no head group yet';
-const asLooms = (u) => u.costing ? 'costing file' : `loom${(u.looms || []).length === 1 ? '' : 's'} ${(u.looms || []).join(', ')} (${AS_NOHG})`;
+const asLooms = (u) => u.costing ? `costing file, ${asWTxt(u)}${asWidths(u).length ? ' cm' : ''}` : `loom${(u.looms || []).length === 1 ? '' : 's'} ${(u.looms || []).join(', ')} (${AS_NOHG})`;
 // "3 saved, waiting for the daily run": one line a name, folded; Change opens its row again
 function assignSaved(list, redraw) {
   if (!list.length) return null;
@@ -524,7 +545,7 @@ function asPrefill(u) {
   const have = FXOS_DRAFT.get(u.style); if (have && Object.keys(have.pick || {}).length) return;
   const own = [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))].sort(), at = (w) => { const e = fcInForce(FX.M.links[FC_HG + a.head_group + '|' + w], '9999-12-31'), v = e && e.value; return v ? (v.greige != null ? v.greige : v.rfd) : null; };
   const pick = {}, noTwin = {};
-  if (u.costing) { const v = at('190') != null ? at('190') : at('280'); if (v != null) pick[''] = v; }
+  if (u.costing) { const v = [...asWidths(u), '190', '280'].map(at).find((x) => x != null); if (v != null) pick[''] = v; }   // MB2: the fabric on the width the name ran on
   else for (const w of own) { const v = at(w); if (v != null) { pick[w] = v; const e = fcInForce(FX.M.links[FC_HG + a.head_group + '|' + w], '9999-12-31').value; if (e.greige == null || e.rfd == null) noTwin[w] = true; } }
   if (Object.keys(pick).length) FXOS_DRAFT.set(u.style, {pick, noTwin, from: null, newq: false}); else FXOS_OLD.add(u.style);
 }
@@ -537,8 +558,34 @@ function asMixed(root) {
   const m = fcMixed(FX.M, fxToday(), fcLdDays((D && D.loomdays) || [])).find((x) => x.root === root);
   return m ? `${root} holds two qualities, ${fcSidesTxt(m)}. Next: split ${root} on Head-group links first.` : null;
 }
+// ---- MB2 (rebuild spec 3.C.2): a loom whose own name (its panel) and the costing file disagree on the quality, even when the name has an answer (calc.js rdDiffers). The Admin puts it on the
+// costing file's quality from its first such day with one press: a loom quality override (0019), as the form on Data health, which ends by itself when the panel shows another name. OVRW: the
+// override rows as the database has them, so one already saved is not asked again before the daily run has worked it in.
+let OVRW = null, OVRWP = null;
+function ovrOpen() {
+  const L = rdDiffers(D); if (!L.length) return [];
+  if (db && !OVRW && !OVRWP) OVRWP = loadOvrRows().then((r) => { OVRW = r; if (typeof TAB !== 'undefined' && TAB === 'actions' && !busyEditing('.assign')) render(); }, () => { OVRW = []; });
+  const has = (x) => (OVRW || []).some((o) => +o.loom === +x.loom && o.root === x.to.root && String(o.eff_from).slice(0, 10) <= x.first);
+  return L.map((x) => ({...x, saved: has(x)}));
+}
+function ovrDiffs(L, redraw) {
+  const adm = db && isAdmin(), box = el('div', {class: 'asdif'}, el('h4', {class: 'trh', text: 'The panel and the costing file disagree'}), el('p', {class: 'note', style: 'margin:0', text: 'The loom weaves one quality by the name on its panel and another by the costing file\'s READING sheet. ' + (isPlant() ? 'Its benchmark and its quality on every tab follow the panel until this is settled.' : 'Its realisation, benchmark and folding follow the panel until this is settled.')}));
+  for (const x of L) {
+    const msg = el('div', {class: 'meta'}), day = x.first === x.last ? dfmt(x.first) : `${dfmt(x.first)} – ${dfmt(x.last)}`, say = `Loom ${x.loom} on ${x.to.hg} from ${dfmt(x.first)}`;
+    const b = x.saved ? el('span', {class: 'saved', text: 'Saved. The next daily run works its days again.'}) : !adm ? el('span', {class: 'note', text: isPlant() ? 'Next: tell the owner.' : 'Next: nothing to do; Divyam settles it here.'})
+      : el('button', {type: 'button', class: 'primary', text: `Use ${x.to.hg} from ${dfmt(x.first)}`, 'aria-label': say, onclick: async () => {
+        b.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
+        try { await addOvrRow({loom: +x.loom, eff_from: x.first, root: x.to.root, styles: x.styles}); OVRW = await loadOvrRows(); flashSet('as-last', 'saved', `${say}: saved. The next daily run works its days again; it ends by itself when the panel shows another name.`); redraw(); }
+        catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save the loom\'s quality', `Use ${x.to.hg}`); b.disabled = false; } }});
+    box.append(el('div', {class: 'row'}, el('div', {}, el('div', {class: 'name'}, loomLink(x.loom, x.last, 'Loom ' + x.loom, null, {beside: true}), el('span', {class: 'asw', text: ` · ${x.w} cm · ${day}`})),
+      el('div', {class: 'meta', text: `Its panel: ${x.styles.join(', ') || 'no name'} (${x.hg}). The costing file: ${x.to.name} (${x.to.hg}), on ${x.n} shift${x.n === 1 ? '' : 's'}.`})),
+      el('div', {class: 'note', text: adm && !x.saved ? 'If the panel is right, ask the plant to correct the name in the costing file; the row goes when the two agree.' : ''}), el('div', {class: 'os-act'}, b), msg));
+  }
+  return box;
+}
 function assignCard(un, o) {
-  if (!un.length) return el('details', {class: 'card collapsible'}, el('summary', {}, el('h3', {text: 'Needs a head group'}), el('span', {class: 'note', text: 'Nothing to assign: every style on the looms and in the costing file has a head group'})),
+  const dif = o && o.pending ? ovrOpen() : [];   // MB2: the looms whose panel and costing file disagree, on Actions alone
+  if (!un.length && !dif.length) return el('details', {class: 'card collapsible'}, el('summary', {}, el('h3', {text: 'Needs a head group'}), el('span', {class: 'note', text: 'Nothing to assign: every style on the looms and in the costing file has a head group'})),
     el('p', {class: 'note', style: 'margin:0', text: `A style found on the looms or the costing sheet without a head group shows here, and the card opens by itself until ${canEdit() ? 'you assign it' : 'the owner assigns it'}.`}));
   const box = el('div', {class: 'assign'});
   const savers = [];
@@ -552,9 +599,10 @@ function assignCard(un, o) {
   const todo = un.filter((u) => !asSaved(u)), done = un.filter(asSaved);   // WD1: a name with an answer is folded away at the end
   const cost = todo.filter((u) => u.costing), fresh = (u) => !(u.costing && u.old), old = cost.filter((u) => u.old), nn = (n) => `${n} name${n === 1 ? '' : 's'}`;
   const addRow = (to) => (u) => { const R = assignRow(u, {redraw}); savers.push(R.save); to.append(R.node); };
+  if (dif.length) box.append(ovrDiffs(dif, redraw));
   todo.filter((u) => !u.costing).forEach(addRow(box));
   if (cost.length) {
-    box.append(el('h4', {class: 'trh', text: 'From the costing file'}), el('p', {class: 'note', style: 'margin:0', text: 'Names the plant types in its costing file. The app matches most to a head group itself; these it could not be sure of. Their metres count in the totals and wait under Unassigned on Costing. The file has no loom width; the width beside a head group is where that head group runs.'}));
+    box.append(el('h4', {class: 'trh', text: 'From the costing file'}), el('p', {class: 'note', style: 'margin:0', text: 'Names the plant types in its costing file. The app matches most to a head group itself; these it could not be sure of. Their metres count in the totals and wait under Unassigned on Costing. The width beside a name is the looms\' that ran it, from the file\'s READING sheet; the width beside a head group is where that head group runs.'}));
     cost.filter(fresh).forEach(addRow(box));
     if (old.length) { const o1 = el('div', {class: 'assign'}); old.forEach(addRow(o1)); box.append(el('details', {class: 'oldnames'}, el('summary', {text: `${nn(old.length)} not in the file for ${COST_OLD} days, or on one day only`}), o1)); }
   }
@@ -566,13 +614,13 @@ function assignCard(un, o) {
     await holdState(async () => {
       for (const f of savers) n[await f(true)] += 1;
       flashSet('as-all', n.err || n.bad ? 'err' : 'saved', !n.saved && !n.err && !n.bad ? 'Nothing new to save: pick a head group for a style first.'
-        : [`${n.saved} style${n.saved === 1 ? '' : 's'} saved`, n.bad ? `${n.bad} with a new head group name to type` : null, n.err ? `${n.err} could not be saved: the reason is on each row` : null].filter(Boolean).join(' · ') + (n.saved ? '. They apply on the next daily run, or press Reload data.' : ''));
+        : [`${n.saved} style${n.saved === 1 ? '' : 's'} saved`, n.bad ? `${n.bad} not saved: what it needs is on its row` : null, n.err ? `${n.err} could not be saved: the reason is on each row` : null].filter(Boolean).join(' · ') + (n.saved ? '. They apply on the next daily run, or press Reload data.' : ''));
       allBtn.disabled = !db; flashShow('as-all', allMsg);
     });
     if (n.saved) redraw();
   }});
-  const now = un.filter(fresh), saved = now.filter((u) => assigned[u.style]).length, left = now.length - saved;   // CQF: the folded old names are not counted as waiting
-  const ak = un.some((u) => !u.costing) ? 'loom' : 'cost';
+  const now = un.filter(fresh), saved = now.filter((u) => assigned[u.style]).length, open0 = dif.filter((x) => !x.saved).length, left = now.length - saved + open0;   // CQF: the folded old names are not counted as waiting
+  const ak = un.some((u) => !u.costing) || dif.length ? 'loom' : 'cost';
   if (!todo.some(fresh) && done.length) box.append(el('p', {class: 'note asall', text: 'All saved. They apply on the next daily run, or press Reload data.'}));
   const last = flashShow('as-last', el('div', {class: 'meta', role: 'status'})), sv = assignSaved(done, redraw);
   if (last.textContent) box.append(last);
@@ -580,7 +628,7 @@ function assignCard(un, o) {
   const open = ASSIGN_OPEN[ak] == null ? left > 0 && (ak === 'loom' || !!(o && o.pending)) : ASSIGN_OPEN[ak];   // Round A1: on Actions, open while anything is pending
   c = el('details', {class: 'card collapsible' + (left ? ' attn' : ''), open: open ? true : null},
     el('summary', {}, el('h3', {text: 'Needs a head group'}),
-      el('span', {class: 'note', text: !now.length ? `Nothing new to assign · ${nn(old.length)} from the costing file, old or seen once` : left ? `${left} of ${now.length} to assign${saved ? ` · ${saved} saved` : ''}${open ? '' : canEdit() ? ' · open to assign' : ' · open to see them'}` : `All ${now.length} saved · applied on the next daily run`})),
+      el('span', {class: 'note', text: !now.length && !dif.length ? `Nothing new to assign · ${nn(old.length)} from the costing file, old or seen once` : left ? `${left - open0 > 0 || now.length ? `${left - open0} of ${now.length} to assign` : ''}${open0 ? `${now.length ? ' · ' : ''}${open0} loom${open0 === 1 ? '' : 's'} on another quality in the costing file` : ''}${saved ? ` · ${saved} saved` : ''}${open ? '' : canEdit() ? ' · open to assign' : ' · open to see them'}` : `${now.length ? `All ${now.length} saved` : 'Saved'} · applied on the next daily run`})),
     el('p', {class: 'note', style: 'margin:0 0 6px', text: 'Until assigned, a loom\'s style name counts in totals and pressure but not in benchmarks or actions.'}),
     db && (todo.length || allMsg.textContent) ? el('div', {class: 'toolbar'}, todo.length ? allBtn : null, allMsg) : null, box,
     admin && fxOneStepReady() && !FX.imp ? el('p', {class: 'note', text: 'Link to a fabric opens once the first import is accepted on Fabric masters.'}) : null, db ? reloadBox() : null);
@@ -594,7 +642,7 @@ function assignCard(un, o) {
 // switched to "No fabric yet") or today's head group picker. Returns {node, save}; save(onlyChanged) answers Save all
 // with 'saved' | 'same' | 'none' | 'bad' | 'err'.
 function assignRow(u, o) {
-  const head = el('div', {}, el('div', {class: 'name', text: u.style || '(blank)'}),
+  const wt = asWTxt(u), head = el('div', {}, el('div', {class: 'name'}, u.style || '(blank)', wt ? el('span', {class: 'asw', text: ` · ${wt}${/\d$/.test(wt) ? ' cm' : ''}`}) : null),
     el('div', {class: 'meta'}, u.costing ? `Costing file, ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''}${u.days ? ` · ${u.days} costing day${u.days === 1 ? '' : 's'}` : ''}${ok(u.m) ? ` · ${f0(u.m)} m` : ''}${u.why ? ` · not sure: ${u.why}` : ''}` : [`Loom${(u.looms || []).length === 1 ? '' : 's'} `, ...(u.looms || []).flatMap((l, i) => [i ? ', ' : '', loomLink(l, u.last, null, null, {beside: true})]), ` (${AS_NOHG}) · ${dfmt(u.first)}${u.last !== u.first ? '–' + dfmt(u.last) : ''} · ${f1(u.run_h)} h run`]));
   const one = db && typeof fxOneStepOn === 'function' && fxOneStepOn();
   // Round GL2 (design 3.4): a name priced on an open sure guess says so ("<fabric> (guessed)"), with where to approve it
@@ -602,9 +650,14 @@ function assignRow(u, o) {
   if (gs.length) head.append(el('div', {class: 'note'}, `Valued for now as ${gs.map((g) => `${fxGuessFab(g)} on ${g.width} cm`).join(', ')} `, el('span', {class: 'gtag', text: 'guessed'}), '. Next: approve or fix it in Guessed links above, or pick its fabric here.'));
   // CQF (spec 13.2): a costing name's likely head groups, the best first; one tap saves it as the picker does
   // WD1: each with its loom width; one known only by other codes (g.far, cost_names.py) is never "best"; one holding two qualities cannot be approved
-  if (u.costing && (u.guess || []).length && !assigned[u.style] && db && canEdit()) {
-    const held = u.guess.map((g) => [g, asMixed(g.root)]).filter((x) => x[1]), G = u.guess.filter((g) => !held.some((x) => x[0] === g)), sure = G.some((g) => !g.far);
-    const gm = el('span', {class: 'meta'}), gb = G.map((g, i) => el('button', {type: 'button', class: i || !sure ? 'ghost' : 'primary', text: `${i ? '' : 'Approve '}${withW(g.hg, hgWidths(g.root))}`, 'aria-label': `Approve ${withW(g.hg, hgWidths(g.root))} for ${u.style}`, onclick: async () => {
+  // MB2: first the quality the costing file's READING sheet gives its looms, then the guesses above; those that run on the name's own width before the others, and a Save on another width warns first
+  const rd = !assigned[u.style] ? asReading(u) : null, R0 = rd && rd.root && rd.sure ? [{root: rd.root, hg: rd.hg, rd: true}] : [];
+  if (rd) head.append(el('p', {class: 'note asrd', text: rd.why + '.'}));
+  const GS = R0.concat((u.costing ? u.guess || [] : []).filter((g) => !R0.some((x) => x.root === g.root))).map((g, i) => ({...g, i, on: asOnW(u, g.root)})).sort((a, b) => (a.on === false) - (b.on === false) || a.i - b.i);
+  if (GS.length && !assigned[u.style] && db && canEdit()) {
+    const held = GS.map((g) => [g, asMixed(g.root)]).filter((x) => x[1]), G = GS.filter((g) => !held.some((x) => x[0] === g)), sure = G.some((g) => !g.far && g.on !== false);
+    const gm = el('span', {class: 'meta'}), gb = G.map((g, i) => el('button', {type: 'button', class: i || !sure ? 'ghost' : 'primary', text: `${i ? '' : 'Approve '}${withW(g.hg, hgWidths(g.root))}`, 'aria-label': `Approve ${withW(g.hg, hgWidths(g.root))} for ${u.style}`, onclick: async (ev) => {
+      const w = asWarn(u, g.root, g.hg); if (w && ev.currentTarget.dataset.sure !== '1') { ev.currentTarget.dataset.sure = '1'; ev.currentTarget.textContent = `Save ${withW(g.hg, hgWidths(g.root))} anyway`; gm.className = 'err'; gm.textContent = w; return; }
       gb.forEach((b) => { b.disabled = true; }); gm.className = 'meta'; gm.textContent = 'Saving…';
       try {
         const A = {style: u.style, head_group: g.root, is_new: false, status: 'pending', at: new Date().toISOString()};
@@ -614,29 +667,34 @@ function assignRow(u, o) {
         asDone(u, o);
       } catch (e) { gm.className = 'err'; gm.textContent = saveFail(e, 'save', 'a head group button'); gb.forEach((b) => { b.disabled = false; }); }
     }}));
-    if (gb.length) head.append(el('div', {class: 'toolbar cnguess'}, el('span', {class: 'note', text: !sure ? 'Same words, but known by another code:' : gb.length > 1 ? 'Best guess first:' : 'Best guess:'}), ...gb, gm));
+    if (gb.length) head.append(el('div', {class: 'toolbar cnguess'}, el('span', {class: 'note', text: !sure ? (G.every((g) => g.on === false) ? 'Runs on another width:' : 'Same words, but known by another code:') : gb.length > 1 ? 'Best guess first:' : 'Best guess:'}), ...gb, gm));
     for (const [, why] of held) head.append(el('p', {class: 'note', style: 'margin:4px 0 0', text: why}));
   }
   if (one && !FXOS_OLD.has(u.style)) {
     const R = fxOneStepRow(u, {redraw: o && o.redraw, toOld: () => { FXOS_OLD.add(u.style); if (o && o.redraw) o.redraw(); }, done: () => asDone(u, o), cancel: asCancel(u, o)});
     return {node: el('div', {class: 'row os'}, head, R.ctl, R.act, R.msg), save: R.save};
   }
-  const groups = D.head_groups || [];
+  // MB2: the head groups that run on the name's width first; the saved answer (kept under its Style-map name) picked by the name the list shows
+  const ws0 = asWidths(u), groups0 = D.head_groups || [], onW = (g) => { const h = hgWidths(g, 'hg').split(' + ').filter(Boolean); return !ws0.length || !h.length || ws0.every((w) => h.includes(w)); }, groups = groups0.filter(onW).concat(groups0.filter((g) => !onW(g)));
+  const shownHg = (root) => [...ws0, '190', '280'].map((w) => hgNameOf(w, root)).find((n) => groups0.includes(n)) || root;
   const id = 'as-' + u.style.replace(/[^A-Za-z0-9]/g, '_').slice(0, 60);
   const dk = 'as:' + u.style;   // Fix F-4: unsaved picks and messages by the exact name (two names can clean to one element id)
   const sel = el('select', {id, 'aria-label': 'Head group for ' + u.style},
-    el('option', {value: '', text: 'Choose head group…'}), groups.map((g) => el('option', {value: g, text: u.costing ? withW(g, hgWidths(g, 'hg')) : g})), el('option', {value: '__new', text: 'New head group…'}));
+    el('option', {value: '', text: 'Choose head group…'}), groups.map((g) => el('option', {value: g, text: withW(g, hgWidths(g, 'hg'))})), el('option', {value: '__new', text: 'New head group…'}));
   const nw = el('input', {type: 'text', id: id + '-new', placeholder: 'New head group name', hidden: true});
   const btn = el('button', {class: 'primary', type: 'button', text: 'Save', disabled: true});
   const msg = el('div', {class: 'meta'});
   const prev = assigned[u.style];
-  const savedSel = prev ? (prev.is_new ? '__new' : prev.head_group) : '', savedNew = prev && prev.is_new ? prev.head_group : '';
+  const savedSel = prev ? (prev.is_new ? '__new' : shownHg(prev.head_group)) : '', savedNew = prev && prev.is_new ? prev.head_group : '';
   if (prev) { msg.className = 'saved'; msg.textContent = `Saved as ${asSavedAs(u)}. Applies on the next daily run, or press Reload data.`; }
   // 17 Nov 2026: a pick not yet saved survives a redraw (another style's save), kept by box id until it is saved
+  if (savedSel && savedSel !== '__new' && !groups0.includes(savedSel)) sel.insertBefore(el('option', {value: savedSel, text: savedSel}), sel.children[1]);   // MB2: a saved head group the list does not hold yet
   sel.value = draftOf(dk, savedSel); nw.value = draftOf(dk + '-new', savedNew); nw.hidden = sel.value !== '__new';
   flashShow(dk, msg);
   const changed = () => !!sel.value && (sel.value !== '__new' || !!nw.value.trim()) && !(sel.value === savedSel && (sel.value !== '__new' || nw.value.trim() === savedNew));
-  const ready = () => { btn.disabled = !db || !(sel.value && (sel.value !== '__new' || nw.value.trim())); };
+  // a head group picked by its fabric name is saved under its Style-map name, on the widths this name's looms have
+  const rootNow = () => !sel.value || sel.value === '__new' ? null : hgRootAny(sel.value, ws0), warnNow = () => asWarn(u, rootNow(), sel.value);
+  const ready = () => { btn.disabled = !db || !(sel.value && (sel.value !== '__new' || nw.value.trim())); const w = changed() ? warnNow() : ''; btn.textContent = w ? 'Save anyway' : 'Save'; if (w) { msg.className = 'err'; msg.textContent = w; } else if (msg.className === 'err') { msg.className = 'meta'; msg.textContent = ''; } };
   sel.addEventListener('change', () => { nw.hidden = sel.value !== '__new'; draftKeep(dk, sel.value, savedSel); FLASH.delete(dk); ready(); });
   nw.addEventListener('input', () => { draftKeep(dk + '-new', nw.value, savedNew); FLASH.delete(dk); ready(); });
   ready();
@@ -644,10 +702,9 @@ function assignRow(u, o) {
     if (!sel.value) return 'none';
     if (sel.value === '__new' && !nw.value.trim()) { msg.className = 'err'; msg.textContent = 'Type the new head group name, or pick one.'; return 'bad'; }
     if (onlyChanged && !changed()) return 'same';
+    if (onlyChanged && warnNow()) { msg.className = 'err'; msg.textContent = warnNow() + ' Not saved with the others: press Save anyway on this row.'; return 'bad'; }
     const isNew = sel.value === '__new';
-    // a head group picked by its fabric name is saved under its Style-map name, on the widths this style's looms have
-    const ws = [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))];
-    const hg = isNew ? nw.value.trim() : hgRootAny(sel.value, ws), mx = u.costing && !isNew ? asMixed(hg) : null;
+    const hg = isNew ? nw.value.trim() : rootNow(), mx = u.costing && !isNew ? asMixed(hg) : null;
     if (mx) { msg.className = 'err'; msg.textContent = 'Not saved: ' + mx; return 'bad'; }
     btn.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
     let res = 'saved';
@@ -665,7 +722,7 @@ function assignRow(u, o) {
   btn.addEventListener('click', async () => { if (await save(false) === 'saved') asDone(u, o); });
   // Round LNK: "No fabric yet" swapped this row to today's picker; the Admin can swap it back
   const back = one ? el('button', {type: 'button', class: 'ghost', text: 'Link to a fabric', title: 'Pick the name\'s fabric instead: the app then picks its head group', onclick: () => { FXOS_OLD.delete(u.style); if (o && o.redraw) o.redraw(); }}) : null;
-  return {node: el('div', {class: 'row'}, head, el('div', {style: 'display:grid;gap:6px'}, sel, nw), el('div', {class: 'os-act'}, btn, back, asCancel(u, o)), msg), save};
+  return {node: el('div', {class: 'row'}, head, el('div', {style: 'display:grid;gap:6px;grid-template-columns:minmax(0,1fr)'}, sel, nw), el('div', {class: 'os-act'}, btn, back, asCancel(u, o)), msg), save};
 }
 
 // ---------------------------------------------------------------- Quality
@@ -806,7 +863,7 @@ function pageQuality() {
         onclick: (e) => { open ? OPEN.delete(g.k) : OPEN.add(g.k); redrawCard(e.currentTarget); }});
       tb.append(el('tr', {},
         el('td', {}, hgLink(g.hg, g.w, P.to), el('div', {class: 'note', text: g.w + ' cm · ' + [...new Set(g.recs.map((x) => x.type))].join(', ')}), String(g.w) === '280' && g.hg !== 'Unassigned' ? el('div', {class: 'note', text: pf(g.w, g.hg) === 2 ? 'double panna' : 'single panna'}) : null, qOutLine(g, beamRs)),
-        el('td', {class: 'num', 'data-sort': String(g.A0.looms)}, String(g.A0.looms), one ? null : el('div', {class: 'note', text: `${g.ld} loom-day${g.ld === 1 ? '' : 's'}`})),
+        el('td', {class: 'num', 'data-sort': String(g.A0.looms)}, String(g.A0.looms), one ? gonePlus(g.w, g.hg) : null, one ? null : el('div', {class: 'note', text: `${g.ld} loom-day${g.ld === 1 ? '' : 's'}`})),
         ...(money ? (() => { const c = fxHgCells(P, g.w, g.hg, QREF) || []; return [c[0], fxHgTotalCell(P, g.w, g.hg, one ? g.A0.looms : g.ld, QREF), c[1]]; })() : []),
         cell(() => mcell(A.rpm, b.rpm, tg.rpm, f0, true, tolRpm, tolRpm, {w: g.w, hg: g.hg, m: 'rpm'})),
         cell(() => effCell(A.eff)),
@@ -1330,7 +1387,8 @@ function cfmDay(date) {
   const L = (D.loomdays || []).filter((x) => x.date === date && inW(x.width) && x.run > 0);
   let now = 0, after = 0;
   for (const x of L) { const r = cfmRefs(x); now += x.cfm * x.run; after += r.after * x.run; }
-  return L.length ? {now: now / 1440, after: after / 1440, air: now, n: new Set(L.map((x) => x.loom)).size, cpk: cPicks(L)} : null;
+  const ran = new Set(L.map((x) => +x.loom)), G = new Set(pfOn([date]).map((x) => +x.loom).filter((l) => !ran.has(l)));   // MB2: ran by the costing file alone
+  return L.length ? {now: now / 1440, after: after / 1440, air: now, n: ran.size + G.size, gone: G.size, cpk: cPicks(L)} : null;
 }
 // Horizontal bar per loom: current value, benchmark tick, best dot, target diamond. rows: {x (loom-day), v, bm, best, tg, ex}
 // o: {step, labelEvery, axis, aria, dec, exSign, fmt, tick}
@@ -1502,7 +1560,7 @@ function pageCfm() {
   s.append(card('If every loom ran at its reference CFM', (CMODE === 'bm' ? 'Head group benchmark' : REF_NOTE[CMODE]) + ' at each loom\'s own RPM · what the air saved is worth',
     el('div', {class: 'toolbar'}, mode),
     el('div', {class: 'kpis'},
-      kp('Total CFM now', [f0(day && day.now)], 'CFM', `24-h average draw of ${day ? day.n : 0} looms · ${f0(day && day.air)} ft³ in the day`),
+      kp('Total CFM now', [f0(day && day.now)], 'CFM', `24-h average draw of ${day ? day.n : 0} looms${goneTxt(day, 'its air is not in it')} · ${f0(day && day.air)} ft³ in the day`),
       kp('Total CFM after the work', [f0(day && day.after)], 'CFM', ok(saved) ? `air saved ${f0(saved)} CFM · ${f0(saved * 1440)} ft³ a day · ${f1(pct)}% of the floor's air` : null),
       ...worth.tiles),
     worth.gap,
@@ -1630,12 +1688,19 @@ function erpmPer(P) {
     return {x, ...erpmRefs(x), gain: gains.reduce((a, g) => a + g.gain, 0) / dn, gains, dn, tip: `Loom ${x.loom} · ${x.hg} · ${x.width} cm · ${x.bp ? bpRan(x) : perDaysTxt(x.n, P.n)}`};
   });
 }
+// MB2: looms that ran by the costing file alone: counted, and in no efficiency, RPM or CFM
+// beside a quality's looms: those it has by the plant's figure alone ('+1 plant figure'), which its RPM, efficiency and breaks do not have
+function gonePlus(w, hg) {
+  const G = new Set(pfOn([D.latest], (x) => String(x) === String(w)).filter((x) => x.hg === hg && !(D.loomdays || []).some((y) => y.date === D.latest && +y.loom === +x.loom && y.hg === hg && y.run > 0)).map((x) => x.loom));
+  return G.size ? el('div', {class: 'note', title: PF_TIP, text: `+${G.size} plant figure`}) : null;
+}
+const goneTxt = (day, what) => day && day.gone ? ` (${day.gone} of them with no reading, so ${what})` : '';
 function erpmDay(date) {
   const L = (D.loomdays || []).filter((x) => x.date === date && inW(x.width) && x.run > 0);
-  let now = 0, gain = 0;
+  const F = pfOn([date]); let now = F.reduce((a, x) => a + x.fpicks, 0), gain = 0;   // MB2: the picks have the plant's figures; the effective RPM and the gain do not
   for (const x of L) { now += ok(x.fpicks) ? x.fpicks : x.picks; gain += erpmRefs(x).gain; }
   const A = agg(L);
-  return L.length ? {now, after: now + gain, gain, erpm: A && A.erpm, n: new Set(L.map((x) => x.loom)).size} : null;
+  return L.length ? {now, after: now + gain, gain, erpm: A && A.erpm, n: new Set(L.concat(F).map((x) => x.loom)).size, gone: new Set(F.map((x) => x.loom).filter((l) => !L.some((x) => x.loom === l))).size, pf: F.length ? pfNote([date]) : ''} : null;
 }
 function pageErpm() {
   const s = el('section', {class: 'page', id: 'erpm'});
@@ -1664,8 +1729,8 @@ function pageErpm() {
   s.append(card('If every loom ran at its reference effective RPM', EMODE === 'bm' ? 'Head group benchmark (90th percentile)' : EMODE === 'tgt' ? `Target (${f0(erpmTgt() * 100)}% of target RPM) where you set one, benchmark otherwise` : REF_NOTE[EMODE],
     el('div', {class: 'toolbar'}, mode),
     el('div', {class: 'kpis'},
-      kp('Effective RPM now', [f0(day && day.erpm)], 'RPM', `all ${day ? day.n : 0} looms that ran, picks ÷ (run + stop) minutes`),
-      kp('Picks now', [lk(day && day.now)], 'lakh', 'in the day'),
+      kp('Effective RPM now', [f0(day && day.erpm)], 'RPM', `all ${day ? day.n : 0} looms that ran${goneTxt(day, 'not in this RPM')}, picks ÷ (run + stop) minutes`),
+      kp('Picks now', [lk(day && day.now)], 'lakh', (day && day.pf) || 'in the day'),
       kp('Picks after the work', [lk(day && day.after)], 'lakh', 'each loom at or above its reference'),
       kp('Picks gained', [lk(day && day.gain)], 'lakh', day && day.now ? `${f1(100 * day.gain / day.now)}% more output` : null),
       ...(money && typeof fxErpmRealTiles === 'function' ? fxErpmRealTiles(recs, kp) : [])),   // 12 Nov 2026: realisation now and after the work (owner)
@@ -1752,8 +1817,8 @@ function pageErpm() {
 // sections 4 and 8). The tab that was Utilisation (its id is still utilisation, so kept links hold): weft first, because it is the stop the floor can do most
 // about. Bars and small columns, one colour for weft and greys for the rest; a grade is a letter with its colour. Minutes, breaks and picks to every role,
 // rupees to the people who see realisation. Every figure is calc.js's (stopParts, wfGrades, wfQuals, wfBehind).
-const ST_NAME = {run: 'Running', weft: 'Weft stops', warp: 'Warp stops', beam: 'Beam stops', other: 'Other stops', off: 'Powered down', ns: 'Stopped, cause not told'};
-const ST_COL = {run: 'var(--st-run)', weft: 'var(--u-weft)', warp: 'var(--st-warp)', beam: 'var(--st-beam)', other: 'var(--st-other)', off: 'var(--st-off)', ns: 'var(--st-ns)'};
+const ST_NAME = {run: 'Running', weft: 'Weft stops', warp: 'Warp stops', beam: 'Beam stops', other: 'Other stops', off: 'Powered down', ns: 'Stopped, cause not told', miss: 'Reading missing'};
+const ST_COL = {run: 'var(--st-run)', weft: 'var(--u-weft)', warp: 'var(--st-warp)', beam: 'var(--st-beam)', other: 'var(--st-other)', off: 'var(--st-off)', ns: 'var(--st-ns)', miss: 'var(--st-miss)'};
 const ST_LOST = ['warp', 'beam', 'other', 'off', 'ns'];   // Other lost time: everything but weft, which has its own cards
 let STSEL = 'weft', STLOOM = null, WFVIEW = 'yarn', WFALL = false;
 vcReg('w2-weft-why', (v) => { if (['yarn', 'beam', 'line', 'restart'].includes(v)) WFVIEW = v; });
@@ -1807,6 +1872,7 @@ function stops24Card() {
   if (!rows.length) return card(title, sub, bar, el('p', {class: 'empty', text: 'No loom record on these days. Next: pick another period above.'}));
   const pace = stopPace(D), F = money && typeof fxPace === 'function' ? fxPace() : null, val = new Map(STOP_PARTS.map((k) => [k, {p: 0, rs: 0, gap: 0, by: new Map()}]));
   for (const r of rows) { const c = pace(r.l, r.d); for (const k of STOP_PARTS) { const m = r.P[k]; if (!(m > 0)) continue; const v = val.get(k), o = v.by.get(r.l) || {m: 0, p: 0, rs: null}; o.m += m;
+    if (k === 'miss') { v.by.set(r.l, o); continue; }   // MB2: it wove in those hours, so nothing was lost
     if (c) { const p = m * c.ppm; v.p += p; o.p += p; const pp = F ? F(r.l, c.hg, r.d) : null; if (pp != null) { const x = p / FC_PICKS_PER_INCH * pp / 100; v.rs += x; o.rs = (o.rs || 0) + x; v.priced = true; } else v.gap += m; } else v.gap += m; v.by.set(r.l, o); } }
   const T = stopSum(rows), tot = STOP_PARTS.reduce((a, k) => a + T[k], 0), ws = ['190', '280'].filter((w) => rows.some((r) => r.w === w)), used = STOP_PARTS.filter((k) => T[k] > 0.5), sel = used.includes(STSEL) && STSEL !== 'run' ? STSEL : null;
   const pick = (k) => k === 'run' ? null : (e) => { STSEL = STSEL === k ? null : k; redrawCard(e.currentTarget); };
@@ -1817,21 +1883,22 @@ function stops24Card() {
       segBar(used.map((k) => ({label: ST_NAME[k], v: t[k], color: ST_COL[k], text: `${f1(100 * t[k] / s)}%`, on: k === sel, onClick: pick(k)})), {aria: `Where the 24 hours went, ${w} cm`, nokey: true})); });
   const btn = (k) => k === 'run' ? el('span', {}, el('span', {class: 'sq', style: `background:${ST_COL[k]}`}), ' ' + ST_NAME[k]) : el('button', {type: 'button', class: 'link stpick', 'aria-pressed': k === sel ? 'true' : 'false', onclick: pick(k)}, el('span', {class: 'sq', style: `background:${ST_COL[k]}`}), ' ' + ST_NAME[k]);
   const t = actTable('st24', ['What', ['Hours', 'loom-h'], ['Share', '% of the 24 h'], ['Picks not woven', 'lakh'], ...(money ? [['Realisation not made', '₹']] : [])],
-    used.map((k) => { const v = val.get(k); return [[btn(k), fwN(T[k] / 60, 1), f1(100 * T[k] / tot), k === 'run' ? '—' : f2(v.p / PICK_LAKH), ...(money ? [k === 'run' ? '—' : v.priced ? fxMoney(v.rs) : 'not priced'] : [])], [ST_NAME[k], T[k], T[k], k === 'run' ? null : v.p, k === 'run' ? null : v.rs]]; }), money ? [1, 2, 3, 4] : [1, 2, 3],
+    used.map((k) => { const v = val.get(k); return [[btn(k), fwN(T[k] / 60, 1), f1(100 * T[k] / tot), k === 'run' || k === 'miss' ? '—' : f2(v.p / PICK_LAKH), ...(money ? [k === 'run' || k === 'miss' ? '—' : v.priced ? fxMoney(v.rs) : 'not priced'] : [])], [ST_NAME[k], T[k], T[k], k === 'run' || k === 'miss' ? null : v.p, k === 'run' || k === 'miss' ? null : v.rs]]; }), money ? [1, 2, 3, 4] : [1, 2, 3],
     [el('b', {text: 'Total'}), el('b', {text: fwN(tot / 60, 1)}), el('b', {text: '100.0'}), '', ...(money ? [''] : [])]);
   // WD3 (spec 6a): the loom list alone can be since each loom's own beam changeover (hours and picks a day of its own period); the bars and the table stay on the card's period
   const lb = LPG['st24-looms'] === 'beam', LB = sel && lb ? perBeams() : null, wO = LB ? new Map() : null;
   if (LB) for (const r of stopDaysBeam(D, LB.on, inW)) { const m = r.P[sel]; if (!(m > 0)) continue; const o = wO.get(r.l) || {m: 0, p: 0, rs: null}, c = pace(r.l, r.d); o.m += m; if (c) { const p = m * c.ppm; o.p += p; const pp = F ? F(r.l, c.hg, r.d) : null; if (pp != null) o.rs = (o.rs || 0) + p / FC_PICKS_PER_INCH * pp / 100; } wO.set(r.l, o); }
   if (LB) for (const [l, o] of wO) { const p = LB.by.get(l); o.m /= p.w; o.p /= p.w; if (ok(o.rs)) o.rs /= p.w; o.bp = p; }
-  const by = sel ? [...(LB ? wO : val.get(sel).by)].map(([l, o]) => ({l, ...o})).sort((a, b) => b.m - a.m || a.l - b.l) : [], ad = LB ? ' a day' : '', gaps = used.filter((k) => k !== 'run' && val.get(k).gap > 1), H = beamHours(D), nb = days.filter((d) => !H.ok || !H.days.includes(d));
+  const by = sel ? [...(LB ? wO : val.get(sel).by)].map(([l, o]) => ({l, ...o})).sort((a, b) => b.m - a.m || a.l - b.l) : [], ad = LB ? ' a day' : '', gaps = used.filter((k) => k !== 'run' && k !== 'miss' && val.get(k).gap > 1), H = beamHours(D), nb = days.filter((d) => !H.ok || !H.days.includes(d));
   return card(title, sub, bar, ...bars, t,
     sel ? el('div', {class: 'stby'}, el('p', {class: 'note'}, el('b', {text: ST_NAME[sel]}), `: the looms behind it, most hours first. Tap a bar for the loom; tap ${ST_NAME[sel]} again to close.`),
       el('div', {class: 'toolbar'}, bpSeg('st24-looms', 'the card\'s period', 'Card\'s period'), LB ? el('span', {class: 'note', text: LB.span}) : null),
-      by.length ? hbars(by.map((o) => ({label: `Loom ${o.l}`, loom: o.l, v: o.m / 60, color: ST_COL[sel], text: `${f1(o.m / 60)} h`, ...(o.bp ? bpRow(o.bp) : {}), onClick: () => openLoom(o.l, days[days.length - 1]), title: `Loom ${o.l}${o.bp ? `, ${beamSince(o.bp)}` : ''}: ${f1(o.m / 60)} h${ad} of ${ST_NAME[sel].toLowerCase()} · ${LB ? `${lostPk(o.p / FC_PICKS_PER_INCH)}` : `${f2(o.p / PICK_LAKH)} lakh`} picks not woven${ad}${ok(o.rs) ? ` · ${fxMoney(o.rs)}${ad}` : ''}`})),
+      by.length ? hbars(by.map((o) => ({label: `Loom ${o.l}`, loom: o.l, v: o.m / 60, color: ST_COL[sel], text: `${f1(o.m / 60)} h`, ...(o.bp ? bpRow(o.bp) : {}), onClick: () => openLoom(o.l, days[days.length - 1]), title: `Loom ${o.l}${o.bp ? `, ${beamSince(o.bp)}` : ''}: ${f1(o.m / 60)} h${ad} of ${ST_NAME[sel].toLowerCase()}${sel === 'miss' ? '' : ` · ${LB ? `${lostPk(o.p / FC_PICKS_PER_INCH)}` : `${f2(o.p / PICK_LAKH)} lakh`} picks not woven${ad}${ok(o.rs) ? ` · ${fxMoney(o.rs)}${ad}` : ''}`}`})),
         {aria: `${ST_NAME[sel]} by loom, hours${ad}`, axis: LB ? 'Hours a day since its beam changeover' : 'Hours in the period', fmt: f1, labelW: 90, limit: 15, more: 'looms', nameLabel: 'Loom', sortLabel: `Hours${ad}`, sortId: 'st24-looms', ...(LB ? {sortBases: [bpSort]} : {})})
         : el('p', {class: 'empty', text: `${sel === 'beam' ? 'A beam stop ends with the next beam, so there are none since a beam changeover' : `No loom has ${ST_NAME[sel].toLowerCase()} since its beam changeover`}. Next: pick the card's period.`}),
       LB ? perBeamNote(LB) : null)
       : el('p', {class: 'note', text: 'Tap a part of a bar, or its name in the table, for the looms behind it.'}),
+    T.miss > 0.5 ? el('p', {class: 'note', text: `${ST_NAME.miss}: ${f1(T.miss / 60)} h, ${pfNote(days).replace(/^incl\. /, '')}. The loom sent no reading for the shift, and the costing file gives it metres, so it was not powered down; how it ran is not known. Next: ${isPlant() ? 'tell the owner' : 'see Missed loom readings on Data health'}.`}) : null,
     T.ns > 0.5 ? el('p', {class: 'note', text: `${ST_NAME.ns}: ${f1(T.ns / 60)} h stopped on loom-days whose file has no warp or weft minutes, or more of them than it stopped. Next: check those looms' shift files on Data health.`}) : null,
     nb.length ? el('p', {class: 'note', text: `No beam balance file for ${nb.length > 4 ? `${nb.length} of these days` : nb.map(dfmt).join(', ')}, so a beam stop on ${nb.length === 1 ? 'that day' : 'those days'} sits inside warp, other stops and powered down. Next: ${beamSave()}.`}) : null,
     money && gaps.length ? el('p', {class: 'note', text: `Not in the rupees: ${gaps.map((k) => `${ST_NAME[k].toLowerCase()} ${f1(val.get(k).gap / 60)} h`).join(', ')}, on looms with no priced loom-day. Next: see Coverage on the Realisation tab.`}) : null,
@@ -2261,7 +2328,7 @@ function pageWarp() {
   const tb = el('tbody');
   for (const q of qs) {
     tb.append(el('tr', {class: 'pick' + (q.k === WQ ? ' sel' : ''), tabindex: '0', onclick: () => wPick(q.k), onkeydown: (e) => { if (e.key === 'Enter') wPick(q.k); }},
-      el('td', {}, hgLink(q.hg, q.w, D.latest), el('div', {class: 'note', text: q.w + ' cm'})), wtCell(q), el('td', {class: 'num', text: q.A.looms}), el('td', {class: 'num', text: f0(q.A.warp)}),
+      el('td', {}, hgLink(q.hg, q.w, D.latest), el('div', {class: 'note', text: q.w + ' cm'})), wtCell(q), el('td', {class: 'num'}, String(q.A.looms), gonePlus(q.w, q.hg)), el('td', {class: 'num', text: f0(q.A.warp)}),
       el('td', {class: 'num'}, q.C ? f2(q.C.warpRate) : cLow(q)), el('td', {class: 'num'}, q.C ? f1(q.C.eff) : cLow(q)), el('td', {class: 'num'}, ok(q.bm) ? f2(q.bm) : '—', ok(q.bm) ? el('div', {class: 'note', text: `${q.bm > 0 && q.C ? `${f2(q.C.warpRate / q.bm)}× · ` : ''}${wpTxt(q.B)}`}) : null), el('td', {class: 'num', 'data-sort': ok(q.pl) ? String(q.pl) : ''}, lostLk(q.pl))));
   }
   t.append(tb);

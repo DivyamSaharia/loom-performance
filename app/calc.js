@@ -1321,11 +1321,12 @@ Object.assign(WKL, {
 // picks, fabric picks, minutes run and stopped, air and looms, with efficiency (run ÷ run + stopped), average CFM per loom
 // (air ÷ minutes run), the share of the floor's picks and of its air. The groups add up to the floor (the Actions tiles).
 // Largest picks first.
+// MB2: a plant figure (x.plant: a loom-shift whose reading is missing) brings its picks and its loom, never minutes or air: pf = the looms with one, per row.
 function actByQuality(L) {
-  const by = new Map(), add = (o, x) => { o.picks += x.picks || 0; o.fpicks += ok(x.fpicks) ? x.fpicks : (x.picks || 0); o.run += x.run || 0; o.stop += x.stop || 0; o.air += x.air || 0; o.looms.add(x.loom); };
-  const nu = () => ({picks: 0, fpicks: 0, run: 0, stop: 0, air: 0, looms: new Set()}), tot = nu();
+  const by = new Map(), add = (o, x) => { o.picks += x.picks || 0; o.fpicks += ok(x.fpicks) ? x.fpicks : (x.picks || 0); o.run += x.run || 0; o.stop += x.stop || 0; o.air += x.air || 0; o.looms.add(x.loom); if (x.plant) o.pf.add(x.loom); };
+  const nu = () => ({picks: 0, fpicks: 0, run: 0, stop: 0, air: 0, looms: new Set(), pf: new Set()}), tot = nu();
   for (const x of L || []) {
-    if (!(x.run > 0)) continue;
+    if (!(x.run > 0) && !x.plant) continue;
     const k = x.hg + '|' + x.width;
     if (!by.has(k)) by.set(k, Object.assign(nu(), {key: k, hg: x.hg, width: String(x.width)}));
     add(by.get(k), x); add(tot, x);
@@ -1372,8 +1373,7 @@ function offLooms(util, L, hgNow) {
 }
 
 // ================================================================ Round A9 (Divyam, 26 Nov 2026): the production check
-// One day's loom readings against the costing file's production table, by quality × loom width (the Excel has no loom-wise
-// production since its READING sheet went stale on 7 Nov). L: the day's loom-days (D.loomdays of that date, both widths:
+// One day's loom readings against the costing file's production table, by quality × loom width, and (MB2) loom by loom inside each row. L: the day's loom-days (D.loomdays of that date, both widths:
 // {loom, width, hg0, hg, fpicks, picks, run}); P: that costing day's production rows (COST.days[].prod: {q, root, looms,
 // rpm, dm, nm, tm, ppi, pp}); names: {root|width: shown name} (from every loom-day, so an Excel row finds its name on a day
 // its quality did not run); set: {pct, m}, the flag levels (app_settings, 0019; 2% and 100 m to begin with).
@@ -1388,7 +1388,12 @@ function offLooms(util, L, hgNow) {
 //   (the file has the quality and no loom ran it, the loom readings have it and the file does not, or the file's quality name
 //   has no head group) is never 0: it is named with its reason and flagged when its own metres pass set.m (a loom-only row:
 //   its picks ÷ the file's picks per metre for the whole day, as it has no picks per inch of its own).
-function prodCheck(L, P, names, set) {
+// - MB2 (Divyam, 25 Dec 2026; app audit change 8): rd = the day's READING sheet (rdDay; null = not known: everything above, as before). With it a line takes the width the sheet gives its
+//   name; a name still waiting for its head group is counted with the quality its looms ran by their own files (two thirds of its metres), before a gap is told (r.wait names it), or with
+//   the looms that have no head group either (r.un); and every row carries its looms (r.by: {loom, m, xl, gone}), so a loom only one side counts is named (r.one):
+//   file = [{loom, m, sh}] metres in the costing file and no reading (sh: the shifts missing); loom = [{loom, m}] a reading and no metres in the file; as = [{loom, m, hg}] the file counts it
+//   here and its own file says another quality (hg); to = [{loom, m, q}] it ran here and the file counts it under q.
+function prodCheck(L, P, names, set, rd) {
   const key = (n, w) => n + '|' + w, nm = names || {};
   const loom = new Map(), rootW = new Map();   // root -> {width: {picks, run}}
   for (const x of L || []) {
@@ -1399,38 +1404,59 @@ function prodCheck(L, P, names, set) {
   const xl = new Map(), noHg = [], ppiOf = new Map(), xlOnly = [], both = new Set();
   const lines = new Map(); for (const p of P || []) if (p && p.root) lines.set(p.root, (lines.get(p.root) || 0) + (ok(p.rpm) ? 1 : 1e9));
   for (const [root, rw] of rootW) if (Object.keys(rw).length > 1 && !((lines.get(root) || 0) >= 2 && lines.get(root) < 1e9)) both.add(root);
-  for (const p of P || []) {
-    if (!p) continue;
-    const m = (p.dm || 0) + (p.nm || 0);
-    if (!p.root) { noHg.push({q: p.q, m, picks: p.pp || 0, looms: p.looms || 0}); continue; }
+  const RD = rd ? rd.rows : [], mainOf = new Map(), rdW = new Map(), waitOf = new Map(), unOf = new Map();   // MB2
+  for (const x of L || []) if (x && x.fpicks > 0) { const o = mainOf.get(+x.loom); if (!o || x.fpicks > o.fpicks) mainOf.set(+x.loom, x); }
+  if (RD.length) {
+    const size = new Map(), took = new Set(), kOf = (p) => rdKey(p.q), mOf = (p) => (p.dm || 0) + (p.nm || 0), PL = (P || []).filter(Boolean);
+    for (const r of RD) { if (!size.has(r.key)) size.set(r.key, new Map()); const z = size.get(r.key); z.set(r.w, (z.get(r.w) || 0) + r.m); }
+    for (const p of PL) {
+      const k = kOf(p), z = size.get(k); if (!z) continue;
+      if (z.size === 1) rdW.set(p, [...z.keys()][0]);
+      else if (PL.filter((x) => kOf(x) === k).length > 1) { const free = [...z].filter(([w]) => !took.has(k + w)).sort((a, b) => Math.abs(a[1] - mOf(p)) - Math.abs(b[1] - mOf(p)))[0]; if (free) { took.add(k + free[0]); rdW.set(p, free[0]); } }
+      if (p.root) continue;
+      const R = RD.filter((r) => r.key === k), tot = R.reduce((a, r) => a + r.m, 0), by = new Map(); for (const r of R) { const x = mainOf.get(r.loom), g = !x || r.gone ? '' : x.hg0 && x.hg0 !== 'Unassigned' ? x.hg0 : 'Unassigned'; by.set(g, (by.get(g) || 0) + r.m); }
+      const [g, gm] = [...by].sort((a, b) => b[1] - a[1])[0]; if (!g || gm < RD_SHARE * tot - 1e-9) continue;
+      if (g !== 'Unassigned') waitOf.set(p, g); else unOf.set(k, {p, picks: 0, looms: new Set(), w: rdW.get(p) || null, by: new Map()});
+    }
+    for (const root of [...both]) { const S = PL.filter((p) => (p.root || waitOf.get(p)) === root); if (S.length && S.every((p) => rdW.has(p))) both.delete(root); }
+  }
+  const keyOfLoom = (n) => { const R = RD.filter((r) => r.loom === n); return R.length ? R.reduce((a, r) => r.m > a.m ? r : a).key : null; };
+  for (const p0 of P || []) {
+    if (!p0) continue;
+    const m = (p0.dm || 0) + (p0.nm || 0), wait = !p0.root && waitOf.has(p0), p = wait ? Object.assign({}, p0, {root: waitOf.get(p0)}) : p0;
+    if (!p.root) { if (!unOf.has(rdKey(p.q))) noHg.push({q: p.q, m, picks: p.pp || 0, looms: p.looms || 0}); continue; }
     const rw = rootW.get(p.root) || {}, ws = Object.keys(rw);
     let w = ws.length === 1 ? ws[0] : null;
-    if (both.has(p.root)) w = 'both';   // one file line (or no RPM) for a quality the looms ran on both widths: compared across both
+    if (both.has(p.root)) w = 'both'; else if (rdW.has(p0)) w = rdW.get(p0);   // one file line (or no RPM) for a quality the looms ran on both widths: compared across both
     else if (ws.length > 1) w = ws.map((k) => [k, rw[k].run > 0 ? rw[k].picks / rw[k].run : null]).filter((a) => a[1] != null)
       .sort((a, b) => Math.abs(a[1] - p.rpm) - Math.abs(b[1] - p.rpm) || (a[0] < b[0] ? -1 : 1))[0]?.[0] ?? null;
     if (!w) { xlOnly.push({q: p.q, root: p.root, m, picks: p.pp || 0, looms: p.looms || 0}); continue; }
     const name = nm[key(p.root, w)] || nm[key(p.root, '190')] || nm[key(p.root, '280')] || p.root, k = key(name, w);
-    const g = xl.get(k) || {name, width: w, m: 0, picks: 0, looms: 0, qs: []}; xl.set(k, g);
-    g.m += m; g.picks += p.pp || 0; g.looms += p.looms || 0; g.qs.push(p.q);
+    const g = xl.get(k) || {name, width: w, m: 0, picks: 0, looms: 0, qs: [], wait: []}; xl.set(k, g);
+    g.m += m; g.picks += p.pp || 0; g.looms += p.looms || 0; g.qs.push(p.q); if (wait) g.wait.push(p.q);
     const pk = key(p.root, w), o = ppiOf.get(pk) || {pp: 0, m: 0}; ppiOf.set(pk, o); o.pp += p.pp || 0; o.m += m;
   }
   const unas = {picks: 0, looms: new Set()};
   for (const x of L || []) {
     if (!x || !(x.fpicks > 0)) continue;
-    if (!x.hg0 || x.hg0 === 'Unassigned') { unas.picks += x.fpicks / 39.37; unas.looms.add(x.loom); continue; }
+    if (!x.hg0 || x.hg0 === 'Unassigned') {
+      const u = unOf.get(keyOfLoom(+x.loom)); if (u) { const pk = x.fpicks / 39.37; u.picks += pk; u.looms.add(x.loom); u.by.set(+x.loom, (u.by.get(+x.loom) || 0) + pk); u.w = u.w || String(x.width); continue; }
+      unas.picks += x.fpicks / 39.37; unas.looms.add(x.loom); continue;
+    }
     const w = both.has(x.hg0) ? 'both' : String(x.width), name = both.has(x.hg0) ? (nm[key(x.hg0, '190')] || x.hg || x.hg0) : (x.hg || nm[key(x.hg0, w)] || x.hg0), k = key(name, w);
-    const g = loom.get(k) || {name, width: w, picks: 0, m: 0, nom: 0, looms: new Set(), roots: new Set()}; loom.set(k, g);
+    const g = loom.get(k) || {name, width: w, picks: 0, m: 0, nom: 0, looms: new Set(), roots: new Set(), by: new Map()}; loom.set(k, g);
     const pk = x.fpicks / 39.37, o = ppiOf.get(key(x.hg0, w)), X = xl.get(k);
     const ppi = o && o.m > 0 ? o.pp / o.m : X && X.m > 0 ? X.picks / X.m : null;
     g.picks += pk; g.looms.add(x.loom); g.roots.add(x.hg0);
-    if (ppi > 0) g.m += pk / ppi; else g.nom += pk;
+    if (ppi > 0) { g.m += pk / ppi; g.by.set(+x.loom, (g.by.get(+x.loom) || 0) + pk / ppi); } else g.nom += pk;
   }
   const rows = [], S = set || {}, big = (m) => Math.abs(m) > (S.m ?? 0);
   const fpm = (() => { let a = 0, b = 0; for (const p of P || []) if (p) { a += p.pp || 0; b += (p.dm || 0) + (p.nm || 0); } return b > 0 ? a / b : null; })();
   for (const k of new Set([...loom.keys(), ...xl.keys()])) {
     const a = loom.get(k), b = xl.get(k);
     const r = {name: (a || b).name, width: (a || b).width, looms: a ? [...a.looms].sort((p, q) => p - q) : [], xlLooms: b ? b.looms : null, qs: b ? b.qs : [],
-               loomM: a && !a.nom ? a.m : null, loomPicks: a ? a.picks : null, xlM: b ? b.m : null, xlPicks: b ? b.picks : null, gapM: null, gapPicks: null, pct: null, flag: false, why: null};
+               loomM: a && !a.nom ? a.m : null, loomPicks: a ? a.picks : null, xlM: b ? b.m : null, xlPicks: b ? b.picks : null, gapM: null, gapPicks: null, pct: null, flag: false, why: null, wait: b ? b.wait : []};
+    if (RD.length) prodLooms(r, a, RD, mainOf);
     if (!a) { r.why = 'not in the loom readings'; r.flag = big(b.m); }
     else if (!b) { r.why = 'not in the costing file\'s production table'; r.loomM = null; r.flag = fpm > 0 && big(a.picks / fpm); }   // flagged at the file's own picks per metre for the day
     else if (a.nom) { r.why = 'no picks per inch for it in the costing file'; r.gapPicks = a.picks - b.picks; r.flag = fpm > 0 && big(r.gapPicks / fpm); }
@@ -1440,6 +1466,12 @@ function prodCheck(L, P, names, set) {
     }
     rows.push(r);
   }
+  for (const u of unOf.values()) {   // MB2: a costing name and its looms, neither with a head group yet: one row, compared
+    const xm = (u.p.dm || 0) + (u.p.nm || 0), ppi = xm > 0 && u.p.pp > 0 ? u.p.pp / xm : null, m = ppi ? u.picks / ppi : null, r = {name: u.p.q, width: u.w, looms: [...u.looms].sort((a, b) => a - b), xlLooms: u.p.looms || 0, qs: [u.p.q], loomM: m, loomPicks: u.picks, xlM: xm, xlPicks: u.p.pp || 0,
+      gapM: m == null ? null : m - xm, gapPicks: u.picks - (u.p.pp || 0), pct: m == null || !(xm > 0) ? null : 100 * (m - xm) / xm, flag: false, why: m == null ? 'no picks per inch for it in the costing file' : null, wait: [], un: true};
+    r.flag = r.gapM != null ? r.pct != null && big(r.gapM) && Math.abs(r.pct) > (S.pct ?? 0) : fpm > 0 && big(r.gapPicks / fpm);
+    prodLooms(r, {looms: u.looms, by: new Map([...u.by].map(([n, pk]) => [n, ppi ? pk / ppi : 0]))}, RD, mainOf); rows.push(r);
+  }
   if (unas.picks > 0) rows.push({name: 'Unassigned', width: null, looms: [...unas.looms].sort((p, q) => p - q), xlLooms: null, qs: [], loomM: null, loomPicks: unas.picks, xlM: null, xlPicks: null, gapM: null, gapPicks: null, pct: null,
     flag: fpm > 0 && big(unas.picks / fpm), why: 'the loom\'s style has no head group (Needs a head group on Actions)'});
   for (const n of noHg) rows.push({name: n.q, width: null, looms: [], xlLooms: n.looms, qs: [n.q], loomM: null, loomPicks: null, xlM: n.m, xlPicks: n.picks, gapM: null, gapPicks: null, pct: null, flag: big(n.m), why: 'the costing file\'s quality name has no head group'});
@@ -1447,6 +1479,33 @@ function prodCheck(L, P, names, set) {
   rows.sort((p, q) => (q.flag - p.flag) || Math.abs(q.gapM ?? q.xlM ?? 0) - Math.abs(p.gapM ?? p.xlM ?? 0) || (p.name < q.name ? -1 : 1));
   const T = (f) => rows.reduce((s, r) => s + (r.gapM == null ? 0 : r[f]), 0);
   return {rows, flagged: rows.filter((r) => r.flag).length, loomM: T('loomM'), xlM: T('xlM')};
+}
+// MB2: the looms of one row on both sides, and those only one side counts. a: the row's loom side {looms, by: Map loom → metres} (null = none); RD: the day's sheet; mainOf: each loom's
+// main record of the day
+function prodLooms(r, a, RD, mainOf) {
+  const keys = new Set(r.qs.map(rdKey)), M = new Map(), at = (n) => M.get(n) || M.set(n, {loom: n, m: null, xl: null, gone: 0, sh: ''}).get(n);
+  for (const [n, m] of a ? a.by : []) at(n).m = m;
+  const ran = new Set(a ? [...a.looms].map(Number) : []);   // a loom that ran here with no picks per inch to turn into metres is on both sides
+  for (const x of RD) if (keys.has(x.key) && (r.width === 'both' || !x.w || x.w === String(r.width))) { const o = at(x.loom); o.xl = (o.xl || 0) + x.m; if (x.gone) { o.gone += x.m; o.sh += x.sh; } }
+  r.by = [...M.values()].sort((p, q) => Math.abs((q.m || 0) - (q.xl || 0)) - Math.abs((p.m || 0) - (p.xl || 0)) || p.loom - q.loom);
+  const one = {file: [], loom: [], as: [], to: []};
+  for (const o of r.by) {
+    if (o.gone > 0) one.file.push({loom: o.loom, m: o.gone, sh: o.sh});
+    else if (o.xl > 0 && o.m == null && !ran.has(o.loom)) { const x = mainOf.get(o.loom); if (x) one.as.push({loom: o.loom, m: o.xl, hg: x.hg || 'Unassigned'}); else one.file.push({loom: o.loom, m: o.xl, sh: ''}); }
+    else if (o.m > 0 && o.xl == null) { const q = RD.filter((x) => x.loom === o.loom).sort((p, z) => z.m - p.m)[0]; if (q) one.to.push({loom: o.loom, m: o.m, q: q.name}); else one.loom.push({loom: o.loom, m: o.m}); }
+  }
+  r.one = one;
+}
+// The one-sided looms of a row, in words ([] = every loom is on both sides)
+function prodOneTxt(r) {
+  const O = r.one; if (!O) return [];
+  const f = (x) => Math.round(x).toLocaleString('en-IN'), ls = (A, t) => A.slice(0, 4).map(t).join(', ') + (A.length > 4 ? ` and ${A.length - 4} more` : ''), s = (A) => `Loom${A.length === 1 ? '' : 's'}`, out = [];
+  if (O.file.length) out.push(`${s(O.file)} ${ls(O.file, (x) => `${x.loom} (${f(x.m)} m${x.sh && x.sh.length === 1 ? `, shift ${x.sh}` : ''})`)}: in the costing file only, no loom reading`);
+  if (O.loom.length) out.push(`${s(O.loom)} ${ls(O.loom, (x) => `${x.loom} (${f(x.m)} m)`)}: in the loom files only, no metres in the costing file`);
+  const by = (A, k) => [...A.reduce((m, x) => m.set(x[k], (m.get(x[k]) || []).concat(x)), new Map())];
+  for (const [hg, A] of by(O.as, 'hg')) out.push(`${s(A)} ${ls(A, (x) => `${x.loom} (${f(x.m)} m)`)}: the costing file counts ${A.length === 1 ? 'it' : 'them'} here; ${A.length === 1 ? 'its' : 'their'} own loom file says ${hg === 'Unassigned' ? 'a name with no head group' : hg}`);
+  for (const [q, A] of by(O.to, 'q')) out.push(`${s(A)} ${ls(A, (x) => `${x.loom} (${f(x.m)} m)`)}: ${A.length === 1 ? 'its' : 'their'} own loom file says this quality; the costing file counts ${A.length === 1 ? 'it' : 'them'} under "${q}"`);
+  return out;
 }
 // The names each Style-map head group shows on each width, from every loom-day: {root|width: name}.
 function prodNames(L) { const o = {}; for (const x of L || []) if (x && x.hg0 && x.hg) o[x.hg0 + '|' + x.width] = x.hg; return o; }
@@ -1761,7 +1820,7 @@ function hgfOpts(recs) {
 // already follow the loom quality overrides and today's head groups), most run minutes first (a tie keeps the order of the
 // records). None in the span (powered down all day): its last quality in the 7 days before `from`, with that day (last);
 // none there either: no quality. recs = D.loomdays; the records of one loom are indexed once per array.
-const LQ_IDX = new WeakMap();
+const LQ_IDX = new WeakMap(), LQ_PLANT = new WeakMap();   // LQ_PLANT: the plant's figures of the same loom data (MB2)
 function lqIndex(recs) {
   let m = LQ_IDX.get(recs);
   if (!m) { m = new Map(); for (const x of recs) { const l = +x.loom; if (!m.has(l)) m.set(l, []); m.get(l).push(x); } LQ_IDX.set(recs, m); }
@@ -1774,9 +1833,13 @@ function loomQuals(recs, loom, from, to) {
   const run = new Map();
   for (const x of L) if (x.date >= from && x.date <= to && x.run >= 1) { const q = x.hg || 'Unassigned'; run.set(q, (run.get(q) || 0) + x.run); }
   if (run.size) return {qs: [...run.entries()].sort((a, b) => b[1] - a[1]).map((e) => e[0]), last: null};
+  // MB2: no reading, but the costing file gives the loom metres: the quality it names (plantReady hands the figures over)
+  const F = ((Array.isArray(recs) && LQ_PLANT.get(recs)) || []).filter((x) => +x.loom === +loom), P = F.filter((x) => x.date >= from && x.date <= to);
+  if (P.length) return {qs: [...new Set(P.map((x) => x.hg || 'Unassigned'))], last: null};
   const lo = addDays(from, -7);
   let b = null;
   for (const x of L) if (x.date < from && x.date >= lo && x.run >= 1 && (!b || x.date > b.date || (x.date === b.date && x.run > b.run))) b = x;
+  for (const x of F) if (x.date < from && x.date >= lo && (!b || x.date > b.date)) b = x;
   return b ? {qs: [b.hg || 'Unassigned'], last: b.date} : {qs: [], last: null};
 }
 // K chain R3 (section 7.1): the words inside the brackets from loomQuals' answer, one source for the screens (loomQTxt,
@@ -1973,11 +2036,12 @@ function beamEvents(L) {
   const nums = new Set(); for (const d of sd) for (const n of Object.keys(B.snap[d])) nums.add(+n);
   for (const [d, s] of SH) for (const n of Object.keys(B.sh[d][s])) nums.add(+n);
   const looms = [...nums].sort((a, b) => a - b), top = Math.max(0, ...looms), at = (d, s, n) => B.sh[d][s][n] || null;
+  const gone = (d, s, n) => (((B.miss || {})[d] || {})[s] || []).includes(n);   // MB2: its reading is missing while the costing file gives it metres: not standing, and its metres are a gap
   // a line stop: LINE looms or more of one 18-loom line standing 700 minutes or more of the shift
   const lines = [], isLine = new Set();
   for (const [d, s] of SH) for (let k = 0; k * BEAM_LINE < top; k++) {
     if (shut.has(d + s)) continue;   // CQ2: the plant was shut in the shift, so no loom stood for a beam or a line
-    const z = looms.filter((n) => n > k * BEAM_LINE && n <= (k + 1) * BEAM_LINE && beamStand(at(d, s, n)) >= BEAM_LINE_MIN);
+    const z = looms.filter((n) => n > k * BEAM_LINE && n <= (k + 1) * BEAM_LINE && !gone(d, s, n) && beamStand(at(d, s, n)) >= BEAM_LINE_MIN);
     if (z.length >= LINE) { isLine.add(d + s + k); lines.push({day: d, sh: s, line: k + 1, looms: z}); }
   }
   const gap = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5), out = {};
@@ -1985,7 +2049,7 @@ function beamEvents(L) {
     // the closes with a balance for this loom, moved by the file's lag
     const snaps = sd.filter((d) => B.snap[d][n] && ok(B.snap[d][n][0])).map((d) => ({day: d, bal: B.snap[d][n][0] - ((B.lag || {})[d] || 0), beam: B.snap[d][n][1], style: B.snap[d][n][2]}));
     // m: the metres woven; not in the shift's file = powered down, 0 m; in the file with no metres = null, a gap
-    const sh = SH.map(([d, s]) => { const x = at(d, s, n), off = shut.has(d + s); return {day: d, sh: s, shut: off, stand: off ? 0 : beamStand(x), parts: off ? {off: 0, other: 0, warp: 0} : beamStandParts(x), m: !x ? 0 : ok(x[5]) ? x[5] : null, run: x ? x[0] : 0}; });
+    const sh = SH.map(([d, s]) => { const x = at(d, s, n), g = gone(d, s, n), off = shut.has(d + s) || g; return {day: d, sh: s, shut: off && !g, stand: off ? 0 : beamStand(x), parts: off ? {off: 0, other: 0, warp: 0} : beamStandParts(x), m: g ? null : !x ? 0 : ok(x[5]) ? x[5] : null, run: x ? x[0] : 0, ...(g ? {miss: true} : {})}; });
     const add = (t, m) => t == null || m == null ? null : t + m;
     const woven = (a, b) => sh.reduce((t, x) => x.day > a && x.day <= b ? add(t, x.m) : t, 0);
     let si = -1, since = 0, cur = null;
@@ -2428,7 +2492,7 @@ function cqShifts(L) {
   if (!B || !B.days || !Array.isArray(B.q)) return none;
   const recs = L.loomdays || [], E = beamEvents(L), hit = CQ_MEMO.get(B);
   const Ek = E.ok ? E : null; if (hit && hit.recs === recs && hit.E === Ek) return hit.out;
-  const shut = cqShut(L), LONG = beamLim(L, 'beam_stop_min'), slots = [], at = new Map(), looms = new Set();
+  const shut = cqShut(L), LONG = beamLim(L, 'beam_stop_min'), slots = [], at = new Map(), looms = new Set(), PF = plantFigs(L);
   for (const d of Object.keys(B.days).sort()) for (const s of ['A', 'B']) if (B.days[d][s]) {
     const m = new Map(); for (const r of B.days[d][s]) { if (!m.has(r[0])) m.set(r[0], []); m.get(r[0]).push(r); looms.add(r[0]); }
     slots.push({k: d + s, day: d, sh: s}); at.set(d + s, m);
@@ -2440,7 +2504,7 @@ function cqShifts(L) {
     let p = -1, pq = null, idle = [];
     slots.forEach((s, i) => {
       if (box[i]) return;
-      const A = runOf(R[i]); if (!A.length) { idle.push(i); return; }
+      const A = runOf(R[i]); if (!A.length) { if (!PF.sh.has(s.k + '|' + n)) idle.push(i); return; }   // MB2: a shift whose reading is missing did not stand
       const mins = new Map(); for (const r of A) mins.set(r[1], (mins.get(r[1]) || 0) + r[2]);
       const qs = [...mins.keys()].sort((a, b) => mins.get(b) - mins.get(a) || a - b), mid = qs.length > 1, to = mid ? qs.find((q) => q !== pq) : qs[0];
       if (mid || (pq != null && to !== pq)) {
@@ -2935,10 +2999,11 @@ function wfBehind(L, T, view, keep = () => true) {
   return {rows, left, share: tot > 0 ? left.p / tot : 0, why: rows.length ? null : 'none', clean: S.ok};
 }
 // ---- Where the 24 hours went: one loom-day's minutes in parts that add up to its run + stopped + powered down. u: its util row; m: its warp and weft minutes (utilMins); b: its
-// beam-stop minutes (beamHours; null = none or no beam data). A beam stop's minutes come out of warp, other and off. ns = stopped with no cause in the loom file.
-const STOP_PARTS = ['run', 'weft', 'warp', 'beam', 'other', 'off', 'ns'];
+// beam-stop minutes (beamHours; null = none or no beam data). A beam stop's minutes come out of warp, other and off. ns = stopped with no cause in the loom file. miss (MB2) = the
+// shifts whose reading is missing while the costing file gives the loom metres: it was not standing, and how it ran is not known.
+const STOP_PARTS = ['run', 'weft', 'warp', 'beam', 'other', 'off', 'ns', 'miss'];
 function stopParts(u, m, b) {
-  const o = {run: u.run || 0, weft: 0, warp: 0, beam: 0, other: 0, off: u.off || 0, ns: 0}, st = u.stop || 0;
+  const o = {run: u.run || 0, weft: 0, warp: 0, beam: 0, other: 0, off: u.off || 0, ns: 0, miss: u.miss || 0}, st = u.stop || 0;
   const told = st < 0.5 || (m && cqNo(m.warp) && cqNo(m.weft) && m.warp + m.weft <= st + 1);
   if (told) { o.weft = m && st >= 0.5 ? Math.min(m.weft, st) : 0; o.warp = m && st >= 0.5 ? m.warp : 0; o.other = Math.max(0, st - o.warp - o.weft); if (o.warp + o.weft > st) o.warp = Math.max(0, st - o.weft); } else o.ns = st;
   if (b && b.min > 0) for (const [k, v] of [['off', b.off], ['warp', b.warp], [told ? 'other' : 'ns', b.other]]) { const t = Math.min(o[k], v || 0); o[k] -= t; o.beam += t; }
@@ -2956,8 +3021,8 @@ const stopSum = (rows) => { const o = Object.fromEntries(STOP_PARTS.map((k) => [
 // the whole shift), and none of the change's minutes
 function stopShift(L, u, sh) {
   const R = ((((L && L.shifts) || {}).days || {})[u.date] || {})[sh]; if (!R) return null;
-  const A = R.filter((r) => r[0] === u.loom), t = (i) => A.reduce((a, r) => a + (r[i] || 0), 0), g = (i) => A.some((r) => !cqNo(r[i])) ? null : t(i), off = BEAM_SHIFT - t(2) - t(3), lim = cqNo((L.settings || {}).off_ignore_min) ? L.settings.off_ignore_min : 10;
-  return stopParts({run: t(2), stop: t(3), off: off < lim ? 0 : off}, {warp: g(10), weft: g(11)}, null);
+  const A = R.filter((r) => r[0] === u.loom), t = (i) => A.reduce((a, r) => a + (r[i] || 0), 0), g = (i) => A.some((r) => !cqNo(r[i])) ? null : t(i), off = BEAM_SHIFT - t(2) - t(3), lim = cqNo((L.settings || {}).off_ignore_min) ? L.settings.off_ignore_min : 10, gone = plantFigs(L).sh.has(u.date + sh + '|' + u.loom);   // gone (MB2): its reading is missing
+  return stopParts({run: t(2), stop: t(3), off: gone || off < lim ? 0 : off, miss: gone ? off : 0}, {warp: g(10), weft: g(11)}, null);
 }
 function stopDaysBeam(L, periods, inWidth = () => true) {
   const P = [...periods].filter((p) => p.days.length), by = new Map(P.map((p) => [p.loom, new Set(p.days)])), of = new Map(P.map((p) => [p.loom, p]));
@@ -2977,7 +3042,9 @@ function stopTrend(L, rows, s) {
       if (r.w !== String(s.w)) continue;
       if (stopQ(L, r) !== s.hg) continue; last = r.ql;
     }
-    const wt = r.only ? 0.5 : cqDayWt(L, r.d), o = out.get(r.d) || {n: 0, wt: 0, off: 0, last: 0, k: 0, kw: 0, weft: null, warp: null}; out.set(r.d, o);
+    // MB2: a loom-day with no reading at all is a gap here, never 0 h powered down; one with a shift's reading missing is a half
+    const known = 1 - r.P.miss / Math.max(1, STOP_PARTS.reduce((a, k) => a + r.P[k], 0)); if (known < 0.01) continue;
+    const wt = (r.only ? 0.5 : cqDayWt(L, r.d)) * (known < 0.99 ? 0.5 : 1), o = out.get(r.d) || {n: 0, wt: 0, off: 0, last: 0, k: 0, kw: 0, weft: null, warp: null}; out.set(r.d, o);
     o.n++; o.wt += wt; o.off += r.P.off; if (last) o.last++;
     if (r.R.some((x) => x.run > 0) && stopTold(r)) { o.k++; o.kw += wt; o.weft = (o.weft || 0) + r.P.weft; o.warp = (o.warp || 0) + r.P.warp; }
   }
@@ -3067,6 +3134,121 @@ function loomFig(L, recs, m) {
 // ---- The part of the 24 hours that costs the loom the most hours a day above its quality's average (Running aside) → {k, h (its hours a day), more (above the average)} | null
 function loomWorst(o) {
   if (!(o.parts.tot > 0) || !(o.avg.tot > 0)) return null;
-  const R = STOP_PARTS.filter((k) => k !== 'run').map((k) => ({k, h: 24 * o.parts.S[k] / o.parts.tot, more: 24 * (o.parts.S[k] / o.parts.tot - o.avg.S[k] / o.avg.tot)})).sort((a, b) => b.more - a.more);
+  const R = STOP_PARTS.filter((k) => k !== 'run' && k !== 'miss').map((k) => ({k, h: 24 * o.parts.S[k] / o.parts.tot, more: 24 * (o.parts.S[k] / o.parts.tot - o.avg.S[k] / o.avg.tot)})).sort((a, b) => b.more - a.more);
   return R[0].more >= LD_MIN_H ? R[0] : null;
+}
+
+// ================================================================ MB chain MB2 (Divyam, 25 Dec 2026): the costing file's READING sheet
+// Design claude/2026-12-25_rebuild-spec.md sections 3.B, 3.C and 3.E (docs branch). The sheet names the quality on every loom, shift by shift, with its metres and picks; the daily run
+// reads it (pipeline/reading.py) and publishes it in the loom data: L.reading {names: [[name, its saved head group or null]], days: {day: {A: [[loom, name, size, metres, picks]], B}},
+// not: {day: why}} for the last 31 days, and L.plant_figs, one row a day, loom and name for each loom-shift whose own reading is missing. No money: every role.
+// ---- The plant's figures as loom-day records that never ran: metres, picks and a quality, no minutes, air, breaks or beam. They are added where a TOTAL is told (picks, looms that ran,
+// realisation), always marked "plant figure"; nothing that divides by minutes or picks of the loom files takes them. → {rows, sh: Set 'day + shift|loom'}
+const PF_MEMO = new WeakMap(), PF_NONE = {rows: [], sh: new Set()};
+function plantFigs(L) {
+  const R = L && Array.isArray(L.plant_figs) && L.plant_figs.length ? L.plant_figs : null; if (!R) return PF_NONE;   // its picks are always known: a row without them is in no total (pipeline.py), never a 0
+  let m = PF_MEMO.get(R);
+  if (!m) {
+    m = {rows: R.filter((x) => ok(x.picks) && ok(x.fpicks)).map((x) => ({...x, width: String(x.width), hg: x.hg || 'Unassigned', hg0: x.hg0 || x.hg || 'Unassigned', styles: [], plant: true})), sh: new Set()};
+    for (const x of m.rows) for (const s of x.sh) m.sh.add(x.date + s + '|' + x.loom);
+    PF_MEMO.set(R, m);
+  }
+  return m;
+}
+// Hands the figures to loomQuals, so a loom whose reading is missing is named with the quality it wove; called wherever loom data is made ready (addErpm)
+function plantReady(L) { if (L && Array.isArray(L.loomdays)) LQ_PLANT.set(L.loomdays, plantFigs(L).rows); }
+// The loom-days and the plant's figures together, for the totals; the same array each time (the memos are by array)
+const PF_ALL = new WeakMap();
+function ldAll(L) {
+  const recs = (L && L.loomdays) || [], F = plantFigs(L).rows; if (!F.length) return recs;
+  let a = PF_ALL.get(recs); if (!a || a.F !== F) { a = {F, all: recs.concat(F)}; PF_ALL.set(recs, a); }
+  return a.all;
+}
+// Those of some days and looms, and in words: "loom 1 (Sushi Voile 64)" on one day; "4 loom-days (loom 1)" over more ('' with none)
+const pfOf = (L, has, inWidth = () => true) => plantFigs(L).rows.filter((x) => has(x.date) && inWidth(x.width));
+function pfWords(F) {
+  if (!F.length) return '';
+  const looms = [...new Set(F.map((x) => +x.loom))].sort((a, b) => a - b), days = new Set(F.map((x) => x.date)), nm = (l) => `${l} (${[...new Set(F.filter((x) => +x.loom === l).map((x) => x.hg === 'Unassigned' ? 'no head group' : x.hg))].join(' / ')})`;
+  const list = `loom${looms.length === 1 ? '' : 's'} ${looms.length > 4 ? `${looms.slice(0, 4).map(nm).join(', ')} +${looms.length - 4} more` : looms.map(nm).join(', ')}`;
+  return days.size === 1 ? list : `${new Set(F.map((x) => x.date + '|' + x.loom)).size} loom-days (${list})`;
+}
+
+// ---- The sheet itself. → {ok, names: [{name, key, root}], by: Map key → [name indexes], days: Map day → [{sh, loom, i, w, m, pk}], last, not}
+const RD_MEMO = new WeakMap(), RD_NONE = {ok: false, names: [], by: new Map(), days: new Map(), last: null, not: {}};
+const rdKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');   // letters and digits, as the Style map's lookup
+const RD_SHARE = 2 / 3;   // a suggestion needs this share of the loom-shifts behind it
+function rdIdx(L) {
+  const R = L && L.reading && L.reading.days ? L.reading : null; if (!R) return RD_NONE;
+  let o = RD_MEMO.get(R); if (o) return o;
+  o = {ok: true, names: R.names.map((n) => ({name: n[0], key: rdKey(n[0]), root: n[1] || null})), by: new Map(), days: new Map(), last: null, not: R.not || {}};
+  o.names.forEach((n, i) => { if (!o.by.has(n.key)) o.by.set(n.key, []); o.by.get(n.key).push(i); });
+  for (const d of Object.keys(R.days).sort()) { const a = []; for (const sh of ['A', 'B']) for (const r of R.days[d][sh] || []) a.push({sh, loom: r[0], i: r[1], w: String(r[2]), m: r[3], pk: r[4]}); o.days.set(d, a); o.last = d; }
+  RD_MEMO.set(R, o);
+  return o;
+}
+// What the loom files say a loom was on in one shift: the record it ran longest there (the day's, on data with no shift rows) → a loom-day record, or null (it did not run)
+function rdOwn(L, d, sh, loom) {
+  const R = (lqIndex((L && L.loomdays) || []).get(+loom) || []).filter((x) => x.date === d && x.run > 0); if (!R.length) return null;
+  const B = L.shifts, at = B && B.days && B.days[d]; if (!at) return R.reduce((a, x) => x.run > a.run ? x : a);
+  const S = (at[sh] || []).filter((r) => r[0] === +loom && r[2] > 0).sort((a, b) => b[2] - a[2])[0]; if (!S) return null;
+  const [hg, st] = B.q[S[1]];
+  return R.find((x) => x.hg === hg && (hg !== 'Unassigned' || (x.styles || []).some((s) => rdKey(s) === rdKey(st)))) || R.find((x) => x.hg === hg) || null;
+}
+// A head group's name on screen on a width
+const rdShown = (L, root, w) => { const n = ((L && L.hg_names) || []).find((x) => x.root === root && String(x.width) === String(w)); if (n) return n.name; const x = ((L && L.loomdays) || []).find((y) => y.hg0 === root && String(y.width) === String(w)); return x ? x.hg : root; };
+// A costing name in the sheet: {w (the widths it ran on), looms, days, m (metres), n (loom-shifts)}; null = the sheet does not hold it in these days
+function rdName(L, name) {
+  const X = rdIdx(L), I = new Set(X.by.get(rdKey(name)) || []); if (!I.size) return null;
+  const o = {w: new Set(), looms: new Set(), days: new Set(), m: 0, n: 0};
+  for (const [d, rows] of X.days) for (const r of rows) if (I.has(r.i)) { if (r.w) o.w.add(r.w); o.looms.add(r.loom); o.days.add(d); o.m += r.m; o.n++; }
+  return o.n ? {w: [...o.w].sort(), looms: [...o.looms].sort((a, b) => a - b), days: [...o.days].sort(), m: o.m, n: o.n} : null;
+}
+const rdTally = (m, k, r, d, x) => { const o = m.get(k) || {n: 0, m: 0, looms: new Set(), days: new Set(), ...x}; o.n++; o.m += r.m; o.looms.add(r.loom); o.days.add(d); m.set(k, o); };
+const rdBest = (m) => [...m.values()].sort((a, b) => b.n - a.n || b.m - a.m).map((o) => ({...o, looms: [...o.looms].sort((a, b) => a - b), days: [...o.days].sort()}));
+// ---- C1. The quality of a loom name with no head group: the name the sheet gives its looms in the shifts they ran it, read through that name's own saved answer.
+// → {name, root (null = that name is not answered yet either), hg, w, n (loom-shifts), of, looms, days} or null (the sheet says nothing, or no one name on two thirds of them)
+function rdLoomGuess(L, style) {
+  const X = rdIdx(L), k = rdKey(style), m = new Map(); let of = 0; if (!X.ok || !k) return null;
+  for (const [d, rows] of X.days) for (const r of rows) { const x = rdOwn(L, d, r.sh, r.loom); if (!x || x.hg !== 'Unassigned' || !(x.styles || []).some((s) => rdKey(s) === k)) continue; of++; rdTally(m, X.names[r.i].key, r, d, {i: r.i, w: String(x.width)}); }
+  const b = rdBest(m)[0]; if (!b || b.n < RD_SHARE * of - 1e-9) return null;
+  const nm = X.names[b.i];
+  return {name: nm.name, root: nm.root, hg: nm.root ? rdShown(L, nm.root, b.w) : null, w: b.w, n: b.n, of, looms: b.looms, days: b.days};
+}
+// The head group of a costing name with none: what the looms the sheet puts it on ran by their own files. → {rows: [{root, hg, w, n, m, looms, days}] (most loom-shifts first), of (its
+// loom-shifts on a loom with a head group), sure (the first has two thirds of them)}; null = the sheet does not hold the name, or its looms have no head group either
+function rdCostGuess(L, name) {
+  const X = rdIdx(L), I = new Set(X.by.get(rdKey(name)) || []), m = new Map(); let of = 0; if (!I.size) return null;
+  for (const [d, rows] of X.days) for (const r of rows) { if (!I.has(r.i)) continue; const x = rdOwn(L, d, r.sh, r.loom); if (!x || x.hg === 'Unassigned') continue; of++; rdTally(m, (x.hg0 || x.hg) + '|' + x.width, r, d, {root: x.hg0 || x.hg, hg: x.hg, w: String(x.width)}); }
+  const rows = rdBest(m); return rows.length ? {rows, of, sure: rows[0].n >= RD_SHARE * of - 1e-9} : null;
+}
+// ---- C2. The looms whose own name and the sheet disagree on the quality. A loom-day counts when the loom ran, every name on the sheet that wove is answered, and none of them is a quality
+// the loom's file shows that day. One day alone is a change of quality booked a day apart, and no disagreement, when the loom's own file shows the sheet's quality on its next running day,
+// or showed it on the day before and the two agree again on the next. An override that gives the sheet's quality settles it, as the loom-days carry it.
+// → [{loom, w, hg, root0, styles (the panel's), to: {root, hg, name}, days, n (loom-shifts), first, last}], the latest first
+function rdDiffers(L) {
+  const X = rdIdx(L), out = new Map(), IX = lqIndex((L && L.loomdays) || []), per = new Map(); if (!X.ok) return [];
+  for (const [d, rows] of X.days) for (const r of rows) { if (!per.has(r.loom)) per.set(r.loom, new Map()); const m = per.get(r.loom); if (!m.has(d)) m.set(d, []); m.get(d).push(r); }
+  for (const [loom, by] of per) {
+    const own = new Map(); for (const x of IX.get(loom) || []) if (x.run > 0) { if (!own.has(x.date)) own.set(x.date, []); own.get(x.date).push(x); }
+    const ds = [...own.keys()].sort(), at = new Map();   // the loom-days that differ: day → {says, k, …}
+    for (const [d, R] of by) {
+      const day = own.get(d); if (!day || day.some((x) => x.hg === 'Unassigned') || R.some((r) => !X.names[r.i].root)) continue;
+      const w = String(day[0].width), says = new Set(R.map((r) => rdShown(L, X.names[r.i].root, w))); if (day.some((x) => says.has(x.hg))) continue;
+      const nm = X.names[R.reduce((a, r) => r.m > a.m ? r : a).i], main = day.reduce((a, x) => x.run > a.run ? x : a);
+      at.set(d, {says, day, R, w, nm, main, to: rdShown(L, nm.root, w)});
+    }
+    const shows = (d, S) => !!d && own.get(d).some((x) => S.has(x.hg));
+    for (const [d, o] of at) {
+      const i = ds.indexOf(d), prev = ds[i - 1], next = ds[i + 1];
+      if (!at.has(prev) && next && !at.has(next) && (shows(next, o.says) || shows(prev, o.says))) continue;
+      const k = `${loom}|${o.main.hg}|${o.to}`, z = out.get(k) || {loom, w: o.w, hg: o.main.hg, root0: o.main.hg0 || o.main.hg, styles: new Set(), to: {root: o.nm.root, hg: o.to, name: o.nm.name}, days: [], n: 0};
+      for (const x of o.day) for (const s of x.styles || []) z.styles.add(s); z.days.push(d); z.n += o.R.length; out.set(k, z);
+    }
+  }
+  return [...out.values()].map((o) => ({...o, styles: [...o.styles], first: o.days[0], last: o.days[o.days.length - 1]})).sort((a, b) => b.last.localeCompare(a.last) || a.loom - b.loom);
+}
+// One day of the sheet for the production check: null = not known
+function rdDay(L, d) {
+  const X = rdIdx(L), R = X.days.get(d); if (!R) return null;
+  return {rows: R.map((r) => ({...r, name: X.names[r.i].name, key: X.names[r.i].key, root: X.names[r.i].root, gone: plantFigs(L).sh.has(d + r.sh + '|' + r.loom)}))};
 }

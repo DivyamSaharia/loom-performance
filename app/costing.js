@@ -928,7 +928,7 @@ function erHow(f) {
 // Cost per pick saved, in paise per pick on the costing basis: rupees saved ÷ picks of the same scope and day, where picks are
 // fabric picks ÷ 39.37 (= metres × picks per inch, the costing sheet's PROD PICK), so it compares with the Costing tab's cost per pick.
 const cPicks = (L) => L.reduce((a, x) => a + (ok(x.fpicks) ? x.fpicks : (x.picks || 0)), 0) / 39.37;
-const floorPicks = (date) => cPicks((D.loomdays || []).filter((x) => x.date === date && x.run > 0));
+const floorPicks = (date) => cPicks(ldAll(D).filter((x) => x.date === date && (x.run > 0 || x.plant)));   // MB2: every pick the plant made, a loom whose reading is missing by the plant's own figure
 const ppS = (rupees, picks) => ok(rupees) && picks > 0 ? 100 * rupees / picks : null;
 const pzD = (...v) => v.some((x) => ok(x) && x !== 0 && Math.abs(x) < 0.1) ? 3 : 2;
 const pz = (x, d) => !ok(x) ? '—' : x.toFixed(d || pzD(x));
