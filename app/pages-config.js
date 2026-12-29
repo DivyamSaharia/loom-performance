@@ -193,8 +193,8 @@ function pcDay(d) {
   if (!Array.isArray(cd.prod)) return {why: 'the costing file was read before this check existed. Next: nothing to do, it fills in at the next daily run (every hour, 10:40 to 16:40 IST)'};
   const L = (D.loomdays || []).filter((x) => x.date === d);
   if (!L.length) return {why: `no loom readings for ${dfmt(d)}. Next: ${pcNext()}`};
-  const rd = rdDay(D, d);   // MB2: the day's READING sheet; not known: the check by quality alone, and it says so
-  return {chk: prodCheck(L, cd.prod, pcNames(), PCHK, rd), rd: !!rd, rdWhy: rd ? null : rdIdx(D).not[d] || 'its READING sheet has not been read yet', rdNot: rd ? false : !!rdIdx(D).not[d]};
+  const rd = rdqDay(D, d);   // MB2: the day's READING sheet; not known: the check by quality alone, and it says so. Round RQ (29 Dec 2026): never asked, so by quality and no note (rd: true)
+  return {chk: prodCheck(L, cd.prod, pcNames(), PCHK, rd), rd: !RD_QUAL || !!rd, rdWhy: rd ? null : rdIdx(D).not[d] || 'its READING sheet has not been read yet', rdNot: rd ? false : !!rdIdx(D).not[d]};
 }
 const pcM = (x) => ok(x) ? f0(x) : '—';
 const pcSg = (x, n = 0) => !ok(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '±') + (n ? Math.abs(x).toFixed(n) : Math.round(Math.abs(x)).toLocaleString('en-IN'));
@@ -214,7 +214,8 @@ const pcByLoom = (r) => el('details', {class: 'pcby'}, el('summary', {text: `Loo
 const pcRdNote = (x, d) => x.chk && !x.rd ? el('p', {class: 'note', text: `Compared by quality alone on ${dfmt(d)}: the looms behind a gap are not known, because ${x.rdWhy}. Next: ${!x.rdNot ? 'nothing to do, the daily run reads it (every hour, 10:40 to 16:40 IST)' : isPlant() ? 'tell the owner' : 'ask the plant to fill the READING sheet of that day\'s costing file'}.`}) : null;
 const pcLevels = () => `flagged over ${PCHK.pct}% and ${f0(PCHK.m)} m`;
 const PC_HEAD = ['Quality', 'Width', ['Loom', 'm'], ['File', 'm'], ['Gap', 'm'], 'Gap %'];
-const pcFoot = () => el('p', {class: 'note', text: 'Loom = the loom readings: each loom-day\'s picks ÷ the costing file\'s picks per inch for its quality. File = the costing file\'s production table, Day + Night metres. Gap = loom − file: + means the loom readings are higher, − the costing file is higher; the small bar under Gap % grows right for +, left for −, full at the table\'s largest gap. Each line takes the loom width its READING sheet gives the name (on a day without that sheet, by loom speed); "both" = compared across both widths. A name still waiting for its head group is counted with the quality its looms ran. A loom only one side counts is named, never 0.'});
+const pcFoot = () => el('p', {class: 'note', text: 'Loom = the loom readings: each loom-day\'s picks ÷ the costing file\'s picks per inch for its quality. File = the costing file\'s production table, Day + Night metres. Gap = loom − file: + means the loom readings are higher, − the costing file is higher; the small bar under Gap % grows right for +, left for −, full at the table\'s largest gap.' + (RD_QUAL ? ' Each line takes the loom width its READING sheet gives the name (on a day without that sheet, by loom speed); "both" = compared across both widths. A name still waiting for its head group is counted with the quality its looms ran. A loom only one side counts is named, never 0.'
+  : ' Compared by quality: the file has no loom width, so a quality on both widths gives each line the width whose loom RPM is nearest its own; "both" = compared across both widths. A quality only one side counts is named, never 0.')});   // Round RQ (29 Dec 2026)
 // Actions: the day's flagged rows and its missed readings (the date chip's day)
 function prodCheckActions() {
   const d = D.latest, x = pcDay(d), M = (D.missed || []).filter((m) => m.date === d);

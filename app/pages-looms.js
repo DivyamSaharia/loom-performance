@@ -516,8 +516,8 @@ function hgWidths(name, by) {
 const withW = (t, ws) => ws ? `${t} · ${ws}` : t;
 // ---- MB2 (Divyam, 25 Dec 2026; rebuild spec 3.C): the costing file's READING sheet names the quality on every loom, shift by shift (calc.js rdIdx), so the card suggests from it
 // The widths a name ran on: a loom name's looms; a costing name's looms in the sheet ([] = not known)
-const asWidths = (u) => u.costing ? ((rdName(D, u.style) || {}).w || []) : [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))].sort();
-const asWTxt = (u) => { const w = asWidths(u); return w.length ? w.join(' + ') : u.costing ? 'width not known' : ''; };
+const asWidths = (u) => u.costing ? (RD_QUAL ? (rdName(D, u.style) || {}).w || [] : []) : [...new Set((u.looms || []).map((l) => String(((D.machine || {})[l] || {}).width || '')).filter(Boolean))].sort();
+const asWTxt = (u) => { const w = asWidths(u); return w.length ? w.join(' + ') : u.costing && RD_QUAL ? 'width not known' : ''; };   // Round RQ: a costing name has no width beside it, as before MB2
 // Does a head group run on the name's width? null = one of the two is not known. The warning before a Save that does not fit, in words ('' = none)
 const asOnW = (u, root) => { const w = asWidths(u), h = hgWidths(root).split(' + ').filter(Boolean); return !w.length || !h.length ? null : w.every((x) => h.includes(x)); };
 function asWarn(u, root, name) {
@@ -526,6 +526,7 @@ function asWarn(u, root, name) {
 }
 // What the sheet says of a name with no head group: {root, hg (null: its costing name has no head group yet either), why, sure}, or null
 function asReading(u) {
+  if (!RD_QUAL) return null;   // Round RQ (Divyam, 29 Dec 2026): nothing is suggested from the sheet
   const f = (L) => L.length > 6 ? `${L.slice(0, 6).join(', ')} and ${L.length - 6} more` : L.length > 1 ? `${L.slice(0, -1).join(', ')} and ${L[L.length - 1]}` : String(L[0]), n = (k, of) => `${k} of ${of} shift${of === 1 ? '' : 's'}`;
   if (u.costing) { const g = rdCostGuess(D, u.style); if (!g) return null; const b = g.rows[0], of = [...new Set(g.rows.flatMap((r) => r.looms))].sort((x, y) => x - y);
     if (!g.sure) return {root: null, sure: false, why: `The costing file has it on loom${of.length === 1 ? '' : 's'} ${f(of)}, which ran more than one quality by ${of.length === 1 ? 'its' : 'their'} own loom file${of.length === 1 ? '' : 's'} (${b.hg} the most, ${n(b.n, g.of)}), so nothing is suggested from it`};
@@ -544,7 +545,7 @@ function asSavedAs(u) {
   return by.size ? [...by].map(([n, w]) => `${n} · ${w.join(' + ')}`).join(', ') : a.head_group;
 }
 const AS_NOHG = 'no head group yet';
-const asLooms = (u) => u.costing ? `costing file, ${asWTxt(u)}${asWidths(u).length ? ' cm' : ''}` : `loom${(u.looms || []).length === 1 ? '' : 's'} ${(u.looms || []).join(', ')} (${AS_NOHG})`;
+const asLooms = (u) => u.costing ? `costing file${asWTxt(u) ? ', ' + asWTxt(u) : ''}${asWidths(u).length ? ' cm' : ''}` : `loom${(u.looms || []).length === 1 ? '' : 's'} ${(u.looms || []).join(', ')} (${AS_NOHG})`;
 // "3 saved, waiting for the daily run": one line a name, folded; Change opens its row again
 function assignSaved(list, redraw) {
   if (!list.length) return null;
@@ -578,7 +579,7 @@ function asMixed(root) {
 // override rows as the database has them, so one already saved is not asked again before the daily run has worked it in.
 let OVRW = null, OVRWP = null;
 function ovrOpen() {
-  const L = rdDiffers(D); if (!L.length) return [];
+  const L = rdqDiffers(D); if (!L.length) return [];   // Round RQ (29 Dec 2026): none, the sheet's quality loom by loom is not used
   if (db && !OVRW && !OVRWP) OVRWP = loadOvrRows().then((r) => { OVRW = r; if (typeof TAB !== 'undefined' && (TAB === 'actions' || TAB === 'fix') && !busyEditing('.assign')) render(); }, () => { OVRW = []; });
   const has = (x) => (OVRW || []).some((o) => +o.loom === +x.loom && o.root === x.to.root && String(o.eff_from).slice(0, 10) <= x.first);
   return L.map((x) => ({...x, saved: has(x)}));
@@ -620,7 +621,7 @@ function assignCard(un, o) {
   if (dif.length) box.append(ovrDiffs(dif, redraw));
   todo.filter((u) => !u.costing).forEach(addRow(box));
   if (cost.length) {
-    box.append(el('h4', {class: 'trh', text: 'From the costing file'}), el('p', {class: 'note', style: 'margin:0', text: 'Names the plant types in its costing file. The app matches most to a head group itself; these it could not be sure of. Their metres count in the totals and wait under Unassigned on Costing. The width beside a name is the looms\' that ran it, from the file\'s READING sheet; the width beside a head group is where that head group runs.'}));
+    box.append(el('h4', {class: 'trh', text: 'From the costing file'}), el('p', {class: 'note', style: 'margin:0', text: 'Names the plant types in its costing file. The app matches most to a head group itself; these it could not be sure of. Their metres count in the totals and wait under Unassigned on Costing. ' + (RD_QUAL ? 'The width beside a name is the looms\' that ran it, from the file\'s READING sheet; the width beside a head group is where that head group runs.' : 'The width beside a head group is where that head group runs.')}));   // Round RQ (29 Dec 2026)
     cost.filter(fresh).forEach(addRow(box));
     if (old.length) { const o1 = el('div', {class: 'assign'}); old.forEach(addRow(o1)); box.append(el('details', {class: 'oldnames'}, el('summary', {text: `${nn(old.length)} not in the file for ${COST_OLD} days, or on one day only`}), o1)); }
   }

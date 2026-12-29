@@ -479,7 +479,7 @@ const ISSUE_CHECKS = [
   {id: 'L24', src: 'loom', title: 'A loom\'s panel names one quality and the costing file another', sure: 'likely', who: 'admin', route: 'override', figs: ['looms', 'real', 'profit'], lvl: 'loom', needs: ['loom'],
    next: 'Under Needs a head group on Actions, put the loom on the costing file\'s quality, or ask the plant to correct the costing file',
    run(X) {
-     return rdDiffers(X.L).map((x) => ({entry: `loom ${x.loom} ${x.hg} > ${x.to.hg}`, days: x.days, looms: [x.loom],
+     return rdqDiffers(X.L).map((x) => ({entry: `loom ${x.loom} ${x.hg} > ${x.to.hg}`, days: x.days, looms: [x.loom],
        what: `Loom ${x.loom}, ${isDays(x.days)}: its panel says ${x.styles.length ? isTxt(x.styles.join(', ')) : 'no name'} (${x.hg}), the costing file's READING sheet ${isTxt(x.to.name)} (${x.to.hg})`}));
    }},
   {id: 'L17', src: 'loom', title: 'A loom the Machine master does not list, or a listed loom absent', sure: 'look', who: 'admin', route: 'config', figs: IS_LOOMF, lvl: 'loom', needs: ['loom'],
@@ -693,7 +693,7 @@ const ISSUE_CHECKS = [
    run(X, c) {
      const names = prodNames(X.L.loomdays || []), set = X.pcset || {pct: 2, m: 100}, g = new Map();
      for (const d of X.C.days || []) {
-       const r = prodCheck((X.L.loomdays || []).filter((x) => x.date === d.date), d.prod || [], names, set, rdDay(X.L, d.date));   // MB2: loom by loom from the file's READING sheet, as the Production check
+       const r = prodCheck((X.L.loomdays || []).filter((x) => x.date === d.date), d.prod || [], names, set, rdqDay(X.L, d.date));   // MB2: loom by loom from the file's READING sheet, as the Production check
        for (const row of r.rows.filter((x) => x.flag)) { const k = `${row.name}${row.width ? ' · ' + row.width : ''}`; (g.get(k) || g.set(k, new Map()).get(k)).set(d.date, row); }
      }
      return isGroupRuns(g, c, (k, r, rows) => { const x = rows.get(r[0]); return `${isTxt(k)}, ${isDays(r)}: ${x.why ? x.why : `loom readings ${x.gapM > 0 ? '+' : ''}${Math.round(x.gapM)} m (${x.pct > 0 ? '+' : ''}${x.pct.toFixed(1)}%) against the file on ${isDm(r[0])}`}${r.length > 1 ? ` (${r.length} days)` : ''}${((o) => o.length ? `. ${isDm(r[0])}: ${o.slice(0, 2).join('; ')}` : '')(prodOneTxt(x))}`; });
@@ -732,7 +732,7 @@ const ISSUE_CHECKS = [
      const out = [], by = new Map();
      // CQF (spec 13.2): the names still not sure; one also on the looms is listed once, as L13; a name the app matched is no second spelling
      const onLoom = new Set((X.L.unassigned || []).map((u) => String(u.style || u.name || u)));
-     for (const u of X.C.unassigned || []) { const n = u.style || u.name || u; if (onLoom.has(String(n)) || costNameOld(u, X.C.as_of)) continue; out.push({entry: `name ${isTxt(n)}`, days: (u.dates || [X.C.as_of]).filter(Boolean), what: `"${isTxt(n)}" in the costing file has no head group${((w) => w && w.w.length ? ` (its looms are ${w.w.join(' + ')} cm)` : '')(rdName(X.L, n))}`}); }
+     for (const u of X.C.unassigned || []) { const n = u.style || u.name || u; if (onLoom.has(String(n)) || costNameOld(u, X.C.as_of)) continue; out.push({entry: `name ${isTxt(n)}`, days: (u.dates || [X.C.as_of]).filter(Boolean), what: `"${isTxt(n)}" in the costing file has no head group${((w) => w && w.w.length ? ` (its looms are ${w.w.join(' + ')} cm)` : '')(RD_QUAL ? rdName(X.L, n) : null)}`}); }   // Round RQ (29 Dec 2026): no width from the sheet
      const add = (name, root, d) => { if (!name || !root) return; const b = isBase(name); if (!by.has(b)) by.set(b, new Map()); const m = by.get(b); if (!m.has(root)) m.set(root, {names: new Set(), days: new Set()}); m.get(root).names.add(name); if (d) m.get(root).days.add(d); };
      for (const d of X.C.days || []) for (const p of d.prod || []) if (!p.auto) add(p.q, p.root, d.date);
      for (const x of X.L.loomdays || []) for (const s of x.styles || []) add(s, x.hg0, x.date);

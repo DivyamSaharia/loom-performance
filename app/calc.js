@@ -3438,6 +3438,13 @@ function pfWords(F) {
 const RD_MEMO = new WeakMap(), RD_NONE = {ok: false, names: [], by: new Map(), days: new Map(), last: null, not: {}};
 const rdKey = (s) => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9]/g, '');   // letters and digits, as the Style map's lookup
 const RD_SHARE = 2 / 3;   // a suggestion needs this share of the loom-shifts behind it
+// ---- Round RQ (Divyam, 29 Dec 2026): the sheet's quality loom by loom is NOT used. The loom files alone say which quality a loom wove; where the two differ nothing is shown or suggested.
+// Off with it: the looms whose panel and the sheet disagree (rdDiffers: the card on Fix and data issue L24), the production check loom by loom (rdDay: it compares by quality, as before
+// MB2), and a costing name's width and suggestion from the sheet (rdName, rdLoomGuess, rdCostGuess on Needs a head group). KEPT: the plant's figure for a loom-shift whose own reading
+// is missing (plantFigs, worked by the daily run). The functions stay pure and tested; the screens, the data issues, the brief and the bot ask through rdqDiffers and rdqDay.
+const RD_QUAL = false;
+const rdqDiffers = (L) => RD_QUAL ? rdDiffers(L) : [];
+const rdqDay = (L, d) => RD_QUAL ? rdDay(L, d) : null;
 function rdIdx(L) {
   const R = L && L.reading && L.reading.days ? L.reading : null; if (!R) return RD_NONE;
   let o = RD_MEMO.get(R); if (o) return o;
