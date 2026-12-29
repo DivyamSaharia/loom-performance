@@ -102,7 +102,7 @@ function heatTable(cols, rows, o = {}) {
       const tip = c.tip || c.title || null;
       const inner = c.onClick ? el('button', {type: 'button', class: 'hcb', 'data-htip': tip, 'aria-label': tip ? `${c.text}. ${tip.replace(/\n/g, '. ')}` : null, onclick: c.onClick, text: c.text}) : el('span', {'data-htip': tip, text: c.text});
       // CQ4: c.sub, a second line (the figure at the reference under the actual one); the cell then sorts on c.v
-      return el('td', {class: 'hc', 'data-sort': c.sub && ok(c.v) ? String(c.v) : null, style: `background:color-mix(in srgb, ${col} ${a}%, transparent)`}, inner, c.sub ? el('div', {class: 'hcs', text: c.sub}) : null, c.tag || null);   // Round GL2: c.tag, the "guessed" tag
+      return el('td', {class: 'hc', 'data-sort': c.sub && ok(c.v) ? String(c.v) : null, style: `background:color-mix(in srgb, ${col} ${a}%, transparent)`}, inner, c.sub ? [].concat(c.sub).map((t) => el('div', {class: 'hcs', text: t})) : null, c.tag || null);   // Round GL2: c.tag, the "guessed" tag
     })));
   }
   t.append(tb);

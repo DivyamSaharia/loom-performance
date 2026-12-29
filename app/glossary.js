@@ -37,7 +37,7 @@ const GLOSS = [
   // references and how they are drawn
   {t: 'benchmark', also: ['benchmarks', 'bm'], src: 'guide', to: ['g-bench'], d: 'What a head group normally achieves on a width, on Running only, over the days the app holds: the 90th percentile of its loom-days for RPM and effective RPM, the 10th for air per 1,000 picks and main pressure (lower is better).'},
   {t: 'best', src: 'guide', to: ['g-bench'], x: ['best five', 'is best', 'best one', '(best)'], d: 'The single best loom-day on record for a head group and width: the fastest RPM, the lowest air, the lowest pressure.'},
-  {t: 'tgt', src: 'guide', to: ['g-targets'], d: 'Target: the figure you set for a head group and width on the Targets tab. The effective RPM target is {L:erpm_target_pct}% of the target RPM.'},
+  {t: 'tgt', src: 'guide', to: ['g-targets'], d: 'Target: the figure the Admin sets for a head group and width. The effective RPM target is {L:erpm_target_pct}% of the target RPM.'},
   {t: 'provisional', src: 'guide', to: ['g-bench'], d: 'A benchmark that rests on fewer than 15 loom-days on 5 dates from 2 looms, shown in yellow. Read its gaps as indicative until it has that much behind it.'},
   {t: 'percentile', also: ['90th percentile', '10th percentile'], src: 'guide', to: ['g-bench'], d: 'The 90th percentile of a set of loom-days is the figure only 1 day in 10 beats; the 10th, the figure only 1 day in 10 is below. One odd day cannot set it.'},
   {t: 'reference', also: ['references'], src: 'working', to: ['g-bench'], d: 'What a loom\'s or head group\'s figure is compared with: its benchmark, best or target, whichever the card\'s switch picks. Where it has none, the figure stays as it ran and is named.'},
@@ -79,7 +79,7 @@ const GLOSS = [
   {t: 'Toyota report', also: ['Toyota reports', 'Toyota shift reports', 'shift file', 'shift files', 'loom file'], src: 'guess', d: 'The shift report each loom\'s controller gives (the looms are Toyota air-jets): minutes run and stopped, warp and weft stops, picks, RPM, air and main pressure for each loom.'},
   {t: 'Config Sheet', src: 'guide', to: ['g-data', 'Settings in use'], d: 'The Google Sheet that holds the app\'s setup: the Style map (style names to head groups), the Settings tab\'s limits and the day rules.'},
   {t: 'Style map', also: ['Style-map'], src: 'guide', d: 'The Config Sheet tab that puts every loom style name under its head group. A head group\'s Style-map name stays the same when the app shows it under its fabric\'s name.'},
-  {t: 'Settings tab', src: 'conventions', to: ['g-data', 'Settings in use'], d: 'The Config Sheet tab with one row per limit the app works with (key in column A, value in column B). A missing row falls back to the built-in value, named on Data health.'},
+  {t: 'Settings tab', src: 'conventions', to: ['g-data', 'Settings in use'], d: 'The Config Sheet tab with one row per limit the app works with (key in column A, value in column B). A missing row falls back to the built-in value, and the app says so.'},
   {t: 'loom quality override', also: ['loom quality overrides'], src: 'guide', to: ['g-data', 'Loom quality overrides'], d: 'A row saying a loom is booked under another quality than its panel style says, from a day until its panel style changes. Rows are never changed or deleted.'},
   {t: 'month to date', also: ['MTD', 'month-to-date'], src: 'conventions', d: 'From the 1st of the month up to the day shown. On costing, a daily average month to date is over the costing days only (a day left out of costing is not one).'},
   {t: 'costing day', also: ['costing days'], src: 'conventions', d: 'A day with the plant\'s costing file uploaded and read. A day left out of costing, or with no costing file, is not one; a month-to-date average a day divides by the costing days.'},
@@ -107,7 +107,7 @@ const GLOSS = [
   {t: 'VATAV', cs: true, own: true, wk: true, src: 'working', d: 'The trade\'s discount taken off the sale price, as a %. Greige is valued net of VATAV; RFD net of VATAV, brokering, processing and transport.'},
   {t: 'denier', own: true, wk: true, src: 'working', d: 'A yarn\'s thickness by weight: the grams that 9,000 metres of it weigh. The standard yarn cost uses it: grams per metre = the number of threads × denier ÷ 9,000.'},
   {t: 'RFD', cs: true, src: 'guess', d: 'Ready for dyeing: the cloth after its first processing, with a record of its own in the fabric app beside the greige one.'},
-  {t: 'fabric app', also: ['fabric database app'], src: 'guide', to: ['g-fabric'], d: 'The Hanuman fabric database app, where the fabrics, yarns and rates are kept. This app reads it view-only and never changes it.'},
+  {t: 'Fabric Database', also: ['fabric app', 'fabric database app'], src: 'guide', to: ['g-fabric'], d: 'Hanuman\'s own app of fabrics, where the fabrics, yarns and rates are kept. This app reads it view-only and never changes it.'},
   // money: the owner only
   {t: 'Plant file', own: true, src: 'conventions', d: 'The costing as the plant entered it in its costing file. With Plant file picked, every figure built from the costing uses it as entered.'},
   {t: 'Actual', cs: true, own: true, src: 'conventions', d: 'The costing with the POWER correction taken off the POWER line (its rate and dates in the Settings tab). The app opens on Actual.'},
@@ -116,7 +116,7 @@ const GLOSS = [
   {t: 'realisation', also: ['realisations'], own: true, src: 'conventions', to: ['g-realisation'], d: 'Sale value at the prevailing rate less the standard yarn cost, on folded metres (woven metres × (1 − the quality\'s folding %)): what the looms\' cloth earns before loom costs.'},
   {t: 'realisation per woven pick', own: true, src: 'guide', to: ['g-realisation', 'Folded basis'], d: 'Realisation ÷ every pick woven, after the quality\'s folding %. Used to value lost or extra picks: Work on these first, the beams, Effective RPM.'},
   {t: 'sale value', own: true, src: 'working', to: ['g-realisation', 'Sale value at prevailing rate'], d: 'Folded metres × the sale rate in force on the production date, less the discount taken off the price: what the cloth sells for.'},
-  {t: 'As sold', own: true, src: 'conventions', to: ['g-realisation', 'Basis'], d: 'Each head group valued on its default record: greige where a greige record is linked, else RFD, or the record you set with one tap on Head-group links.'},
+  {t: 'As sold', own: true, src: 'conventions', to: ['g-realisation', 'Basis'], d: 'Each head group valued on its default record: greige where a greige record is linked, else RFD, or the record you set with one tap on Fix, under Links.'},
   {t: 'priced', also: ['not priced'], own: true, src: 'guide', to: ['g-realisation', 'Coverage'], d: 'A loom-day is priced when its head group is linked to a fabric with approved rates, so it has a realisation. Not priced (no link, no rate or no fabric record) is a gap, never zero.'},
   {t: 'coverage', own: true, src: 'working', to: ['g-realisation', 'Coverage'], d: 'Priced picks ÷ all picks: the share of the day\'s picks that have a realisation. Below 90% priced the headline figures are dimmed.'},
   {t: 'loom cost', also: ['loom cost basis'], own: true, src: 'conventions', to: ['g-realisation', 'Profit (loom cost basis)'], d: 'Each loom\'s share of the day\'s cost: the compressor by its air, the rest of POWER and the cut piece loss by picks, every other head ÷ the looms that ran.'},
@@ -165,6 +165,7 @@ function glLink(secs) {
   return secs;
 }
 function glWalk(root, title, seen, may) {
+  if (typeof npNameIn === 'function' && NP_MENU) npNameIn(root);   // MB13B: the old tabs' names said as the places they are now, before a word in one becomes a button
   const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {acceptNode: (n) => n.parentElement.closest('b,button,a,svg,.pill,.delta,.bmb,.gex,.gmarks') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT});
   const nodes = [];
   while (tw.nextNode()) nodes.push(tw.currentNode);

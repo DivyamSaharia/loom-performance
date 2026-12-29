@@ -149,7 +149,7 @@ function redrawCard(ctrl, fall) {
   while (c && !c.__build) c = c.parentElement ? c.parentElement.closest('.card, [data-cardfn]') : null;
   const main = $('#main');
   if (!c || !c.isConnected || !main || !main.contains(c) || c.closest('dialog') || c.closest('.pg-wait')) return back();
-  const place = placeTake(), n = c.__build();
+  const place = placeTake(), row = c.closest('.anb.own'), n = row && row.__wk ? wkGot(() => c.__build(), row.__wk) : c.__build();   // MB13B: on a new page its figures go to its row's Workings
   if (!n || n.nodeType !== 1) return back();
   if (typeof npSay === 'function') npSay(n);   // MB10: a card tapped on a new page keeps that page's words, as when it was first drawn (cardFn)
   if (typeof pmOn === 'function' && pmOn()) pmWords(n);   // MB12: on Money the card keeps the page's words
@@ -492,6 +492,7 @@ function sortableChart(id, rows, bases, draw, def) {
   paint();
   return box;
 }
+// The row a link of the brief marks (.brhl) is never folded away
 function collapseTables(root, off) {
   if (!root) return;
   sortTables(root);
@@ -502,7 +503,7 @@ function collapseTables(root, off) {
     let btn = box.nextElementSibling && box.nextElementSibling.classList.contains('tmore') ? box.nextElementSibling : null;
     const k = tableKey(t), long = body.length > TMAX, open = off || !long || TOPEN.has(k);
     body.forEach((r, i) => {
-      const cut = !open && i >= TMAX; r.classList.toggle('cut', cut);
+      const cut = !open && i >= TMAX && !r.classList.contains('brhl'); r.classList.toggle('cut', cut);
       const nx = r.nextElementSibling; if (nx && nx.classList.contains('drillrow')) nx.classList.toggle('cut', cut);
     });
     if (off || !long) { if (btn) btn.remove(); continue; }
@@ -521,6 +522,7 @@ function collapseTables(root, off) {
     if (btn.textContent !== txt) btn.textContent = txt;
     btn.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
+  npPhRows(root);   // MB14: a phone's two-line rows
 }
 // Collapsible sections (Divyam, 12 Nov 2026): every card with a heading folds and unfolds when its heading row is tapped
 // (buttons and links in that row keep their own job). What is folded is kept against the signed-in email (the 'fold'

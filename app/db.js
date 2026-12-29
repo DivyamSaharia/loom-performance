@@ -61,7 +61,7 @@ function saveFail(e, did = 'save', again = 'Save') {
 function takeAuthError() {
   if (!/(^|[#&])error(_code)?=/.test(AUTH_HASH)) return '';
   const p = new URLSearchParams(AUTH_HASH.replace(/^#/, ''));
-  if (/error/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#actions');
+  if (/error/.test(location.hash)) history.replaceState(null, '', location.pathname + location.search + '#' + npHomeTab());
   const why = (p.get('error_code') || '') + ' ' + (p.get('error_description') || '') + ' ' + (p.get('error') || '');
   return /expired|invalid|denied/i.test(why) ? 'That sign-in link has expired or was already used. Each new code replaces the one before. Ask for a new code below.'
     : 'Sign-in did not work: ' + (p.get('error_description') || p.get('error') || 'unknown error');
@@ -125,7 +125,7 @@ async function prefsLoad(c) {
     if (typeof render === 'function' && (vc || TAB === 'realisation' || all.basis !== b0)) render();   // Round B1: a saved Plant file choice draws once the prefs arrive
   } catch (e) {}
 }
-async function signOut() { otpSet(''); try { const c = await sbClient(); await c.auth.signOut(); } catch (e) {} ME = null; D = null; LATEST = null; COST = null; CCHK = null; limSetOwn(null); location.hash = '#actions'; load(); }
+async function signOut() { otpSet(''); firstForget(); try { const c = await sbClient(); await c.auth.signOut(); } catch (e) {} ME = null; D = null; LATEST = null; COST = null; CCHK = null; limSetOwn(null); location.hash = '#' + npHomeTab(); load(); }
 
 function showSignIn(msg) {
   $('#asof').textContent = 'Signed out';
@@ -278,17 +278,25 @@ async function loadStateDb() {
   applyState({targets: tg.map((t) => ({id: t.id, width: String(t.width || ''), hg: String(t.hg || ''), cfm: t.cfm == null ? null : +t.cfm, rpm: t.rpm == null ? null : +t.rpm, main: t.main == null ? null : +t.main, at: t.at || ''})),
               assignments: asg});
 }
-async function loadDataDb() {
+// MB14 (app audit change 38): the loom data comes in its two parts, `first` (the last 14 days with the benchmarks worked out: calc.js firstSplit) and `older`, asked for together with the costing. A page is
+// drawn from the first as soon as it is here (loader.js firstDraw). No parts yet, or not of one run: the whole of it, as before.
+const loadFirstDb = () => sbRows('app_data', (q) => q.select('key, first:data->first').eq('key', 'loom')).then((r) => (r[0] && r[0].first) || null);
+const loadOlderDb = () => sbRows('app_data', (q) => q.select('key, older:data->older').eq('key', 'loom')).then((r) => (r[0] && r[0].older) || null);
+async function loadLoomDb(first) {
+  const [F, O] = await Promise.all([first, loadOlderDb().catch(() => null)]), L = firstJoin(F, O); if (L) { firstKeep(F); return L; }
+  const r = await sbRows('app_data', (q) => q.select('data').eq('key', 'loom')), d = r[0] ? r[0].data : null; if (d) { delete d.first; delete d.older; } return d;
+}
+async function loadDataDb(first = loadFirstDb().catch(() => null)) {
   // Plant view (0005): the loom data and the plant-view copy of the costing (the plant's own figures), never the full costing row.
   // The owner also asks for the Sheet checks (0015: the database returns that row to the owner only).
   const ck = isPlant() ? 'costing_plant' : 'costing', own = !isPlant() && typeof fxIsOwner === 'function' && fxIsOwner();
-  const rows = await sbRows('app_data', (q) => q.select('key, data, generated_at').in('key', ['loom', ck].concat(own ? ['cost_checks'] : [])));
-  const loom = rows.find((r) => r.key === 'loom'), cost = rows.find((r) => r.key === ck), chk = own ? rows.find((r) => r.key === 'cost_checks') : null;
+  const [loom, rows] = await Promise.all([loadLoomDb(first), sbRows('app_data', (q) => q.select('key, data, generated_at').in('key', [ck].concat(own ? ['cost_checks'] : [])))]);
+  const cost = rows.find((r) => r.key === ck), chk = own ? rows.find((r) => r.key === 'cost_checks') : null;
   if (!loom) throw new Error('The database holds no loom data yet. The next daily run fills it.');
   COST = cost ? trimCost(cost.data) : null; COST_ERR = cost ? '' : 'The database holds no costing data yet.';
   CCHK = chk && chk.data && chk.data.days ? chk.data : null;
   limSetOwn(CCHK && CCHK.limits, CCHK && CCHK.limits_missing);   // Round E1 (audit H1): the owner's money limits, from the owner-only cost checks
-  return loom.data;
+  return loom;
 }
 async function loadDayDb(d) {
   const rows = await sbRows('loom_days', (q) => q.select('data').eq('day', d));

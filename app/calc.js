@@ -1214,7 +1214,7 @@ const WKL = {
     return wkOut(`this week ${d.fmt(d.cur)}${u}${d.cn < of ? ` (${d.cn} of ${of} days)` : ''} − last week ${d.fmt(d.prev)}${u}${d.pn < of ? ` (${d.pn} of ${of} days)` : ''}`,
       zero ? 'no change' : (v > 0 ? '▲ +' : '▼ −') + d.fmt(Math.abs(v)), du, v); },
   A8: (d) => { if (!d || !ok(d.rs) || !(d.picks > 0)) return null; const v = 100 * d.rs / d.picks;
-    return wkOut(`${wkR(d.rs)} saved a day ÷ ${wkN(d.picks)} picks × 100`, wkPz(v), 'paise per pick', v); },
+    return wkOut(`${wkR(d.rs)} saved a day ÷ ${wkN(d.picks)} picks × 100${d.own ? ` (÷ the ${wkN(d.own.n)} picks of its own × 100 = ${wkPz(100 * d.rs / d.own.n)} paise on ${d.own.of})` : ''}`, wkPz(v), 'paise per pick', v); },
   // ---- B. Actions
   B1c: (d) => { if (!d || !(d.run > 0)) return null; const v = d.air / d.run; return wkOut(`${wkN(d.air)} ft³ of air ÷ ${wkN(d.run)} minutes run`, wkF(v, 1), 'CFM', v); },
   B1t: (d) => { if (!d || !ok(d.air)) return null; const v = d.air / 1440; return wkOut(`${wkN(d.air)} ft³ of air in the day ÷ 1,440 minutes`, f0(v), 'CFM', v); },
@@ -2266,7 +2266,7 @@ const beamMin = (H, loom, day) => !H.ok || !H.days.includes(day) || !H.looms[loo
 const BEAMS_MEMO = new WeakMap();
 function beamLossRows(L) {
   const E = beamEvents(L); if (!E.ok) return [];
-  const recs = (L && L.loomdays) || [], hit = BEAMS_MEMO.get(E); if (hit && hit.recs === recs) return hit.out;
+  const recs = (L && L.loomdays) || [], pn = (L && L.panna_n) || 0, hit = BEAMS_MEMO.get(E); if (hit && hit.recs === recs && hit.pn === pn) return hit.out;   // pn: a panna switch changes the loom-days in place (applyPanna)
   const LD = new Map(), by = new Map(), out = [], B = L.beams;
   for (const r of recs) { if (!(r.run > 0)) continue; const k = r.loom + '|' + r.date; if (!LD.has(k)) LD.set(k, []); LD.get(k).push(r); if (!by.has(r.loom)) by.set(r.loom, new Set()); by.get(r.loom).add(r.date); }
   for (const [n, o] of Object.entries(E.looms)) for (const s of o.stops) {
@@ -2283,7 +2283,7 @@ function beamLossRows(L) {
     for (const [d, v] of day) out.push({loom: +n, width: String(q ? q.width : mc != null ? mc : ''), hg: q ? q.hg : null, day: d, min: v.min, warp: v.warp, kind: s.kind, start: s.start.day, sh0: s.start.sh, end: s.kind === 'fall' ? null : s.end.day, sh1: s.kind === 'fall' ? null : s.end.sh,
       id: n + '|' + a, ref, rpm: why ? null : rpm, pf: q && q.picks > 0 && ok(q.fpicks) ? q.fpicks / q.picks : 1, why});
   }
-  BEAMS_MEMO.set(E, {recs, out});
+  BEAMS_MEMO.set(E, {recs, pn, out});
   return out;
 }
 // ---- A loom-day's warp-stop minutes less those inside its beam stops (beamHours), so the realisation lost on each beam and that lost to beam stops
@@ -2486,7 +2486,8 @@ function beamRunWhole(N) {
   return end >= 0 && end === N.length - 1;
 }
 function beamRuns(L, keep) {
-  const V = beamLives(L), LINE = ok(((L || {}).settings || {}).warp_min_rate) ? L.settings.warp_min_rate : 3, pick = (R) => ({ok: V.ok, runs: keep ? R.filter((r) => r.beams.some((o) => keep(o.b))) : R});
+  const V = beamLives(L), LINE = ok(((L || {}).settings || {}).warp_min_rate) ? L.settings.warp_min_rate : 3, mine = keep ? V.beams.filter(keep) : V.beams,
+    pick = (R) => ({ok: V.ok, runs: keep ? R.filter((r) => r.beams.some((o) => keep(o.b))) : R, gap: V.ok && mine.length > 0 && !mine.some((b) => b.rate != null)});   // gap (MB15A): no beam has a break rate (no machine picks a shift), so whether any run together is not known
   const mem = V.ok ? BEAMR_MEMO.get(V) : null; if (mem && mem.LINE === LINE) return pick(mem.runs);
   const cloth = new Map(), runs = [];
   for (const b of V.beams) {
@@ -2520,7 +2521,7 @@ function beamRuns(L, keep) {
   return pick(runs);
 }
 // The runs with a beam still on a loom: what warping and the floor can act on
-const beamRunsNow = (L, keep) => { const R = beamRuns(L, keep); return {ok: R.ok, runs: R.runs.filter((r) => r.now.length)}; };
+const beamRunsNow = (L, keep) => { const R = beamRuns(L, keep); return {ok: R.ok, gap: R.gap, runs: R.runs.filter((r) => r.now.length)}; };
 const beamRunNames = (r) => { const n = [...new Set(r.beams.map((o) => o.no))]; return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}` : n.join(''); };
 // ---- Start and end of a beam: warp stops per 100k picks and efficiency by metres since the beam went on and by metres left on it. Whole shifts only
 // (minRun minutes or more), shifts with a long stop left out; Σ ÷ Σ. → {ok, start: [{lo, hi, n (shifts), beams, rate, eff}], end: the same}
@@ -2889,12 +2890,12 @@ function cqPairs(L, inDay, inWidth = () => true) {
 const CQ_RUNF = ['date', 'loom', 'type', 'beam', 'run', 'stop', 'rpm', 'eff', 'erpm', 'cfm', 'apk', 'main', 'main_max', 'picks', 'fpicks', 'panna', 'air', 'warp', 'warp_rate', 'styles', 'cq'];
 const cqR4 = (v) => cqNo(v) ? Math.round(v * 1e4) / 1e4 : v;
 const cqPct = (v, p) => { const s = v.filter(cqNo).sort((a, b) => a - b); return s.length ? qtl(s, p / 100) : null; };
-function cqBenchRun(P, m, p, high) {
+function cqBenchRun(P, m, p, high, r4 = cqR4) {
   if (!P.length) return null;
   const s = P.slice().sort((a, b) => a[m] - b[m] || a.date.localeCompare(b.date) || a.loom - b.loom), k = (s.length - 1) * p / 100, f = Math.floor(k), c = Math.ceil(k), fr = k - f;
   const rec = (x) => { const o = {}; for (const z of CQ_RUNF) if (x[z] !== undefined) o[z] = x[z]; return o; }, val = f === c ? s[f][m] : s[f][m] + (s[c][m] - s[f][m]) * fr;
   const better = s.filter((x) => high ? x[m] >= val - 1e-9 : x[m] <= val + 1e-9).sort((a, b) => (high ? b[m] - a[m] : a[m] - b[m]) || a.date.localeCompare(b.date) || a.loom - b.loom);
-  const o = {pct: p, value: cqR4(val), pos: k, of: s.length, lo: rec(s[f]), lo_w: f === c ? 1 : 1 - fr, dropped: [], best: rec(high ? s[s.length - 1] : s[0]), n_better: better.length};
+  const o = {pct: p, value: r4(val), pos: k, of: s.length, lo: rec(s[f]), lo_w: f === c ? 1 : 1 - fr, dropped: [], best: rec(high ? s[s.length - 1] : s[0]), n_better: better.length};
   if (f !== c) Object.assign(o, {hi: rec(s[c]), hi_w: fr});
   if (p !== 50) o.top = better.slice(0, 40).map(rec);
   return o;
@@ -2903,19 +2904,21 @@ function cqApply(L) {
   if (!L || L._cq || !L.shifts) return; L._cq = true;
   const S = cqShifts(L); if (!S.ok) return;
   const st = L.settings || {}, num = (k, d) => cqNo(st[k]) ? st[k] : d, HI = num('benchmark_pct_high', 90), LO = num('benchmark_pct_low', 10), H = beamHours(L), hd = new Set(H.ok ? H.days : []);
-  const d30 = new Set((L.complete_days || []).filter((d) => !L.latest || d <= L.latest).slice(-30)), pool = new Map();
+  const d30 = new Set((L.complete_days || []).filter((d) => !L.latest || d <= L.latest).slice(-30)), pool = new Map(), SP = new Set((L.panna && L.panna.single) || []);
   for (const x of L.loomdays || []) { if (!x.eligible || (L.latest && x.date > L.latest)) continue; const k = x.width + '|' + x.hg; if (!pool.has(k)) pool.set(k, []); pool.get(k).push(x); }
   for (const b of L.benchmarks || []) {
     const all = pool.get(b.width + '|' + b.hg) || [], I = (x) => S.by.get(`${x.date}|${x.loom}|${x.hg}`), R = all.filter((x) => { const i = I(x); return !i || !i.slots.some((s) => s.box || s.su); }).map((x) => cqRec(L, x)).filter(Boolean);
     const days = [...new Set(R.map((x) => x.date))];
     b.cq = {n: R.length, left: all.length - R.length, cut: R.filter((x) => x.cq).length, clean: days.filter((d) => hd.has(d)).length, days: days.length};
     if (!R.length) { b.cq.none = true; continue; }
-    const get = (m, f = () => true) => R.filter((x) => cqNo(x[m]) && f(x)), v = (m, f) => get(m, f).map((x) => x[m]), pos = (m) => (x) => x[m] > 0, rec = R.filter((x) => d30.has(x.date)), med = (m) => rec.length ? cqR4(cqPct(rec.map((x) => x[m]), 50)) : null;
-    const lo = (m) => cqR4(cqPct(v(m, pos(m)), LO)), mn = (m) => { const a = v(m, pos(m)); return a.length ? Math.min(...a) : null; }, mx = (m) => Math.max(...v(m));
-    Object.assign(b, {n: R.length, dates: days.length, looms: new Set(R.map((x) => x.loom)).size, rpm: cqR4(cqPct(v('rpm'), HI)), eff: cqR4(cqPct(v('eff'), HI)), erpm: cqR4(cqPct(v('erpm'), HI)), apk: lo('apk'), main: lo('main') || 0, main_max: lo('main_max') || 0,
-      warp_med: cqR4(cqPct(v('warp_rate'), 50)) || 0, best_rpm: mx('rpm'), best_eff: mx('eff'), best_erpm: mx('erpm'), best_apk: mn('apk'), best_main_max: mn('main_max'), best_main: mn('main') || 0, cur_rpm: med('rpm'), cur_eff: med('eff'), cur_apk: med('apk'),
+    // MB14: air per 1,000 picks is rounded at the panna of the published data, whatever the switch now is, so a benchmark is the same figure whether the saved switches were read before the data or after it
+    const u = pf(b.width, b.hg) / (String(b.width) === '280' && !SP.has(b.hg) ? 2 : 1), a4 = (x) => cqNo(x) ? cqR4(x * u) / u : x;
+    const get = (m, f = () => true) => R.filter((x) => cqNo(x[m]) && f(x)), v = (m, f) => get(m, f).map((x) => x[m]), pos = (m) => (x) => x[m] > 0, rec = R.filter((x) => d30.has(x.date)), med = (m, r4 = cqR4) => rec.length ? r4(cqPct(rec.map((x) => x[m]), 50)) : null;
+    const lo = (m, r4 = cqR4) => r4(cqPct(v(m, pos(m)), LO)), mn = (m) => { const a = v(m, pos(m)); return a.length ? Math.min(...a) : null; }, mx = (m) => Math.max(...v(m));
+    Object.assign(b, {n: R.length, dates: days.length, looms: new Set(R.map((x) => x.loom)).size, rpm: cqR4(cqPct(v('rpm'), HI)), eff: cqR4(cqPct(v('eff'), HI)), erpm: cqR4(cqPct(v('erpm'), HI)), apk: lo('apk', a4), main: lo('main') || 0, main_max: lo('main_max') || 0,
+      warp_med: cqR4(cqPct(v('warp_rate'), 50)) || 0, best_rpm: mx('rpm'), best_eff: mx('eff'), best_erpm: mx('erpm'), best_apk: mn('apk'), best_main_max: mn('main_max'), best_main: mn('main') || 0, cur_rpm: med('rpm'), cur_eff: med('eff'), cur_apk: med('apk', a4),
       panna: pf(b.width, b.hg), runs: {}});
-    for (const [m, p, high, f] of [['rpm', HI, true], ['erpm', HI, true], ['apk', LO, false, pos('apk')], ['main_max', LO, false, pos('main_max')], ['main', LO, false, pos('main')], ['warp_rate', 50, false]]) { const r = cqBenchRun(get(m, f), m, p, high); if (r) b.runs[m] = r; }
+    for (const [m, p, high, f] of [['rpm', HI, true], ['erpm', HI, true], ['apk', LO, false, pos('apk')], ['main_max', LO, false, pos('main_max')], ['main', LO, false, pos('main')], ['warp_rate', 50, false]]) { const r = cqBenchRun(get(m, f), m, p, high, m === 'apk' ? a4 : cqR4); if (r) b.runs[m] = r; }
     b.status = b.n >= num('benchmark_min_loom_days', 15) && b.dates >= num('benchmark_min_dates', 5) ? (b.looms >= num('benchmark_min_looms', 2) ? 'published' : 'single-loom') : 'provisional';
     delete b._o;   // applyPanna (model.js) starts again from these, at this panna
   }
@@ -3020,7 +3023,7 @@ const wfGrade = (x) => cqNo(x) ? WF_LET[WF_CUT.filter((c) => x > c + 1e-9).lengt
 // minutes out (of warp too). Data with none (made before them): as run.
 const WFD_MEMO = new WeakMap();
 function wfDays(L) {
-  const recs = (L && L.loomdays) || [], S = cqShifts(L), k = S.ok ? S : null, hit = WFD_MEMO.get(recs); if (hit && hit.k === k) return hit;
+  const recs = (L && L.loomdays) || [], S = cqShifts(L), k = S.ok ? S : null, pn = (L && L.panna_n) || 0, hit = WFD_MEMO.get(recs); if (hit && hit.k === k && hit.pn === pn) return hit;   // pn: the same picks, at the panna of now (MB13B: Today is drawn before the saved panna switches are read)
   const rows = []; let first = null;
   for (const x of recs) {
     if (!first || x.date < first) first = x.date;
@@ -3042,7 +3045,7 @@ function wfDays(L) {
   }
   const by = new Map(); for (const r of rows) { const q = `${r.w}|${r.hg}|${r.l}`; if (!by.has(q)) by.set(q, []); by.get(q).push(r); }
   for (const R of by.values()) R.sort((a, b) => a.d.localeCompare(b.d));
-  const out = {k, rows, by, first, clean: !!k, bench: new Map(), at: new Map(), run: {}};
+  const out = {k, pn, rows, by, first, clean: !!k, bench: new Map(), at: new Map(), run: {}};
   WFD_MEMO.set(recs, out);
   return out;
 }
@@ -3083,15 +3086,17 @@ function wfRuns(L, cause) {
 function wfBench(L, T, cause = 'weft') {
   const W = wfDays(L), key = `${cause}|${T}`; if (W.bench.has(key)) return W.bench.get(key);
   const h0 = addDays(T, 1 - WF.hold), from = W.first && W.first > h0 ? W.first : h0, e0 = addDays(from, WF.win - 1), lo = e0 < T ? e0 : T, q = new Map(), wd = new Map(), warp = cause === 'warp';
-  for (const [k, S] of wfRuns(L, cause)) {
+  const held = L.part && L.part.bk && T === L.latest ? L.part.bk[cause] : null, list = held ? held.list : [], add = (g, w, o) => { if (!q.has(g)) q.set(g, []); q.get(g).push(o); if (!wd.has(w)) wd.set(w, []); wd.get(w).push(o); };   // MB14: the first part of the loom data brings them worked out on every day held
+  if (held) for (const [g, w, o] of list) add(g, w, o);
+  else for (const [k, S] of wfRuns(L, cause)) {
     const [w, ...h] = k.split('|'), l = +h.pop(), g = `${w}|${h.join('|')}`; let best = null;
     for (const s of S) if (s.e >= lo && s.e <= T && (best == null || s.v <= best.v)) best = s;   // the latest of two alike
     if (!best) continue;
-    const o = {l, v: best.v, a: best.a, z: best.z, days: best.n, e: best.e, k}; if (!q.has(g)) q.set(g, []); q.get(g).push(o); if (!wd.has(w)) wd.set(w, []); wd.get(w).push(o);
+    const o = {l, v: best.v, a: best.a, z: best.z, days: best.n, e: best.e, k}; list.push([g, w, o]); add(g, w, o);
   }
   for (const a of q.values()) a.sort((x, y) => x.v - y.v || x.l - y.l);
   const own = (o, est, n) => ({v: o.v, est, n, loom: o.l, a: o.a, z: o.z, days: o.days, e: o.e}), none = {loom: null, a: null, z: null, days: null, e: null};
-  const out = {from, to: T, looms: (w, hg) => q.get(`${w}|${hg}`) || [], width: (w) => wd.get(String(w)) || [], of: (w, hg) => {
+  const out = {from: held ? held.from : from, to: T, list, looms: (w, hg) => q.get(`${w}|${hg}`) || [], width: (w) => wd.get(String(w)) || [], of: (w, hg) => {
     const a = q.get(`${w}|${hg}`) || []; if (a.length >= WF.looms) return warp ? {v: cqPct(a.map((x) => x.v), 25), est: false, n: a.length, ...none} : own(a[0], false, a.length);
     const p = cqPct((wd.get(String(w)) || []).map((x) => x.v), warp ? 25 : 10); if (p == null) return null;
     return a.length && a[0].v < p ? own(a[0], true, a.length) : {v: p, est: true, n: a.length, ...none};
@@ -3644,6 +3649,17 @@ function offRow(m, recs, ref, rate = null) {
   for (const x of recs) { const v = offLost(m, x, ref(x)); if (v == null) continue; n++; pk += v; const r = rate && v > 0 ? rate(x) : null; if (cqNo(r)) { pkp += v; rs += v * r; } }
   return !n ? null : {pk, pkp: rate ? pkp : null, rs: !rate ? null : pk > 0 && !(pkp > 0) ? null : rs};
 }
+// Picks lost on one figure over a period, for Ask (Round MB13B), as Floor's tables (frame.js npRows0): each loom on each quality, on the days it ran it at least min_run_min minutes, Running only, each day against
+// its quality's benchmark (ref(w, hg)), then added and set over the period's days. m: 'rpm' | 'erpm' | 'eff'. → {v: picks a day, null when no loom can be judged; n: the days in it; looms, left: loom rows in it and not}
+function lostOver(L, P, m, ref, keep = () => true) {
+  const by = new Map(), days = new Set(); let v = null, looms = 0, left = 0;
+  for (const x of pageRecs(L, P, keep)) if (x.run >= MIN_RUN()) { const k = `${x.loom}|${x.width}|${x.hg}`; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
+  for (const R of by.values()) {
+    const b = R[0].hg && R[0].hg !== 'Unassigned' ? ref(String(R[0].width), R[0].hg) : null, G = cqAgg(L, R, 'run'), r = G.low || !cqNo(b) ? null : offRow(m, G.recs, () => b);
+    if (!r) { left++; continue; } looms++; v = (v || 0) + r.pk; for (const x of G.recs) days.add(x.date);
+  }
+  return {v: v == null || !(P.w > 0) ? null : v / P.w, n: days.size, looms, left};
+}
 // ---- Floor's second half (Round MB10): what its tables of weft yarn, other stops and beam changes are made of.
 // The weft yarn of a row (a loom on one quality; recs and pf, its loom-days): the one most of its picks were woven on, so that the yarns add up to the header. A yarn is told apart by width too, as in What is
 // behind it. → {k, name, why (no yarn known: why)}; k 'no' = not known
@@ -3756,4 +3772,77 @@ function floorShare(L, P, keep) {
   const of = (X, f) => partOf(X, pageADay(P, f), keep), wd = (x) => !P.each ? 1 : P.by.get(+x.loom).cut === x.date ? 0.5 : cqDayWt(L, x.date);
   const B = pageBeam(L, P).rows.map((r) => ({loom: r.l, width: r.w, hg: r.hg, v: r.v}));
   return {ld: of([...R, ...F], (x) => wd(x) / n.get(at(x))), picks: of([...R, ...F], savPk), weft: of(R, (x) => x.weft), warp: of(R, (x) => x.warp), beam: partOf(B, (x) => x.v, keep), air: of(R, (x) => x.air > 0 ? x.air : null)};   // a CFM of 0 is no reading (MB9)
+}
+
+// ================================================================ MB chain MB14 (app audit change 38, Divyam, 25 Dec 2026): the faster first load
+// The Daily run (db/sync.py, under Node) puts two more parts inside the loom data: `first`, all a page needs to draw its last FIRST_DAYS plant days, with the benchmarks already worked out on every day
+// held (cqApply, wfBench), and `older`, the rest. The page draws from the first part, then joins the two into the loom data as it always was (firstJoin) and draws everything from that. Two things are
+// proved before the parts are stored: joined, they are the loom data to the last digit; and every figure the first draw shows (firstFigs) is the same worked from the first part as from the whole.
+const FIRST_V = 1, FIRST_DAYS = 14, FIRST_OLD = ['trends', 'priority', 'files', 'quality', 'warp_top', 'util7'];   // FIRST_OLD: what no first draw reads
+const firstSingle = (L) => (L.benchmarks || []).filter((b) => String(b.width) === '280' && pf(b.width, b.hg) === 1).map((b) => b.hg).sort().join('|');   // the panna switches its air benchmarks stand on
+const firstFrom = (L) => { const C = [...new Set([...(L.complete_days || []), L.latest])].filter((d) => d && d <= L.latest).sort().slice(-FIRST_DAYS); return C[0] || null; };
+// The last shifts before the first part in which each loom wove, and those it stood in since: a quality changed on the first day of the part is seen as a change (cqShifts)
+function firstShifts(L, from) {
+  const days = ((L.shifts || {}).days) || {}, slots = Object.keys(days).filter((d) => d < from).sort().reverse().flatMap((d) => ['B', 'A'].filter((s) => days[d][s]).map((s) => [d, s])), left = new Set(slots.flatMap(([d, s]) => days[d][s].map((r) => r[0]))), out = {};
+  for (const [d, s] of slots) {
+    if (!left.size) break; const R = days[d][s].filter((r) => left.has(r[0])); if (!R.length) continue;
+    (out[d] = out[d] || {})[s] = R; for (const r of R) if (r[2] > 0) left.delete(r[0]);
+  }
+  return out;
+}
+// L: the loom data as stored. P: the same made ready as the page does it (applyPanna, addErpm: model.js) on a copy, for the benchmarks and the alerts. engine: the stamp of the files that worked them out
+function firstSplit(L, P, engine) {
+  const from = firstFrom(L); if (!from || !Array.isArray(L.loomdays) || !Array.isArray(L.benchmarks)) return null;
+  const now = (x) => x.date >= from, SD = (L.shifts && L.shifts.days) || null, part = (f) => Object.fromEntries(Object.entries(SD || {}).filter(([d]) => f(d))), old = {}, base = {}, stamp = `${L.latest}|${L.generated_at || ''}|${L.loomdays.length}`;
+  for (const [k, v] of Object.entries(L)) if (!['loomdays', 'util', 'shifts', 'benchmarks', 'alerts', 'first', 'older'].includes(k)) (FIRST_OLD.includes(k) ? old : base)[k] = v;
+  for (const k of ['benchmarks', 'alerts', 'settings', 'power']) if (k in L) old[k] = L[k];
+  // the first part is kept on the device: no rupees in it. The settings and the compressor's days without theirs; what the air is worth waits for the older part, as every other rupee
+  if (L.settings) base.settings = Object.fromEntries(Object.entries(L.settings).filter(([k]) => !/(^|_)(rs|paise)(_|$)/.test(k)));
+  if (L.power && L.power.days) base.power = {...L.power, days: Object.fromEntries(Object.entries(L.power.days).map(([d, p]) => [d, Object.fromEntries(Object.entries(p || {}).filter(([k]) => !/rate|rupees/.test(k)))]))};
+  const last = new Map(); for (const x of L.loomdays) if (!now(x) && x.run > 0 && (!last.has(x.loom) || x.date >= last.get(x.loom))) last.set(x.loom, x.date);   // a loom that stands all through the part: the quality it was on
+  const list = (cause) => { const B = wfBench(P, P.latest, cause); return {from: B.from, list: B.list}; };
+  const bm = P.benchmarks.map((b) => { const o = {...b}; delete o._o; o.runs = Object.fromEntries(Object.entries(b.runs || {}).map(([m, R]) => { const r = {...R, few: true}; delete r.top; delete r.dropped; return [m, r]; })); return o; });
+  return {first: {v: FIRST_V, stamp, engine, single: firstSingle(P), from, base, loomdays: L.loomdays.filter(now), lead: L.loomdays.filter((x) => !now(x) && last.get(x.loom) === x.date), util: L.util ? L.util.filter(now) : null, shifts: SD ? {...L.shifts, days: part((d) => d >= from)} : L.shifts || null,
+    before: SD ? firstShifts(L, from) : {}, bm, alerts: P.alerts || null, bk: {weft: list('weft'), warp: list('warp')}},
+    older: {v: FIRST_V, stamp, rest: old, loomdays: L.loomdays.filter((x) => !now(x)), util: L.util ? L.util.filter((x) => !now(x)) : null, days: part((d) => d < from)}};
+}
+// The loom data again, from its two parts; null when they are not of one run
+function firstJoin(F, O) {
+  if (!F || !O || F.v !== FIRST_V || O.v !== FIRST_V || F.stamp !== O.stamp) return null;
+  const L = {...F.base, ...O.rest, loomdays: O.loomdays.concat(F.loomdays)};
+  if (F.util) L.util = (O.util || []).concat(F.util); if (F.shifts) L.shifts = F.shifts.days ? {...F.shifts, days: {...O.days, ...F.shifts.days}} : F.shifts;
+  return L;
+}
+// The first part as the page's data, until the older days are in. part: what is held; every figure of a day before part.from waits (firstHas)
+function firstOpen(F) {
+  if (!F || F.v !== FIRST_V || !F.base) return null;
+  const L = {...F.base, loomdays: F.lead.concat(F.loomdays), benchmarks: F.bm, _cq: true, part: {from: F.from, bk: F.bk}};
+  if (F.alerts) L.alerts = F.alerts; if (F.util) L.util = F.util; if (F.shifts) L.shifts = F.shifts.days ? {...F.shifts, days: {...F.before, ...F.shifts.days}} : F.shifts;
+  return L;
+}
+const firstHas = (L, days) => !L || !L.part || days.every((d) => d >= L.part.from);
+// Every figure a first draw stands on, by name: the savings base, the averages, the hours for beams, the looms and their picks, over the last day, 7 and 14 days at each width; the daily figures; each loom-day on
+// Running only; each quality's benchmarks; the weft grades; the looms gained. Worked from the whole and from the first part, they must be the same text (firstProof)
+function firstFigs(L) {
+  const T = L.latest, out = {}, from = firstFrom(L), put = (k, v) => { out[k] = JSON.stringify(v === undefined ? null : v); };
+  const ks = {all: () => true, 190: (x) => String(x.width) === '190', 280: (x) => String(x.width) === '280'}, days = pagePer(L, T, '14').days, per = {1: pagePer(L, T, '1'), 7: pagePer(L, T, '7'), 14: pagePer(L, T, '14')};
+  const one = (d) => ({k: '1', T: d, days: [d], w: 1, each: false}), fig = (P, f) => [savBase(L, P, f), agg(pageRecs(L, P, f)), pageBeam(L, P, f), pagePlant(L, P, f)].map((x) => x && x.looms instanceof Set ? {...x, looms: x.looms.size} : x);
+  for (const [w, f] of Object.entries(ks)) {
+    for (const [k, P] of Object.entries(per)) { const M = pagePicks(L, P, f, 60); put(`tiles ${k} ${w}`, fig(P, f)); put(`picks ${k} ${w}`, [[...M.loom], [...M.qual], M.short]); put(`stops ${k} ${w}`, pageStops(L, P, (x) => w === 'all' || String(x) === w).map((r) => [r.l, r.w, r.d, stopQ(L, r), r.P])); }
+    for (const d of days) put(`day ${d} ${w}`, fig(one(d), f));
+  }
+  const S = new Set(days), R = L.loomdays.filter((x) => S.has(x.date) && x.run > 0);
+  for (const x of R) put(`loom ${x.loom} ${x.date} ${x.hg}`, [cqRec(L, x), cqOf(cqShifts(L), x)]);
+  for (const cause of ['weft', 'warp']) { const B = wfBench(L, T, cause); for (const b of L.benchmarks) put(`${cause} ${b.width} ${b.hg}`, B.of(String(b.width), b.hg)); for (const [k, P] of Object.entries(per)) put(`${cause} lost ${k}`, bkLost(L, T, cqRecs(L, pageRecs(L, P)), cause, P.days).rows); }
+  for (const b of L.benchmarks) put(`benchmark ${b.width} ${b.hg}`, Object.entries(b).filter(([k, v]) => k !== '_o' && k !== 'runs' && v !== undefined).sort(([a], [z]) => a < z ? -1 : 1));
+  put('grades', wfGrades(L, T).rows.map((r) => [r.l, r.w, r.hg, r.g, r.why])); put('from', from);
+  return out;
+}
+// The two parts, or why there are none: {first, older} | {why}. ready(L): applyPanna and addErpm on it. Read again from their text, as the page will read them
+function firstProof(L, engine, ready) {
+  const copy = (x) => JSON.parse(JSON.stringify(x)), sort = (x) => Array.isArray(x) ? x.map(sort) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sort(x[k])])) : x, raw = {...L}; delete raw.first; delete raw.older;
+  const whole = copy(raw); ready(whole); const X = firstSplit(raw, whole, engine); if (!X) return {why: 'no loom-days or no benchmarks to split'};
+  const F = copy(X.first), J = firstJoin(F, copy(X.older)); if (JSON.stringify(sort(J)) !== JSON.stringify(sort(raw))) return {why: 'the two parts do not add up to the loom data'};
+  const part = firstOpen(copy(X.first)); ready(part); const a = firstFigs(whole), b = firstFigs(part), off = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]);
+  return off.length ? {why: `${off.length} figures of the first part differ: ${off.slice(0, 5).join('; ')}`, off} : {first: X.first, older: X.older, n: Object.keys(a).length};
 }

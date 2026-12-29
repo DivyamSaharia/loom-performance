@@ -12,17 +12,19 @@ const SNAP = new Map();
 
 // Days between a date and today in IST. The latest complete loom day is normally yesterday (1).
 const ageDays = (d) => Math.round((Date.parse(new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10)) - Date.parse(d)) / 864e5);
+let PCT_SET = null;   // the rule saved on the page (null: none), so that data drawn after the saved state was read still gives its own (MB14: the state comes first there)
+const pctNow = () => { POWER_PCT = PCT_SET != null ? PCT_SET : D && D.power && ok(D.power.rule_pct) ? D.power.rule_pct : 7; };
 function applyState(st) {
   if (st.targets) {
-    TG = {}; SINGLE = new Set(); POWER_PCT = (D && D.power && ok(D.power.rule_pct)) ? D.power.rule_pct : 7;
+    TG = {}; SINGLE = new Set(); PCT_SET = null;
     for (const v of st.targets) {
       if (!v || !v.width || !v.hg) continue;
-      if (String(v.id || '').startsWith('power__')) { const n = Number(v.main); if (n >= 1 && n <= 30) POWER_PCT = n; }   // compressor energy saved per 1 kgf/cm²
+      if (String(v.id || '').startsWith('power__')) { const n = Number(v.main); if (n >= 1 && n <= 30) PCT_SET = n; }   // compressor energy saved per 1 kgf/cm²
       else if (String(v.id || '').startsWith('compsp__')) continue;   // CQ4: the old set point row, kept in the database and used nowhere
       else if (String(v.id || '').startsWith('panna__')) SINGLE.add(v.hg);   // a 280 cm head group switched to single panna
       else TG[key(String(v.width), v.hg)] = v;
     }
-    targetsLoaded = true; pannaLoaded = true;
+    targetsLoaded = true; pannaLoaded = true; pctNow();
     TG_RAW = Object.assign({}, TG); SINGLE_RAW = new Set(SINGLE);   // as saved; hgAliasSaved shows them by name, from these
     hgAliasSaved();
   }
@@ -48,7 +50,7 @@ function hgGroups() {   // 'width|name' -> roots, primary first
 }
 const hgRenames = () => ((D && D.hg_names) || []).filter((n) => n && n.root && n.name && n.name !== n.root);
 // the name a Style-map head group carries now on a width (an unlinked group that joined a linked one carries its name)
-const hgNameOf = (w, root) => { const n = ((D && D.hg_names) || []).find((x) => String(x.width) === String(w) && x.root === root); if (n) return n.name; const m = ((D && D.hg_merged) || []).find((x) => String(x.width) === String(w) && x.root === root); return m ? (m.name || m.root) : root; };
+const hgNameOf = (w, root, L = D) => { const n = ((L && L.hg_names) || []).find((x) => String(x.width) === String(w) && x.root === root); if (n) return n.name; const m = ((L && L.hg_merged) || []).find((x) => String(x.width) === String(w) && x.root === root); return m ? (m.name || m.root) : root; };
 const hgRootOf = (w, hg) => { const g = hgGroups()[String(w) + '|' + hg]; return g ? g[0] : hg; };
 // A name picked for a style whose loom widths are known (or not): its primary root where that is the same on every such width.
 const hgRootAny = (hg, widths) => { const G = hgGroups(); const ws = widths && widths.length ? widths : ['190', '280']; const r = new Set(ws.map((w) => (G[w + '|' + hg] || [hg])[0])); return r.size === 1 ? [...r][0] : hg; };
@@ -103,7 +105,7 @@ async function loadState() {
   } catch (e) {
     targetsLoaded = true;
   }
-  if (D) applyPanna(D);
+  if (D) { applyPanna(D); fxNewData(); }
   if (D && !busyEditing('.tg') && !busyEditing('.assign') && !busyEditing('#gsearch') && !busyEditing('.trsearch') && !busyEditing('.botbox')) { render(); if (dlg && dlg.open) drawPanel(true); }
 }
 
@@ -117,10 +119,11 @@ function fillDays() {
 function show(data) {
   D = data;
   $('.filters').hidden = false;
-  if (!targetsLoaded && D.power && ok(D.power.rule_pct)) POWER_PCT = D.power.rule_pct;
+  pctNow();
   if (!pannaLoaded) SINGLE = new Set((D.panna && D.panna.single) || []);   // until the saved switches load
   hgAliasSaved();
   applyPanna(D);
+  fxNewData();   // MB14: masters read before this data take its loom-days
   addErpm(D);
   pressRead(D);   // K4: a main pressure of 0 is no reading
   BM.clear();
@@ -141,8 +144,37 @@ function show(data) {
   $('#sync2').textContent = LATEST && LATEST.generated_at ? `Updated ${String(LATEST.generated_at).slice(5)} IST` : '';
   fillDays();
   render();
+  if (D.part) return;   // MB14: the address asked for, and what was tapped meanwhile, open once the older days are in
   npBoot();   // MB6: a new page's own address (a link, a reload)
   ldBoot();   // LD: a loom's own address (a link, a reload)
+  npHeld(); guideBoot();
+}
+
+// ---- MB14 (app audit change 38): the first draw. The first part of the loom data (db.js loadFirstDb), or the copy of it this device kept from the last visit, draws Today or Floor before the older days are
+// in; load() then draws the page again from all of it. Its benchmarks were worked out by the Daily run, so it is used only when that ran the same three files as this page (firstEngine): another version could
+// give another figure. The copy on the device holds no money, and goes when the person signs out or has no access.
+const FIRST_FILES = ['core', 'model', 'calc'], FIRST_BOX = 'w2-last-v1';
+async function firstEngine() {
+  try {
+    const T = await Promise.all(FIRST_FILES.map((f) => fetch(document.querySelector(`script[src*="app/${f}.js"]`).src, {cache: 'force-cache'}).then((r) => { if (!r.ok) throw new Error(f); return r.arrayBuffer(); })));
+    return [...new Uint8Array(await crypto.subtle.digest('SHA-1', await new Blob(T).arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) { return null; }
+}
+let FIRST_ST = null, FIRST_STAMP = null, FIRST_RUN = 0;   // the stamp of the copy kept; the load the first draw belongs to: a load that failed, another one or a sign-out ends it
+async function firstKept() { try { const r = await (await caches.open(FIRST_BOX)).match('first'), F = r ? await r.json() : null; if (F) FIRST_STAMP = F.stamp + F.engine; return F; } catch (e) { return null; } }
+function firstKeep(F) { if (!F || FIRST_STAMP === F.stamp + F.engine || !('caches' in window)) return; FIRST_STAMP = F.stamp + F.engine; caches.open(FIRST_BOX).then((c) => c.put('first', new Response(JSON.stringify(F), {headers: {'Content-Type': 'application/json'}}))).catch(() => {}); }
+function firstForget() { FIRST_STAMP = null; FIRST_RUN++; if ('caches' in window) caches.delete(FIRST_BOX).catch(() => {}); }
+async function firstDraw(net, run) {
+  if (D || VIEW || LD_WANT || (typeof BR_OPEN_DEF !== 'undefined' && BR_OPEN_DEF && fxIsOwner())) return;   // the owner opens on the Daily Brief, which is not in it
+  const want = npRoute(npOld(NP_WANT || npHomeTab())), t = want && want.t; if (!t || !tabAllowed(t) || !['today', 'floor'].includes(npPage(t))) return;
+  FIRST_ST = loadState();   // the saved targets, panna switches and limits: read before anything is drawn, so no figure moves for them
+  const [eng, kept] = await Promise.all([firstEngine(), firstKept(), FIRST_ST, isAdmin() || isOwnerRole() ? fxSettings().catch(() => {}) : null]); if (!eng || !pannaLoaded) return;
+  const put = (F) => {
+    if (run !== FIRST_RUN || !F || F.engine !== eng || LATEST || (D && !D.part) || (D && D.part.stamp === F.stamp)) return; const L = firstOpen(F); if (!L || firstSingle(L) !== F.single) return; L.part.stamp = F.stamp;
+    document.body.classList.toggle('plant', isPlant()); document.body.classList.toggle('admin', isAdmin()); document.body.classList.toggle('owner', isOwnerRole());
+    if (!D) TAB = t; show(L);
+  };
+  put(kept); put(await net.catch(() => null));
 }
 
 async function setView(d) {
@@ -170,11 +202,13 @@ async function load(quiet) {
   if (!quiet || !D) $('#main').replaceChildren(el('div', {class: 'loading', text: 'Loading…'}));
   try {
     const me = await whoAmI();
+    if (!me || !me.role) firstForget();
     if (!me) { loading = false; if (LD) ldDrop(); const why = takeAuthError(), sent = otpPending(); if (sent && !why) showCode(sent); else showSignIn(why); return; }
     if (!me.role) { loading = false; showNoAccess(); return; }
-    LATEST = await loadDataDb();
+    const first = loadFirstDb().catch(() => null); firstDraw(first, ++FIRST_RUN).catch(() => {});
+    LATEST = await loadDataDb(first);
   } catch (e) {
-    loading = false;
+    loading = false; FIRST_RUN++; FIRST_ST = null; if (D && D.part) D = null;
     const msg = navigator.onLine === false ? 'No connection. The app reads its figures from the database, so it needs a connection: tap Refresh when you are back online.'
       : 'Could not load from the database: ' + sbErr(e) + ' Tap Refresh.';
     if (!D) $('#main').replaceChildren(el('div', {class: 'loading', text: msg}),
@@ -191,10 +225,10 @@ async function load(quiet) {
   document.body.classList.toggle('owner', isOwnerRole());   // N chain N4: the Owner role (style.css hides its Setup and Access items)
   if (isAdmin() || isOwnerRole()) await fxAfterSignIn();   // fabric settings (the Realisation switch) and the Approvals badge
   { const o = typeof briefOpening === 'function' ? briefOpening() : null; if (o) { TAB = npOld(o); npHash(TAB); } }   // Round D1: the owner opens on the Daily Brief when the latest day has one
-  if (!tabAllowed(TAB)) TAB = 'actions';
-  if (isPlant() && TAB === 'data') TAB = 'actions';
+  if (!tabAllowed(TAB)) TAB = npHomeTab();
+  if (isPlant() && TAB === 'data') TAB = npHomeTab();
   db = canEdit() ? supaDb : null;
-  loadState();
+  const st = FIRST_ST; FIRST_ST = null; if (st) st.then(() => { if (!pannaLoaded) loadState(); }); else loadState();   // MB14: read once, with the first draw; again only when that failed
   if (canEdit() && !RL_T) rlPoll();   // Reload data: a run still going, or a finished one not yet shown to the person who asked
   if (VIEW) setView(VIEW); else show(LATEST);
 }

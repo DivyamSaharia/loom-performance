@@ -2388,7 +2388,7 @@ function fcOneStep(inp) {
     const w = W[0], o = w === '190' ? '280' : '190', nm = appName(pickOf(w)), free = [...hgRoots].filter((r) => !ran.has(r + '|' + w) && !live(r, w));
     const q = free.filter((r) => other(r) === true);
     const nq = q.length || !nm ? [] : free.filter((r) => { const e = fcInForce(lnk(r, o), today); return !!e && [e.value.greige, e.value.rfd].some((u) => u != null && appName(u) === nm); });
-    if (nq.length) near = nq.some((r) => other(r) === null) ? `. Not joined with ${shownOf(nq.find((r) => other(r) === null), o)} on ${o} cm: the same name, but a record has no reed space. Next: fill it in the fabric app and approve it on Approvals before you save, if they are one quality`
+    if (nq.length) near = nq.some((r) => other(r) === null) ? `. Not joined with ${shownOf(nq.find((r) => other(r) === null), o)} on ${o} cm: the same name, but a record has no reed space. Next: fill it in Fabric Database and approve it on Fix before you save, if they are one quality`
       : `. ${nq.map((r) => shownOf(r, o)).join(', ')} on ${o} cm has the same name but another reed space, so it is another quality`;
     if (q.length === 1) { alt = {root: q[0], shown: shownOf(q[0], o), width: o}; if (inp.quality !== false) { kind = 'quality'; root = q[0]; } }
   }

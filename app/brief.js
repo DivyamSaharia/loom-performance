@@ -127,10 +127,11 @@ const BR_REF = {Benchmark: 'bm', Best: 'best', Target: 'tgt'};
 function brOpen(k, from) {
   const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place));
   if (!pl) return;
+  if (NP_MENU) from = from === 'bot' ? 'bot' : TAB === 'fix' ? 'fix' : 'daily';   // MB13B: from an answer, a data issue on Fix, or the brief
   if (pl.page) { if (k.hl) ldOpen(+k.hl.key, k.day || D.latest, null, {m: LD_MS[pl.view.indexOf(bpView(pl, k.view))] || 'weft'}); return; }   // LD: a page over this tab; Back closes it
   const view0 = VISIT && VISIT.view0 != null ? VISIT.view0 : VIEW;   // a visit that follows another keeps the first one's day to go back to
   brVisitEnd(false, true);
-  const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' || from === 'daily' ? from : TB_TABS.includes(from) ? from : 'brief', view0: null, waitView: null};
+  const snap = brSnap(), bits = [], o = {place: pl.id, tab: pl.tab, card: pl.card, cards: [pl.card, ...(pl.alt || [])], k, snap, bits, qp: null, sort: null, first: true, from: from === 'bot' || from === 'daily' || from === 'fix' ? from : TB_TABS.includes(from) ? from : 'brief', view0: null, waitView: null};
   if (pl.open) ACTOPEN = pl.open;
   if (pl.tab === 'costing' || pl.tab === 'actions') CDATE = from === 'costing' ? tbDay() : D.latest;   // the brief's own day (the date chip's: the brief shown is D.latest's)
   let toView = null;
@@ -164,7 +165,7 @@ function brOpen(k, from) {
   if (pl.id === 'weft-why' && k.view) { WFVIEW = WF_VIEWS.find((x) => x[1] === k.view)[0]; bits.push(k.view); }
   // WD2: a yarn opens its looms; a quality with a grade opens that grade's looms (of two widths, the one it runs most on)
   if (pl.id === 'weft-why') { WFB = null; if (hl) { WFVIEW = 'yarn'; const y = wfBehind(D, D.latest, 'yarn', (r) => inW(r.w)).rows.filter((r) => brNorm(r.name) === brNorm(hl.key)).sort((a, b) => b.p - a.p)[0]; if (y) WFB = {v: 'yarn', k: y.k}; } }
-  if (pl.id === 'weft-q') { WFO = null; if (hl && k.view) { const q = wfQuals(wfGrades(D, D.latest), (r) => inW(r.w) && r.hg === String(hl.key)).sort((a, b) => b.rows.length - a.rows.length)[0], g = k.view === 'No grade' ? 'no' : k.view === 'All looms' ? 'all' : k.view.slice(-1); if (q) WFO = {k: `${q.w}|${q.hg}`, g}; bits.push(k.view.toLowerCase().replace(/ ([a-e])$/, (m) => m.toUpperCase())); } }
+  if (pl.id === 'weft-q') { WFO = null; if (hl && k.view) { const q = wfQuals(wfGrades(D, D.latest), (r) => inW(r.w) && r.hg === String(hl.key)).sort((a, b) => b.rows.length - a.rows.length)[0], g = k.view === 'No grade' ? 'no' : k.view === 'All looms' ? 'all' : k.view.slice(-1); if (q && wfHas(q, g)) WFO = {k: `${q.w}|${q.hg}`, g}; else if (q) o.missHl = `no loom of ${q.hg} is ${g === 'no' ? 'without a grade' : `at grade ${g}`} on ${dfmt(D.latest)}. Next: press a grade that has looms`; bits.push(k.view.toLowerCase().replace(/ ([a-e])$/, (m) => m.toUpperCase())); } }
   // CQ4: Compressor power opens on Energy per air, day by day, against what was expected
   if (pl.id === 'cfm-air' && k.view) { APVIEW = AP_VIEWS.find((x) => x[1] === k.view)[0]; if (APVIEW === 'pow') { APPICK.pow = 'kwhAir'; APFIT = 'day'; } bits.push(k.view); }
   // CQ5: Benchmarks opens on the figure of the view and on the quality outlined (its card is that quality's, so nothing is outlined in it)
@@ -175,7 +176,7 @@ function brOpen(k, from) {
   }
   // WD3: Stops → Trend on one measure, for the loom or the quality named; and any place that lists looms on each one's own beam changeover
   if (pl.id === 'stops-trend') {
-    const m = ['eff', 'weft', 'warp', 'weft_hl', 'warp_hl', 'off_hl', 'hours'][Math.max(0, pl.view.indexOf(k.view))], st = TR.utilisation = {subj: (TR.utilisation || {}).subj || null, metric: m}; if (k.view) bits.push(k.view);
+    const m = ['eff', 'weft', 'warp', 'weft_hl', 'warp_hl', 'off_hl', 'hours'][Math.max(0, pl.view.indexOf(k.view))], tk = !NP_MENU ? 'utilisation' : {'floor-weft/tr-weft': 'np-weft', 'floor-warp/tr-warp': 'warp'}[nbAt(k)] || 'np-eff', st = TR[tk] = {subj: (TR[tk] || {}).subj || null, metric: m}; if (k.view) bits.push(k.view);
     if (hl) { const c = hl.kind === 'hg' ? hgChoices(true).filter((x) => x.hg === String(hl.key)) : [], q = c.find((x) => inW(x.w)) || c[0], l = +hl.key, mc = hl.kind === 'loom' && (D.machine || {})[l]; o.noHl = true;
       if (mc) { if (!inW(mc.width)) W = 'all'; st.subj = {kind: 'loom', loom: l}; } else if (q) { if (!inW(q.w)) W = String(q.w); st.subj = {kind: 'hg', w: q.w, hg: q.hg}; } else o.missHl = `${hl.key} has not run in the last 30 days, so another is shown. Next: search it in the card`; }
   }
@@ -196,18 +197,25 @@ function brOpen(k, from) {
   }
   if (k.sort && pl.sort) { o.sort = {basis: String(k.sort.basis), d: k.sort.desc === false ? 'a' : 'd'}; bits.push(`sorted by ${k.sort.basis}`); }
   if (k.wt && pl.wt && typeof wtName === 'function') { WTF = {tab: pl.tab, t: k.wt}; bits.push(`only ${wtName(k.wt)}`); }   // B chain WT: warp-q's Warp type box
-  if (hl && o.noHl) { if (!o.missHl) bits.push(String(hl.key)); } else if (hl) bits.push(`${hl.kind === 'loom' ? 'loom ' + hl.key : hl.kind === 'day' ? dfmt(hl.key) : hl.key} outlined`);
+  if (hl && o.noHl) { if (!o.missHl) bits.push(hl.kind === 'loom' ? brLoom(hl.key) : String(hl.key)); } else if (hl) bits.push(`${hl.kind === 'loom' ? brLoom(hl.key) : hl.kind === 'day' ? dfmt(hl.key) : hl.key} outlined`);
   if (typeof prefGet === 'function' && prefGet('basis') === 'plant' && !isPlant()) bits.push(`costs on Actual, as the ${o.from === 'bot' ? 'answer' : 'brief'} (your Plant file choice is kept)`);
   VISIT = o;
+  // MB13B: the card's place on the new pages, one step of the history, so Back (the phone's too) comes back to the line it was read on. Its row of All analysis opens for the visit alone
+  if (NP_MENU) {
+    const at = nbAt(k), r = npRoute(at); o.tab = r.t; o.at = at; if (r.q) NPQ = r.q; if (pl.id === 'bench' && BQ) { const [w, ...h] = BQ.split('|'); NPQ = {w, hg: h.join('|')}; } if (r.card && NP_BY.has(r.card)) NP_LINK.add(r.card); if (r.card === 'f-wait') FPW.all = true;
+    npKeep(); history.pushState(null, '', '#' + npAddr(r.t));
+  }
   // the loom day first (it loads that day's figures, then redraws); the card is painted once the day is in
   if (toView != null && toView !== VIEW) {
     o.waitView = toView;
-    if (TAB !== pl.tab) { TAB = pl.tab; if (typeof HGF !== 'undefined') HGF = null; npHash(); }
+    if (TAB !== o.tab) { TAB = o.tab; if (typeof HGF !== 'undefined') HGF = null; npHash(); }
+    if (NP_MENU) npSeen();
     setView(toView).then(() => { if (VISIT !== o) return; if (VIEW !== toView) bits.push(`${dfmt(k.day)} could not be loaded, so ${dfmt(D.latest)} is shown`); o.waitView = null; render(); });
     return;
   }
-  if (TAB === pl.tab) render(); else setTab(pl.tab);
+  if (NP_MENU) setTab(npAddr(o.tab)); else if (TAB === pl.tab) render(); else setTab(pl.tab);
 }
+const brLoom = (l) => `loom ${l}${loomQTxt(+l, D.latest)}`;   // a loom named with its quality in the visit's line too
 const brNorm = (t) => String(t || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const brHead = (names) => [...document.querySelectorAll('#main .card > .cardhead > h3, #main .card h3')].find((h) => [].concat(names).some((n) => brNorm(h.textContent).startsWith(brNorm(n))));
 // The visited card's heading (a card whose name follows a switch, By loom / By head group, answers to each)
@@ -222,7 +230,7 @@ function brFindKey(c, hl) {
   if (hl.kind === 'hg') { const m = [...c.querySelectorAll('[data-hg]')].find((x) => brNorm(x.dataset.hg) === want); if (m) return m.closest('tr') || m; }
   if (hl.kind === 'warptype' || hl.kind === 'warpyarn') { const m = [...c.querySelectorAll('[data-wt]')].find((x) => brNorm(x.dataset.wt) === want || brNorm(x.dataset.wtk) === want); if (m) return m; }   // B chain WT
   if (hl.kind === 'weftyarn') { const m = [...c.querySelectorAll('[data-wy]')].find((x) => brNorm(x.dataset.wy) === want); if (m) return m; }   // WD2: the looms behind it
-  if (hl.kind === 'name') { const m = [...c.querySelectorAll('[data-name]')].find((x) => brNorm(x.dataset.name) === want || brNorm(x.dataset.name).startsWith(want)); if (m) return m; }   // B chain GL2: a guessed name
+  if (hl.kind === 'name') { const m = [...c.querySelectorAll('[data-name]')].find((x) => brNorm(x.dataset.name) === want || brNorm(x.dataset.name).startsWith(want)) || [...c.querySelectorAll('li.fx b')].find((x) => okText(x.textContent)); if (m) return m.closest('li.fx') || m; }   // B chain GL2: a guessed name
   const tr = [...c.querySelectorAll('tbody > tr')].find((r) => r.children[0] && okText(r.children[0].textContent));
   if (tr) return tr;
   return [...c.querySelectorAll('svg text')].find((t) => okText(t.textContent)) || null;
@@ -233,22 +241,24 @@ function brVisitPaint() {
   if (!VISIT) return;
   if (TAB !== VISIT.tab) { brVisitEnd(false); return; }
   if (VISIT.waitView != null) return;   // B chain BOT-2: the loom day the link asked for is still loading
-  const h = brHead(VISIT.cards), c = h && h.closest('.card');
-  if (!c) { if (VISIT.first && Date.now() - (VISIT.at || (VISIT.at = Date.now())) < 8000) setTimeout(() => { if (VISIT) brVisitPaint(); }, 300); return; }
+  const at = VISIT.at ? npRoute(VISIT.at).card : null, box = at ? document.getElementById(NP_AT[at] ? 's-' + NP_AT[at] : 'ab-' + at) : null;   // MB13B: the card is looked for in its own row of the page, else the row itself is the place
+  const h = VISIT.at ? box && [...box.querySelectorAll('.card h3')].find((x) => VISIT.cards.some((n) => brNorm(x.textContent).startsWith(brNorm(n)))) : brHead(VISIT.cards), c = h ? h.closest('.card') : box && (NP_AT[at] || !box.querySelector('.loading')) ? (box.querySelectorAll('.card').length === 1 ? box.querySelector('.card') : box) : null;
+  if (!c) { if (VISIT.first && Date.now() - (VISIT.t0 || (VISIT.t0 = Date.now())) < 8000) setTimeout(() => { if (VISIT) brVisitPaint(); }, 300); return; }
   c.classList.remove('shut');
   const old = c.querySelector(':scope > .brvisit'); if (old) old.remove();
   const hl = VISIT.k.hl && VISIT.k.hl.key != null && !VISIT.noHl ? VISIT.k.hl : null, hit = hl ? brFindKey(c, hl) : null;
   if (hit) { hit.classList.add('brhl'); if (hit.classList.contains('cut')) hit.classList.remove('cut'); }
-  const what = hl ? (hl.kind === 'loom' ? 'loom ' + hl.key : hl.kind === 'day' ? dfmt(String(hl.key)) : String(hl.key)) : '';
+  const what = hl ? (hl.kind === 'loom' ? brLoom(hl.key) : hl.kind === 'day' ? dfmt(String(hl.key)) : String(hl.key)) : '';
   const miss = hl && !hit ? ` · ${what} is not on this card for this period. Next: change the card's period or width, or the date chip at the top of the page` : VISIT.missHl ? ` · ${VISIT.missHl}` : '';
-  const bot = VISIT.from === 'bot', back = VISIT.from, own = !bot && back !== 'brief' && back !== 'daily';   // own: from a tab's own brief (CQ5); daily: from the brief's new page (MB7), whose Back is the browser's own
+  const bot = VISIT.from === 'bot', back = VISIT.from, fix = back === 'fix', own = !bot && !fix && back !== 'brief' && back !== 'daily';   // own: from a tab's own brief (CQ5); daily: from the brief's new page (MB7), whose Back is the browser's own
   const line = el('div', {class: 'brvisit', role: 'status'},
-    el('span', {}, bot ? 'Opened from your question' : own ? `Opened from Today on this tab, ${TITLES[back]}` : 'Opened from the Daily Brief', VISIT.bits.length ? ': ' + VISIT.bits.join(' · ') : '', miss),
-    el('span', {class: 'brvbtns'}, el('button', {type: 'button', class: 'link', text: bot ? 'Back to the answer' : own ? 'Back to the top' : 'Back to the brief', onclick: () => { if (back === 'daily') { brVisitEnd(false); nbBack(); return; } brVisitEnd(TAB === back); if (TAB !== back) setTab(back); if (own) window.scrollTo(0, 0); }}),
+    el('span', {}, bot ? 'Opened from your question' : fix ? 'Opened from Data issues' : own ? `Opened from Today on this tab, ${TITLES[back]}` : 'Opened from the Daily Brief', VISIT.bits.length ? ': ' + VISIT.bits.join(' · ') : '', miss),
+    el('span', {class: 'brvbtns'}, el('button', {type: 'button', class: 'link', text: bot ? 'Back to the answer' : fix ? 'Back to Fix' : own ? 'Back to the top' : 'Back to the brief', onclick: () => { if (back === 'daily' || NP_MENU) { brVisitEnd(false); nbBack(back); return; } brVisitEnd(TAB === back); if (TAB !== back) setTab(back); if (own) window.scrollTo(0, 0); }}),
       el('button', {type: 'button', class: 'link', text: 'Clear', onclick: () => brVisitEnd(true)})));
-  const head = c.querySelector(':scope > .cardhead');
+  const head = c.querySelector(':scope > .cardhead, :scope > .ldch');
   if (head) head.after(line); else c.prepend(line);
-  if (VISIT.first) { VISIT.first = false; (hit && hit.scrollIntoView ? hit : c).scrollIntoView({behavior: 'auto', block: hit ? 'center' : 'start'}); }
+  if (VISIT.first) { VISIT.first = false; (hit && hit.scrollIntoView ? hit : c).scrollIntoView({behavior: 'auto', block: hit ? 'center' : 'start'});
+    if (NP_MENU) { const v = VISIT; npHold(() => VISIT === v ? document.querySelector('#main .brhl') || document.querySelector('#main .brvisit') : null, hit ? 'center' : 'start'); } }   // the rows above it may still be drawing
 }
 // A control the person changes while a visit lasts (a period, view, reference, sort, width or date): the visit ends first,
 // so the person's own choice is saved over their own earlier choices, never over the visit's
@@ -261,7 +271,7 @@ function brVisitGuard(ev) {
 }
 document.addEventListener('click', brVisitGuard, true);
 document.addEventListener('change', brVisitGuard, true);
-const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (pl && pl.page ? `${loomQ(+k.hl.key, D.latest)}${k.view ? `, ${k.view.replace(/^[CEW](?=[a-z])/, (c) => c.toLowerCase())}` : ''}` : pl ? pl.card + (pl.tab !== 'actions' || pl.card === 'Trend' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
+const brLinkText = (k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return k.label || (NP_MENU && pl && !pl.page ? nbAtText(k) : '') || (pl && pl.page ? `${loomQ(+k.hl.key, D.latest)}${k.view ? `, ${k.view.replace(/^[CEW](?=[a-z])/, (c) => c.toLowerCase())}` : ''}` : pl ? pl.card + (pl.tab !== 'actions' || pl.card === 'Trend' ? ` on ${TITLES[pl.tab] || pl.tab}` : '') : 'Open'); };
 const brLink = (k, tab) => el('button', {type: 'button', class: 'link bropen', onclick: () => brOpen(k, typeof tab === 'string' ? tab : 'brief')}, 'Open ', brLinkText(k), ' ›');   // tab: the tab whose own brief holds the link (CQ5)
 
 // ---- The scoreboard: eleven tiles, the same every day, drawn from what was stored with the brief
@@ -283,7 +293,7 @@ function brBoard(board, day, open = brOpen) {
       : t.money ? 'no figure: the day is not priced or its costing is not in. Next: see Coverage on Realisation'
       : 'no figure for the day. Next: see Files per day on Data health';
     const vals = (t.spark || []).map((x) => x[1]);
-    const pl = BRIEF_PLACES.find((x) => x.id === t.place), opens = pl ? `Opens ${pl.card}${pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : ''}` : '';
+    const pl = BRIEF_PLACES.find((x) => x.id === t.place), opens = pl && NP_MENU ? `Opens ${nbAtText({place: pl.id})}` : pl ? `Opens ${pl.card}${pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : ''}` : '';
     const tile = el('div', {class: 'card kpi brtile', role: 'button', tabindex: 0, title: opens},
       el('div', {class: 'label', text: t.name + ' ›'}), el('div', {class: 'val'}, el('span', {class: 'brbig' + (big.length > 8 ? ' long' : ''), text: big}), ok(t.v) && unit ? el('small', {text: unit}) : null),
       ok(t.v) ? (t.note ? el('div', {class: 'note', text: t.note}) : null) : el('div', {class: 'note', text: why}),   // MB1: the looms Over break-even counts
@@ -326,6 +336,12 @@ function tbNone(T, p, day, here = 'this tab', below = 'the cards below') {
     p.wait === 'money' ? 'Next: see Coverage on Realisation for what is not priced.' : 'Next: nothing to do; the brief is written again once it is in.'];
   return null;
 }
+// The findings of a tab's own brief, the biggest first. link: how one opens its card (this card's: with Back to its top; the Daily Brief page's: Back to that page)
+const tbList = (p, day, link) => { const B = {day, claims: p.claims}, E = p.ev || {}; return el('ol', {class: 'tblist'}, ...(p.findings || []).map((f) => el('li', {class: 'tbfind'},
+  el('div', {class: 'tbhead'}, el('b', {}, brText(f.title, B, E)), tbHeldTxt(f) ? el('span', {class: 'pill muted', title: `Since ${dfmt(f.since)}`, text: tbHeldTxt(f)}) : null, f.doubt ? brDoubtPill(f, E) : null),
+  el('p', {class: 'tbtext'}, brText(f.text, B, E)),
+  f.doubt ? el('p', {class: 'note'}, brDoubtSay(f, E), ...brDoubtGo(f, E, '.')) : null,
+  el('span', {class: 'brlinks'}, ...(f.links || []).map(link))))); };
 function tbCard(tab) {
   if (!fxIsOwner() || !D || !(BRIEFS.rows || BRIEFS.err)) return null;
   const day = tbDay(), r = briefFor(day), T = r && !r.withdrawn ? (r.brief || {}).tabs : null, p = T && T.tabs ? T.tabs[tab] : null, body = [];
@@ -343,13 +359,8 @@ function tbCard(tab) {
   } else if (tbNone(T, p, day)) say(...tbNone(T, p, day));
   else if (p.quiet) say(`Nothing on this tab moved enough to tell${(p.told || []).length ? ' beyond the Daily Brief' : ''}. ${p.last ? `The last day something did was ${dfmt(p.last)}.` : 'No earlier day has had a finding here.'}`, 'Next: nothing to do; the cards below have the day\'s figures.');
   else {
-    const B = {day, claims: p.claims}, E = p.ev || {};
-    say(brText(p.bottom, B, E), null);
-    body.push(el('ol', {class: 'tblist'}, ...(p.findings || []).map((f) => el('li', {class: 'tbfind'},
-      el('div', {class: 'tbhead'}, el('b', {}, brText(f.title, B, E)), tbHeldTxt(f) ? el('span', {class: 'pill muted', title: `Since ${dfmt(f.since)}`, text: tbHeldTxt(f)}) : null, f.doubt ? brDoubtPill(f, E) : null),
-      el('p', {class: 'tbtext'}, brText(f.text, B, E)),
-      f.doubt ? el('p', {class: 'note'}, brDoubtSay(f, E), ...brDoubtGo(f, E, '.')) : null,
-      el('span', {class: 'brlinks'}, ...(f.links || []).map((k) => brLink(k, tab)))))));
+    say(brText(p.bottom, {day, claims: p.claims}, p.ev || {}), null);
+    body.push(tbList(p, day, (k) => brLink(k, tab)));
   }
   for (const m of (p && p.told) || []) body.push(el('p', {class: 'note tbtold'}, 'In the Daily Brief: ', m.title ? brText(m.title, r.brief, r.evidence || {}) : null, ' ', toBrief('Read it there ›'), day !== D.latest ? ` (pick ${dfmt(day)} with the date chip there)` : null));
   return el('div', {class: 'card tbcard'}, el('div', {class: 'cardhead'}, el('h3', {text: 'Today on this tab'}), el('span', {class: 'note', text: `${dfmt(day)}${['quality', 'costing', 'realisation'].includes(tab) ? ' · costs on Actual' : ''}`})), ...body);
@@ -362,7 +373,7 @@ function tbPage(tab, build) {
 // ---- The tab
 function pageBrief() {
   const s = el('section', {class: 'page', id: 'brief'});
-  if (!fxIsOwner()) { s.append(el('p', {class: 'note', text: 'This screen is for the owner only. Next: open Actions.'})); return s; }
+  if (!fxIsOwner()) { s.append(el('p', {class: 'note', text: 'This screen is for the owner only. Next: open Today.'})); return s; }
   const day = D.latest;
   s.append(el('div', {}, el('h2', {text: `Daily Brief for ${dfmt(day)}`})));
   s.append(brSwitch(day));   // Round D3 push 2: Brief · Data issues; N chain N3: · Fabric comparison
@@ -414,7 +425,7 @@ function brKind(x) {
 // A day with no brief: why, and the next step
 function briefNoneTxt(day) {
   const all = BRIEFS.rows || [], first = all.length ? String(all[all.length - 1].day).slice(0, 10) : null, latest = LATEST && LATEST.latest;
-  const why = !all.length ? ['No Daily Brief has been written yet: it starts once the Daily Brief scheduled task is switched on.', 'Next: until then, Actions has the day\'s figures.']
+  const why = !all.length ? ['No Daily Brief has been written yet: it starts once the Daily Brief scheduled task is switched on.', 'Next: until then, Today has the day\'s figures.']
     : day === latest ? [`The brief for ${dfmt(day)} is not written yet: it is written soon after the day's loom data lands (the brief is checked hourly, 10:50 to 17:50 IST, about 10 minutes after each Daily run).`, 'Next: check again after the next hourly check, or pick an earlier day with the date chip.']
     : first && day < first ? [`No brief was written for ${dfmt(day)}: the Daily Brief started on ${dfmt(first)}.`, 'Next: pick a later day with the date chip.']
     : [`No brief was written for ${dfmt(day)} (a brief is written for the last 3 days only, so a day missed then stays without one).`, 'Next: pick another day with the date chip.'];
@@ -458,7 +469,7 @@ async function issuesLoad() {
     ISSUES = {rows: open.concat(res).map(diRow), notes: notes.map((n) => Object.assign({}, n, {reason: n.body})), sweeps: sweeps.slice().sort((a, b) => String(b.at).localeCompare(String(a.at))), err: '', at: Date.now()};
   } catch (e) { ISSUES = {rows: null, notes: [], sweeps: [], err: sbErr(e), at: Date.now()}; }
 }
-const brView = (v) => { BRVIEW = v; if (TAB === 'brief') render(); else setTab('brief'); window.scrollTo(0, 0); };
+const brView = (v) => { if (NP_MENU) { npGo({issues: 'fix/f-issues', cmp: 'fix/f-flag'}[v] || 'daily'); return; } BRVIEW = v; if (TAB === 'brief') render(); else setTab('brief'); window.scrollTo(0, 0); };
 // Whether the day's loom data and costing are in (Could not check names a day with neither)
 const diDayHas = (day) => ({loom: (D.loomdays || []).some((x) => x.date === day), costing: COST ? (COST.days || []).some((x) => x.date === day) : null});   // null: the costing is not loaded yet
 // The days of this day's energy rate fit (erDay, the CFM tab's fit): a compressor kWh issue on one of them touches the day
@@ -504,7 +515,7 @@ function diPlace(r) {
 function diOpenLink(r) {
   const k = diPlace(r);
   if (k && BRIEF_PLACES.some((p) => p.id === k.place)) return brLink(k);
-  return el('button', {type: 'button', class: 'link bropen', text: 'Open Data health ›', onclick: () => setTab('data')});
+  return el('button', {type: 'button', class: 'link bropen', text: 'Open Data health ›', onclick: () => npTab('data')});
 }
 // The evidence strip: the entry's last 10 values, the issue's days marked
 function diStrip(r) {
@@ -516,15 +527,16 @@ function diStrip(r) {
     el('div', {class: 'distrip', role: 'list'}, ...S.pts.map((p) => el('span', {class: 'dipt' + (p.bad ? ' bad' : ''), role: 'listitem', title: `${dfmt(p.d)}: ${fmt(p.v)}${p.bad ? ' (this issue)' : ''}`},
       el('span', {class: 'dd', text: dfmt(p.d)}), el('span', {class: 'dv', text: fmt(p.v)})))));
 }
-// What a state means on the card (Suggested solution): solution given, prompt generated, Known with its reason, covered, resolved
+// What a state means on the card (Suggested solution): solution given, prompt generated, Known with its reason (as it was typed: data-asis), covered, resolved
+const diTyped = (t) => el('span', {'data-asis': '', text: t});
 function diStateLines(r) {
   const n = r.notes || {}, out = [];
   if (r.sec === 'V4') {
     if (n.solution) out.push(`Solution given ${diWhen(n.solution)}.`);
     if (n.prompt) out.push(`Prompt generated ${diWhen(n.prompt)}${r.still ? ', still found 3 days later. Next: check the fix was made at the source' : ''}.`);
   }
-  if (r.sec === 'V6') out.push(r.kgroup === 'off' ? `Check switched off for this entry${n.always && n.always.reason ? ': ' + n.always.reason : ''}. The sweep does not raise it again for this entry.`
-    : `Known, ${r.kgroup === 'not_error' ? 'not an error' : 'wrong, cannot be fixed'}${n.known && n.known.reason ? ': ' + n.known.reason : ''}. ${r.kgroup === 'not_error' ? 'Figures built on it carry no data doubt.' : 'A figure it could turn or move by a tenth or more keeps its data doubt.'} The app opens it again by itself if its value changes.`);
+  if (r.sec === 'V6') out.push(r.kgroup === 'off' ? ['Check switched off for this entry', ...(n.always && n.always.reason ? [': ', diTyped(n.always.reason)] : []), '. The sweep does not raise it again for this entry.']
+    : [`Known, ${r.kgroup === 'not_error' ? 'not an error' : 'wrong, cannot be fixed'}`, ...(n.known && n.known.reason ? [': ', diTyped(n.known.reason)] : []), `. ${r.kgroup === 'not_error' ? 'Figures built on it carry no data doubt.' : 'A figure it could turn or move by a tenth or more keeps its data doubt.'} The app opens it again by itself if its value changes.`]);
   if (r.sec === 'V5') out.push(`Covered by ${r.covered_by || 'a correction'}: the app uses the corrected figure; the plant's own entry is kept as it was.`);
   if (r.sec === 'V7') out.push(diHow(r));
   return out;
@@ -558,7 +570,7 @@ function diCard(r) {
       el('p', {text: `Next: ${r.next || '—'}`}),
       r.route ? el('p', {class: 'note', text: `Route: ${r.route}`}) : null,
       old ? el('p', {class: 'note', text: `Too old to fix at the source: a costing file is re-read only within ${IS_REREAD_DAYS} days. Next: a named correction in the app (an override row, the compressor kWh backfill or a Config sheet change), or leave it as it is.`}) : null,
-      ...diStateLines(r).map((t) => el('p', {class: 'note', text: t}))),
+      ...diStateLines(r).map((t) => el('p', {class: 'note'}, ...[].concat(t)))),
     el('div', {class: 'dipart'}, el('h4', {text: 'Potential impact'}),
       el('p', {text: `Figures it touches: ${(r.figs || []).length ? [...new Set(r.figs.map(diFig))].join(', ') : 'none named'}`}),
       el('p', {class: 'note', text: `Days: ${later}`}),
@@ -705,7 +717,7 @@ function diControls(r) {
   if (r.sec === 'V7' || r.sec === 'V5') return null;   // resolved, or covered by a correction: nothing to type
   if (!fxIsAdmin()) {   // N chain N4: the Owner role reads the solutions given, and types, marks and generates nothing
     const given = r.sec === 'V4' ? (n.sols || []).filter((x) => !r.reopened_at || Date.parse(x.at) > Date.parse(r.reopened_at)) : [];
-    return given.length ? el('div', {class: 'disol'}, el('h4', {text: 'Solution given'}), el('ul', {class: 'bralso'}, ...given.map((x) => el('li', {}, el('span', {class: 'note', text: `${diWhen(x.at)}: `}), `“${x.body}”`)))) : null;
+    return given.length ? el('div', {class: 'disol'}, el('h4', {text: 'Solution given'}), el('ul', {class: 'bralso'}, ...given.map((x) => el('li', {}, el('span', {class: 'note', text: `${diWhen(x.at)}: `}), diTyped(`“${x.body}”`))))) : null;
   }
   if (r.sec === 'V6') {
     const off = r.kgroup === 'off';
@@ -717,7 +729,7 @@ function diControls(r) {
   }
   // what he has given so far (V4), each with its time
   const given = (n.sols || []).filter((x) => !r.reopened_at || Date.parse(x.at) > Date.parse(r.reopened_at));
-  if (r.sec === 'V4' && given.length) box.append(el('ul', {class: 'bralso'}, ...given.map((x) => el('li', {}, el('span', {class: 'note', text: `${diWhen(x.at)}: `}), `“${x.body}”`))));
+  if (r.sec === 'V4' && given.length) box.append(el('ul', {class: 'bralso'}, ...given.map((x) => el('li', {}, el('span', {class: 'note', text: `${diWhen(x.at)}: `}), diTyped(`“${x.body}”`)))));
   if (r.sec === 'V4' && (r.unsent || []).length) {
     const tick = el('input', {type: 'checkbox', id: 'ditk-' + r.key.replace(/[^A-Za-z0-9]+/g, '-'), checked: DIUNTICK.has(r.key) ? null : true});
     tick.addEventListener('change', () => { if (tick.checked) DIUNTICK.delete(r.key); else DIUNTICK.add(r.key); render(); });
@@ -806,14 +818,14 @@ function diSheet(P, err, info) {
         }});
         return el('div', {class: 'dipone'}, P.length > 1 ? el('h4', {text: `${p.batch}: ${p.keys.length} issue${p.keys.length === 1 ? '' : 's'} (${p.routes.join(', ')})`}) : null, ta, el('div', {class: 'dirowf'}, copy, said));
       })));
-  if (!DISHEET.open) DISHEET.showModal();
+  if (!DISHEET.open) openDlg(DISHEET);
 }
 // The search (nav.js): the view's sections are places on the Daily Brief tab; picking one switches to Data issues first
 const DI_SEARCH = () => typeof fxIsOwner === 'function' && fxIsOwner() ? IS_SECTIONS.filter(([id]) => id !== 'V8').map(([, name]) => name).concat(FC_PARTS.map((p) => p[1])) : [];
 function diSearchView(name) {
   // Also noted and Not covered are on the brief; N3: the comparison's two parts open the Fabric comparison view
   const want = IS_SECTIONS.some(([, n]) => n === name) ? 'issues' : FC_PARTS.some((p) => p[1] === name) ? 'cmp' : 'brief';
-  if (BRVIEW !== want) { BRVIEW = want; if (TAB === 'brief') render(); }
+  if (!NP_MENU && BRVIEW !== want) { BRVIEW = want; if (TAB === 'brief') render(); }
 }
 
 // ================================================================ N chain N3: the Fabric comparison view (Divyam, 5 Dec 2026; plan

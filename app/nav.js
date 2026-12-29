@@ -13,7 +13,7 @@ const ICONS = {
   help: [['circle', {cx: 12, cy: 12, r: 9}], 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6', ['circle', {cx: 12, cy: 17, r: 0.6}]],
   sun: [['circle', {cx: 12, cy: 12, r: 4}], 'M12 2v2', 'M12 20v2', 'M4.9 4.9l1.4 1.4', 'M17.7 17.7l1.4 1.4', 'M2 12h2', 'M20 12h2', 'M4.9 19.1l1.4-1.4', 'M17.7 6.3l1.4-1.4'],
   moon: ['M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'], brief: ['M6 3h9l3 3v15H6z', 'M9 9h6', 'M9 13h6', 'M9 17h4'], refresh: ['M20 11a8 8 0 0 0-14.6-4.5L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.6 4.5L20 16', 'M20 20v-4h-4'],
-  rupee: ['M7 5h10', 'M7 9.5h10', 'M7 5h2.5a4.5 4.5 0 0 1 0 9H7l7 6'], ask: ['M4 5h16v11H10l-5 4v-4H4z', 'M8 9.5h8', 'M8 12.5h5'], search: [['circle', {cx: 11, cy: 11, r: 7}], 'M20 20l-4-4'], dots: [['circle', {cx: 5, cy: 12, r: 1.4}], ['circle', {cx: 12, cy: 12, r: 1.4}], ['circle', {cx: 19, cy: 12, r: 1.4}]]};
+  rupee: ['M7 5h10', 'M7 9.5h10', 'M7 5h2.5a4.5 4.5 0 0 1 0 9H7l7 6'], ask: ['M4 5h16v11H10l-5 4v-4H4z', 'M8 9.5h8', 'M8 12.5h5'], search: [['circle', {cx: 11, cy: 11, r: 7}], 'M20 20l-4-4'], dial: ['M4.5 17a8.5 8.5 0 1 1 15 0', 'M12 14l4-5', ['circle', {cx: 12, cy: 14, r: 1.3}]], tick: [['circle', {cx: 12, cy: 12, r: 9}], 'M8 12.5l2.8 2.8L16.5 9'], dots: [['circle', {cx: 5, cy: 12, r: 1.4}], ['circle', {cx: 12, cy: 12, r: 1.4}], ['circle', {cx: 19, cy: 12, r: 1.4}]]};
 function icon(name, size = 20) {
   const s = svgEl('svg', {width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'});
   for (const d of ICONS[name]) s.append(typeof d === 'string' ? svgEl('path', {d}) : svgEl(d[0], d[1]));
@@ -30,22 +30,33 @@ const FAB_NAV = [['approvals', 'Approvals', 'layers', 'approvals'], ['masters', 
 // Admin. Items keep their ids and classes (sb-data, sb-access, sb-fabric, sb-fx, sb-realisation): the CSS, fxAfterSignIn
 // and tabAllowed hide what a role may not see, and a group whose items are all hidden hides its label (sbGroups).
 // B chain BOT-2: Ask (the ask bot, the Admin's only) under Today, after the Daily Brief; on a phone under More
-const GROUPS = [['Today', ['brief', 'bot', 'actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
+// MB13B (app audit change 16; the phone's five places, settled 29 Nov): the new menu, one list: the brief above Today, then the pages in the order of a morning, Fix with what waits, and Ask. Guide has its place at the foot
+const GROUPS = NP_MENU ? [['', ['daily', 'today', 'floor', 'qualities', 'money', 'fix', 'bot']]] : [['Today', ['brief', 'bot', 'actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
   ['Setup', ['targets', 'links', 'masters', 'approvals']], ['Admin', ['data', 'fabric', 'access', 'today']]];   // MB6: "New pages" (today), the Admin's only until the menu changes
-const ITEMS = Object.assign(Object.fromEntries(NAV.map((n) => [n[0], {label: n[1], ic: n[2]}])), {data: {label: 'Data health', ic: 'db', id: 'sb-data'}, access: {label: 'Access', ic: 'people', id: 'sb-access', db: true, badge: 'access'},
+const ITEMS = NP_MENU ? {daily: {label: 'Daily Brief', short: 'Brief', ic: 'brief'}, today: {label: 'Today', ic: 'bolt'}, floor: {label: 'Floor', ic: 'dial'}, qualities: {label: 'Qualities', ic: 'layers'}, money: {label: 'Money', ic: 'rupee', badge: 'corrections'},
+  fix: {label: 'Fix', ic: 'tick', badge: 'fix'}, bot: {label: 'Ask', ic: 'ask', id: 'sb-bot'}} : Object.assign(Object.fromEntries(NAV.map((n) => [n[0], {label: n[1], ic: n[2]}])), {data: {label: 'Data health', ic: 'db', id: 'sb-data'}, access: {label: 'Access', ic: 'people', id: 'sb-access', db: true, badge: 'access'},
   fabric: {label: 'Fabric health', ic: 'layers', id: 'sb-fabric', db: true}, brief: {label: 'Daily Brief', short: 'Brief', ic: 'brief', id: 'sb-brief', db: true, fx: true},
   bot: {label: 'Ask', ic: 'ask', id: 'sb-bot', db: true}, today: {label: 'New pages', ic: 'layers', id: 'sb-new', db: true}}, Object.fromEntries(FAB_NAV.map((n) => [n[0], {label: n[1], ic: n[2], id: 'sb-' + n[0], db: true, fx: true, badge: n[3], hidden: n[0] === 'realisation'}])));
 // The phone bar (Round D1, Divyam 29 Nov 2026): the owner's is Brief · Actions · Quality · Costing · More (CFM under More);
 // every other role keeps Actions · Quality · CFM · Costing · More. Rebuilt once the owner is known (navOwnerBar).
 const MOB_ALL = ['actions', 'quality', 'cfm', 'costing'], MOB_OWNER = ['brief', 'actions', 'quality', 'costing'];
-let MOB = MOB_ALL;
+// The new menu has one bar for everyone, each seeing its own (navMenu): Brief · Today · Floor · Qualities · Money · More (Fix, with its count, and Ask under More)
+const MOB_NEW = ['daily', 'today', 'floor', 'qualities', 'money'];
+let MOB = NP_MENU ? MOB_NEW : MOB_ALL;
+// The page of the new menu the page shown belongs to (a quality's own page: Qualities; each figure of Floor: Floor), and whether the role has it
+const navMine = (t = TAB) => npIs(t) ? {q: 'qualities', sheet: 'today'}[npPage(t)] || npPage(t) : t, navMay = (id) => tabAllowed(id === 'floor' ? 'floor-weft' : id);
+// What the role may not open is not in the menu; the plant's Money is its Costing
+function navMenu() {
+  if (!NP_MENU) return;
+  for (const a of document.querySelectorAll('#sbnav [data-tab],#tabbar [data-tab],#more [data-tab]')) { const id = a.dataset.tab; a.hidden = ME ? !navMay(id) : MODE === 'db' && (id === 'daily' || id === 'fix'); if (id === 'money') { const s = a.querySelector('span'), t = s && (s.firstChild && s.firstChild.nodeType === 3 ? s.firstChild : s); if (t && t.textContent !== npMoney()) t.textContent = npMoney(); } }
+}
 // One side-menu or More item (shared by buildNav and navBar)
 const navItem = (id, cls, size) => { const it = ITEMS[id]; return el('a', {class: cls + (it.fx ? ' sb-fx' : ''), href: '#' + id, 'data-tab': id, id: cls === 'sb-item' ? it.id || null : null, hidden: it.hidden ? true : null},
   icon(it.ic, size), el('span', {text: it.label}), it.badge ? el('span', {class: 'badge', 'data-badge': it.badge, hidden: true}) : el('span', {class: 'sb-count', 'data-count': id})); };
 const navInMode = (id) => !ITEMS[id].db || MODE === 'db';
 function buildNav() {
   const item = navItem, inMode = navInMode;
-  $('#sbnav').replaceChildren(...GROUPS.flatMap(([name, ids]) => { const its = ids.filter(inMode); return its.length ? [el('div', {class: 'sb-grp', 'data-grp': name, text: name}), ...its.map((id) => item(id, 'sb-item', 20))] : []; }));
+  $('#sbnav').replaceChildren(...GROUPS.flatMap(([name, ids]) => { const its = ids.filter(inMode); return its.length ? [name ? el('div', {class: 'sb-grp', 'data-grp': name, text: name}) : null, ...its.map((id) => item(id, 'sb-item', 20))].filter(Boolean) : []; }));
   $('#sb-guide').replaceChildren(icon('help'), el('span', {text: 'Guide'}));
   navBar();
   const more = $('#more');
@@ -56,18 +67,19 @@ function buildNav() {
   $('#refresh').replaceChildren(icon('refresh', 20)); $('#refresh-m').replaceChildren(icon('refresh', 22));
   $('#gs-icon').replaceChildren(icon('search', 18));
   $('#nq-icon').replaceChildren(icon('search', 16)); $('#nqm-icon').replaceChildren(icon('search', 18)); $('#nfind-m').replaceChildren(icon('search', 22));
-  sbGroups();
+  navMenu(); sbGroups();
 }
 // The phone bar and the More sheet, from MOB (built again when the owner signs in: navOwnerBar)
 function navBar() {
   const inMode = navInMode, item = navItem;
-  $('#tabbar').replaceChildren(...MOB.map((id) => { const it = ITEMS[id]; return el('a', {href: '#' + id, 'data-tab': id}, icon(it.ic, 24), el('span', {text: it.short || it.label}), el('span', {class: 'badge', 'data-badge': id, hidden: true})); }),
-    el('button', {type: 'button', id: 'morebtn', onclick: () => { navMoreFavs(); $('#more').showModal(); }}, icon('dots', 24), el('span', {text: 'More'}), el('span', {class: 'badge', 'data-badge': 'corrections', hidden: true})));   // Round B: unread realisation corrections (Realisation sits in More)
+  $('#tabbar').replaceChildren(...MOB.map((id) => { const it = ITEMS[id]; return el('a', {href: '#' + id, 'data-tab': id}, icon(it.ic, 24), el('span', {text: it.short || it.label}), el('span', {class: 'badge', 'data-badge': NP_MENU ? it.badge || id : id, hidden: true})); }),
+    el('button', {type: 'button', id: 'morebtn', onclick: () => { navMoreFavs(); openDlg($('#more')); }}, icon('dots', 24), el('span', {text: 'More'}), el('span', {class: 'badge', 'data-badge': NP_MENU ? 'fix' : 'corrections', hidden: true})));   // Round B: unread realisation corrections (Realisation sits in More)
   const more = $('#more');
-  more.replaceChildren(el('div', {id: 'nfav-more'}), ...GROUPS.flatMap(([name, ids]) => { const its = ids.filter((id) => inMode(id) && !MOB.includes(id) && (id !== 'brief' || MOB === MOB_OWNER)); return its.length ? [el('div', {class: 'more-grp', 'data-grp': name, text: name}), ...its.map((id) => { const a = item(id, 'more-item', 22); a.addEventListener('click', () => more.close()); return a; })] : []; }),
+  more.replaceChildren(el('div', {id: 'nfav-more'}), ...GROUPS.flatMap(([name, ids]) => { const its = ids.filter((id) => inMode(id) && !MOB.includes(id) && (id !== 'brief' || MOB === MOB_OWNER)); return its.length ? [name ? el('div', {class: 'more-grp', 'data-grp': name, text: name}) : null, ...its.map((id) => { const a = item(id, 'more-item', 22); a.addEventListener('click', () => more.close()); return a; })].filter(Boolean) : []; }),
     el('a', {href: '#', onclick: (e) => { e.preventDefault(); more.close(); openGuide(); }}, icon('help', 22), el('span', {text: 'Guide'})));
 }
 function navOwnerBar(owner) {
+  if (NP_MENU) return;
   const want = owner ? MOB_OWNER : MOB_ALL;
   if (want === MOB) return;
   MOB = want; navBar(); sbGroups();
@@ -88,6 +100,14 @@ const PAGES = {actions: pageActions, quality: pageQuality, benchmarks: pageBench
 for (const t of TB_TABS) PAGES[t] = tbPage(t, PAGES[t]);   // CQ chain CQ5 (24 Dec 2026): "Today on this tab" at the top of nine tabs (brief.js)
 // The names that wait for a head group: the badge on Actions, and Fix (MB6). CQF: the costing file's names not sure too; MB2: and the looms on another quality there
 const navPending = () => [...(D.unassigned || []), ...(typeof costNames === 'function' ? costNames().filter((u) => !u.old) : [])].filter((u) => !assigned[u.style]).length + (typeof ovrOpen === 'function' ? ovrOpen().filter((x) => !x.saved).length : 0);
+// MB13B: what waits on Fix, beside Fix in the menu and on More (the phone); worked out just after the redraw, so no page waits for it. Hidden while part of it is still being read
+let FIXB = 0;
+function navFixBadge() {
+  clearTimeout(FIXB); FIXB = setTimeout(() => {
+    let n = null; try { n = D && tabAllowed('fix') ? fpWaits() : null; } catch (e) { n = null; }
+    for (const b of document.querySelectorAll('[data-badge="fix"]')) { b.hidden = !n; b.textContent = n || ''; b.title = n ? `${n} waiting on Fix` : ''; }
+  }, 60);
+}
 function render() {
   if (!D) return;
   if (typeof VISIT !== 'undefined' && VISIT && TAB !== VISIT.tab) brVisitEnd(false);   // Round D1: leaving the tab ends a visit from the brief
@@ -96,13 +116,14 @@ function render() {
   for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.setAttribute('aria-pressed', b.dataset.w === W ? 'true' : 'false');
   const np = npIs();   // MB6: a new page draws its own header, width row and filters
   { const a = $('.app'); if (a) a.classList.toggle('mk', np); const h = $('#ptitle'); if (h) h.hidden = np; }
-  for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === TAB || (np && a.dataset.tab === 'today')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
-  const mb = $('#morebtn'); if (mb) { if (!MOB.includes(TAB)) mb.setAttribute('aria-current', 'page'); else mb.removeAttribute('aria-current'); }
+  for (const a of document.querySelectorAll('[data-tab]')) { if (a.dataset.tab === TAB || (NP_MENU ? a.dataset.tab === navMine() : np && a.dataset.tab === 'today')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); }
+  const mb = $('#morebtn'); if (mb) { if (!MOB.includes(NP_MENU ? navMine() : TAB)) mb.setAttribute('aria-current', 'page'); else mb.removeAttribute('aria-current'); }
   const pendingNames = navPending();
   for (const bd of document.querySelectorAll('[data-badge="actions"]')) { bd.hidden = !pendingNames; bd.textContent = pendingNames; }
   const nb = (D.benchmarks || []).filter((b) => inW(b.width)).length;
   for (const c of document.querySelectorAll('[data-count="benchmarks"]')) c.textContent = nb || '';
   $('#ptitle').textContent = npTitle();
+  navMenu(); if (NP_MENU) navFixBadge();
   sbGroups();
   if (typeof fxNavSpark === 'function') fxNavSpark();   // Round C: 7-day realisation line beside Realisation (owner, laptop sidebar)
   document.title = `${npTitle()} · W2 Looms`;
@@ -118,7 +139,8 @@ function render() {
     const as = $('#asof'); if (as) as.hidden = np || ADMIN_TABS.includes(TAB) && TAB !== 'realisation';
     dateRowPlace(); }
   for (const w of main.querySelectorAll(':scope>.pg-wait')) w.remove();   // an earlier redraw still waiting: this one replaces it
-  const pg = PAGES[TAB]();
+  WK_NOW++;   // MB13B: a new redraw: an old tab whose figures a Working needs is drawn again (working.js wkOld)
+  const pg = npPart() && !npFirstCan() ? el('section', {class: 'page', id: 'pg-older'}, el('div', {class: 'loading', text: 'Loading…'})) : PAGES[TAB]();   // MB14: the older days are still on their way
   // K1 (d): a redraw of an async tab already shown keeps the old content on screen until the new content is drawn
   const wait = KEEP_TABS.includes(TAB) && RTAB === TAB && old && old.id === pg.id ? pg.querySelector('.loading') : null;
   RTAB = TAB;
@@ -322,14 +344,15 @@ const ownerRole = () => typeof isOwnerRole === 'function' && isOwnerRole();
 const tabAllowed = (t) => !!PAGES[t] && (!npIs(t) || npOpen(t)) && (t !== 'brief' || fxIsOwner()) && (t !== 'bot' || fxIsAdmin()) && (!ADMIN_TABS.includes(t) || isAdmin() || (ownerRole() && OWNER_TABS.includes(t)))
   && (!['approvals', 'masters', 'links'].includes(t) || fxIsAdmin()) && (t !== 'realisation' || fxAnalysisOn()) && !(t === 'data' && isPlant()) && !(ownerRole() && OWNER_NOT.includes(t));
 function setTab(t) {
+  if (npPart()) NP_WANT = null;   // MB14: another page picked while the older days load: the address the visit began with no longer counts
   t = npTake(t);   // MB6: a new page's address
-  if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions
+  if (t === 'trends') t = 'actions';   // Round A2: the Trend card moved from Quality to Actions (with the old menu; npOld has it with the new)
   if (LD) ldDrop();   // the loom dashboard is left for a tab
   const was = TAB;
-  TAB = tabAllowed(t) ? t : 'actions'; if (TAB !== was && typeof HGF !== 'undefined') HGF = null;   // Round L1: the head group filter lasts for the tab's visit only
+  TAB = tabAllowed(t) ? t : npHomeTab(); if (TAB !== was && typeof HGF !== 'undefined') HGF = null;   // Round L1: the head group filter lasts for the tab's visit only
   if (TAB !== was && typeof WTF !== 'undefined') WTF = null;   // B chain WT: so does the Warp type box on Warp breaks → By quality
   if (location.hash.slice(1) !== npAddr()) npHash(); npSeen(); render(); window.scrollTo(0, 0); npLand();
-  if (TAB !== was && !NAV_QUIET && !npIs() && typeof navPlace === 'function') navPlace({id: 't:' + TAB, label: TITLES[TAB], sub: navTabSub(TAB)}, true);   // Round E: a tab visit
+  if (TAB !== was && !NAV_QUIET && (NP_MENU ? TAB !== 'q' : !npIs()) && typeof navPlace === 'function') navPlace(npIs() ? navNew(TAB) : {id: 't:' + TAB, label: TITLES[TAB], sub: navTabSub(TAB)}, true);   // Round E: a tab visit
 }
 function busyEditing(sel) { const a = document.activeElement; return a && a.closest && a.closest(sel); }
 // Unsaved edits (17 Nov 2026): what is typed in a Targets box or picked for a style is kept by box id until it is saved, so a
@@ -433,9 +456,11 @@ const NAV_ALT = {'By loom / By head group': ['By loom', 'By head group'],
 const navGrp = (t) => (GROUPS.find((g) => g[1].includes(t)) || ['', []])[0];
 const navTabSub = (t) => 'in ' + navGrp(t);   // a tab's second line: its side-menu group
 // MB6: a new page in the search and in Favourites: Today is the side menu's own link ("New pages"), the others open from the row of buttons at the top of each
-const navNew = (t) => ({id: 't:' + t, k: t === 'today' ? 'Tab' : 'Page', label: t === 'money' ? npMoney() : TITLES[t], sub: 'New pages, being built'});
-const navTabs = () => [...GROUPS.flatMap((g) => g[1]), ...NP_TABS.slice(1)].filter(tabAllowed);   // MB6: with the new pages, so every check that walks the tabs draws them
-const navOldTabs = () => navTabs().filter((t) => !npIs(t));   // the 1 to 9 keys and the search's old tabs: the new pages have rows of their own there, and join the keys when the menu changes (MB13)
+// MB13B: with the new menu every page is a place of its own, each figure of Floor too
+const navNew = (t) => NP_MENU ? {id: 't:' + t, k: 'Page', label: t === 'money' ? npMoney() : npMeas(t) ? `Floor: ${NP_MS[npMeas(t)]}` : TITLES[t], sub: npMeas(t) ? 'one of the figures of Floor' : 'in the menu'} : {id: 't:' + t, k: t === 'today' ? 'Tab' : 'Page', label: t === 'money' ? npMoney() : TITLES[t], sub: 'New pages, being built'};
+const navTabs = () => [...(NP_MENU ? Object.keys(NP_OLD).filter((t) => t !== 'trends').concat('today') : GROUPS.flatMap((g) => g[1])), ...NP_TABS.slice(1)].filter(tabAllowed);   // MB6: with the new pages, so every check that walks the tabs draws them
+const navOldTabs = () => navTabs().filter((t) => !npIs(t));   // the 1 to 9 keys and the search's old tabs: the new pages have rows of their own there
+const navKeys = () => NP_MENU ? MOB_NEW.slice(1).concat('fix').filter(navMay) : navOldTabs().filter((x) => x !== 'brief' && x !== 'bot');   // the keys 1 to 9: Today, Floor, Qualities, Money, Fix (the Daily Brief takes no number: Round D1)
 let NIDX = null, NIDX_T = 0, NAV_QUIET = false, NAV_BUSY = false;
 const navSig = () => [D, typeof COST !== 'undefined' ? COST : null, ME && ME.role, fxAnalysisOn(), typeof FX !== 'undefined' ? FX : null, typeof BASIS !== 'undefined' ? BASIS : null];   // Round B1: a flip re-reads the index
 const navFresh = () => { const g = navSig(); return !!NIDX && NIDX.sig.every((v, i) => v === g[i]); };
@@ -456,10 +481,23 @@ function navCardText(h) {
   const xs = [...c.querySelectorAll(':scope>.cardhead .note, :scope>.cardhead+.note, :scope>p.note')].slice(0, 2).map((x) => x.textContent);
   return xs.join(' ').replace(/\s+/g, ' ').trim().slice(0, 600);
 }
+// MB13B: the search of the new menu: the pages and Floor's figures, their sections, the rows of All analysis, then each old tab and old card under the name it had, with where it is now. An old card with the same name in its new
+// place is one row, the new one; its old id still finds it (NIDX.by), so a favourite or a recent place kept before the menu changed opens the right card
+const navAt = (a, k, label, sub) => ({id: 'n:' + a, k, label, sub, a});
+function navNewItems(plant) {
+  const L = [...NP_NAV.map((x) => x[0]).flatMap((t) => npPage(t) === 'floor' ? NP_FLOOR : [t]).filter(tabAllowed).map(navNew), ...(tabAllowed('sheet') ? [{id: 't:sheet', k: 'Page', label: 'Shift sheet for a master, to print or save as a PDF', sub: 'from Today'}] : []), ...(tabAllowed('bot') ? [{id: 't:bot', k: 'Page', label: TITLES.bot, sub: 'in the menu'}] : [])], seen = new Set();
+  const add = (it) => { const k = it.a.split('/')[0] + '|' + navNorm(it.label); if (seen.has(k) || (plant && NAV_MONEY.test(it.label))) return; seen.add(k); L.push(it); };
+  for (const [t, s, n, who] of NP_SECS) if (tabAllowed(t) && (!who || (who === 'plant') === plant)) add(navAt(`${t}/s-${s}`, 'Card', n, `on ${npWhere(t)}`));
+  for (const c of NP_CARDS) { const t = c.page[0] === 'floor' ? 'floor-' + (c.ms[0] || 'weft') : c.page[0]; if (tabAllowed(t) && npSee(c)) add(navAt(`${t}/${c.key}`, 'Card', c.t, `on ${npWhere(t)}, under ${t === 'daily' ? 'Also in the brief' : 'All analysis'}`)); }
+  return L;
+}
+// The row of the search for an address (a card of several figures of Floor is one row), and the words an old name has beside it
+const navAtOf = (a, at) => at.get(a) || (a.includes('/') ? [...at.values()].find((x) => x.a.split('/')[1] === a.split('/')[1]) : null);
+const navNowAt = (a, at) => { const to = navAtOf(a, at); return to ? `now “${to.label}” on ${npWhere(a)}` : a.includes('/') ? `now on ${npWhere(a)}` : `now ${npWhere(a)}`; };
 function navIndex0() {
-  const items = [], saved = TAB, plant = isPlant(), text = new Map();
+  const items = NP_MENU ? navNewItems(isPlant()) : [], saved = TAB, plant = isPlant(), text = new Map(), alias = new Map(), at = new Map(items.filter((x) => x.a).map((x) => [x.a, x]));
   for (const t of navOldTabs()) {
-    items.push({id: 't:' + t, k: 'Tab', label: TITLES[t], sub: navTabSub(t)});
+    if (!NP_MENU) items.push({id: 't:' + t, k: 'Tab', label: TITLES[t], sub: navTabSub(t)}); else if (t !== 'bot' && t !== 'brief') items.push({id: 't:' + t, k: 'Old tab', label: TITLES[t], sub: navNowAt(npOld(t), at), a: npOld(t)});
     let names = [], notes = [];
     if (NAV_STATIC[t]) names = NAV_STATIC[t].map((x) => typeof x === 'function' ? x() : x).flat().filter(Boolean);
     else {
@@ -473,12 +511,17 @@ function navIndex0() {
     const seen = new Set();
     names.forEach((n, i) => {
       const id = 'c:' + t + '|' + navNorm(n);
-      if (!n || seen.has(id) || (plant && NAV_MONEY.test(n))) return;
-      seen.add(id); items.push({id, k: 'Card', label: n, sub: TITLES[t] + ' tab', t, card: n});
+      if (!n || seen.has(id) || (plant && NAV_MONEY.test(n)) || (NP_MENU && /^Today on this tab/.test(n))) return;   // the brief's line on a tab is no card of the new pages
+      seen.add(id);
+      if (NP_MENU) {   // its place now; the same name there is one row
+        const a = npWent(t, n), to = navAtOf(a, at), same = to && navNorm(to.label) === navNorm(n) ? to : items.find((x) => x.a && x.id[0] === 'n' && navNorm(x.label) === navNorm(n) && npPage(x.a.split('/')[0]) === npPage(a.split('/')[0]));
+        if (same) { alias.set(id, same); if (notes[i] && !text.has(same.id)) text.set(same.id, notes[i]); return; }
+        items.push({id, k: 'Old name', label: n, sub: navNowAt(a, at), a});
+      } else items.push({id, k: 'Card', label: n, sub: TITLES[t] + ' tab', t, card: n});
       if (notes[i]) text.set(id, notes[i]);
     });
   }
-  for (const [t] of NP_NAV) if (tabAllowed(t)) items.push(navNew(t));
+  if (!NP_MENU) for (const [t] of NP_NAV) if (tabAllowed(t)) items.push(navNew(t));
   for (const g of guideSections()) if (!(plant && NAV_MONEY.test(g.title))) {
     items.push({id: 'g:' + g.id, k: 'Guide', label: g.title, sub: 'Guide · ' + g.grp, gid: g.id});
     text.set('g:' + g.id, (g.body || []).map((b) => b && b.textContent != null ? b.textContent : String(b || '')).join(' ').replace(/\s+/g, ' ').slice(0, 3000));
@@ -489,11 +532,11 @@ function navIndex0() {
     const e = w.wk && w.wk.ids && typeof WK === 'object' ? WK[w.wk.ids[0]] : null;   // Round Q: its "In words" for the question search
     if (e && e.w) text.set(w.id, typeof wkLimTxt === 'function' ? wkLimTxt(e.w) : String(e.w));
   }
-  NIDX = {sig: navSig(), items, by: new Map(items.map((x) => [x.id, x])), text};   // text: Round Q, kept off the items
+  NIDX = {sig: navSig(), items, by: new Map([...items.map((x) => [x.id, x]), ...alias]), text};   // text: Round Q, kept off the items
   return items;
 }
 // Build the index when the app is idle after a redraw, so the first search answers at once.
-function navSoon() { clearTimeout(NIDX_T); NIDX_T = setTimeout(() => { if (D && !navFresh()) { try { navIndex(); } catch (e) { return; } navPaint(); } }, 900); }
+function navSoon() { clearTimeout(NIDX_T); NIDX_T = setTimeout(() => { if (D && !D.part && !navFresh()) { try { navIndex(); } catch (e) { return; } navPaint(); } }, 900); }
 const navReduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function navFindHead(name) {
   const want = (NAV_ALT[name] || [name]).map(navNorm);
@@ -507,6 +550,7 @@ function navNote(text) {
 }
 // Go to a card: open its tab, wait for the card (Realisation draws after loading), open it if folded and scroll to it.
 function navGoCard(t, name) {
+  if (NP_MENU && !npIs(t)) { npGo(npWent(t, name)); return; }   // MB13B: the card's place now
   if (t === 'brief' && typeof diSearchView === 'function') diSearchView(name);   // Round D3 push 3: a Data issues section opens the view
   if (TAB !== t) { NAV_QUIET = true; try { setTab(t); } finally { NAV_QUIET = false; } }
   if (TAB !== t) return;
@@ -529,11 +573,22 @@ function navGuide(gid) {
   pushView(() => guideView());
   requestAnimationFrame(() => { const x = panelEl().querySelector('#' + gid); if (x) x.scrollIntoView({block: 'start'}); });
 }
+// MB13B: the id a place kept before the menu changed has now: an old tab is the page (or the card) that took its place, an old card the card it became
+function navCanon(id) {
+  const v = id.slice(2), has = (k) => !NIDX || NIDX.by.has(k), page = (t) => { const a = npOld(t); return a.includes('/') && has('n:' + a) ? 'n:' + a : 't:' + a.split('/')[0]; };
+  if (id.startsWith('t:') && NP_OLD[v] && v !== 'bot') return page(v);
+  const day = /^c:([a-z]+)\|today on this tab$/.exec(id); if (day && NP_OLD[day[1]]) return page(day[1]);   // the brief's line on a tab is a line of its page (MB15A)
+  if (id === 'c:costing|folded cost per pick' || id === 'w:J8') return isPlant() ? 'n:money/m-cpp' : 'n:money/r-perq';
+  if (/^c:utilisation\|(run, stopped and powered down|powered down on|consistently low efficiency)|^w:S_cal$/.test(id)) return 'n:floor-eff/other';
+  const it = id.startsWith('c:') && NIDX ? NIDX.by.get(id) : null; return !it ? id : it.id.startsWith('n:') ? it.id : has('n:' + it.a) ? 'n:' + it.a : id;   // MB15A: a card with no row of its own in the index keeps its old name's row, which opens the same place
+}
 // A stored place (Favourites, Recent) back to something that can be opened, or null when this role cannot see it now.
 function navResolve(r) {
   if (!r || typeof r.id !== 'string' || !D) return null;
+  if (NP_MENU) r = {...r, id: navCanon(r.id)};
   const p = r.id.slice(0, r.id.indexOf(':') + 1), v = r.id.slice(p.length), plant = isPlant();
   // CQF (23 Dec 2026): the step-by-step Folded cost per pick card left Costing; a kept place opens the figure by quality (the owner) or its tile
+  if (NP_MENU && p === 'n:') { const it = NIDX && NIDX.by.get(r.id); return it || null; }
   if (r.id === 'c:costing|folded cost per pick' || r.id === 'w:J8') return !plant && typeof fxOn === 'function' && fxOn()
     ? {id: r.id, k: 'Card', label: 'Folded cost per pick by quality', sub: 'Actions tab', go: () => { ACTOPEN = 'fq'; setTab('actions'); }}
     : tabAllowed('costing') ? {id: r.id, k: 'Tab', label: 'Folded cost per pick', sub: 'Costing tab', go: () => setTab('costing')} : null;
@@ -566,17 +621,20 @@ function navGo(it, q) {
     if (it.id) navPlace(it, false); else if (q && q.trim()) navPlace({id: 'q:' + q.trim().toLowerCase(), label: q.trim(), sub: 'search again'}, false);
     it.go(); return;
   }
+  if (it.a) { navPlace({...it, id: navCanon(it.id)}, true); npGo(it.a); return; }   // MB13B: a card or an old name, at its place now
   const p = it.id.slice(0, 2);
   if (p === 't:') { if (TAB === it.id.slice(2)) { window.scrollTo(0, 0); navPlace(it, true); } else setTab(it.id.slice(2)); }
   else if (p === 'c:') { navPlace(it, true); navGoCard(it.t, it.card); }
   else if (p === 'g:') { navPlace(it, false); navGuide(it.gid); }
 }
-const navFavList = () => navFavs(prefGet('nav_visits'), Date.now(), (id) => !!navResolve({id})).map((f) => navResolve({id: f.id}));
-const navRecentList = () => (prefGet('nav_recent') || []).map(navResolve).filter(Boolean);
+// MB13B: an old place and the one it became are one favourite, with both their visits
+const navVisits = () => { const V = prefGet('nav_visits'); if (!NP_MENU || !V || typeof V !== 'object') return V; const o = {}; for (const [id, a] of Object.entries(V)) { const k = navCanon(id); o[k] = [...(o[k] || []), ...(Array.isArray(a) ? a : [])]; } return o; };
+const navFavList = () => navFavs(navVisits(), Date.now(), (id) => !!navResolve({id})).map((f) => navResolve({id: f.id}));
+const navRecentList = () => { const seen = new Set(); return (prefGet('nav_recent') || []).map(navResolve).filter((x) => x && !seen.has(x.id) && seen.add(x.id)); };
 // One row of results (the same look as the search suggestions).
 function navRow(it, on, pick) {
   return el('button', {type: 'button', role: 'option', class: on ? 'on' : null, 'aria-selected': on ? 'true' : 'false', onmousedown: (e) => e.preventDefault(), onclick: pick},
-    el('span', {class: 'k', text: it.k}), el('span', {class: 'nl', text: it.label}), el('span', {class: 's', text: it.sub || ''}));
+    el('span', {class: 'k', text: it.k}), el('span', {class: 'nl', 'data-asis': it.search ? '' : null, text: it.label}), el('span', {class: 's', text: it.sub || ''}));   // a search kept as it was typed
 }
 // Favourites: a list that starts folded (side menu, the phone's search sheet, the top of More).
 function navFavBox(onPick) {
@@ -584,7 +642,7 @@ function navFavBox(onPick) {
   return el('details', {class: 'nfav'}, el('summary', {}, 'Favourites', favs.length ? el('span', {class: 'nfn', text: ` (${favs.length})`}) : null),
     favs.length ? el('div', {class: 'nfav-list'}, favs.map((f) => el('button', {type: 'button', onclick: () => { if (onPick) onPick(); navGo(f); }},
       el('span', {class: 'nl', text: f.label}), el('span', {class: 'ns', text: f.sub}))))
-      : el('p', {class: 'nempty', text: 'None yet: open a tab, or pick a card from the search, and the 5 you open most over the last 30 days show here.'}));
+      : el('p', {class: 'nempty', text: 'None yet: open a ' + (NP_MENU ? 'page' : 'tab') + ', or pick a card from the search, and the 5 you open most over the last 30 days show here.'}));
 }
 function navPaint() {
   const sb = $('#nfav-sb'); if (sb) { const open = sb.querySelector('details[open]'); sb.replaceChildren(navSignedIn() ? navFavBox() : ''); if (open) sb.querySelector('details').open = true; }
@@ -683,17 +741,17 @@ async function askScore(q, all) {
 }
 // The best places for question Q among ALL: the word match, then (with the model read) the blend. {rows, by: 'words' | 'meaning'}
 function askResults(q, all) {
-  const txt = (it) => (NIDX && NIDX.text && NIDX.text.get(it.id)) || '';
+  const txt = (it) => (NIDX && NIDX.text && NIDX.text.get(it.id)) || '', full = navNorm(q), first = (L) => { const is = (r) => navNorm(r.it.label) === full; return [...L.filter(is), ...L.filter((r) => !is(r))].slice(0, ASK_TOP).map((r) => r.it); };   // a name typed in full stands first (MB13B)
   const ranked = askRank(all, q, txt);
   const qv = ASKM.st === 'ready' ? ASKM.qv.get(q) : null;
   if (!qv) {
     if (ASKM.st === 'ready') askScore(q, all);
     else if (ASKM.st === 'off' && ASK_HAS !== false) askHas().then((h) => { if (h) askLoad(); });
-    return {rows: ranked.slice(0, ASK_TOP).map((r) => r.it), by: 'words'};
+    return {rows: first(ranked), by: 'words'};
   }
   const cos = new Map();
   for (const it of all) { const v = ASKM.vec.get(it.id + '\u0001' + askDoc(it, txt(it))); if (v) cos.set(it.id, askDot(qv, v)); }
-  return {rows: askBlend(ranked, all, cos).slice(0, ASK_TOP).map((r) => r.it), by: 'meaning'};
+  return {rows: first(askBlend(ranked, all, cos)), by: 'meaning'};
 }
 // The line under the question's results: the model's button, its progress, or why it could not load and what to do.
 function askLine() {
@@ -720,7 +778,7 @@ function navFinder(inp, list, o) {
       if (o.favs) parts.push(navFavBox(o.done));
       const rec = navRecentList();
       parts.push(head('Recent', rec.length ? el('button', {type: 'button', class: 'link', text: 'Clear', onmousedown: (e) => e.preventDefault(), onclick: () => { prefSet('nav_recent', []); draw(); inp.focus(); }}) : null));
-      if (rec.length) rec.forEach(add); else parts.push(el('div', {class: 'none', text: 'Nothing yet: open a tab, or pick a card, loom or head group from the search, and it shows here.'}));
+      if (rec.length) rec.forEach(add); else parts.push(el('div', {class: 'none', text: 'Nothing yet: open a ' + (NP_MENU ? 'page' : 'tab') + ', or pick a card, loom or head group from the search, and it shows here.'}));
     } else {
       let all = [], broke = false;
       try { all = navIndex(); } catch (e) { broke = true; }
@@ -740,9 +798,9 @@ function navFinder(inp, list, o) {
       // B chain BOT-2: for the Admin, a question of three words or more gets one more line: ask the bot
       if (!num && typeof botAskLine === 'function') { const it = botAskLine(q); if (it) add(it); }
       if (/^loom\s*$/i.test(q)) parts.unshift(el('div', {class: 'none', text: 'Type the loom number, then Enter.'}));
-      else if (!rows.length && !askIsQuestion(q)) parts.push(el('div', {class: 'none', text: `Nothing matches “${q}”. Try a tab or card name, a loom number or a head group, or ask a question in a few words.`}));
+      else if (!rows.length && !askIsQuestion(q)) parts.push(el('div', {class: 'none'}, 'Nothing matches ', el('span', {'data-asis': '', text: `“${q}”`}), `. Try a ${NP_MENU ? 'page' : 'tab'} or card name, a loom number or a head group, or ask a question in a few words.`));
     }
-    if (o.keys) parts.push(el('div', {class: 'nkeys', text: 'Keys: 1–9 open the first nine tabs · / or Ctrl K (⌘ K on a Mac) opens this search · g then l opens a loom · Esc closes'}));
+    if (o.keys) parts.push(el('div', {class: 'nkeys', text: (NP_MENU ? `Keys: 1–${navKeys().length} open ${navKeys().map((t) => t === 'money' ? npMoney() : ITEMS[t].label).join(', ')}` : 'Keys: 1–9 open the first nine tabs') + ' · / or Ctrl K (⌘ K on a Mac) opens this search · g then l opens a loom · Esc closes'}));
     list.replaceChildren(...parts);
   }
   inp.addEventListener('input', () => { sel = inp.value.trim() ? 0 : -1; draw(); });
@@ -772,7 +830,7 @@ $('#nfind-m').addEventListener('click', () => navOpen(''));
 // Open the search with TEXT typed: in the side menu on a laptop, else the sheet.
 function navOpen(text) {
   if (nIn.offsetParent) { nIn.value = text; nIn.focus(); NF.reset(); navShowRes(); const n = nIn.value.length; nIn.setSelectionRange(n, n); return; }
-  nInM.value = text; NFM.reset(); NFM.draw(); if (!nSheet.open) nSheet.showModal(); nInM.focus(); const n = nInM.value.length; nInM.setSelectionRange(n, n);
+  nInM.value = text; NFM.reset(); NFM.draw(); if (!nSheet.open) openDlg(nSheet); nInM.focus(); const n = nInM.value.length; nInM.setSelectionRange(n, n);
 }
 // Shortcuts: never while typing in a box, with a panel or sheet open, or with Ctrl, ⌘ or Alt held (except Ctrl/⌘ K).
 let NAV_G = 0;
@@ -787,7 +845,7 @@ document.addEventListener('keydown', (e) => {
   if ((k === 'l' || k === 'L') && NAV_G && Date.now() - NAV_G < 1500) { NAV_G = 0; e.preventDefault(); navOpen('Loom '); return; }
   NAV_G = 0;
   // Round D1: the Daily Brief takes no number, so 1 is still Actions (B chain BOT-2: nor does Ask)
-  if (/^[1-9]$/.test(k)) { const t = navOldTabs().filter((x) => x !== 'brief' && x !== 'bot')[+k - 1]; if (t) { e.preventDefault(); if (t === TAB) window.scrollTo(0, 0); else setTab(t); } }
+  if (/^[1-9]$/.test(k)) { const t = navKeys()[+k - 1]; if (t) { e.preventDefault(); if (t === TAB) window.scrollTo(0, 0); else if (NP_MENU) npGo(t); else setTab(t); } }
 });
 
 // Light / dark (follows the phone or laptop until switched here)
@@ -803,8 +861,8 @@ try { setTheme(localStorage.getItem('w2-theme') || '', false); } catch (e) { set
 
 buildNav();
 for (const b of document.querySelectorAll('.segmented[aria-label="Loom width"] button')) b.addEventListener('click', () => { W = b.dataset.w; vcSet('w2-width', W); render(); });
-window.addEventListener('hashchange', () => { if (!ldHashed()) setTab(location.hash.slice(1)); npReturn(); });   // LD: the loom dashboard's own address first
+window.addEventListener('hashchange', () => { if (npUndone()) return; if (!ldHashed() && !guideHashed()) setTab(location.hash.slice(1)); npReturn(); });   // LD: the loom dashboard's own address first
 vcOne('w2-width', ['190', '280', 'all'], (w) => { W = w; });   // B chain D2: the width row, kept with the email
-TAB = location.hash.slice(1) === 'trends' ? 'actions' : PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'actions';
-if (location.hash.slice(1) === 'trends') history.replaceState(null, '', '#actions');
+TAB = NP_MENU ? PAGES[npOld(location.hash.slice(1))] ? npOld(location.hash.slice(1)) : 'today' : location.hash.slice(1) === 'trends' ? 'actions' : PAGES[location.hash.slice(1)] ? location.hash.slice(1) : 'actions';
+if (!NP_MENU && location.hash.slice(1) === 'trends') history.replaceState(null, '', '#actions');
 if (LD_WANT && history.state && history.state.ld && PAGES[history.state.tab]) TAB = history.state.tab;   // LD: a reload on a loom keeps the tab it was opened from

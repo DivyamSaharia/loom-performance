@@ -1508,7 +1508,7 @@ function bcLeave(P, O) {
   return Q;
 }
 // Of a figure's checks, those whose entries are left out on this level: not the ones on which quality a loom ran, where the loom's own reading is what counts
-const bcWhichOk = (F, lv) => F.side === 'loom' && !F.wf && !BC_VS_REF.includes(F.name) && ['floor', 'width', 'loom'].includes(bcLvKind(lv));
+const bcWhichOk = (F, lv) => F.side === 'loom' && !F.wf && !F.vsref && !BC_VS_REF.includes(F.name) && ['floor', 'width', 'loom'].includes(bcLvKind(lv));
 const bcOutKey = (P, D, F, lv) => bcWhichOk(F, lv) ? D.filter((x) => !bcE(x).w) : D;
 // Does a check touch the claim's own data: an entry of it on the claim's level and days?
 function bcTouch(P, c, F, lv, W) {
@@ -1532,11 +1532,12 @@ function bcDoubtPart(P, c, F, lv, W) {
   if (bcE(c).u) return 2; if (bcE(c).p) return bcGapPart(P, [c], F, lv, W);
   return Math.max(...W.map(([a, b]) => { if (!bcE(c).n) return bcOutWin(P, bcOutOf(P, [c]), lv, a, b, F.side === 'cost', false); let x = 0, y = 0; for (const [d, k] of Object.entries(P.cost)) if (d >= a && d <= b) { y += k.tot ?? k.cost ?? 0; if (c.days.includes(d)) x += bcE(c).n.reduce((t, n) => t + (k.lines[n] || 0), 0); } return y > 0 ? x / y : 0; }));
 }
-// The checks that tag a claim {fig, lv, from, to, stat, vs, …}, the one with most of its data first; [] = none does
+// The checks that tag a claim {fig, lv, from, to, stat, vs, …}, the one with most of its data first; [] = none does. own (MB13B): a figure worked beside the pack (Ask's picks lost): {F, as: the figure whose checks it takes, val(O): its
+// value, or its change against vs, without the entries O; null: with them all}
 function bcDue(P, c) {
-  const F = bcFigDef(P, c.fig); if (!F || !(P.checks || []).length || !c.from || !c.to) return [];
+  const F = c.own ? c.own.F : bcFigDef(P, c.fig); if (!F || !(P.checks || []).length || !c.from || !c.to) return [];
   if (F.nb) return nbDue(P, F);   // MB7
-  const f0 = bcDoubtFig(c.fig);
+  const f0 = c.own ? c.own.as : bcDoubtFig(c.fig);
   if (!P.dbt) return P.checks.filter((x) => x.figs.includes(f0) && (!x.lvs || x.lvs.includes(c.lv)) && x.days.some((d) => d >= c.from && d <= c.to));
   const C = bcC(P), key = JSON.stringify([c.fig, c.lv, c.from, c.to, c.stat, c.vs, c.dir, c.line, c.order, c.of, c.since]); if (!C.du) C.du = new Map(); if (C.du.has(key)) return C.du.get(key);
   const put = (v) => { C.du.set(key, v); return v; }, back = (o) => F.wf ? bcAdd(o.to, 1 - WF.win) : F.pace ? [o.to.slice(0, 8) + '01', bcAdd(o.to, 1 - PACE_N)].sort()[0] : o.from, W = [[back(c), c.to]].concat(c.vs && c.vs.from && c.vs.to ? [[back(c.vs), c.vs.to]] : []);   // back: a grade reads its 14 days, a month's pace the month and its last 7 days
@@ -1554,8 +1555,8 @@ function bcMoves(P, c, F, D, W) {
   const share = (o, gone) => Math.max(...W.map(([a, b]) => bcOutWin(P, o, c.lv, a, b, cost, gone))) >= BC_DOUBT_BY - 1e-12;
   if (again ? (rows ? share(rows, false) : F.agg === 'mean' && share(O, true)) : share(O, false)) return true;
   if (!again) return false;
-  const k = ['days', undefined, null].includes(c.stat) ? Object.assign({}, c, {stat: 'value'}) : c, a = bcStat(P, k).v; if (!bcOk(a)) return false;
-  const b = bcStat(bcLeaveOf(P, K), k).v, dp = bcStatDp(P, k), r = (v) => +v.toFixed(dp) || 0;
+  const k = ['days', undefined, null].includes(c.stat) ? Object.assign({}, c, {stat: 'value'}) : c, a = c.own ? c.own.val(null) : bcStat(P, k).v; if (!bcOk(a)) return false;
+  const b = c.own ? c.own.val(O) : bcStat(bcLeaveOf(P, K), k).v, dp = c.own ? F.dp : bcStatDp(P, k), r = (v) => +v.toFixed(dp) || 0;
   return !bcOk(b) || (r(a) !== r(b) && (Math.sign(r(a)) !== Math.sign(r(b)) || Math.abs(b - a) >= BC_DOUBT_BY * Math.abs(a) - 1e-12));
 }
 // The name of the check that tags a claim, kept with its evidence for the finding's tag ({} = none)

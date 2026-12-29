@@ -48,6 +48,7 @@ button{font:inherit;color:inherit}
 .sb-item .sb-sub{font-size:11.5px;color:rgba(255,255,255,.62);white-space:nowrap}
 .sb-item[aria-current="page"] .sb-sub{color:rgba(0,42,0,.72)}
 .sb-item .sb-spark+.badge{margin-left:6px}
+.sb-item[data-tab="money"] .sb-spark{align-self:flex-start;margin-top:3px}.sb-item[data-tab="money"] .sb-sub{display:block} /* MB13B: the line stands beside the name, the figure under both */
 .sb-item .sb-spark .spark{height:16px;margin:0}
 .sb-item .sb-spark .spark polyline{stroke:rgba(255,255,255,.62)!important}
 .sb-item[aria-current="page"] .sb-spark .spark polyline{stroke:rgba(0,42,0,.7)!important}
@@ -116,8 +117,8 @@ dialog.more a .sb-count,dialog.more a .badge{margin-left:auto}
 dialog.more a svg{color:var(--accent)}
 dialog.more a[aria-current="page"]{font-weight:600;color:var(--accent-ink)}
 @media (min-width:1024px){
-  .shell{display:grid;grid-template-columns:232px minmax(0,1fr);align-items:start}
-  .sidebar{display:flex;flex-direction:column;gap:6px;position:sticky;top:0;height:100vh;overflow-y:auto;background:var(--side);color:#fff;padding:18px 12px 14px}
+  .shell{display:grid;grid-template-columns:240px minmax(0,1fr);align-items:start}
+  .sidebar{display:flex;flex-direction:column;gap:6px;position:sticky;top:0;height:100vh;overflow:hidden auto;background:var(--side);color:#fff;padding:18px 12px 14px}
   .tabbar,.mbrand,.m-only{display:none!important}
   .app{padding:4px 28px 64px}
 }
@@ -173,6 +174,7 @@ tr.sub2 td{color:var(--muted);font-size:12.5px;cursor:default}
 .pill.autohg{margin-left:6px;font-weight:400}
 .cnguess{margin-top:6px}
 .oldnames>summary{cursor:pointer;color:var(--muted);font-size:13px;padding:6px 0}
+.gnames{margin:2px 0 8px}.gnames>summary{cursor:pointer;color:var(--accent);font-size:14px;font-weight:600;padding:10px 0;overflow-wrap:anywhere}.gwent{columns:2;column-gap:32px}.gwent li{break-inside:avoid}@media(max-width:639px){.gwent{columns:1}}
 .asline{display:flex;gap:10px;justify-content:space-between;align-items:baseline;padding:6px 0;border-bottom:.5px solid var(--line);font-size:13px}
 .asline:last-child{border-bottom:0}
 .asline>span{min-width:0;overflow-wrap:anywhere}
@@ -586,6 +588,7 @@ ol.prio p{margin:3px 0 0;line-height:1.45}
 /* Sticky period switches (10 Nov 2026): a period bar stays in view, under the section bar, while you scroll through the
    cards it governs (its parent: a card, or a stack of cards). --stick-top = the section bar's height, set after each render. */
 .stickper{position:sticky;top:calc(var(--w-top,0px) + var(--stick-top,0px));z-index:15;background:var(--bg);padding:6px 0;margin-top:-6px;box-shadow:0 6px 8px -8px rgba(0,0,0,.18)}
+@media (max-width:640px){.stickper{position:static;box-shadow:none}}   /* MB14 (app audit change 36): on a phone the width row and the section row stay, a period bar scrolls away */
 .card .stickper{background:var(--panel)}
 .pergrp{display:grid;gap:16px;min-width:0}
 .card td button.lk{white-space:nowrap}
@@ -747,7 +750,7 @@ dialog.wks::backdrop{background:rgba(0,0,0,.38)}
 .wks .wkfoot{padding:10px 18px 16px;margin:0}
 .wks .wkrnd{margin:8px 18px 0}
 .wkgl{margin-top:8px}
-@media (max-width:560px){.kpi>.wkb,.cardhead>.wkb,.wkcmp .wkb{width:30px;height:30px;font-size:17px}.kpi.wkhas>.label{padding-right:36px}dialog.wks{width:100vw;max-width:100vw;height:100%;max-height:100%;margin:0;border-radius:0}.wks .wke,.wks .wkhead,.wks .wkfoot{padding-left:14px;padding-right:14px}.wks .wkrnd{margin-left:14px;margin-right:14px}}
+@media (max-width:560px){.kpi>.wkb,.cardhead>.wkb,.wkcmp .wkb{width:30px;height:30px;font-size:17px}.kpi.wkhas>.label{padding-right:36px;min-height:24px}dialog.wks{width:100vw;max-width:100vw;height:100%;max-height:100%;margin:0;border-radius:0}.wks .wke,.wks .wkhead,.wks .wkfoot{padding-left:14px;padding-right:14px}.wks .wkrnd{margin-left:14px;margin-right:14px}}
 /* Round A3 (24 Nov 2026): the Realisation tiles, six (Profit, month to date added): 3 × 2 from 720 px, 2 × 3 on a phone, so no
    row is half empty. */
 .kpis.fx6{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -1023,11 +1026,12 @@ dialog.ldash{position:fixed;inset:0;width:100vw;max-width:none;height:100vh;heig
 .ldr .q{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:0}.ldr .q small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.ldr .q .lk,.ldr .q b{font-size:14px;font-weight:700}
 .ldr .b{position:relative;height:16px}.ldr .b i{display:block;height:16px;border-radius:4px;background:color-mix(in srgb,var(--accent) 28%,var(--soft))}.ldr.me .b i{background:var(--accent)}.ldr .b u{position:absolute;top:-4px;bottom:-4px;border-left:2px solid var(--ink)}.ldr .v,.ldr .x{text-align:right;font-size:14px}.ldr .x{color:var(--muted)}.ldr .x.bad{color:var(--bad)}
 .ldqc{margin-left:6px}.ldrec{padding:8px 22px}.ldrb{width:100%;min-height:48px;border:0;background:none;padding:0;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;cursor:pointer;font-size:17px}.ldrb span{font-size:14px;font-weight:600;color:var(--accent)}.ldrec .tablebox{margin-bottom:14px}
-@media (max-width:639px){.ldhin{gap:20px;padding-top:calc(env(safe-area-inset-top,0px) + 12px)}.ldper{width:100%}.ldper button{height:44px;padding:0 12px}.ldt .ldtl{gap:10px}.ldfacts{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px}.ldparts{grid-template-columns:repeat(2,minmax(0,1fr))}.ldmain{gap:16px}.ldc{padding:16px}.ldrec{padding:4px 16px}.ldg,.ldday,.ldk,.ldbm,.ldrk,.ldrs{flex:1 1 100%}.ldcols.many{min-width:calc(var(--n)*44px)}.ldplot{grid-template-columns:38px minmax(0,1fr)}.ldc>.link,.ldlinks .link{min-height:44px}.ldr .q .lk{min-height:32px}.ldr{min-height:44px}}
+@media (min-width:640px){.ldphper{display:none!important}}
+@media (max-width:639px){.ldhin{gap:20px;padding-top:calc(env(safe-area-inset-top,0px) + 12px)}.ldtopr .ldper{display:none}.ldphper{display:inline-flex}.ldt .ldtl{gap:10px}.ldfacts{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 18px}.ldparts{grid-template-columns:repeat(2,minmax(0,1fr))}.ldmain{gap:16px}.ldc{padding:16px}.ldrec{padding:4px 16px}.ldg,.ldday,.ldk,.ldbm,.ldrk,.ldrs{flex:1 1 100%}.ldcols.many{min-width:calc(var(--n)*44px)}.ldplot{grid-template-columns:38px minmax(0,1fr)}.ldc>.link,.ldlinks .link{min-height:44px}.ldr .q .lk{min-height:32px}.ldr{min-height:44px}}
 
 /* ---- MB chain, MB6: the page frame of the new pages (app/frame.js; .app.mk while one is shown). The loom dashboard's own parts (.ld…), plus these */
 .app.mk{padding:0;max-width:none;position:relative}.page.np{display:block;padding:0}
-body:not(.botok) [data-tab="today"]{display:none!important}
+html[data-old-tabs] body:not(.botok) [data-tab="today"]{display:none!important} /* MB13B: with the old menu the pages are the Admin's alone */
 .mk .ldhin{max-width:1520px;margin:0;padding-top:18px}.mk .ldmain{margin:0}.mk .ldt h1{font-size:clamp(36px,4.2vw,60px);line-height:1.02;white-space:normal;text-wrap:balance}
 /* the five new pages, one tap from each other, until the menu has them (MB13) */
 .npnav{display:flex;flex-wrap:wrap;gap:4px 6px;margin:-8px 0 -6px -12px}
@@ -1127,3 +1131,40 @@ details.fold>summary:focus-visible,details.in>summary:focus-visible{outline:2px 
 @media (max-width:1023px){.jobs li.fx{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}.jobs li.fx .btns{grid-column:1/-1;justify-content:flex-start}}
 .fbar.fplist{display:flex}.fpset .hgl:has(+.note) .wtag{display:none}.fpset .ql td,.fpset .ql .pill{white-space:normal}.fpset .ql td.fpw{min-width:300px}.fpset .ql tbody th:has(>input[type="checkbox"]){min-width:0;width:34px}.fxo select,.fxo input:not([type="checkbox"]){background:var(--panel);border:1px solid var(--line)}.fpset .ql th .note{font-size:13px;font-weight:500;line-height:1.35;margin:3px 0 0}
 @media (max-width:639px){.fpset .ql td.fpw{min-width:150px}.fplist .ffind{width:100%;height:46px}.fpset .tg .tgin{flex-wrap:wrap;gap:4px}.fpset .tg .hint{white-space:normal}.jobs li.fx{grid-template-columns:minmax(0,1fr);gap:8px}.jobs li.fx>*{grid-column:1}.jobs .t>b{font-size:15px}.fxo{padding:4px 10px 12px}.np .req .toolbar>label{flex:0 0 48px}.np .req .toolbar>select,.np .req .toolbar>input{flex:1 1 calc(100% - 64px);max-width:none!important}}
+/* MB14 (app audit change 37): a phone's two-line rows (npPhRows): the name, three figures, the rest on a tap */
+.phq,.phm{display:none}
+@media (max-width:640px){
+ .phr,.phr>thead,.phr>tbody{display:block;width:100%}.phr>thead>tr,.phr>tbody>tr{display:grid;grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr));row-gap:2px;align-items:stretch;border-bottom:1px solid var(--line);position:relative}.phr.more>thead>tr,.phr.more>tbody>tr{padding-right:22px}
+ .phr.k2>thead>tr,.phr.k2>tbody>tr{grid-template-columns:minmax(0,1.35fr) repeat(2,minmax(0,1fr))}.phr.k1>thead>tr,.phr.k1>tbody>tr{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+ .phr>tbody>tr.cut,.phr>tbody>tr[hidden],.phr>thead>tr:not(:last-child),.phr .phx,.phr .phz{display:none}
+ .card .phr>thead>tr>th,.card .phr>tbody>tr>td,.card .phr>tbody>tr>th,.phr>thead>tr>th,.phr>tbody>tr>td,.phr>tbody>tr>th{position:static;min-width:0;max-width:none;width:auto;border:0;padding:9px 0 9px 8px;white-space:normal;overflow-wrap:anywhere;text-align:right}
+ .card .phr>thead>tr>th:first-child,.card .phr>tbody>tr>td:first-child,.phr>thead>tr>th:first-child,.phr>tbody>tr>td:first-child,.phr>tbody>tr>th:first-child{text-align:left;padding-left:0}
+ .phr>thead>tr>th{font-size:12px;padding-block:6px;text-transform:none;letter-spacing:0;overflow-wrap:normal}.phr>thead>tr>th[data-sm]:not(.unit){font-size:0}.phr>thead>tr>th[data-sm]::before{content:attr(data-sm);font-size:12px}.phr .phq{display:block;color:var(--muted);font-size:12.5px;line-height:1.35}
+ .phr>tbody>tr:not(.phopen) .cqout{display:none}.ldtb.phr :is(th,td){border:0}.phr tbody th{line-height:1.35}.phr :is(input,select){max-width:100%}.phr :is(small,span,div,td.fpw){min-width:0!important}.phr :is(input,select){width:100%}.phr input:is([type=checkbox],[type=radio]){width:auto}.phr .phx :is(input,select){width:auto}.phr .rbar{max-width:100%}.phr .pill{overflow-wrap:normal;padding-inline:7px}
+ .phr>tbody>tr>[colspan]{grid-column:1/-1;text-align:left}.card .phr>tbody>tr>td[colspan]:not(:first-child),.phr>tbody>tr>td[colspan]:not(:first-child){text-align:left;padding:0 0 4px}
+ .phr .phm{position:absolute;right:0;top:0;display:grid;place-items:center end;padding:0 4px;width:30px;height:40px;border:0;background:none;color:var(--accent-ink);cursor:pointer;border-radius:8px}.phr .phm::before{content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}.phr .phopen .phm::before{transform:translateY(2px) rotate(225deg)}
+ .phr>tbody>tr>*,.phr>tbody>tr>* :not(svg,svg *,canvas,.chip){white-space:normal!important}
+ .phr>tbody>tr.phopen>.phx{display:flow-root;grid-column:1/-1;padding:5px 0!important;text-align:right}.phr>tbody>tr.phopen>.phx .rbar{margin-left:auto}.phr>tbody>tr.phopen>.phx::before{content:attr(data-ph);float:left;max-width:50%;margin-right:12px;color:var(--muted);text-align:left;font-size:12.5px;font-weight:400}.phr>tbody>tr.phopen{padding-bottom:8px}
+}
+.mk .ldhd .ldt .ldhn.npload{display:block;color:var(--lime)}
+/* MB14 (app audit change 43): the shift sheet: one A4 page, drawn as paper on the screen and printed alone */
+.shtools{align-items:center}.shtools label{display:inline-flex;align-items:center;gap:6px;font-size:14.5px}.shtools input{width:76px;height:44px}.shwrap{overflow-x:auto;max-width:100%}
+.shs{--shl:#8a8a8a;box-sizing:border-box;width:100%;max-width:794px;padding:24px 26px;background:#fff;color:#111;border:1px solid var(--line);border-radius:6px;font-size:13px;line-height:1.25}.shs h1{font-size:20px;margin:0;color:#111}.shs h2{font-size:14.5px;margin:12px 0 4px;color:#111}.shs h2 small{font-weight:500;font-size:12.5px;margin-left:8px;color:#444}.shs p{margin:2px 0;color:#111}
+.shhd{display:flex;justify-content:space-between;gap:16px;border-bottom:2px solid #111;padding-bottom:8px}.shhd dl{display:flex;gap:14px;margin:0}.shhd dl>div{width:92px}.shhd dt{font-size:11.5px;color:#444}.shhd dd{margin:0;height:20px;border-bottom:1px solid var(--shl)}
+.shtb{width:100%;border-collapse:collapse;table-layout:fixed}.shtb :is(th,td){border-bottom:1px solid #ccc;padding:3px 6px 3px 0;text-align:left;vertical-align:top;font-weight:400;color:#111;background:none;position:static;text-transform:none;letter-spacing:0;font-size:12.5px;white-space:normal;overflow-wrap:anywhere}.shtb tbody tr:last-child>*{border-bottom:0}.shtb thead th{font-size:11.5px;color:#444;border-bottom-color:var(--shl)}.shtb th:first-child{width:62px}.shtb th:nth-child(2){width:142px}.shtb th:last-child{width:40px}
+.shtb tbody th{font-weight:700;font-size:15px}.shtb small{display:block;font-size:11.5px;color:#444}.shbox{display:inline-block;width:17px;height:17px;border:1.5px solid #111;border-radius:2px;margin-top:2px}.shs .shmore,.shs .shno{font-size:12px;color:#333}.shnote i{display:block;height:23px;border-bottom:1px solid var(--shl)}
+@media (max-width:640px){.shs{padding:14px 12px}.shhd{flex-direction:column;gap:8px}.shtb th:first-child{width:46px}.shtb th:nth-child(2){width:88px}.shtb th:last-child{width:38px}}
+@page{size:A4;margin:9mm 10mm}
+@media print{html:has(.shs),html:has(.shs) body{background:#fff!important;height:auto!important;overflow:visible!important}html:has(.shs) body *{visibility:hidden}html:has(.shs) :is(.shs,.shs *){visibility:visible!important}html:has(.shs) :is(header.ldhd,.shtools,nav,#tabbar,#sbnav,footer,dialog){display:none!important}
+ .shs{position:absolute;left:0;top:0;max-width:none;width:100%;border:0;border-radius:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.shs .shhd{flex-direction:row}.shtb th:first-child{width:62px}.shtb th:nth-child(2){width:142px}.shtb th:last-child{width:40px}.shtb tr,.shnote{break-inside:avoid}}
+/* MB14: the = marks of the new pages */
+#s-line p>.wkb,.ldch h2>.wkb,.ldth h2>.wkb,.tilew .wkb{width:22px;height:22px;font-size:13px;margin-left:8px;vertical-align:middle}.tilew{margin:-6px 0 0}.ldth h2>.wkb{background:none;border-color:color-mix(in srgb,currentColor 35%,transparent);color:inherit}@media (max-width:640px){.ldch h2>.wkb,.ldth h2>.wkb,.tilew .wkb{width:30px;height:30px;font-size:16px}}
+/* MB14: the Guide's words */
+.gwords{margin:0;columns:2;column-gap:28px}.gwords>div{break-inside:avoid;padding:7px 0;border-bottom:1px solid var(--line)}.gwords dt{font-weight:650}.gwords dd{margin:2px 0 0;font-size:14px;line-height:1.45}@media (max-width:900px){.gwords{columns:1}}
+/* MB15A: the savings rule's lines under a figure of an older card (frame.js npRuleN): folded in two on a desk, so that the column stays about as wide as it was; on a phone they come with the rest of the row, on a tap */
+@media (min-width:641px){.nprule{white-space:normal;width:8em;margin-left:auto}.mv .nprule{width:auto}:is(#bg-loomwise,#a-f-rtgt) .nprule{width:14em}#a-m-bgrade table:not(.heat) :is(th,td){padding-inline:10px}}
+.phrl{display:none;font-size:13px;color:var(--muted)}
+@media (max-width:640px){.phr>tbody>tr:not(.phopen) .nprule,.phr :is(.nprule,.cqout).phgo{display:none}
+ .phr.phs>tbody>tr>:not(:first-child):not(.phx):not([colspan]){font-size:var(--phn)!important;overflow-wrap:normal!important}
+ :is(td,th):has(>.npwrap),.npwrap,.card td button.npwrap{white-space:normal!important;text-align:left}}
+.prio-rl{margin:2px 0 0;text-align:right}

@@ -134,8 +134,10 @@ function botTrimmed(msgs, last, keep) {
   return msgs.map((m, i) => !at.includes(i) || stay.has(i) ? m : Object.assign({}, m, {content: m.content.map((b) => b.type === 'tool_result' && !b.is_error && typeof b.content === 'string' ? Object.assign({}, b, {content: botTrim(b.content, keep)}) : b)}));
 }
 // The request: fewer earlier questions when it would be too long, then older tool results cut down; null when even that is too long
+// MB13B: a place in the words of the new menu: its page, and the card's name there
+const botPlace = (p) => { const t = nbAtText({place: p.id}), i = t.lastIndexOf(', on '); return i < 0 ? [t || 'A loom\'s page', p.card] : [t.slice(i + 5), t.slice(0, i)]; };
 function botBody(Q, P) {
-  const context = botContext(P);
+  const context = NP_MENU ? botContext(P, botPlace) : botContext(P);
   const fit = (ms) => { const b = {op: 'turn', attempt: Q.attempt, deep: !!Q.deep, context, messages: ms}; return JSON.stringify(b).length <= BOT_REQ_MAX ? b : null; };
   for (let keep = BOT_KEEP; keep >= 0; keep--) { const b = fit(botMessages(Q, keep)); if (b) return b; }
   for (const [last, keep] of [[2, 12], [1, 5], [0, 12], [0, 3]]) { const b = fit(botTrimmed(botMessages(Q, 0), last, keep)); if (b) return b; }
@@ -308,7 +310,7 @@ function botText(t) {
 function botLink(k, i) {
   const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place));
   if (!pl) return null;
-  if (!pl.page && !tabAllowed(pl.tab)) return el('span', {class: 'note botoff', text: `${brLinkText(k)}: ${TITLES[pl.tab] || pl.tab} is not shown now (Realisation shows once it is switched on).`});
+  if (!pl.page && !tabAllowed(pl.tab)) return el('span', {class: 'note botoff', text: `${brLinkText(k)}: not shown now (it shows once the realisation analysis is switched on).`});
   return el('button', {type: 'button', class: 'link bropen botgo', onclick: () => { BOTC.back = i; brOpen(k, 'bot'); }}, 'Open ', brLinkText(k), ' ›');
 }
 // BM1: a data check that touches a figure used, in its own words, its looms with their quality, and its next step
@@ -362,7 +364,7 @@ function botMeta(Q, head) {
 }
 // One question and its answer card (design section 7)
 function botAnswerCard(Q, i, last) {
-  const kids = [el('p', {class: 'botq'}, el('span', {class: 'botwho', text: 'You'}), Q.q)];
+  const kids = [el('p', {class: 'botq', 'data-asis': ''}, el('span', {class: 'botwho', text: 'You'}), Q.q)];
   for (const p of Q.picks) kids.push(el('p', {class: 'botq botpick'}, el('span', {class: 'botwho', text: 'You'}), p));
   const a = el('div', {class: 'bota'});
   if (Q.busy) {
@@ -430,7 +432,7 @@ function botScrollNow() {
 }
 function pageBot() {
   const s = el('section', {class: 'page', id: 'bot'});
-  if (!(typeof fxIsAdmin === 'function' && fxIsAdmin())) { s.append(el('p', {class: 'note', text: 'This screen is the Admin\'s only. Next: open Actions.'})); return s; }
+  if (!(typeof fxIsAdmin === 'function' && fxIsAdmin())) { s.append(el('p', {class: 'note', text: 'This screen is the Admin\'s only. Next: open Today.'})); return s; }
   const had = document.activeElement && document.activeElement.id === 'botq';
   if (BOTC.back != null) { botScroll(BOTC.back); BOTC.back = null; }   // Back to the answer: to the card the link was on
   s.append(el('h2', {text: 'Ask the data'}),

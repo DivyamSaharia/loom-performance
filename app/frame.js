@@ -1,22 +1,25 @@
 // W2 Looms · app/frame.js — The page frame of the new pages: Today, Floor, Qualities, a quality's own page, Money and Fix (MB chain, round MB6, 26 Dec 2026).
 // One of the classic scripts index.html loads in order; they share one scope (no modules, no build step).
 'use strict';
-// Rebuild spec sections 1.2 to 1.6 and 5, MB6 (docs branch). Nothing here is public: only the Admin sees "New pages" (npOpen), and the old tabs stay as they are until every card has moved. Later rounds put
-// their cards on these pages; until then a row of "All analysis" says where its card is now and opens it there. The periods and the savings rule are calc.js (pagePer, savTable).
+// Rebuild spec sections 1.2 to 1.7 and 5, MB6 and MB13 (docs branch). Since Round MB13B these pages are the app: the menu has them, every role opens its own (npOpen), and each old address, link and saved place
+// opens the page that took its place. The old tabs' code stays: their cards are drawn here, under All analysis. The periods and the savings rule are calc.js (pagePer, savTable).
 
 // ================================================================ 1. The pages and their addresses
 const NP_MS = {eff: 'Efficiency', rpm: 'RPM', erpm: 'Effective RPM', weft: 'Weft breaks', warp: 'Warp breaks', air: 'Air a loom', beam: 'Beam changes'};
-const NP_FLOOR = Object.keys(NP_MS).map((m) => 'floor-' + m), NP_TABS = ['today', 'daily', ...NP_FLOOR, 'qualities', 'q', 'money', 'fix'], NP_SET = new Set(NP_TABS);
-let NP_ALL = false;   // the checks set it: every role draws its new pages, so each later round is covered from its first push (tests, tools/figures/draw.js)
+const NP_FLOOR = Object.keys(NP_MS).map((m) => 'floor-' + m), NP_TABS = ['today', 'daily', ...NP_FLOOR, 'qualities', 'q', 'money', 'fix', 'sheet'], NP_SET = new Set(NP_TABS);
+// MB13B (app audit change 16): the menu of the new pages. <html data-old-tabs>, which only the tests of the old tabs set (tests/test_headless.py), keeps the old menu and the old addresses, so every check of a card's code still runs
+const NP_MENU = !('oldTabs' in document.documentElement.dataset);
+let NP_ALL = false;   // the checks set it with the old menu: every role draws its new pages there too (tests, tools/figures/draw.js)
 let NPQ = null;       // the quality of its own page: {w, hg}
 const npIs = (t = TAB) => NP_SET.has(t), npPage = (t = TAB) => String(t).split('-')[0], npMeas = (t = TAB) => npPage(t) === 'floor' ? String(t).slice(6) : null;
-// Who sees them: the Admin alone until the switch (round MB13). Fix is never the plant's.
-const npOpen = (t) => (NP_ALL || fxIsAdmin()) && !(t === 'fix' && isPlant()) && (t !== 'daily' || fxIsOwner());   // MB7: the brief's page is for the people who may read it (0020)
-const NP_TITLES = {today: 'Today', daily: 'Daily Brief', qualities: 'Qualities', q: 'One quality', money: 'Money', fix: 'Fix', ...Object.fromEntries(NP_FLOOR.map((t) => [t, 'Floor']))};
-// Every old address and the new page that takes its place, a card of the drawer after the stroke. It is not switched on: an old address still opens its old tab (round MB13 turns NP_OLD_ON on).
+// Who sees them: every role its own (with the old menu the Admin alone). Fix is never the plant's.
+const npOpen = (t) => (NP_MENU || NP_ALL || fxIsAdmin()) && !(t === 'fix' && isPlant()) && (t !== 'daily' || fxIsOwner());   // MB7: the brief's page is for the people who may read it (0020)
+const NP_TITLES = {today: 'Today', daily: 'Daily Brief', qualities: 'Qualities', q: 'One quality', money: 'Money', fix: 'Fix', sheet: 'Shift sheet', ...Object.fromEntries(NP_FLOOR.map((t) => [t, 'Floor']))};
+// Every old address and the new page that takes its place, a card of the drawer after the stroke
 const NP_OLD = {actions: 'today', quality: 'qualities', benchmarks: 'qualities/q-bm', cfm: 'floor-air', erpm: 'floor-erpm', pressure: 'floor-air/vs-mx', utilisation: 'floor-weft', warp: 'floor-warp', costing: 'money', realisation: 'money/r-kpi',
-  targets: 'fix/f-tgt', links: 'fix/f-links', masters: 'fix/f-fab', approvals: 'fix/f-rate', data: 'fix/f-days', fabric: 'fix/f-read', access: 'fix/f-people', brief: 'daily', bot: 'bot'}, NP_OLD_ON = false;
-const npOld = (h, on = NP_OLD_ON) => on && NP_OLD[h] ? NP_OLD[h] : h;
+  targets: 'fix/f-tgt', links: 'fix/f-links', masters: 'fix/f-fab', approvals: 'fix/f-rate', data: 'fix/f-days', fabric: 'fix/f-read', access: 'fix/f-people', brief: 'daily', bot: 'bot', trends: 'today/t-trend'}, npHomeTab = () => NP_MENU ? 'today' : 'actions';   // npHomeTab: where an address nobody may open leads
+// A page the role may not open gives way to the one that shows it the same thing: the targets, read only, on Floor
+const npOld = (h, on = NP_MENU) => !on || !NP_OLD[h] ? h : h === 'targets' && !npOpen('fix') ? 'floor-erpm/tgt-ro' : NP_OLD[h];
 // The qualities by address: q-<name>-<width>; two names that read the same in an address get -2, -3
 const NP_QS = new WeakMap(), npSlug = (hg) => String(hg === 'Unassigned' ? 'no head group' : hg).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'x';
 function npQuals() {
@@ -35,7 +38,7 @@ function npRoute(h) {
   if (a === 'floor') r = {t: 'floor-weft', q: null};
   else if (a === 'q' || a.startsWith('q-')) { const M = npQuals(), s = a.slice(2); r = {t: 'q', q: s ? M.by.get(s) || (['190', '280'].map((w) => M.by.get(`${s}-${w}`)).find(Boolean)) || null : NPQ || M.top}; if (s && !r.q && D) r = {t: 'qualities', q: null}; }
   else if (NP_SET.has(a)) r = {t: a, q: null};
-  return r ? {...r, card: card && (NP_BY.has(card) || NP_AT[card]) ? card : null} : null;
+  return r ? {...r, card: card && (NP_BY.has(card) || NP_AT[card] || /^s-[a-z0-9]+$/.test(card)) ? card : null} : null;   // s-…: a section of the page itself (MB13B, the search)
 }
 const npAddr = (t = TAB) => t === 'q' ? (NPQ ? npQAddr(NPQ.w, NPQ.hg) : 'q') : t;
 const npMoney = () => isPlant() ? 'Costing' : 'Money', npQN = (hg) => !hg || hg === 'Unassigned' ? 'No head group' : hg;
@@ -54,7 +57,7 @@ function npSeen() {
 }
 // setTab's first question: the address of a new page gives the tab, its quality and its card
 function npTake(h) { h = npOld(h); const r = npRoute(h); if (!r) return h; if (tabAllowed(r.t)) { if (r.q) NPQ = r.q; NP_CARD = r.card; } return r.t; }
-function npBoot() { const w = NP_WANT; NP_WANT = null; if (w && D && tabAllowed(npRoute(w).t) && !LD_WANT) setTab(w); else npSeen(); }
+function npBoot() { const w = NP_WANT; NP_WANT = null; if (w && D && tabAllowed(npRoute(npOld(w)).t) && !LD_WANT) setTab(w); else npSeen(); }
 const npTitle = () => npIs() ? npName(npAddr()) : TITLES[TAB] || 'Loom Performance';
 // The address of the page shown, on the entry of the history it already has
 const npHash = (a) => history.replaceState(history.state && !history.state.ld ? history.state : null, '', '#' + (a || npAddr()));
@@ -67,6 +70,25 @@ function npGo(a) {
 }
 // After the browser's Back or Forward (nav.js, hashchange): the page is scrolled to where it was left
 function npReturn() { const y = !LD && npIs() && NPH[NPI] ? NPH[NPI].y : 0; if (y) { window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); } }
+// ---- MB15A: Back (the browser's, the phone's) with a sheet open over the page: the Filter and sort sheet, a Working, the Guide, a loom's or a quality's half sheet, the search, More. The sheet closes and the page
+// stays: the step back is taken again forward, and neither draws anything. On the first page of a visit an entry of its own goes under the sheet, or Back would leave the app. The loom dashboard has its own (loomdash.js)
+let NP_UNDO = null, NP_UNDOS = 0, NP_SKIPH = false, NP_TOPS = [], NP_DLGY = 0;
+function openDlg(d) {
+  NP_DLGY = window.scrollY; NP_TOPS = NP_TOPS.filter((x) => x.open && x !== d).concat(d);
+  if (D && !LD && NPI === 0 && npState() === 0) { NPI = 1; NPH = [NPH[0], {a: npAddr(), y: NP_DLGY}]; try { history.pushState({np: 1}, '', location.hash || '#' + npAddr()); } catch (e) {} }
+  d.showModal();
+}
+window.addEventListener('popstate', () => {
+  if (NP_UNDO != null) { NP_SKIPH = NP_UNDO !== location.hash; NP_UNDO = null; if (!LD) { const y = NP_DLGY; window.scrollTo(0, y); requestAnimationFrame(() => window.scrollTo(0, y)); } return; }
+  if (LD_SKIP) return; const L = [...document.querySelectorAll('dialog[open]')].filter((d) => d !== LDLG), n = npState();
+  if (!L.length) { if (!LD && n != null && n !== NPI && NPH[n] && NPH[NPI] && NPH[n].a === NPH[NPI].a && NPH[n].a === npAddr()) NPI = n; return; }   // the entry that went under a sheet, the same page: nothing else is told
+  if (LD ? !!ldRoute(location.hash) : n == null || n === NPI) return;   // a typed address, or the same entry
+  if (!LD && n > NPI) { for (const d of L) d.close(); return; }   // Forward: the page it goes to, with nothing over it
+  (NP_TOPS.filter((d) => L.includes(d)).pop() || L[L.length - 1]).close(); NP_UNDO = location.hash; history.go(LD ? 1 : NPI - n);
+  const k = NP_UNDOS += 1; setTimeout(() => { if (NP_UNDO == null || k !== NP_UNDOS) return; NP_UNDO = null; if (!LD) { NPI = npState() ?? NPI; npHash(); } }, 1500);   // nowhere to go forward to: the page shown keeps its address, and the next Back works
+});
+// The address changed under a sheet, or came back (above): nothing to draw. Asked first by nav.js (hashchange)
+function npUndone() { if (NP_UNDO != null) return true; const s = NP_SKIPH; NP_SKIPH = false; return s; }
 // The page before this one: the nearest with another name; with none behind (a link, a reload), the page it belongs to
 function npBefore() { const me = npName(npAddr()); let i = NPI - 1; while (i >= 0 && (!NPH[i] || npName(NPH[i].a) === me)) i -= 1; return i; }
 const npHome = () => { const p = npPage(); return p === 'today' ? null : p === 'q' ? 'qualities' : 'today'; };
@@ -77,7 +99,13 @@ function npBackBtn() {
 }
 // A card of the drawer asked for by its address is opened and shown; one that became a section of its page (NP_AT, MB12) is scrolled to
 const NP_AT = {'r-earn': 'price', 'm-paise': 'goes', 'm-abs': 'why', 'm-any': 'any', 'm-pace': 'pace', 'f-wait': 'wait'};
-function npLand() { const k = NP_CARD; NP_CARD = null; if (!k) return; requestAnimationFrame(() => { const e = document.getElementById(NP_AT[k] ? 's-' + NP_AT[k] : 'a-' + k); if (!e) return; e.scrollIntoView({block: 'start'}); const b = e.querySelector('.anh'); if (b) b.focus({preventScroll: true}); }); }
+// The rows above it may still be drawing their cards and push it away: it is brought back to its place for a second and a half, until the reader touches the page or goes to another place
+let NP_HOLD = 0;
+function npHold(find, block = 'start') {
+  const id = ++NP_HOLD; let off = false; const stop = () => { off = true; }, on = ['wheel', 'touchstart', 'pointerdown', 'keydown']; for (const k of on) window.addEventListener(k, stop, {once: true, passive: true});
+  for (const ms of [120, 350, 700, 1100, 1500]) setTimeout(() => { const e = off || id !== NP_HOLD ? null : find(); if (e) { const y = e.getBoundingClientRect().top; if (y < 0 || y > innerHeight / 2) e.scrollIntoView({block}); } if (ms === 1500) for (const k of on) window.removeEventListener(k, stop); }, ms);
+}
+function npLand() { const k = NP_CARD; NP_CARD = null; NP_HOLD++; if (!k) return; const at = TAB, find = () => TAB === at ? document.getElementById(NP_AT[k] ? 's-' + NP_AT[k] : /^s-/.test(k) ? k : 'a-' + k) : null; requestAnimationFrame(() => { const e = find(); if (!e) return; if (e.matches('details')) e.open = true; e.scrollIntoView({block: 'start'}); npHold(() => VISIT ? null : find()); const b = e.querySelector('.anh'); if (b) b.focus({preventScroll: true}); if (NP_MENU) { e.classList.add('navhit'); setTimeout(() => e.classList.remove('navhit'), 2000); } }); }
 
 // ================================================================ 2. Periods: a page's, and a card's own
 const NP_PN = {1: 'Last day', 7: '7 days', 14: '14 days', 30: '30 days', mtd: 'Month to date', beam: 'Since beam changeover', quality: 'Since quality changeover', dates: 'Dates'};
@@ -140,14 +168,24 @@ function npKpi(P, keep) {
 // The plant's figures inside a total, named wherever their picks and looms count (MB2)
 const npPf = (P, keep) => { const F = pagePlant(D, P, keep); return F.length ? `with the plant figure for ${pfWords(F)}` : ''; };
 const npStopIn = (r, keep) => keep({loom: r.l, width: r.w, hg: stopQ(D, r)});
-// The days to compare with: the 7 days before the last day (as Actions), or as many days before a 7, 14 or 30 day period; none for the rest
+// ---- MB14 (app audit change 38): while only the first part of the loom data is in (D.part: calc.js firstOpen), Today and Floor draw what stands on its 14 days and say that the rest is loading; every other
+// page waits. What would open over a page (a loom, a card's workings) is held, and opens once the older days are in (loader.js show)
+const npPart = () => !!(D && D.part), npFirstCan = () => npIs() && ['today', 'floor'].includes(npPage()), NP_OLDER = 'Loading the older days';
+const npHasPer = (k) => !npPart() || !['beam', 'quality'].includes(k) && firstHas(D, npP(k).days);
+const npOlder = (what, sub) => el('section', {class: 'ldc older', role: 'status', 'aria-busy': 'true'}, el('h2', {text: what}), el('p', {class: 'ldn', text: `${NP_OLDER}${sub ? `: ${sub}` : ''}…`}));
+let NP_HELD = null;
+function npLater(fn) { if (!npPart()) return false; NP_HELD = fn; for (const x of document.querySelectorAll('.npload')) x.textContent = `${NP_OLDER}. What you tapped opens then.`; return true; }
+function npHeld() { const f = NP_HELD; NP_HELD = null; if (f && !npPart()) f(); }
+const npLoad = () => npPart() ? el('div', {class: 'ldhn npload', role: 'status', text: `${NP_OLDER}… If this stays, press Refresh (the round arrow).`}) : null;
+// The days to compare with: the 7 days before the last day (as Actions), or as many days before a 7, 14 or 30 day period; none for the rest. For one day none in the first draw
+// (MB14): which days count is known only with the costing days (priorPlant)
 function npPrior(P, keep = () => true) {
-  if (P.each) return null; const all = (D.complete_days || []).filter((d) => d < P.days[0]).sort(), n = P.k === '1' ? 7 : ['7', '14', '30'].includes(P.k) ? P.days.length : 0, ran = P.k === '1' ? new Set(D.loomdays.filter((x) => x.run > 0 && keep(x)).map((x) => x.date)) : null, days = n ? (ran ? priorDates().filter((d) => ran.has(d)) : all.slice(-n)) : [];   // one day: a day before on which none of these looms ran is left out, and the words count the rest (MB5)
-  if (!days.length || (P.k !== '1' && days.length < n)) return null;
+  if (P.each || (npPart() && P.k === '1')) return null; const all = (D.complete_days || []).filter((d) => d < P.days[0]).sort(), n = P.k === '1' ? 7 : ['7', '14', '30'].includes(P.k) ? P.days.length : 0, ran = P.k === '1' ? new Set(D.loomdays.filter((x) => x.run > 0 && keep(x)).map((x) => x.date)) : null, days = n ? (ran ? priorDates().filter((d) => ran.has(d)) : all.slice(-n)) : [];   // one day: a day before on which none of these looms ran is left out, and the words count the rest (MB5)
+  if (!days.length || (P.k !== '1' && days.length < n) || !firstHas(D, days)) return null;
   return {k: 'before', T: days[days.length - 1], days, w: days.length === 1 ? 1 : days.reduce((a, d) => a + cqDayWt(D, d), 0), each: false, txt: P.k === '1' && days.length < PRIOR_N ? `${days.length} of the ${PRIOR_N} days before` : `the ${days.length} days before`};
 }
 // Nothing to compare with: why, and the next step
-const npNoPrior = (P) => ['1', '7', '14', '30'].includes(P.k) ? `No change shown: too few days on record before ${P.days.length === 1 ? 'this day' : 'these'}. Next: ${P.k === '1' ? 'pick another day with the date chip' : 'pick a shorter period above'}.` : 'No change shown on this period. Next: for one, pick Last day, 7, 14 or 30 days above.';
+const npNoPrior = (P) => npPart() ? 'No change shown yet: it comes with the older days.' : ['1', '7', '14', '30'].includes(P.k) ? `No change shown: too few days on record before ${P.days.length === 1 ? 'this day' : 'these'}. Next: ${P.k === '1' ? 'pick another day with the date chip' : 'pick a shorter period above'}.` : 'No change shown on this period. Next: for one, pick Last day, 7, 14 or 30 days above.';
 // Day by day, for a tile's small line: the 14 days up to it for one day, else the period's own
 const npLast14 = (P) => days0().filter((d) => P.each || !P.days.length || d <= P.days[0]).slice(-14);
 function npDaily(P, keep, m) { const ds = P.each || P.days.length < 2 ? npLast14(P) : P.days; return ds.map((d) => { const q = {k: '1', T: d, days: [d], w: 1, each: false}, K = npMemo(`d|${d}|${npKey(keep)}`, () => npKpi(q, keep)); return K ? K[m] : null; }); }
@@ -183,7 +221,7 @@ function npRows0(m, P, keep) {
     pp = npPp(P); const all = looms.flatMap((o) => o.recs), L = new Map(bkLost(D, D.latest, basis === 'run' ? cqRecs(D, all) : all, m, P.days).rows.map((r) => [`${r.l}|${r.w}|${r.hg}`, r]));
     for (const o of looms) { const r = L.get(`${o.l}|${o.w}|${o.hg}`), q = pp && pp !== 'loading' ? pp.get(`${o.l}|${o.w}|${o.hg}`) : null; o.pk = r && r.W ? r.W.fp / SAV_IN : null; o.why = r && !r.W ? r.why : o.gone ? 'its reading is missing' : null; o.pr = q || null; o.rs = pickRs(o.pk, q && q.pp); }
   } else if (npSv(m)) {
-    const air = m === 'air', rate = air && npRsOk(m) ? (x) => { const c = npMemo(`c|${x.date}`, () => compDay(x.date)); return c ? c.sRsFt3 : null; } : null; pp = air ? null : npPp(P);
+    const air = m === 'air', rate = air && npRsOk(m) ? (x) => { const c = npMemo(`c|${x.date}`, () => compDay(x.date)); return c ? c.sRsFt3 : null; } : null; pp = !air ? npPp(P) : npPart() && npRsOk(m) ? 'loading' : null;
     for (const o of looms) {
       const r = o.gone || o.low || !ok(o.v) ? null : offRow(m, basis === 'run' ? cqRecs(D, o.recs) : o.recs, (x) => npRef(m, o.w, o.hg, x.rpm).v, rate), q = pp && pp !== 'loading' ? pp.get(`${o.l}|${o.w}|${o.hg}`) : null;
       o.pk = r ? r.pk : null; if (air) { o.rs = r ? r.rs : null; o.pkp = r ? r.pkp : null; } else { o.pr = q || null; o.rs = pickRs(o.pk, q && q.pp); }
@@ -206,6 +244,19 @@ function npRows0(m, P, keep) {
 // ---------------------------------------------------------------- The savings rule on the screen: rupees a day for all the looms large, then paise across the unit, paise on its own picks, then rupees a loom
 const npPpT = (v) => !ok(v) ? '—' : v && Math.abs(v) < 0.0005 ? 'under 0.001 paise' : `${v.toFixed(Math.abs(v) < 0.1 ? 3 : 2)} paise`, npRs = (v) => !ok(v) ? '—' : Math.abs(v) < 0.5 ? 'none' : rs(v);
 const npSavL = (s, own) => [`${npPpT(s.unit)} across the unit`, s.own == null ? null : `${npPpT(s.own)} on ${own}`].filter(Boolean);
+// The same lines under a rupee figure of a card that comes from an old tab, drawn on a new page (MB15A): v = rupees a day over days (w: what they were divided by, where that is not their weight); keep = the loom-days
+// it is of; o.own = whose picks are its own (none: the whole unit); o.one = a single loom, which has no rupees a loom. None in the plant's view, and none of a figure that is nothing or not known
+const npDaysP = (days, w) => ({k: 'x', T: D.latest, days, w: w || (days.length === 1 ? 1 : days.reduce((a, d) => a + cqDayWt(D, d), 0)), each: false});
+function npRuleL(v, days, keep, o = {}) {   // o.P: a period of its own (since each loom's changeover); o.n: the looms, where they are counted
+  if (!npIs() || npNoRs() || !ok(v) || Math.abs(v) < 0.5 || !days.length) return [];
+  const b = savBase(D, o.P || npDaysP(days, o.w), keep), s = savRule({rs: v, pk: null}, {...b, looms: o.one ? null : o.n || b.looms});
+  return [...npSavL(s, o.own || 'its own picks'), s.loom == null ? null : `${npRs(s.loom)} a loom`].filter(Boolean);
+}
+// Rupees over several days: what that is a day first, then the lines
+function npRulePer(v, days, keep, o) { if (!ok(v) || !days.length) return []; const a = v / npDaysP(days).w, L = npRuleL(a, days, keep, o); return L.length && days.length > 1 ? [`${npRs(a)} a day${o && o.one && !o.all ? ' of the period' : ''}`, ...L] : L; }   // o.all: many looms, their rupees a loom said elsewhere
+// One loom's rupees a day it ran, over the loom-days recs: the unit's picks and its own on those days alone
+function npRuleOwn(v, recs) { return !npIs() || npNoRs() || !ok(v) || Math.abs(v) < 0.5 || !(recs || []).length ? [] : npSavL(savRule({rs: v, pk: null}, savBaseLoom(D, {each: true, days: []}, recs)), 'its own picks'); }
+const npRuleN = (L) => L.map((t) => el('div', {class: 'note nprule', text: t})), npRuleCell = (v, txt, L) => sortAs(el('span', {}, txt, npRuleN(L)), v);
 const NP_COV = 'Next: see Coverage, under All analysis on Money.', NP_NOPR = ['No price for this quality in the period, so no rupees.', NP_COV.replace('Next: ', '')];
 // The picks lost need the minutes the breaks stopped the loom; a loom file without them: the rate stands, the picks lost are not known (never "none"). [what is missing, the next step]
 const npNoMin = (m) => [npBr(m) ? `No ${m} minutes outside a changeover in the loom files, so the picks lost are not known.` : m === 'air' ? 'No CFM reading outside a changeover in the loom files, so the air over the benchmark is not known.' : 'No picks or minutes outside a changeover in the loom files, so the picks lost are not known.', isPlant() ? 'tell the owner.' : 'see Files per day on Data health.'];
@@ -267,15 +318,15 @@ function npAsof() {
   return el('div', {class: 'ldhn npasof'}, VIEW ? [el('span', {text: `Viewing ${dfmt(D.latest)} as it stood that day. `}), el('button', {type: 'button', class: 'fl', text: 'Back to latest', onclick: () => setView('')})] : `Latest complete day ${dfmt(D.latest)}`,
     shut.length ? ` · plant shut in shift ${shut.join(' and ')}, a half day` : null, age > 2 ? el('b', {class: 'warn', text: ` · Latest loom day is ${age} days old: the plant's files may be missing or the daily run may have stopped.`}) : null);
 }
-// The five pages, one tap from each other: until the menu has them (round MB13) this row is the way to Money and Fix
+// The pages, one tap from each other: with the old menu this row is the way to them; the new menu has them itself (MB13B)
 const NP_NAV = [['daily', 'Daily Brief'], ['today', 'Today'], ['floor-weft', 'Floor'], ['qualities', 'Qualities'], ['money', 'Money'], ['fix', 'Fix']];
-const npNavBar = () => { const p = npPage(), on = p === 'q' ? 'qualities' : p; return el('nav', {class: 'npnav', 'aria-label': 'New pages'}, NP_NAV.filter(([t]) => tabAllowed(t)).map(([t, n]) => el('button', {type: 'button', 'data-np': t, 'aria-current': npPage(t) === on ? 'page' : null, text: t === 'money' ? npMoney() : n, onclick: () => npGo(t)}))); };
+const npNavBar = () => { if (NP_MENU) return null; const p = npPage(), on = p === 'q' ? 'qualities' : p; return el('nav', {class: 'npnav', 'aria-label': 'New pages'}, NP_NAV.filter(([t]) => tabAllowed(t)).map(([t, n]) => el('button', {type: 'button', 'data-np': t, 'aria-current': npPage(t) === on ? 'page' : null, text: t === 'money' ? npMoney() : n, onclick: () => npGo(t)}))); };
 // The header band, the loom dashboard's own. o: {h, sub, small, hint, facts, time, crumb}
 function npHead(o) {
   const ib = (ic, name, fn) => el('button', {type: 'button', class: 'icon-btn', 'aria-label': name, title: name, onclick: fn}, icon(ic, 22));
   return el('header', {class: 'ldhd'}, el('div', {class: 'ldhin'},
     el('div', {class: 'ldtop'}, el('div', {class: 'ldtopl'}, npBackBtn(), npDay()), el('div', {class: 'ldtopr'}, npPerBar(), el('span', {class: 'hdic'}, ib('sun', 'Light or dark', () => setTheme(isDark() ? 'light' : 'dark', true)), ib('help', 'Guide', () => openGuide())))), npNavBar(),
-    el('div', {class: 'ldid'}, el('div', {class: 'hd ldt'}, el('h1', {text: o.h}), o.sub ? el('div', {class: 'ldq'}, o.sub, o.small ? el('small', {text: ' ' + o.small}) : null) : null, o.hint ? el('div', {class: 'ldhn', text: o.hint}) : null, npAsof()),
+    el('div', {class: 'ldid'}, el('div', {class: 'hd ldt'}, el('h1', {text: o.h}), o.sub ? el('div', {class: 'ldq'}, o.sub, o.small ? el('small', {text: ' ' + o.small}) : null) : null, o.hint ? el('div', {class: 'ldhn', text: o.hint}) : null, npAsof(), npLoad()),
       o.facts && o.facts.some(Boolean) ? el('dl', {class: 'ldfacts'}, o.facts) : null), o.time || null));
 }
 const npNoBeam = (ds, all) => `No beam balance file for ${ds.length > 4 ? (all ? `any of these ${ds.length} days` : `${ds.length} of these days`) : ds.map(dfmt).join(', ')}`;
@@ -436,38 +487,101 @@ function npCtl(o, sheet) {
     sheet ? el('label', {class: 'pick'}, el('span', {class: 'ldn', text: 'Sort by'}), el('select', {class: 'chip', 'data-f': 'sort', 'aria-label': 'Sort by', onchange: (e) => npSrtSet(o, e.target.value, srt[1] || 'desc', id('sort'))}, sorts.map((c) => el('option', {value: c.k, text: c.s ? `${c.h}, ${c.s}` : c.h, selected: c.k === srt[0] ? true : null})))) : null,
     sheet ? el('button', {type: 'button', class: 'chip', 'data-f': 'dir', text: srt[1] === 'asc' ? 'Lowest first' : 'Highest first', onclick: () => npSrtSet(o, srt[0], srt[1] === 'asc' ? 'desc' : 'asc', id('dir'))}) : null].filter(Boolean);
 }
-// o: {key, rows, cols: [{k, h (heading), s (its unit), v (what it sorts by), t (what it shows), left, hide (not on a phone)}], sort: [column, asc | desc], unit ('looms', 'qualities'), first (rows shown), lose (row → is it losing), group, tot (cells under the rows), row (row → a tap), text (row → all its words in small letters, for a table whose rows are no loom and no quality)}
-function npTable(o) {
+// o: {key, rows, cols: [{k, h (heading), s (its unit), v (what it sorts by), t (what it shows), left, hide (not on a phone)}], sort: [column, asc | desc], unit ('looms', 'qualities'), first (rows shown), lose (row → is it losing), group, tot (cells under the rows), row (row → a tap), text (row → all its words in small letters, for a table whose rows are no loom and no quality), ph (a phone's two-line rows, npPhRows, in place of hidden columns)}
+function npTable(o) { const x = npTableEl(o); if (o.ph) npPhRows(x); return x; }
+function npTableEl(o) {
   NPT.set(o.key, o); const f = npF(o.key), k = o.key, R = npTRows(o), n0 = o.first || 8, G = f.grp && o.group ? [...R.reduce((m, r) => { const g = key(r.w, r.hg); if (!m.has(g)) m.set(g, []); m.get(g).push(r); return m; }, new Map()).values()] : null;
   let cut = R; if (!f.all && R.length > n0 + 2) { if (!G) cut = R.slice(0, n0); else { cut = []; for (const L of G) { if (cut.length >= n0) break; cut.push(...L); } } }
-  const st = npSrt(o), act = npNAct(o), full = f.full, hide = (c) => c.hide && !full, S = new Set(cut);
+  const st = npSrt(o), act = npNAct(o), full = f.full, hide = (c) => c.hide && !full && !o.ph, S = new Set(cut);
   const chip = (t, fn) => el('button', {type: 'button', class: 'fchip', 'aria-label': `Remove ${t}`, onclick: () => npSet(k, fn, '.fbtn')}, t, el('span', {'aria-hidden': 'true', text: ' ×'}));
   const chips = [...npFacets(o).flatMap((x) => f[x.k].map((v) => chip(npFacetT(x.k, v), (z) => { z[x.k] = z[x.k].filter((y) => y !== v); }))), f.lose ? chip(o.loseT || 'Only what is losing', (z) => { z.lose = false; }) : null, f.find ? chip(`“${f.find}”`, (z) => { z.find = ''; }) : null].filter(Boolean);
   const reset = () => npSet(k, (z) => { Object.assign(z, {find: '', q: [], w: [], wt: [], y: [], g: [], lose: false, grp: false}); }, '.fbtn');
   const cell = (r, c, i) => { const x = c.t ? c.t(r) : c.v(r), y = x == null ? el('span', {class: 'ldn', text: '—'}) : x, cls = [c.c ? c.c(r) : '', hide(c) ? 'hideph' : '', c.left ? 'lf' : ''].filter(Boolean).join(' '); return i ? el('td', {class: cls || null}, y) : el('th', {scope: 'row', class: cls || null}, y); };
   const tr = (r) => el('tr', {class: o.row ? 'go' : null, onclick: o.row ? (e) => { if (!e.target.closest('button,a,select') && !String(window.getSelection ? window.getSelection() : '')) o.row(r); } : null}, o.cols.map((c, i) => cell(r, c, i)));
   const body = !R.length ? null : G ? G.flatMap((L) => { const X = L.filter((r) => S.has(r)); return X.length ? [el('tr', {class: 'band'}, el('th', {colspan: String(o.cols.length), scope: 'colgroup'}, npQN(L[0].hg), el('small', {text: ` · ${L[0].w} cm · ${npUnitN(L.length, o.unit)}`}))), ...X.map(tr)] : []; }) : cut.map(tr);
-  const head = o.cols.map((c) => el('th', {scope: 'col', class: [hide(c) ? 'hideph' : '', c.left ? 'lf' : ''].filter(Boolean).join(' ') || null, 'aria-sort': st[0] === c.k ? (st[1] === 'asc' ? 'ascending' : 'descending') : null},
+  const head = o.cols.map((c) => el('th', {scope: 'col', class: [hide(c) ? 'hideph' : o.ph && c.hide ? 'later' : '', c.left ? 'lf' : ''].filter(Boolean).join(' ') || null, 'aria-sort': st[0] === c.k ? (st[1] === 'asc' ? 'ascending' : 'descending') : null},
     c.v ? el('button', {type: 'button', class: 'srt', 'data-f': 's-' + c.k, onclick: () => npSrtSet(o, c.k, st[0] === c.k ? (st[1] === 'desc' ? 'asc' : 'desc') : c.left ? 'asc' : 'desc', `[data-f="s-${c.k}"]`)}, c.h, st[0] === c.k ? (st[1] === 'asc' ? ' ▴' : ' ▾') : '') : c.h, c.s ? el('small', {text: c.s}) : null));
   return el('div', {class: 'dt', 'data-dt': k}, o.bar === false ? null : el('div', {class: 'fbar'}, npCtl(o)),
     o.bar === false ? null : el('div', {class: 'fcnt'}, el('button', {type: 'button', class: 'chip fbtn', text: `Filter and sort${act ? ` (${act})` : ''}`, onclick: () => npSheet(k)}), el('span', {class: 'ldn', 'aria-live': 'polite', text: R.length === o.rows.length ? npRowsN(R, o.unit) : `${f0(R.length)} of ${npRowsN(o.rows, o.unit)}`}), ...chips, chips.length ? el('button', {type: 'button', class: 'link', text: 'Clear all', onclick: reset}) : null),
     !R.length ? el('div', {class: 'fempty'}, 'Nothing left with these filters. ', el('button', {type: 'button', class: 'link', text: 'Next: clear them', onclick: reset}))
-      : el('div', {class: 'tw'}, el('table', {class: 'ldtb ql' + (full ? ' full' : '')}, el('thead', {}, el('tr', {}, head)), el('tbody', {}, body, o.tot && R.length === o.rows.length ? el('tr', {class: 'tot'}, o.cols.map((c, i) => { const x = o.tot[c.k], cls = [hide(c) ? 'hideph' : '', c.left ? 'lf' : ''].filter(Boolean).join(' ') || null; return i ? el('td', {class: cls}, x == null ? '' : x) : el('th', {scope: 'row', class: cls}, x == null ? '' : x); })) : null))),
+      : el('div', {class: 'tw'}, el('table', {class: 'ldtb ql' + (full ? ' full' : '') + (o.ph ? ' phw' : '')}, el('thead', {}, el('tr', {}, head)), el('tbody', {}, body, o.tot && R.length === o.rows.length ? el('tr', {class: 'tot'}, o.cols.map((c, i) => { const x = o.tot[c.k], cls = [hide(c) ? 'hideph' : '', c.left ? 'lf' : ''].filter(Boolean).join(' ') || null; return i ? el('td', {class: cls}, x == null ? '' : x) : el('th', {scope: 'row', class: cls}, x == null ? '' : x); })) : null))),
     R.length > cut.length || f.all && R.length > n0 + 2 ? el('button', {type: 'button', class: 'link', 'data-f': 'all', text: f.all ? 'Show fewer' : `Show all ${npRowsN(R, o.unit)}`, onclick: () => npSet(k, (z) => { z.all = !z.all; }, '[data-f="all"]')}) : null,
-    o.cols.some((c) => c.hide) ? el('button', {type: 'button', class: 'link phonly', 'data-f': 'full', text: full ? 'Fewer columns' : 'Every column', onclick: () => npSet(k, (z) => { z.full = !z.full; }, '[data-f="full"]')}) : null);
+    !o.ph && o.cols.some((c) => c.hide) ? el('button', {type: 'button', class: 'link phonly', 'data-f': 'full', text: full ? 'Fewer columns' : 'Every column', onclick: () => npSet(k, (z) => { z.full = !z.full; }, '[data-f="full"]')}) : null);
 }
 // The phone's one "Filter and sort" button: the same controls in a sheet
 let NPSH = null;
 function npSheet(k) {
   const o = NPT.get(k); if (!o) return;
   if (!NPSH) { NPSH = el('dialog', {class: 'mdlg npsheet', 'aria-label': 'Filter and sort'}); NPSH.addEventListener('click', (e) => { if (e.target === NPSH) NPSH.close(); }); document.body.append(NPSH); }
-  npSheetDraw(o); if (!NPSH.open) { NPSH.showModal(); NPSH.querySelector('h2').focus({preventScroll: true}); }   // the title, not the box: a phone would open its keyboard over the sheet
+  npSheetDraw(o); if (!NPSH.open) { openDlg(NPSH); NPSH.querySelector('h2').focus({preventScroll: true}); }   // the title, not the box: a phone would open its keyboard over the sheet
 }
 function npSheetDraw(o) {
   const R = npTRows(o);
   NPSH.replaceChildren(el('h2', {tabindex: '-1', text: 'Filter and sort'}), el('div', {class: 'fsh'}, npCtl(o, true)), el('p', {class: 'ldn', 'aria-live': 'polite', text: R.length === o.rows.length ? npRowsN(R, o.unit) : `${f0(R.length)} of ${npRowsN(o.rows, o.unit)}`}),
     el('div', {class: 'fcnt'}, el('button', {type: 'button', class: 'dx', text: 'Show them', onclick: () => NPSH.close()}), npNAct(o) ? el('button', {type: 'button', class: 'link', text: 'Clear all', onclick: () => npSet(o.key, (z) => { Object.assign(z, {find: '', q: [], w: [], wt: [], y: [], g: [], lose: false, grp: false}); })}) : null));
 }
+
+// ---------------------------------------------------------------- MB14 (app audit change 37): a phone's table as two-line rows: the name on the left (its quality under it), three figures on the right, the rest
+// on a tap. The table itself stays as it is, so the sorting, the filter and the groups go on working; this only says which figures stand in the row. The heads of the three, by the card's name; a card not
+// named here shows its first three figures. A head is matched from its start, with its unit (two may share a name)
+const NP_PH3 = [
+  [/^Beams$/, ['State', 'Left', 'Standing']], [/^Efficiency by quality/, ['Efficiency', 'Run', 'Stopped']], [/^Picks by day/, ['Effective RPM', 'Picks now', 'Gained']], [/^Current vs benchmark, best and target/, ['Now', 'Benchmark', 'Shortfall']],
+  [/^Reference vs running effective RPM/, ['Now', 'Reference', 'Shortfall']], [/^Reference vs running CFM/, ['Now', 'Reference', 'Excess']], [/^(Weft by quality|Looms to fix first)/, ['Rate', 'Picks lost', 'Realisation']],
+  [/^By warp type/, ['Realisation lost', 'Breaks', 'Rate']], [/^By quality$/, ['Picks lost', 'Rate', 'Efficiency']], [/^Loom-wise: /, ['Picks lost', 'Rate', 'Warp breaks']], [/^Average CFM per loom/, ['Average CFM', 'Total CFM', 'Share of air']],
+  [/^Floor ladder/, ['Loom pressure', 'Drop', 'Worth so far']], [/^Head groups holding/, ['Floor', 'Saving', 'Worth']], [/^Realisation lost to beam stops/, ['Standing', 'Picks not woven', 'Realisation lost']], [/^Current vs reference/, ['Profit', 'Earns', 'RPM', 'Efficiency', 'Eff. RPM']],
+  [/^By (loom|width)$/, ['Realisation₹', 'Profit (loom cost)₹', 'Realisationpaise']], [/^Realisation per pick by quality/, ['Realisation per pick', 'Folded cost', 'Profit per folded']], [/^Folded cost per pick by quality/, ['Folded cost', 'Target', 'Loom cost']],
+  [/^Break-even realisation/, ['Break-even', 'Realisation', 'Over break-even']], [/^Production by quality/, ['Total', 'Share% of metres', 'Folded cost']], [/^Folding shortage by day/, ['The day\'s own', 'Month to date', 'B grade', 'Its own', 'Figure used']], [/^File health/, ['Own checks', 'Checks not', 'Corrected']],
+  [/^B grade by head group/, ['B grademm', 'B gradem', 'Rupee', 'B grade share']],
+  [/^Email.*\|New role/, ['New role'], 1], [/^Email.*\|Role/, ['Role'], 1], [/^Day.*\|Loom\|.*\|What/, ['Loom', 'What'], 1], [/^Head group.*\|Now.*\|Target.*\|Now vs/, ['Now', 'Target'], 1], [/^Head group.*\|Target CFM/, ['Target CFM', 'Target RPM'], 1], [/^Day.*\|Quality.*\|Gap/, ['Quality', 'Gap'], 1]];   // by its headings where the table stands alone; with a 1: these alone, where a figure is a sentence or a box to fill
+const NP_PH2 = /^(Quality|Head group|To|Figure)$/;   // what a row says under its name when it is not one of the three
+const npPhoneW = () => window.matchMedia('(max-width: 640px)').matches, npHead0 = (h) => { const c = h.cloneNode(true); for (const x of c.querySelectorAll('.unit,small')) x.remove(); return c.textContent.replace(/\s*[▴▾]$/, '').trim(); };
+// a cell's words with a space between its parts; a width said twice (the chip and the line under it) is said once
+const npCellText = (c) => { const x = []; for (const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); w.nextNode();) { const v = w.currentNode.data.trim(); if (v) x.push(v); } return x.filter((v, i) => !(/^\d+$/.test(v) && x[i + 1] && x[i + 1].startsWith(v + ' cm'))).join(' · ').replace(/( · )+/g, ' · '); };
+const phHead = (h) => npHead0(h) + (h.querySelector('.unit,small') ? ', ' + h.querySelector('.unit,small').textContent.trim() : '');   // a column's heading with its unit, in one line
+// MB15A: a figure is never broken over two lines on a phone: the longest of the ones a row shows sets their size (px, 15 at most) for n of them across, the phone's width less the card's edges
+let PH_CTX = null;
+function phSize(T, on, i0, n) {
+  let long = 0; if (!PH_CTX) { PH_CTX = document.createElement('canvas').getContext('2d'); PH_CTX.font = `700 100px ${getComputedStyle(document.body).fontFamily}`; }
+  for (const r of T.querySelectorAll(':scope>tbody>tr')) { let c = 0; for (const e of r.children) { const i = c; c += e.colSpan; if (e.colSpan > 1 || i === i0 || !on.slice(0, n).includes(i)) continue; for (const w of npCellText(e).split(/\s+/)) if (w.length > 7 && /\d,\d/.test(w)) long = Math.max(long, PH_CTX.measureText(w).width / 100); } }
+  const col = (Math.min(window.innerWidth, 640) - 74) / (1.35 + n) - 9; return long > 0 ? Math.min(15, Math.floor(10 * col / long) / 10) : 15;
+}
+function npPhRows(root) {
+  if (!NP_MENU || !root || !npPhoneW()) return;
+  for (const T of root.querySelectorAll('.tablebox>table:not(.missgrid,.ditable),.tw>table.phw')) {
+    const H = [...T.querySelectorAll(':scope>thead>tr:last-child>th')]; if (H.length < 2 || H.some((h) => h.colSpan > 1)) continue;
+    const t = H.map((h) => h.textContent.trim()), i0 = t[0] === '#' ? 1 : 0, rest = H.map((h, i) => i).filter((i) => i !== i0 && t[i] !== '#'), R = [...T.querySelectorAll(':scope>tbody>tr')].filter((r) => r.children.length === H.length);
+    let on = T._ph3;
+    if (!on) {   // chosen once, so the three stay the same while the rows are sorted or filtered
+      const c = T.closest('.card,.ldc,.anc,dialog'), h = c && c.querySelector('h3,h2'), name = h ? npHead0(h) : '', num = (i) => R.some((r) => r.children[i].classList.contains('num')), w3 = NP_PH3.find(([x]) => x.test(name) || x.test(t.join('|'))) || [], want = w3[1] || [], got = [];
+      for (const w of want) { const i = rest.find((j) => t[j].startsWith(w) && !got.includes(j)); if (i != null && got.length < 3) got.push(i); }
+      on = rest.length <= 3 ? rest : got.length === 3 || w3[2] && got.length ? got : [...got, ...rest.filter((i) => !got.includes(i)).sort((a, b) => H[a].matches('.later') - H[b].matches('.later') || num(b) - num(a) || a - b)].slice(0, 3); while (on.length > 1 && phSize(T, on, i0, on.length) < 11.5) on = on.slice(0, -1); T._ph3 = on; T.classList.add('phr', 'k' + on.length);
+      T.setAttribute('role', 'table'); for (const [q, r] of [[':scope>thead,:scope>tbody', 'rowgroup'], [':scope>thead>tr', 'row'], [':scope>thead>tr>th', 'columnheader']]) for (const e of T.querySelectorAll(q)) e.setAttribute('role', r);
+    }
+    const fs = phSize(T, on, i0, on.length); T.classList.toggle('phs', fs < 15); T.style.setProperty('--phn', fs + 'px');
+    const off = rest.filter((i) => !on.includes(i)), under = off.find((i) => NP_PH2.test(npHead0(H[i]))), put = (e, i) => { e.style.order = i === i0 ? 0 : on.includes(i) ? 1 + on.indexOf(i) : 10 + i; e.classList.toggle('phx', off.includes(i)); e.classList.toggle('phz', t[i] === '#' && i !== i0); };
+    H.forEach(put);
+    // the savings rule's lines of a figure a closed row shows: when it is opened, one line of their own across the row (MB15A)
+    const lines = (r, C, at) => C.forEach((e, k) => { const L = on.includes(at(k)) ? [...e.querySelectorAll('.nprule')] : []; if (!L.length) return; for (const x of L) x.classList.add('phgo'); const c = el('td', {class: 'phx phrl', role: 'cell', text: L.map((x) => x.textContent).join(' · ')}); c.dataset.ph = npHead0(H[at(k)]); c.style.order = 9; r.append(c); });
+    // what was taken out of a quality (its beam stops and changeovers) stands under its name, a narrow column on a phone: it goes across the opened row too
+    const outs = (r, e) => { const x = e.querySelector('.cqout'); if (!x || !x.textContent.trim()) return; x.classList.add('phgo'); const c = el('td', {class: 'phx phrl', role: 'cell', text: x.textContent}); c.dataset.ph = ''; c.style.order = 9; r.append(c); };   // no heading of its own: the line says what it is
+    for (const r of R) {
+      if (r.dataset.ph) continue; r.dataset.ph = '1'; r.setAttribute('role', 'row'); [...r.children].forEach((e, i) => { put(e, i); e.setAttribute('role', 'cell'); if (off.includes(i)) e.dataset.ph = phHead(H[i]); });
+      const n = r.children[i0]; outs(r, n); lines(r, [...r.children].slice(0, H.length), (k) => k); const full = off.filter((i) => r.children[i].textContent.trim()); if (under != null) { const s = npCellText(r.children[under]); if (s && !n.textContent.includes(s.split(' · ')[0])) n.append(el('small', {class: 'phq', text: (npHead0(H[under]) === 'To' ? 'to ' : '') + s})); }
+      if (!full.length && !r.querySelector('.nprule,.phrl')) continue; T.classList.add('more');   // the savings rule's lines alone open too (MB15A)
+      const tap = () => { const o = r.classList.toggle('phopen'); b.setAttribute('aria-expanded', o ? 'true' : 'false'); }, b = el('button', {type: 'button', class: 'phm', 'aria-expanded': 'false', 'aria-label': `The rest of the row: ${npCellText(n).slice(0, 60)}`, onclick: (e) => { e.stopPropagation(); tap(); }});
+      n.append(b); if (full.length && !/\b(pick|go|sel)\b/.test(r.className) && !r.onclick) r.addEventListener('click', (e) => { if (!e.target.closest('button,a,select,input,label,summary,details') && !String(window.getSelection ? window.getSelection() : '')) tap(); });
+    }
+    // a row with a cell over several columns (a table's total): the name, its own figures under their headings, or, when it has none of the three, each with its heading in words; what the wide cell says is a line of its own
+    for (const r of [...T.querySelectorAll(':scope>tbody>tr')].filter((x) => !x.dataset.ph && x.children.length > 1 && x.children.length < H.length)) {
+      const C = [...r.children]; let c = 0; const at = C.map((e) => { const i = c; c += e.colSpan; return i; }); if (c !== H.length) continue;
+      r.dataset.ph = '1'; r.setAttribute('role', 'row'); const own = (k) => C[k].colSpan === 1 && on.includes(at[k]); r.classList.toggle('phopen', !C.some((e, k) => own(k)) || !!r.querySelector('.nprule'));
+      C.forEach((e, k) => { const i = at[k]; e.setAttribute('role', 'cell'); if (i === i0) { e.style.gridColumn = '1'; return; } if (own(k)) { e.style.gridColumn = String(2 + on.indexOf(i)); e.style.gridRow = '1'; return; }
+        e.style.order = e.colSpan > 1 ? 9 : 10 + i; if (!e.textContent.trim()) { e.classList.add('phz'); return; } if (e.colSpan > 1) return; e.classList.add('phx'); e.dataset.ph = phHead(H[i]); });
+      lines(r, C, (k) => C[k].colSpan === 1 ? at[k] : -1);
+    }
+  }
+}
+window.matchMedia('(max-width: 640px)').addEventListener('change', (e) => { if (e.matches) npPhRows(document.body); });   // a phone turned upright
 
 // ================================================================ 5. The tables every page starts with: by quality and by loom, one measure
 const npPfTag = (r) => !r.pf || !r.pf.length ? null : pfTag(r.looms ? `plant figure, ${npUnitN(new Set(r.pf.map((x) => +x.loom)).size, 'looms')}` : null);   // MB2: its picks are in the row
@@ -578,7 +692,19 @@ function npLossV(R, next) {
 }
 
 // ================================================================ 6. The pages
-const npPageEl = (id, head, bars, ...kids) => el('section', {class: 'page np', id: 'np-' + id}, head, bars, el('div', {class: 'ldmain' + (id === 'today' ? ' today' : '')}, typeof nbLineEl === 'function' ? npSay(nbLineEl(id)) : null, kids, npDeep()));   // MB7: the Daily Brief's one line (page_brief.js)
+// ---- MB14 (card checklist row 171): the = mark of the tiles and of every section of the new pages that has no figures of its own to hand over (Money's have: pmSec): what the figure is, in words. By page and
+// section; a function where it follows the figure picked. The plant gets no entry that speaks of money
+const NP_WM = {profit: ['K7:profit'], real: ['K7:real'], cost: ['J1'], picks: ['A1'], earns: ['K16'], eff: ['A2:eff'], rpm: ['A2:rpm', 'A4'], erpm: ['A2:erpm', 'A4'], weft: ['H3'], warp: ['I1'], air: ['B1:cfm', 'A4'], beam: ['C8']};
+const npWkM = () => npPage() === 'today' ? tdM() : npMeas() || NPS.pick[npPage()] || 'erpm', npWkOf = (...x) => () => [...(NP_WM[npWkM()] || []), ...x];
+const NP_WORK = {line: () => npPage() === 'money' ? ['K7:profit', 'K7:real', 'J1', 'J2', 'B4', 'K7:be'] : [], t24: ['H1'], chart: npWkOf('P_day'), day: npWkOf('P_day'), jobs: ['B6', 'P_sav'], qual: npWkOf('P_lost', 'P_sav'), loom: npWkOf('P_lost', 'P_sav'), all: ['K16', 'A4', 'A5'], moves: ['P_moves'], pairs: ['C8'], beams: ['I2'], compr: ['E3:kwh'], wait: ['P_wait'], links: ['K2', 'K4'],
+  earn: () => stMoney() ? ['K16'] : ['H3'], else: ['K16', 'K17'], extra: () => ({eff: ['S_lost'], rpm: ['L1', 'A4'], erpm: ['L1', 'A4'], weft: ['P_yarn'], warp: ['I4'], air: ['G1:now'], beam: ['P_beam']}[npMeas()] || [])};
+function npMarks(root) {
+  const noRs = isPlant() && npPage() !== 'money', put = (at, ids, name) => { const L = [...new Set(ids)].filter((id) => wkAllowed(id) && !(noRs && wkRs(id))); if (at && L.length && !at.querySelector('.wkb')) at.append(wkMark(L, name, null, 'words')); };
+  for (const s of root.querySelectorAll('[id^="s-"]')) { const w = NP_WORK[s.id.slice(2)], h = w && s.querySelector('h2,p'); if (h) put(h, typeof w === 'function' ? w() : w, h.matches('h2') ? h.textContent.trim() : 'The figures at the top'); }
+  const T = [...root.querySelectorAll('.ldtile')], t = T.length && T[0].parentElement; if (t) { const p = el('p', {class: 'ldn tilew', text: 'How these are worked '}); put(p, ['P_tile', ...T.flatMap((x) => (NP_WM[x.dataset.m] || []).slice(0, 1))], 'The figures at the top'); if (p.querySelector('.wkb')) t.after(p); }
+  return root;
+}
+const npPageEl = (id, head, bars, ...kids) => npMarks(el('section', {class: 'page np', id: 'np-' + id}, head, bars, el('div', {class: 'ldmain' + (id === 'today' ? ' today' : '')}, typeof nbLineEl === 'function' && !npPart() ? npSay(nbLineEl(id)) : null, kids, npPart() ? npOlder(npDeepT()) : npDeep())));   // MB7: the Daily Brief's one line (page_brief.js)
 // The beams of the last day, on the page's width. A balance not known (the counter ran past zero) is counted beside both, so 0 never reads as "none" for want of data
 function npStand() {
   const B = beamBoard(D, npPage() === 'floor' ? beamW : undefined), u = B.unknown.length, d = dfmt(D.latest); if (!B.file) return [npFact('Beams', 'not known', `no beam balance file for ${d}. Next: ${beamSave()}`)];
@@ -626,6 +752,7 @@ const NP_CARDS = [
   ['ladder', 'floor', 'air', 'p', 'Floor ladder', [55], [['pressure', 'Floor ladder']]],
   ['vs-mx', 'floor', 'air', 'p', 'Every loom\'s pressure against its reference', [56, 57, 175], [['pressure', 'Current vs benchmark and best, by loom'], ['pressure', 'Reference vs running pressure']]],
   ['tr-mx', 'floor', 'air', 'p', 'Trend, main pressure', [58], [['pressure', 'Trend']]],
+  ['rule-ro', 'floor', 'air', 'p', 'Compressor power rule', [124], [['targets', 'Compressor power rule']], 'plant'],
   ['pday', 'floor', 'air', 'p', 'Floor pressure by day and shift', [59], [['pressure', 'Floor by day']]],
   ['phold', 'floor', 'air', 'p', 'Qualities holding the floor up', [60], [['pressure', 'Head groups holding the floor up']]],
   ['other', 'floor', 'eff beam', 'n', 'Other lost time, loom by loom', [64], [['utilisation', 'Other lost time']]],
@@ -649,6 +776,8 @@ const NP_CARDS = [
   ['flags', 'today', '', 't', 'Data and floor flags', [176], [['actions', 'Data and floor flags']], 'some'],
   ['allfig', 'today', '', 'f', 'Every figure of the day', [13, 172], [['actions', null]]],
   ['t-trend', 'today', '', 'f', 'Trend, any figure', [14], [['actions', 'Trend']]],
+  ['t-names', 'today', '', 'x', 'Names with no head group', [20], [['actions', 'Needs a head group']], 'plant'],
+  ['t-prod', 'today', '', 'x', 'Production check: loom readings against the costing file', [22], [['actions', 'Production check: loom readings vs the costing file']], 'plant'],
   ['q-cvr', 'qualities', '', 'q', 'Now against the reference, every figure', [25, 26], [['quality', 'Current vs reference'], ['quality', 'Gap to the reference, by head group']]],
   ['q-drift', 'qualities', '', 'q', 'Drift: what is getting worse', [27], [['quality', 'Drift alerts']]],
   ['q-trend', 'qualities', '', 'q', 'Trend, any quality and figure', [28], [['actions', 'Trend']]],
@@ -730,16 +859,17 @@ const NP_CARDS = [
 const NP_BY = new Map(NP_CARDS.map((c) => [c.key, c])), NP_BUILT = {};   // NP_BUILT: key → () → the card's body, once a round has built it
 // The rest of the checklist: rows that are no card of a drawer. brief: the Daily Brief's own page and its line on each page; fix: "Waiting for you" of Fix (page_fix.js); money: Money's own sections (page_money.js; 89, Fixed-cost absorption, is the picks line of Why it moved and "All fixed lines" of the cost chart: app audit change 22); loom: the loom's own page; ask, guide: their own pages; frame: this frame's own controls
 const NP_STAY = {brief: [5, 29, 179], fix: [20, 131, 177, 178], money: [89, 110, 111, 122, 199, 200], loom: [166, 167, 168, 190], guide: [171], ask: [191], frame: [192, 193, 194, 195, 196, 197]};
-const npMay = (only) => only === 'own' ? stMoney() : only !== 'adm' || fxIsAdmin(), npNow = (c) => c.now.filter(([t, , only]) => (t === 'hg' || tabAllowed(t)) && npMay(only)), npSee = (c) => npMay(c.only) && npNow(c).length > 0;
+const npMay = (only) => only === 'plant' ? isPlant() : only === 'own' ? stMoney() : only !== 'adm' || fxIsAdmin(), npNow = (c) => c.now.filter(([t, , only]) => (t === 'hg' || tabAllowed(t)) && npMay(only)), npSee = (c) => npMay(c.only) && npNow(c).length > 0;
 const npDeepOf = (p = npPage(), m = npMeas()) => NP_CARDS.filter((c) => c.page.includes(p) && (p !== 'floor' || !c.ms.length || c.ms.includes(m)) && npSee(c));
 // To an old tab and its card from a new page: one step of the history, so Back comes back here
-function npOldGo(t, name) { npKeep(); history.pushState(null, '', '#' + t); if (name) { setTab(t); navGoCard(t, name); } else setTab(t); }
+function npOldGo(t, name) { if (NP_MENU) { npGo(npWent(t, name)); return; } npKeep(); history.pushState(null, '', '#' + t); if (name) { setTab(t); navGoCard(t, name); } else setTab(t); }
 // The cards are drawn by the old tabs' own functions, which name the old tabs and the tiles over them; under All analysis each is said as the new page has it (MB9). [what, instead, the page alone it holds on]: Today has its
 // tiles still, in Every figure of the day. A card drawn again on its own comes here too (cardFn, model.js)
-const NP_SAY = [[/\bthe reference picked at the top\b/g, 'the reference picked'], [/\bsee Coverage on (?:the Realisation|this) tab/g, 'see Coverage, under All analysis on Money'], [/\bas on Actions → Beams and Beam stops on Stops/g, 'as Beams on Today'], [/, so Powered down here is less than the tile on Actions when a loom was off for its beam/g, ''],
+const NP_SAY = [[/, and the card opens by itself until the owner assigns it/g, ' until the owner assigns it', 'today'], [/\bsee Needs a head group on Actions\b/g, 'see Names with no head group', 'today'], [/^Used on the Pressure tab and the Target cost per pick made tile on Actions$/, 'Used by every pressure saving and by the target cost per pick made', 'floor'], [/\bthe Pressure tab and the Target cost per pick made tile on Actions use it for every pressure saving/g, 'every pressure saving and the target cost per pick made use it', 'floor'],
+  [/\bthe reference picked at the top\b/g, 'the reference picked'], [/\bsee Coverage on (?:the Realisation|this) tab/g, 'see Coverage, under All analysis on Money'], [/\bas on Actions → Beams and Beam stops on Stops/g, 'as Beams on Today'], [/, so Powered down here is less than the tile on Actions when a loom was off for its beam/g, ''],
   [/\bBeam stops on Stops counts/g, 'Beam stops under Where the 24 hours went counts'], [/\bBeam stops on the Stops tab are/g, 'Beam stops under Where the 24 hours went are'], [/\bas the warp yarn on Warp breaks does/g, 'as the warp yarn does in By warp type and warp yarn, under Warp breaks'], [/\benergy rate on the CFM tab/g, 'energy rate in Air and compressor, on Floor'], [/\bpick As run on Quality\b/g, 'pick As run'], ...['q', 'qualities'].map((p) => [/, on Realisation(?=[.,;])/g, ', on Money', p]), [/\b(on|from) the Realisation tab/g, '$1 Money'], [/, the Realisation tab\)/g, ', as on Money)'], [/\bcards on this tab/g, 'cards on this page'],
   [/\bthe tab's period/g, 'the period above'], [/\bBy warp type \(Warp breaks\)/g, 'By warp type, under Warp breaks'], [/\bTab's period/g, 'Period above'], [/\bLoom-wise shows its looms/g, 'Loom by loom shows its looms'], [/\bsee Loom-wise\b/g, 'see Loom by loom'], [/\bWhat is behind it\b/g, 'What is behind the weft breaks'], [/\bthis tab\b/g, 'this page'],
-  [/, as (?:on )?the tiles?(?= \(|[.;])/g, '', 'floor'], [/ The tiles? above stays? on [^.]+\./g, '', 'floor'], [/, as the Average CFM per loom tile/g, '', 'floor'], [/\bthe Total CFM consumption tile/g, 'the Total', 'floor'], [/\bThe rows add up to the Powered down tile\./g, 'The rows add up to all the time powered down that day, the time off for a beam in it.', 'floor'], [/, as the tiles count\b/g, '', 'qualities'], [/\bon the Loom-wise card\b/g, 'in Loom by loom'], [/\bBest product per loom type\b/g, 'Best quality for each loom width'], [/\bsee Looms to fix first\b/g, 'see Looms to fix first, under Weft breaks', 'floor'], [/\bthe Floor ladder on Pressure/g, 'Floor ladder, under All analysis', 'floor'], [/\bsee Floor by day\b/g, 'see Floor pressure by day and shift', 'floor'], [/, as on Costing\b/g, '', 'floor'], [/\bsee Other lost time on Stops/g, 'see Other lost time, loom by loom, under Efficiency', 'floor'], [/\bthe Gating plan on Actions/g, 'the Gating plan on Today', 'floor'], [/\bsee Beams on Actions/g, 'see Beams on Today'], [/\bRealisation lost to beam stops(?: on Money)?(?=,| counts them)/g, 'Realisation lost to beam stops, under Beam changes', 'floor'], [/\bsee Break rate by beam above\b/g, 'see Break rate by beam, under Warp breaks', 'floor'], [/\bBy loom \/ By head group(?= on Money)/g, 'Realisation and profit by loom, or by quality,', 'floor']];
+  [/, as (?:on )?the tiles?(?= \(|[.;])/g, '', 'floor'], [/ The tiles? above stays? on [^.]+\./g, '', 'floor'], [/, as the Average CFM per loom tile/g, '', 'floor'], [/\bthe Total CFM consumption tile/g, 'the Total', 'floor'], [/\bThe rows add up to the Powered down tile\./g, 'The rows add up to all the time powered down that day, the time off for a beam in it.', 'floor'], [/, as the tiles count\b/g, '', 'qualities'], [/\bon the Loom-wise card\b/g, 'in Loom by loom'], [/\bBest product per loom type\b/g, 'Best quality for each loom width'], [/\bsee Looms to fix first\b/g, 'see Looms to fix first, under Weft breaks', 'floor'], [/\bthe Floor ladder on Pressure/g, 'Floor ladder, under All analysis', 'floor'], [/\bsee Floor by day\b/g, 'see Floor pressure by day and shift', 'floor'], [/, as on Costing\b/g, '', 'floor'], [/\bsee Other lost time on Stops/g, 'see Other lost time, loom by loom, under Efficiency', 'floor'], [/\bthe Gating plan on Actions/g, 'the Gating plan on Today', 'floor'], [/\bsee Beams on Actions/g, 'see Beams on Today'], [/\bRealisation lost to beam stops(?: on Money)?(?=,(?! under Beam changes)| counts them)/g, 'Realisation lost to beam stops, under Beam changes', 'floor'], [/\bsee Break rate by beam above\b/g, 'see Break rate by beam, under Warp breaks', 'floor'], [/\bBy loom \/ By head group(?= on Money)/g, 'Realisation and profit by loom, or by quality,', 'floor']];
 function npSay(root) {
   if (!npIs() || !root || root.nodeType !== 1) return root; const p = npPage(), L = NP_SAY.filter((s) => !s[2] || s[2] === p), say = (t) => L.reduce((a, [x, y]) => a.replace(x, y), t), T = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = T.nextNode(); n; n = T.nextNode()) { const v = say(n.data); if (v !== n.data) n.data = v; }
@@ -750,10 +880,11 @@ const NP_LINK = new Set();   // the rows a link opened: for the visit, since a l
 const npRowOn = (c) => !!NPS.open[c.key] || NP_LINK.has(c.key), npRowSet = (c, on) => { NP_LINK.delete(c.key); if (on) NPS.open[c.key] = 1; else delete NPS.open[c.key]; };
 function npCardRow(c) {
   const on = npRowOn(c), now = npNow(c), nm = (t) => t === 'hg' ? 'the quality\'s sheet' : TITLES[t], built = NP_BUILT[c.key], id = 'ab-' + c.key;
+  const got = {}, body = () => [wkGot(built, got)].flat().filter(Boolean).map(npSay);   // MB13B: the figures this card hands over to the Workings stay its own (working.js)
   const flip = () => { npRowSet(c, !on); npSave(); const e = document.getElementById('a-' + c.key); if (e) { const n = npCardRow(c); e.replaceWith(n); n.querySelector('.anh').focus({preventScroll: true}); } };
   const go = ([t, name]) => el('button', {type: 'button', class: 'link', text: t === 'hg' ? 'Open the quality\'s sheet ›' : name ? `Open ${TITLES[t]}: ${name} ›` : `Open ${TITLES[t]} ›`, onclick: () => t === 'hg' ? NPQ && openHg(NPQ.hg, NPQ.w, D.latest) : npOldGo(t, name)});
   return el('section', {class: 'ldc anc', id: 'a-' + c.key, 'aria-label': c.t}, el('button', {type: 'button', class: 'anh', 'aria-expanded': on ? 'true' : 'false', 'aria-controls': id, onclick: flip}, el('h3', {text: c.t}), el('span', {class: 'ldn', text: built ? '' : `now on ${[...new Set(now.map(([t]) => nm(t)))].join(' and ')}`})),
-    on ? el('div', {class: 'anb' + (built ? ' own' : ''), id}, built ? [built()].flat().filter(Boolean).map(npSay) : [el('p', {class: 'ldn', text: `This card has not moved here yet.${c.only === 'some' ? ' It is on its tab only when there is something in it.' : ''} Next: open it where it is today.`}), ...now.map(go)]) : null);
+    on ? Object.assign(el('div', {class: 'anb' + (built ? ' own' : ''), id}, built ? body() : [el('p', {class: 'ldn', text: `This card has not moved here yet.${c.only === 'some' ? ' It is on its tab only when there is something in it.' : ''} Next: open it where it is today.`}), ...now.map(go)]), {__wk: got}) : null);
 }
 const npDeepT = () => npPage() === 'daily' ? 'Also in the brief' : 'All analysis';
 function npDeep() {
@@ -767,4 +898,68 @@ function npDeep() {
 
 // ================================================================ 8. What nav.js asks
 const NP_PAGES = {today: () => pageToday(), ...Object.fromEntries(NP_FLOOR.map((t) => [t, () => pageFloor()])), qualities: () => pageQualities(), q: () => pageOneQual()};   // Money: page_money.js; Qualities and one quality: page_quals.js; Fix: page_fix.js
-NP_WANT = npRoute(location.hash.slice(1)) ? location.hash.slice(1) : null;
+NP_WANT = npRoute(npOld(location.hash.slice(1))) ? location.hash.slice(1) : null;   // MB13B: an old address too; which page that is waits for the role (npTake)
+
+// ================================================================ 9. Where an old tab's card is now (MB13B): the search, the saved places, the brief's links and every button that opened a tab ask here
+// First what became a part of its page, or has another name there; then the rows of All analysis (NP_CARDS), on the page that took the tab's place and the figure of Floor the tab was about; else that page
+const NP_TABM = {cfm: 'air', pressure: 'air', erpm: 'erpm', utilisation: 'weft', warp: 'warp', quality: 'erpm', benchmarks: 'rpm', actions: 'erpm'};
+const NP_WENT = [['actions', /^(needs a head group|guessed links)/, 'fix/f-wait'], ['actions', /^production check/, 'fix/f-prod'], ['actions', /^folding shortage/, 'money/m-short'], ['brief', /^(new on this day|standing|solution given|already corrected|known$|resolved)/, 'fix/f-issues'], ['brief', /^fabric app/, 'fix/f-flag'], ['benchmarks', /: (benchmark|best)$/, 'q/q1-set'],
+  ['warp', /^loom-wise/, 'floor-warp/wloom'], ['costing', /^fixed-cost absorption/, 'money/m-abs'], ['costing', /^(quality loss|loom-wise b grade|b.grade)/, 'money/m-bgrade'], ['costing', /^(folded cost per pick)/, 'money/r-perq'], ['costing', /^metres per day/, 'money/m-metq'], ['costing', /^month to date$/, 'money/m-lines'], ['costing', /^where the month/, 'money/m-pace'], ['realisation', /^where the month/, 'money/m-pace'], ['realisation', /^what each/, 'money/r-earn'], ['realisation', /^realisation lost to beam/, 'floor-beam/bloss']];
+// → the address of the card, or of the page when the card has no row of its own; t alone: the page
+function npWent(t, name) {
+  const home = npOld(t, true), hp = npPage(home.split('/')[0]), ok1 = (a) => { const r = npRoute(a); return !!r && tabAllowed(r.t); }, n = name ? navNorm(name) : ''; if (!n || /^today on this tab/.test(n)) return home;
+  const w = NP_WENT.find(([x, re]) => x === t && re.test(n)); if (w && ok1(w[2])) return w[2];
+  const alt = new Set((NAV_ALT[name] || [name]).map(navNorm)), of = (f) => NP_CARDS.filter((c) => npSee(c) && ok1(c.page[0] === 'floor' ? 'floor' : c.page[0]) && c.now.some(([x, y]) => x === t && y && f(navNorm(y)))), at = (c) => c.page.includes(hp) ? 0 : 1;
+  let C = of((y) => alt.has(y)); if (!C.length) C = of((y) => n.startsWith(y) || y.startsWith(n)); const c = C.sort((a, b) => at(a) - at(b))[0]; if (!c) return home;
+  const p = c.page.includes(hp) ? hp : c.page[0], m = NP_TABM[t]; return `${p === 'floor' ? 'floor-' + (!c.ms.length || c.ms.includes(m) ? m || 'weft' : c.ms[0]) : p}/${c.key}`;
+}
+// The sections of the pages by the words the search finds them under: [page, section, name, who]. The rows of All analysis have their names in NP_CARDS
+const NP_SECS = [['today', 't24', 'Where the 24 hours went'], ['today', 'chart', 'The day\'s figures, day by day'], ['today', 'jobs', 'Do today'], ['today', 'earn', 'What a loom-day earns, by quality', 'own'], ['today', 'earn', 'Weft, looms by grade', 'plant'], ['daily', 'board', 'The day\'s figures', 'own'],
+  ...NP_FLOOR.flatMap((t) => { const n = NP_MS[npMeas(t)]; return [[t, 'chart', `${n}, day by day`], [t, 'qual', `${n} by quality`], [t, 'loom', `${n} by loom`]]; }), ['floor-eff', 'extra', 'Other stops and powered down'], ['floor-erpm', 'extra', 'Targets, and the best reached'], ['floor-weft', 'extra', 'By weft yarn'], ['floor-warp', 'extra', 'Beams in a row that break'], ['floor-warp', 'beams', 'Break rate by beam'],
+  ['floor-air', 'extra', 'Main pressure'], ['floor-air', 'compr', 'Air and compressor'], ['floor-beam', 'extra', 'Beams changed'], ['floor-beam', 'pairs', 'Changeovers by pair'], ['qualities', 'all', 'Every quality against its benchmark'], ['qualities', 'moves', 'Looms gained and lost'], ['q', 'loom', 'Its looms'], ['q', 'else', 'What else its looms could weave', 'own'],
+  ['money', 'price', 'What each quality earns, and the price it needs', 'own'], ['money', 'goes', 'Where the paise go'], ['money', 'why', 'Why it moved'], ['money', 'any', 'Any cost line, day by day'], ['money', 'pace', 'Where the month will end'], ['fix', 'wait', 'Waiting for you'], ['fix', 'data', 'Data']];
+// An old tab from a button: the page that has it now, one step in the history (Back returns)
+const npTab = (t) => { if (NP_MENU) npGo(npOld(t)); else setTab(t); };
+// The words for that place: the page, and the figure of Floor
+const npWhere = (a) => { const r = npRoute(a); return !r ? TITLES[a] || '' : r.t === 'q' ? 'a quality\'s page' : r.t === 'money' ? npMoney() : npMeas(r.t) ? `Floor, ${NP_MS[npMeas(r.t)]}` : NP_TITLES[r.t]; };
+
+// A button to an old card, in the words of its place now
+const npNowTxt = (t, name) => { if (!NP_MENU) return `${TITLES[t]}: ${name}`; const a = npWent(t, name), c = NP_BY.get(a.split('/')[1]); return `${c ? c.t.split(':')[0] + ', on ' : ''}${npWhere(a)}`; };
+
+// ================================================================ 10. The words for the old tabs (MB13B)
+// The cards, the Workings, the loom dashboard, the sheets and Ask name the old tabs in their own words ("see Files per day on Data health"). With the new menu each is said as the place it is now. One list, read once over whatever
+// is drawn, at the moment it is drawn; the words of the pages' own cards (NP_SAY) come before it. A name that is also a figure (CFM, Effective RPM, Warp breaks, Realisation) is a place only as "… tab", or after "on"
+const NP_NAMES = (() => {
+  const P = {Actions: 'Today', Quality: 'Qualities', Benchmarks: 'Qualities', CFM: 'Floor, Air a loom', 'Effective RPM': 'Floor, Effective RPM', Pressure: 'Floor, Air a loom', Stops: 'Floor', 'Warp breaks': 'Floor, Warp breaks', Costing: 'Money', Realisation: 'Money', Targets: 'Fix', 'Data health': 'Fix', 'Fabric health': 'Fix', Approvals: 'Fix', 'Head-group links': 'Fix', 'Fabric masters': 'Fix', Access: 'Fix'};
+  const at = (n) => P[n] === 'Money' ? npMoney() : P[n] !== 'Fix' || npOpen('fix') ? P[n] : n === 'Targets' ? 'Floor, Effective RPM' : 'Fix, the Admin\'s page', page = (n) => at(n).split(',')[0], N = Object.keys(P).sort((a, b) => b.length - a.length).join('|');
+  // a card named with its old tab ("Corrections on Realisation") is told on the page that has the card now, which can be another one than took the tab's place
+  const ID = {Actions: 'actions', Quality: 'quality', Benchmarks: 'benchmarks', CFM: 'cfm', 'Effective RPM': 'erpm', Pressure: 'pressure', Stops: 'utilisation', 'Warp breaks': 'warp', Costing: 'costing', Realisation: 'realisation', Targets: 'targets', 'Data health': 'data', 'Fabric health': 'fabric', Approvals: 'approvals', 'Head-group links': 'links', 'Fabric masters': 'masters', Access: 'access'};
+  const here = (n) => npPage() === 'fix' && /^(Data health|Fabric health|Approvals|Head-group links|Fabric masters)$/.test(n);   // on Fix itself its parts keep their names
+  const cards = [...new Set(NP_CARDS.flatMap((c) => c.now.map((x) => x[1]).filter(Boolean)))].sort((a, b) => b.length - a.length).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  return [[/\b[Tt]he (?:Hanuman )?fabric (?:database )?app\b/g, 'Fabric Database'], [/\b[Ff]abric app\b/g, 'Fabric Database'], [/\bCoverage on this tab\b/g, () => npPage() === 'money' ? 'Coverage on this page' : 'Coverage on Money'], [/\bthis tab\b/g, 'this page'], [/\bthe tab holds\b/g, 'the app holds'], [/\b(every|each|whole|another|other) tab(s?)\b/g, '$1 page$2'], [/\bloom tabs\b/g, 'loom pages'], [/\bFiles per day on Data health\b/g, 'Files of the last 30 days on Fix'], [/\bCoverage on Realisation\b/g, 'Coverage on Money'], [/\bGuessed links on Actions\b/g, 'Waiting for you on Fix'], [/\bNeeds a head group on Actions\b/g, () => isPlant() ? 'Names with no head group on Today' : 'Waiting for you on Fix'], [/\bNeeds a head group, on Actions\b/g, 'Waiting for you, on Fix'],
+    // what is approved, fixed, picked or given on Actions is under Waiting for you on Fix, and two cards of Actions are on another page than Today
+    [/\b([Aa]pprove or fix|[Aa]pproves or fixes)( it| them| the guess)? on Actions\b/g, '$1$2 on Fix, under Waiting for you'], [/\b([Pp]ick (?:it|its fabric)|[Aa]ssign one|head group given) on Actions\b/g, (m, a) => isPlant() ? `${a} by the Admin` : `${a} on Fix, under Waiting for you`],
+    [/\bonly Approve, Fix or Not a fabric on Actions writes one\b/g, 'only Approve, Fix or Not a fabric, under Waiting for you on Fix, writes one'], [/\bReload data on Actions\b/g, 'Reload data on Fix'],
+    [/\b([Ff]olding shortage by day(?: → By quality)?) on Actions\b/g, (m, a) => `${a} on ${npMoney()}`], [/\bProduction check on Actions\b/g, () => `Production check on ${isPlant() ? 'Today' : 'Fix'}`], [/\bGuessed links report on Head-group links\b/g, 'Guessed links, and what they carry on Fix'],
+    [/\bBeams above and Changeovers by pair on Quality show them/g, 'Beams, and Changeovers by pair under Beam changes on Floor, show them'], [/\bChangeovers by pair on Quality\b/g, 'Changeovers by pair on Floor, Beam changes'], [/\bBy quality under Folding shortage on Actions\b/g, 'By quality in Folding shortage by day'], [/\b[Tt]he Target cost per pick made tile on Actions in full\b/g, 'The target cost per pick made in full'], [/\bthe Target cost per pick made tile on Actions\b/g, 'the target cost per pick made'],
+    [/\b[Tt]he Actions view (?=[A-Z])/g, ''], [/\bThe tile(s?) on Actions stay/g, 'Today\'s tile$1 stay'], [/\bat the top of Quality\b/g, 'at the top of the card'], [/\bThe line under the Quality bar\b/g, 'The line under that bar'], [/\bEnergy rate on the CFM tab/g, 'Energy rate in Air and compressor'], [/\bon the CFM and Pressure tabs\b/g, 'on Floor, Air a loom'], [/\bthe Pressure tab's Reference switch/g, 'the pressure cards\' Reference switch'],
+    [/\bthe loom (?:tabs|pages), Targets read-only and Costing in the plant's own figures/g, 'Today, Floor, Qualities and Costing in the plant\'s own figures, and the targets read-only'], [/\b([Ss])et ([^.;:,()]{1,40}?) on Targets\b/g, (m, a, b) => npOpen('fix') ? m : `${a === 'S' ? 'T' : 't'}ell the Admin, who sets ${/^(it|one|a target|its target RPM)$/.test(b) ? 'targets' : b}`], [/\bNext: Head-group links\)/g, () => npOpen('fix') ? 'Next: Head-group links on Fix)' : 'Next: tell the Admin)'], [/\b(Fix|fix|link it|link them|set) on (Fabric masters|Head-group links)\b/g, (m, a, n) => !npOpen('fix') ? 'tell the Admin' : `${a} ${a === 'Fix' ? 'it ' : ''}under ${n}${npPage() === 'fix' ? '' : ' on Fix'}`],
+    [/\b([Ss]ee|[Oo]pen) (Head-group links|Fabric masters|Approvals|Data health|Fabric health)(?=$|[.,;:)]| ›)/g, (m, a, n) => npPage() === 'fix' ? m : `${a} ${npOpen('fix') ? `${n === 'Data health' ? 'Data' : n} on Fix` : 'Fix, the Admin\'s page'}`],
+    [/\b(Actions|Quality|Stops|Warp breaks|Costing|Realisation|Benchmarks|CFM|Effective RPM|Pressure|Data health|Fabric health|Head-group links|Fabric masters|Approvals|Access) → (?=[A-Z])/g, (m, n) => `${at(n)} → `], [/\b[Uu]nder New pages\b/g, 'under The pages'],
+    [new RegExp(`\\b(${cards}) on the (${N}) tab\\b`, 'g'), (m, y, n) => { const a = npWent(ID[n], y); return `${y} on ${a.includes('/') ? npWhere(a) : at(n)}`; }], [/\bNeeds a head group\b/g, (m) => isPlant() ? 'Names with no head group' : m],
+    [new RegExp(`\\b[Tt]he (${N}) tab's\\b`, 'g'), (m, n) => `${page(n)}'s`], [new RegExp(`\\b(on|from|to|in|of|and|see|open|as on|under) (?:the )?(${N}) tab\\b`, 'g'), (m, a, n) => `${a} ${at(n)}`], [new RegExp(`\\b[Tt]he (${N}) tab\\b`, 'g'), (m, n) => at(n)],
+    [new RegExp(`\\b(${cards}) on (${N})\\b(?! tab)`, 'g'), (m, y, n) => { const a = npWent(ID[n], y); return `${y} on ${a.includes('/') ? npWhere(a) : at(n)}`; }],
+    [new RegExp(`\\b([Oo]n|[Oo]pen) (${N})(?=$|[.,;:)?!›"”]| (?:›|and|or|shows?|first|for|in full|to the|stays?|has|have|is|are|does|counts?|with|while|sets?|opens?|once|before|after|if|when|until|again|says?|lists?|holds?|marks?|divides?)\\b| [›(])`, 'g'), (m, a, n) => here(n) ? m : `${a} ${at(n)}`],
+    // names that are never a figure: a place whatever word follows, unless the page they are on now is said with them
+    [/\b([Oo]n|[Oo]pen(?:ing|s)?|[Ii]n|[Tt]o|[Ss]ee) (Actions|Data health|Fabric health|Approvals|Head-group links|Fabric masters)\b(?! (?:on|in) Fix\b|, on Fix\b|, the Admin)/g, (m, a, n) => here(n) ? `${a.replace(/^on$/, 'under').replace(/^On$/, 'Under')} ${n === 'Data health' ? 'Data' : n}` : `${a} ${at(n)}`]];
+})();
+const NP_QUICK = /Needs a head group|[Ff]abric (?:database )?app\b|\btabs?\b|Actions|Data health|Fabric health|Head-group links|Fabric masters|Approvals|\b[Oo]n (?:Targets|Quality|Stops|Costing|Realisation|Benchmarks|CFM|Pressure|Effective RPM|Warp breaks|Access)\b|[Oo]pen (?:Stops|Costing|Targets|Quality|Realisation)|Quality bar|top of Quality|New pages|(?:Quality|Stops|Warp breaks|Costing|Realisation|Benchmarks|CFM|Pressure) →/;
+const npNamed = (t) => NP_QUICK.test(t) ? NP_NAMES.reduce((a, [x, y]) => a.replace(x, y), t) : t;
+function npNameIn(root) {
+  const asis = (e) => !!e && !!e.closest('[data-asis]'), put = (n) => { const v = npNamed(n.data); if (v !== n.data && !asis(n.parentElement)) n.data = v; }, at = (e) => { for (const k of ['title', 'aria-label', 'data-tip', 'placeholder']) { const o = e.getAttribute(k), v = o && npNamed(o); if (v && v !== o && !asis(e)) e.setAttribute(k, v); } };
+  if (root.nodeType === 3) { put(root); return; } if (root.nodeType !== 1 || asis(root)) return;
+  const T = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let n = T.nextNode(); n; n = T.nextNode()) put(n);
+  at(root); for (const e of root.querySelectorAll('[title],[aria-label],[data-tip],[placeholder]')) at(e);
+}
+// Whatever is drawn in the page, a panel or a sheet passes here before it is painted. data-asis: text that is not the app's (a question, a solution or a reason as it was typed)
+if (NP_MENU) { const O = new MutationObserver((L) => { for (const r of L) for (const n of r.addedNodes) npNameIn(n); }); npNameIn(document.body); O.observe(document.body, {childList: true, subtree: true}); }

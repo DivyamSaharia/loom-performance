@@ -20,16 +20,33 @@ function botBase(inp) { const P = bcBase(inp); BOT_SRC.set(P, {recs: (inp.loom &
 // cpicks: the picks in the costing file (lakh a day, floor), as the Production check's costing side
 const BOT_CPICKS = {name: 'Picks in the costing file', unit: 'lakh a day', dp: 2, side: 'cost', agg: 'mean', good: 1, add: true, lv: ['floor']};
 // B chain COV: the bot's figures beyond the brief's BC_FIGS, one list (each has its reason in BOT_FIG_OUT, beside the tools)
-const BOT_XFIGS = {cpicks: BOT_CPICKS};
+// Round MB13B (MB9's call): the picks lost to speed, to efficiency and to the two together, as Floor's tables (calc.js lostOver): each loom, each day, Running only, against its quality's benchmark (efficiency: the app's own line, as Floor's ldBm, so a cloth too new for a benchmark counts there too), then added. vsref: held to its quality's reference, so a doubt on which quality a loom ran is one on the floor's too
+// The three hold the same picks, so none is ever added to another (prompt.js says so)
+const BOT_LOSTF = (name) => ({name, unit: 'lakh a day', dp: 2, side: 'loom', agg: 'mean', good: -1, vsref: 1, lv: ['floor', 'width', 'quality', 'loom']});
+const BOT_LOST = {rpm_lost: 'rpm', eff_lost: 'eff', erpm_lost: 'erpm'};   // the figure each is worked on
+const BOT_XFIGS = {cpicks: BOT_CPICKS, rpm_lost: BOT_LOSTF('Picks lost to speed below the benchmark RPM'), eff_lost: BOT_LOSTF('Picks lost to efficiency below its line'), erpm_lost: BOT_LOSTF('Picks lost to effective RPM below the benchmark, speed and efficiency together')};
+const botLostNo = (fig) => `under ${CQ_MIN_H} running hours outside a changeover, or ${fig === 'eff_lost' ? 'no head group' : 'no benchmark yet'}`;   // why a loom cannot be judged
 const botFigDef = (P, fig) => Object.prototype.hasOwnProperty.call(BOT_XFIGS, fig) ? BOT_XFIGS[fig] : bcFigDef(P, fig);
-function botVal(P, fig, lv, from, to) {
+const botX = (fig) => Object.prototype.hasOwnProperty.call(BOT_XFIGS, fig);
+// O (bcOut): the entries a data check questions, left out: whole days, and the loom-days of a loom or a quality
+function botLostVal(P, fig, lv, from, to, O) {
+  const L = (BOT_SRC.get(P) || {}).loom || {}, ds = bcWinDays(P, 'loom', from, to), k = bcLvKind(lv), p = String(lv).split('|'), m = BOT_LOST[fig]; if (!ds.length) return {v: null, n: 0, of: 0, w: 0};
+  if (!P.bmk) Object.defineProperty(P, 'bmk', {value: new Map((L.benchmarks || []).map((b) => [`${b.width}|${b.hg}`, b]))});   // beside the base, never in what is sent
+  const ref = (w, hg) => { const b = P.bmk.get(`${w}|${hg}`); return m === 'eff' ? EFF_BAD() : b ? b[m] : null; }, per = pagePer(L, ds[ds.length - 1], 'dates', {from: ds[0], to: ds[ds.length - 1]});
+  if (O && O.all.size) { per.days = per.days.filter((d) => !O.all.has(d)); per.w = per.days.length === 1 ? 1 : per.days.reduce((a, d) => a + cqDayWt(L, d), 0); }
+  const out = (x) => { const I = O && O.ld.get(x.date) && O.ld.get(x.date).get(+x.loom), R = P.lds && P.lds.d[x.date]; return !!I && [...I].some((i) => R[i][2] >= 0 && P.lds.lv[R[i][2]] === `q|${x.width}|${x.hg}`); };
+  const r = lostOver(L, per, m, ref, (x) => (k === 'floor' || (k === 'loom' ? String(x.loom) === p[1] : String(x.width) === p[1] && (k === 'width' || x.hg === p.slice(2).join('|')))) && !out(x));
+  return {v: r.v == null ? null : r.v / 1e5, n: r.n, of: ds.length, w: r.n, ...(r.v == null ? {why: `no loom on it can be judged on these days: ${botLostNo(fig)}`} : {}), ...(r.v != null && r.left ? {unj: r.left} : {})};
+}
+function botVal(P, fig, lv, from, to, O) {   // O: as botLostVal's
+  if (BOT_LOST[fig]) return botLostVal(P, fig, lv, from, to, O);
   if (fig !== 'cpicks') return bcFig(P, fig, lv, from, to);
   const ds = bcWinDays(P, 'cost', from, to), v = ds.map((d) => P.cost[d].pk / 1e5).filter(bcOk);
   return {v: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, n: v.length, of: ds.length, w: v.length};
 }
-function botDayVals(P, fig, lv, from, to) {
+function botDayVals(P, fig, lv, from, to, O) {
   const F = botFigDef(P, fig); if (!F) return [];
-  return bcWinDays(P, F.side, from, to).map((d) => [d, botVal(P, fig, lv, d, d).v]);
+  return bcWinDays(P, F.side, from, to).map((d) => [d, botVal(P, fig, lv, d, d, O).v]);
 }
 const botR = (x) => bcOk(x) ? +x.toPrecision(10) : null;
 const botDm = (d) => { const t = new Date(d + 'T00:00:00Z'); return t.getUTCDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.getUTCMonth()]; };
@@ -43,9 +60,9 @@ const BOT_VS7 = 'the average of the 7 plant days before the day, as the tiles\' 
 const botVsNote = (P, from, to, vs) => (bcIs7(P, {from, to, vs}) ? {vs_note: BOT_VS7 + (bcIsShut(P, to) ? '. One shift was shut on the day, so its amounts are set against half that average (say so)' : '')} : {});
 // The figure in the vs window; over the 7 plant days before one day, the tiles' own average (bcAvg7)
 // … of the costing file's picks, a day with a shut shift a half, as the Picks tile on Costing (costPrior)
-const botAvg7 = (P, vs, day) => { const wt = (d) => bcIsShut(P, d) ? 0.5 : 1; return priorMean(botDayVals(P, 'cpicks', 'floor', vs.from, vs.to).map(([d, v]) => [v, wt(d)]), wt(day)); };
+const botAvg7 = (P, fig, lv, vs, day, O) => { const wt = (d) => bcIsShut(P, d) ? 0.5 : 1; return priorMean(botDayVals(P, fig, lv, vs.from, vs.to, O).map(([d, v]) => [v, wt(d)]), wt(day)); };
 function botVsRec(P, fig, lv, from, to, vs) {
-  const b = botRec(P, fig, lv, vs.from, vs.to), a = b.v != null && bcIs7(P, {from, to, vs}) ? (fig === 'cpicks' ? botAvg7(P, vs, to) : bcAvg7(P, fig, lv, to)) : null;
+  const b = botRec(P, fig, lv, vs.from, vs.to), a = b.v != null && bcIs7(P, {from, to, vs}) ? (botX(fig) ? botAvg7(P, fig, lv, vs, to) : bcAvg7(P, fig, lv, to)) : null;
   return a && bcOk(a.v) ? Object.assign(b, {v: botR(a.v), shown: botShow(botFigDef(P, fig), a.v), n: a.n}) : b;
 }
 
@@ -88,7 +105,7 @@ function botNoWhy(P, F, fig, lv, from, to) {
   if (!k || (k !== 'floor' && !(P.levels || {})[lv])) return {why: `There is no level "${lv}" in the data.`, next: 'Use find to get the id of a quality, loom or width.'};
   if (!F.lv.includes(k)) return {why: `${F.name} is not worked on ${botLvName(P, lv)}.`, next: `Ask about it on ${F.lv.join(' or ')}.`};
   if (!botIsDay(from) || !botIsDay(to) || from > to) return {why: 'The window needs from ≤ to, as YYYY-MM-DD.', next: 'Ask with dates.'};
-  if (F.side === 'money' && !P.money) return {why: 'The money figures need the fabric masters, which are not loaded on this page.', next: 'Open Realisation once, then ask again.'};
+  if (F.side === 'money' && !P.money) return {why: 'The money figures need the fabric masters, which are not loaded on this page.', next: 'Open Money once, then ask again.'};
   const s = botSpanOf(P, F.side);
   if (!s.a) return {why: F.side === 'cost' ? 'There is no costing day in the data.' : 'There is no loom day in the data.', next: 'Wait for the next Daily run.'};
   if (P.day && to > P.day) return {why: `The data reaches ${botDm(P.day)} only (the latest loom day).`, next: `Ask about days up to ${botDm(P.day)}.`};
@@ -104,7 +121,7 @@ function botRec(P, fig, lv, from, to) {
   const no = botNoWhy(P, F, fig, lv, from, to);
   if (no) return Object.assign(base, {v: null, shown: 'no figure', unit: F ? F.unit : null, n: 0, of: 0, doubt: []}, no);
   const r = botVal(P, fig, lv, from, to);
-  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {}, bcOk(r.v) && r.np_txt ? {not_priced: `${r.np_txt}: their cost counts, their realisation is not known`} : {}, bcOk(r.v) && r.na ? {left_out: `${r.na} loom${from === to ? '' : '-day'}${r.na === 1 ? '' : 's'} with no CFM reading: no loom cost, so in neither the profit nor the looms`} : {},
+  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, r.unj ? {left_out: `${r.unj} loom${r.unj === 1 ? '' : 's'} that cannot be judged on these days (${botLostNo(fig)})`} : {}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {}, bcOk(r.v) && r.np_txt ? {not_priced: `${r.np_txt}: their cost counts, their realisation is not known`} : {}, bcOk(r.v) && r.na ? {left_out: `${r.na} loom${from === to ? '' : '-day'}${r.na === 1 ? '' : 's'} with no CFM reading: no loom cost, so in neither the profit nor the looms`} : {},
     bcOk(r.v) && r.held && !r.caught ? {held_at: `held at ${botDm(r.held)}, ${r.forced ? `the day nearest to normal of the last ${LIM('fold_held_max')} costing days, as folding has been off its normal on each of them` : 'the last day folding was caught up'}`} : {}, bcOk(r.v) ? botPaceOf(F, r) : {}, bcOk(r.v) && r.price_changed ? {price_changed: 'its price changed in these days: each day is worked at its own, and the share is of the price in force on the last of them'} : {},
     bcOk(r.v) && r.other_ld ? {other_ld: `${r.other_ld} loom-day${r.other_ld === 1 ? '' : 's'} on another fabric record, left out of its price`} : {});   // MB1: Over break-even; MB3: Folding % at the held day
   // MB2: picks, looms and rupees that hold the plant's own figure for a loom whose reading is missing say so, always
@@ -122,6 +139,7 @@ function botRec(P, fig, lv, from, to) {
   if (!bcOk(r.v) && (F.comp || F.press || F.gs) && r.why) return Object.assign(o, {why: `${botLvName(P, lv, from, to)}: ${r.why}.`, next: F.comp ? 'Ask for Compressor kWh over expected, or over other days.' : 'Ask over other days.'});   // CQ4
   if (!bcOk(r.v) && (F.ro || fig === 'chg_h') && r.why && r.of) return Object.assign(o, {why: `${botLvName(P, lv, from, to)}: ${r.why}.`, next: r.low != null ? 'Ask over more days, or for the As run figure.' : 'Ask for the As run figure.'});   // CQ2
   if (!bcOk(r.v) && r.why && r.of && (F.pace || fig === 'price_room' || fig === 'price_floor')) return Object.assign(o, {why: `${botLvName(P, lv, from, to)}: ${r.why}.`, next: F.pace ? (/^under/.test(r.why) ? `Ask once there are ${PACE_N} plant days with a figure, or for the month to date.` : 'Ask over the last days that have a figure.') : r.nolc ? 'Ask over more days, such as the month to date.' : 'See Coverage on Realisation, or ask over other days.'});   // MB4
+  if (!bcOk(r.v) && BOT_LOST[fig] && r.of) return Object.assign(o, {why: `${botLvName(P, lv, from, to)}: ${r.why}.`, next: 'Ask over more days.'});   // MB13B
   if (!bcOk(r.v)) Object.assign(o, r.of ? {why: `No figure on these days: ${botLvName(P, lv)} has no ${F.side === 'loom' ? 'loom reading' : F.side === 'money' ? 'priced day' : 'costing figure'} for ${F.name} in the window.`, next: 'Ask about days it ran, or about another level.'}
     : {why: `There is no ${F.side === 'loom' ? 'loom' : 'costing'} day between ${botDm(from)} and ${botDm(to)}.`, next: 'Ask about other days.'});
   return o;
@@ -139,22 +157,24 @@ const BOT_GAPF = {erpm_gap_t: {gap: true, ref: 'target'}, erpm_gap_b: {gap: true
 const botGapShown = (fig, G) => `${botShow(BC_FIGS.erpm, G.now)} against a ${BOT_GAPF[fig].ref} of ${botShow(BC_FIGS.erpm, G.ref)}, ${botShow(null, G.gap, 'gap')}`;
 function botGapWhy(P, fig, lv, from, to, G) {
   const n = botLvName(P, lv, from, to), t = BOT_GAPF[fig].ref === 'target';
-  if (G.why === 'ref') return t ? {why: `${n} has no saved target RPM on the days it ran.`, next: 'Set it on Targets.'} : {why: `${n} has no benchmark effective RPM on the days it ran.`, next: 'See Benchmarks: a quality gets one after enough loom-days.'};
+  if (G.why === 'ref') return t ? {why: `${n} has no saved target RPM on the days it ran.`, next: 'Set it on Fix, under Targets.'} : {why: `${n} has no benchmark effective RPM on the days it ran.`, next: 'See Qualities: a quality gets a benchmark after enough loom-days.'};
   if (G.why === 'min') return {why: `${n} has no loom-day of ${MIN_RUN()} minutes or more with a head group in the window, so nothing is measured against its ${BOT_GAPF[fig].ref}.`, next: 'Ask about other days.'};
   return {why: `${n} did not run on these days.`, next: 'Ask about days it ran, or about another level.'};
 }
 // Round GL1 (guessed links design 6): a money figure priced partly on a guessed link carries guessed (its share of the priced
 // picks, %) and guessed_shown, which the model must say ("rests on a guessed link"); none: nothing added
 function botGuessed(P, fig, lv, from, to) {
-  const g = fig === 'cpicks' ? 0 : bcGuessedOf(P, fig, lv, from, to);
+  const g = botX(fig) ? 0 : bcGuessedOf(P, fig, lv, from, to);
   if (!(g > 0)) return {};
   const pc = Math.max(1, Math.round(g * 100));
   return {guessed: pc, guessed_shown: `${pc}% of its priced picks rest on a guessed link (not yet approved)`};
 }
 // MB5 (18): the brief's own rule (bcDue): a check is named only where leaving out what it questions turns the figure or moves it by a tenth; vs: the same for its change against that window
 function botDoubt(P, fig, lv, from, to, vs) {
-  const f = fig === 'cpicks' ? 'prod_m' : fig;
-  return (vs ? bcDue(P, {fig: f, lv, from, to, stat: 'change', vs}) : bcDoubtOf(P, f, lv, from, to)).slice(0, BOT_LIM.checks).map((c) => ({kind: c.name || c.kind, what: c.what, next: c.next}));
+  const f = fig === 'cpicks' ? 'prod_m' : fig, own = BOT_LOST[fig] ? {own: {F: botFigDef(P, fig), as: BOT_LOST[fig], val: (O) => {   // the picks lost themselves, worked again: a loom hardly moves the average speed, and may hold most of what it lost
+    const at = (a, b) => botLostVal(P, fig, lv, a, b, O).v, v = at(from, to), b = vs ? at(vs.from, vs.to) : 0, a = vs && b != null && bcIs7(P, {from, to, vs}) ? botAvg7(P, fig, lv, vs, to, O).v : null, w = bcOk(a) ? a : b;   // against what the answer sets it against (botVsRec): half the average when the day had a shift shut
+    return bcOk(v) && bcOk(w) ? v - w : null; }}} : {};
+  return (vs || own.own ? bcDue(P, {fig: f, lv, from, to, ...(vs ? {stat: 'change', vs} : {stat: 'value'}), ...own}) : bcDoubtOf(P, f, lv, from, to)).slice(0, BOT_LIM.checks).map((c) => ({kind: c.name || c.kind, what: c.what, next: c.next}));
 }
 // MB5 (18): the figure stands but its change against vs does not: doubt_move names the checks
 function botMoved(P, r, fig, lv, from, to, vs) { if (!bcOk(r.change) || !botIsDay(vs.from) || (r.doubt || []).length) return; const d = botDoubt(P, fig, lv, from, to, vs); if (d.length) r.doubt_move = d; }
@@ -287,7 +307,7 @@ function botFigure(P, a) {
     if (a.fig !== 'cpicks') Object.assign(r, botNotable(P, a.fig, a.lv, a.from, r.v, b.v), {rule: BOT_RULE});
   }
   if (a.stat && a.stat !== 'value') {
-    if (a.fig === 'cpicks') { r.stat = {name: a.stat, v: null, shown: 'no figure', why: 'Picks in the costing file has its value only.'}; return r; }
+    if (botX(a.fig)) { r.stat = {name: a.stat, v: null, shown: 'no figure', why: `${F.name} has its value only.`}; return r; }
     const s = bcStat(P, {fig: a.fig, lv: a.lv, from: a.from, to: a.to, stat: a.stat, order: a.order, dir: a.dir, of: a.of});
     const v = s.v, dp = bcStatDp(P, {fig: a.fig, stat: a.stat});
     const shown = !bcOk(v) ? 'no figure' : ['rank', 'days', 'streak'].includes(a.stat) ? String(Math.round(v)) : a.stat === 'share' ? fwN(v, 1) + '%'
@@ -416,7 +436,7 @@ function botReview(P, a) {
   const checks = botChecksOf(loom.concat(money));
   return {lv, level: botLvName(P, lv, a.from, a.to), from: a.from, to: a.to, vs, ...botVsNote(P, a.from, a.to, vs), ...(ro ? {basis_note: a.basis === 'as_run' ? BOT_AR_NOTE : BOT_RO_NOTE} : {}), rank_among: peers ? `${k === 'width' ? 'the widths' : k === 'warptype' ? 'the warp types' : k === 'warpyarn' ? 'the warp yarns' : `the ${k === 'quality' ? 'qualities' : 'looms'} on ${w} cm`}` : null,
     loom: loom.map((r) => botSlim(r, true)), money: money.map((r) => botSlim(r, true)), money_days: cd.length ? {from: cd[0], to: cd[cd.length - 1], n: cd.length} : null,
-    money_note: !P.money ? 'No money figures: the fabric masters are not loaded on this page. Next: open Realisation once, then ask again.' : cd.length ? 'Money on the costing days inside the window, costs on Actual.' : 'No costing day in the window, so no money figure. Next: ask about days with costing.',
+    money_note: !P.money ? 'No money figures: the fabric masters are not loaded on this page. Next: open Money once, then ask again.' : cd.length ? 'Money on the costing days inside the window, costs on Actual.' : 'No costing day in the window, so no money figure. Next: ask about days with costing.',
     ...(k === 'floor' ? botComp(P) : {}), ...(k === 'loom' ? botLoomPage(P, lv, [a.from, a.to], a.to) : {}), events: ev, checks, rule: BOT_RULE};
 }
 // CQ4 (plan sections 9, 10 and 13.4): the compressor as on the latest day, in the card's own words: the line, what a CFM saved is worth, a rise of the base load
@@ -468,7 +488,7 @@ const BOT_BEAMNX = 'Enter the new beam\'s length on the loom.', BOT_NOBEAM = {wh
 const botM = (v) => bcOk(v) ? fwN(v, 0) + ' m' : 'not known', botH = (v) => bcOk(v) ? fwN(v, 1) + ' h' : 'not known';
 function botBeamWhy(P, fig, to, from) {
   if (!P.bst) return {why: 'No beam balance file has been read yet.', next: BOT_NOBEAM.next};
-  if (fig === 'beam_rs' && P.bdays.some((d) => d >= from && d <= to)) return {why: 'The looms that stood for a beam on these days are not priced, so there is no rupee figure.', next: 'See Coverage on the Realisation tab; the hours are beam_h.'};   // BM4
+  if (fig === 'beam_rs' && P.bdays.some((d) => d >= from && d <= to)) return {why: 'The looms that stood for a beam on these days are not priced, so there is no rupee figure.', next: 'See Coverage on Money; the hours are beam_h.'};   // BM4
   if (fig === 'beam_due') return {why: `Beams due within a day are known at the latest close (${botDm(P.day)}) with its beam balance file only.`, next: 'Ask for the latest day, or use the beams tool for the next 7 days.'};
   return {why: `There is no beam balance data on these days (it covers ${P.bdays.length ? `${botDm(P.bdays[0])} to ${botDm(P.bdays[P.bdays.length - 1])}` : 'no day yet'}).`, next: 'Ask about days it covers.'};
 }
@@ -486,10 +506,10 @@ function botBeamStop(P, n, s, from, to) {   // from, to (BM4): the window its ru
 const BOT_BEAMAB = {ranking: ['ranking'], start_end: ['since_on', 'left'], length: ['length'], falls: ['falls']}, BOT_BEAMVW = {ranking: 'Ranking', start_end: 'Start and end', length: 'Length', falls: 'Long falls'};
 // MB5 (app audit change 30): the beams numbered in a row that break together, a beam of them still on a loom: one warping job each, by the rule of Work on these first
 function botRuns(P, L, keep) {
-  const R = beamRunsNow(L, keep).runs, br = (v) => fwN(v, 2) + ' breaks per 100k machine picks';
+  const W = beamRunsNow(L, keep), R = W.runs, br = (v) => fwN(v, 2) + ' breaks per 100k machine picks';
   return R.length ? R.map((r) => ({beams_shown: beamRunNames(r), quality: `${r.hg} · ${r.width} cm`, beams: r.beams.map((o) => ({beam_shown: o.no, loom: o.b.loom, level: `Loom ${o.b.loom} (${r.hg})`, on: o.b.on ? o.b.on.day : null, off: o.b.off ? o.b.off.day : null, rate_shown: br(o.b.rate), times_shown: o.x == null ? 'not known' : bkTimes(o.x) + ' the cloth\'s other beams',
     picks_lost_shown: bcOk(o.lost) ? `${fwN(o.lost, 0)} picks a day above the other beams` : 'not known'})), others_shown: `${br(r.med)}, the median of the ${r.others} other beams`, next: 'One warping job: ask warping what these beams shared, then set each loom.', place: 'warp-runs'}))
-    : {none_shown: `No ${BEAM_RUN_N} of ${BEAM_RUN_OF} beams numbered in a row break over ${BEAM_RUN_X} times their cloth's other beams.`};
+    : W.gap ? {why: 'The machine picks of each shift are not in this data yet, so no beam has a break rate, and whether beams in a row break together is not known.', next: 'They come with the next daily run (every hour, 10:40 to 16:40 IST).'} : {none_shown: `No ${BEAM_RUN_N} of ${BEAM_RUN_OF} beams numbered in a row break over ${BEAM_RUN_X} times their cloth's other beams.`};
 }
 function botBeamHist(P, L, a) {
   const lv = a.lv || 'floor', k = bcLvKind(String(lv)), q = k === 'quality' ? {width: String(lv).split('|')[1], hg: String(lv).split('|').slice(2).join('|')} : null;
@@ -614,13 +634,14 @@ const botBriefsOf = (rows) => (rows || []).map((r) => { const B = r.brief || {},
 
 // ---------------------------------------------------------------- the context sent with each question
 // Latest days, spans, qualities with widths, looms, cost lines, figures, places, basis: no figure, no money, no rate
-function botContext(P) {
+// at (MB13B, bot.js botPlace): a place → [the page it is on now, the card's name there]; without it the old tab and its card
+function botContext(P, at = (p) => [p.tab, p.card]) {
   const ld = botSpanOf(P, 'loom'), cd = botSpanOf(P, 'cost'), q = bcLvOf(P, 'quality'), lo = bcLvOf(P, 'loom');
   const figs = Object.keys(BC_FIGS).map((k) => `${k}: ${BC_FIGS[k].name} (${BC_FIGS[k].unit}; ${BC_FIGS[k].lv.join(', ')})`).concat(Object.entries(BOT_XFIGS).map(([k, f]) => `${k}: ${f.name} (${f.unit}; ${f.lv.join(', ')})`));
   // CQ5: a card with nothing to set but the width is one short entry of its tab's line, so the whole list still fits
-  const plain = (p) => !p.hl.length && !['period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].some((x) => p[x]), byTab = {}; for (const p of BRIEF_PLACES.filter(plain)) (byTab[p.tab] || (byTab[p.tab] = [])).push(`${p.id} ${p.card}`);
+  const plain = (p) => !p.hl.length && !['period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].some((x) => p[x]), byTab = {}; for (const p of BRIEF_PLACES.filter(plain)) (byTab[at(p)[0]] || (byTab[at(p)[0]] = [])).push(`${p.id} ${at(p)[1]}`);
   const cards = Object.entries(byTab).map(([t, L]) => `${t}: ${L.join('; ')}`);
-  const places = BRIEF_PLACES.filter((p) => !plain(p)).map((p) => `${p.id}: ${p.tab} · ${p.card}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' || p.page ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
+  const places = BRIEF_PLACES.filter((p) => !plain(p)).map((p) => `${p.id}: ${at(p).join(' · ')}; options: ${['width', 'period', 'qperiod', 'ref', 'view', 'sort', 'wt', 'since'].filter((x) => p[x]).map((x) => x === 'period' || x === 'qperiod' ? 'from, to' : x === 'ref' ? `ref (${p.ref.join(', ')})` : x === 'view' ? `view (${p.view.join(', ')})` : x === 'wt' ? `wt (${BP_WT.join(', ')})` : x).concat(p.tab === 'actions' || p.tab === 'costing' || p.page ? ['day'] : []).join(', ') || 'none'}; hl: ${p.hl.join(', ')}`);
   const lines = [
     `Latest loom day: ${P.day || 'none'}. Loom data: ${ld.a || '—'} to ${ld.b || '—'} (${(P.days || []).length} days). Costing days: ${cd.a || '—'} to ${cd.b || '—'} (${Object.keys(P.cost || {}).length} days).${P.before7 ? ` The 7 plant days before the latest: ${P.before7.from} to ${P.before7.to}.` : ''}`,
     `Money figures: ${P.money ? 'on (As sold, the loom cost basis, costs on Actual)' : 'off (the fabric masters are not loaded on this page)'}.`,
@@ -631,8 +652,8 @@ function botContext(P) {
     ...(bcLvOf(P, 'warptype').length ? [`Warp types (id): ${bcLvOf(P, 'warptype').map((x) => `${x} ${P.levels[x].name}`).join('; ')}.`, `Warp yarns (id): ${bcLvOf(P, 'warpyarn').map((x) => `${x} ${P.levels[x].name}`).join('; ')}.`] : []),
     `Cost lines (figure ids): ${(P.lines || []).map((n) => 'line:' + n).join(', ')}.`,
     'Figures (id: name (unit; levels)):', ...figs,
-    'Places for links (id: tab · card; options; what hl may outline):', ...places,
-    'Places with nothing to outline (tab: id card; option: width on a tab with the width row):', ...cards
+    'Places for links (id: page · card; options; what hl may outline):', ...places,
+    'Places with nothing to outline (page: id card; option: width on a page with the width row):', ...cards
   ];
   let s = lines.join('\n');
   if (s.length > 19500) s = s.slice(0, 19500) + '\n(cut at 19,500 characters)';
@@ -674,7 +695,7 @@ function botPool(log) {
     }
     if (typeof o === 'object') {
       const fig = typeof o.fig === 'string' ? o.fig : (typeof o.lv === 'string' && ctx.fig) || null;
-      const F = fig ? (BC_FIGS[fig] || (fig.startsWith('line:') ? {good: -1} : fig === 'cpicks' ? BOT_CPICKS : null)) : null;
+      const F = fig ? (BC_FIGS[fig] || (fig.startsWith('line:') ? {good: -1} : botX(fig) ? BOT_XFIGS[fig] : null)) : null;
       const c = F ? {good: F.good || 0, doubt: Array.isArray(o.doubt) && o.doubt.length > 0, moved: Array.isArray(o.doubt_move) && o.doubt_move.length > 0, vs: ctx.vs, fig, lv: typeof o.lv === 'string' ? o.lv : ctx.lv, from: ctx.from, to: ctx.to} : Object.assign({}, ctx);
       if (typeof o.lv === 'string' && !F) c.lv = o.lv;
       if (botIsDay(o.from) && botIsDay(o.to)) { c.from = o.from; c.to = o.to; }
@@ -965,7 +986,8 @@ function botVisual(P, v) {
 // Every BC_FIGS key can be asked of the figure tool, except those in BOT_FIG_NO (key: reason; none today). Every bot figure
 // outside BC_FIGS (BOT_XFIGS) has its reason here (BOT_FIG_OUT). tests/test_cov.py holds both lists to the tools.
 const BOT_FIG_NO = {};
-const BOT_FIG_OUT = {cpicks: 'the costing file\'s own picks, for a question about pick production by the costing file; the brief compares them with the looms\' picks on the Production check card (place prodchk), not as a figure of its own'};
+const BOT_FIG_OUT = {cpicks: 'the costing file\'s own picks, for a question about pick production by the costing file; the brief compares them with the looms\' picks on the Production check card (place prodchk), not as a figure of its own',
+  rpm_lost: 'Floor\'s picks lost to speed; the new brief has them as a job of a quality (nb, kind speed), and the figure it scans is the speed itself', eff_lost: 'Floor\'s picks lost to efficiency; the brief tells the most of it by its causes, weft and warp breaks, each with its own job, so telling it again would count the same picks twice', erpm_lost: 'Floor\'s picks lost to effective RPM, speed and efficiency together; the brief tells the parts'};
 
 // ---------------------------------------------------------------- one runner per tool of supabase/functions/ask/tools.json
 // BOT_TOOLS[name](P, input, log) → the tool's result; answer is the checker

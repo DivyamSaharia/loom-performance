@@ -867,7 +867,7 @@ const ISSUE_CHECKS = [
    }},
   // ---------------- Config sheet
   {id: 'G1', src: 'config', title: 'A setting missing from the Settings tab', sure: 'likely', who: 'admin', route: 'config', figs: [], lvl: null, needs: ['loom'],
-   next: 'See Data health → Settings in use; add the row to the Settings tab',
+   next: 'See Settings in use on Fix; add the row to the Settings tab',
    run(X) {
      const m = [...(X.L.settings_missing || []), ...(((X.CC || {}).limits_missing) || [])];
      return m.length ? [{entry: 'settings', days: [X.L.latest].filter(Boolean), what: `Settings that fell back to their built-in value: ${m.slice(0, 8).map(isTxt).join(', ')}`}] : [];
@@ -1325,7 +1325,7 @@ function isRowOf(f) {
 function isLine(m, sweep) {
   const c = m.counts, nr = (sweep.checks || []).filter((x) => !x.ran && x.by !== 'covered' && x.by !== 'not run').length;
   if (!c.new && !c.resolved) return '';
-  return `Data issues: ${c.new} new, ${c.standing} standing${c.resolved ? `, ${c.resolved} resolved` : ''}${nr ? ` (${nr} check${nr === 1 ? '' : 's'} could not run)` : ''}. Next: open Data issues on the Daily Brief tab.`;
+  return `Data issues: ${c.new} new, ${c.standing} standing${c.resolved ? `, ${c.resolved} resolved` : ''}${nr ? ` (${nr} check${nr === 1 ? '' : 's'} could not run)` : ''}. Next: open Data issues on Fix.`;
 }
 
 // ================================================================ 8b. What each check puts in doubt (MB5, app audit change 18; Divyam, 26 Dec 2026)
@@ -1379,7 +1379,7 @@ function isDoubt(rows, notes, day) {
     const lvs = r.lvl === 'loom' && (r.looms || []).length ? (r.looms || []).map((l) => 'l|' + l) : r.lvl === 'warptype' ? ['wt|unknown'] : null;
     const src = r.src || String(r.key || '').split('|')[1], entry = isEntryOf(r.key), K = isDoubtKind(r.check, src, entry);
     if (K.odd) continue;   // MB5 (18): a reading that only looks odd is a data issue, never a doubt
-    out.push({kind: 'data issue', name: K.name, what: String(r.what || '').slice(0, 200), days: ds.length ? ds : [day].filter(Boolean), figs: (r.figs || []).filter((x) => !K.figs || K.figs.includes(x)), lvs, next: 'see Data issues on the Daily Brief tab', issue: r.key, q: {by: K.kind, check: r.check, entry, looms: r.looms || []}});
+    out.push({kind: 'data issue', name: K.name, what: String(r.what || '').slice(0, 200), days: ds.length ? ds : [day].filter(Boolean), figs: (r.figs || []).filter((x) => !K.figs || K.figs.includes(x)), lvs, next: 'see Data issues on Fix', issue: r.key, q: {by: K.kind, check: r.check, entry, looms: r.looms || []}});
   }
   return out;
 }

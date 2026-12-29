@@ -43,7 +43,7 @@ function tdTileX(P, keep) {
   if (!stMoney()) return {of, follow: 'The days and the card of the day follow'};
   const G = tdMoney('profit', ds, at), rec = G.none + G.idle;
   put('profit', {n: ds.length > 1 ? 'Profit a day' : 'Profit', f: wrd, big, u: `after every cost${bTxt()}`, up: true}, [rec >= 0.5 ? `incl. ${wrd(rec)}${ds.length > 1 ? ' a day' : ''} of loom cost not recovered` : null]);
-  const cov = fxAll() ? fcSum(tdRows(ds, at)).coverage : null; put('real', {n: 'Realisation', f: tdPp, big: tdBig, u: 'a folded pick', up: true}, [cov != null && cov < 1 - 1e-9 ? `priced: ${fxPct(cov)} of the picks` : null]);
+  const cov = fxAll() ? fcSum(tdRows(ds, at)).coverage : null; put('real', {n: 'Realisation', f: tdPp, big: tdBig, u: 'a folded pick', up: true}, [cov != null && cov < 1 - 1e-9 ? `priced: ${fxPct(cov)} of the picks` : null, fxAll() ? fxSAt(at ? fxSPer(at[0], at[at.length - 1]) : fxSDay()) : null]);
   put('cost', {n: 'Cost per pick made', f: tdPp, big: tdBig, u: `with the cut piece loss${bTxt()}`, up: false});
   return {of, follow: 'The days and the card of the day follow'};
 }
@@ -127,7 +127,7 @@ function tdJobsCard(X) {
   const R = T.filter((t) => t.day <= D.latest).map((t) => ({t, e: tickEffect(D, t, PD), w: tickFor(t)})).find((x) => x.e.state === 'ok');
   return npSec('ldk jobc', 'jobs', tdJobsT(), `from ${dfmt(D.latest)}, ${isPlant() ? 'beams' : 'names and beams'} first, then ${M ? 'most rupees' : 'most picks lost'}`,
     L.length ? el('ol', {class: 'jobs'}, L.map((j, i) => tdJob(j, i, X.W, T, PD))) : el('p', {class: 'empty', text: `${X.file ? 'Nothing waits: no beam to gate and no' : 'No'} loom off its reference on ${dfmt(D.latest)}${X.file ? '' : '; the beams are not known'}. Next: open Floor for the figures.`}),
-    el('p', {class: 'ldn'}, left > 0 ? `${f0(left)} more ${left === 1 ? 'loom is off its reference; Floor has its figures' : 'looms are off their reference; Floor has their figures'}. ` : '', X.W.skipped.length + X.W.beams.length ? `${npUnitN(X.W.skipped.length + X.W.beams.length, 'looms')} left out while ${X.W.skipped.length + X.W.beams.length === 1 ? 'its' : 'their'} quality or beam changes. ` : '', npLink('Work on these first, with every reason ›', 'today/work')),
+    el('p', {class: 'ldn'}, left > 0 ? `${f0(left)} more ${left === 1 ? 'loom is off its reference; Floor has its figures' : 'looms are off their reference; Floor has their figures'}. ` : '', X.W.skipped.length + X.W.beams.length ? `${npUnitN(X.W.skipped.length + X.W.beams.length, 'looms')} left out while ${X.W.skipped.length + X.W.beams.length === 1 ? 'its' : 'their'} quality or beam changes. ` : '', npLink('Work on these first, with every reason ›', 'today/work'), ' · ', npLink('Shift sheet for a master, to print ›', 'sheet')),
     X.file ? null : el('p', {class: 'ldn', text: beamNoFile(D.latest)}), M && !fxAll() ? el('p', {class: 'ldn', text: 'Loading the fabric masters: looms with no price join the list once they are in. Next: if this stays, press Refresh (the round arrow).'}) : null,
     TICKS.err ? el('p', {class: 'ldn err', text: TICKS.err}) : null, R ? tdFix(R) : null);
 }
@@ -216,7 +216,16 @@ function tdGrades() {
 }
 
 // ================================================================ 6. The page (its first line, from the Daily Brief, is every new page's: nbLineEl)
+// The first draw (MB14): the hours, the figures of the looms and the beams; the money, the jobs and the cards come with the older days and the masters
+function tdFirst() {
+  const P = npHasPer(npPer()) ? npP(npPer()) : null, keep = npKeepF(), h = new Date(D.latest + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'}), ran = new Set(npOnDay().map((x) => +x.loom)).size, all = Object.values(D.machine || {}).filter((x) => x.active !== false).length;
+  const sub = `${ran} of ${all} looms ran${P && P.k === '1' ? '' : ` on ${dfmt(D.latest)}`}`; if (!P) return npPageEl('today', npHead({h, sub, small: NP_PN[npPer()].toLowerCase()}), null, npOlder('The figures', 'this period reaches further back than the last 14 days'));
+  const K = npMemo(`k|${P.k}|${npKey(keep)}`, () => npKpi(P, keep)), of = Object.fromEntries(tdMs().filter((m) => TD_N[m] && m !== 'picks').map((m) => [m, {n: TD_N[m], v: null, b: null, w: [], f: tdPp, u: 'rupees and paise', why: 'loading'}]));
+  return npPageEl('today', npHead({h, sub, small: P.k === '1' ? '' : `figures ${npWhen(P)}`, time: npTime(P, keep), facts: [...npStand(), npPkF(K.base, P, keep, `${pn(K.looms, 1)} running looms`)]}), null,
+    npTiles(tdMs(), P, keep, tdM(), (m) => () => { NPS.pick.today = m; npSave(); npRe(`.ldtile[data-m="${m}"]`); }, {of}), npOlder(tdJobsT()), npOlder('Day by day'));
+}
 function pageToday() {
+  if (npPart()) return tdFirst();
   const P = npP(npPer()), keep = npKeepF(), day = new Date(D.latest + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'}), ran = new Set(npOnDay().map((x) => +x.loom)).size, all = Object.values(D.machine || {}).filter((x) => x.active !== false).length, K = npMemo(`k|${P.k}|${npKey(keep)}`, () => npKpi(P, keep)), money = stMoney();
   const un = dayNames(money ? tdNamesRs() : null), X = tdJobs(), L = tdLine(P, keep), one = P.k === '1', wait = X.J.length ? [`job 1, ${jobsLine(X.J.slice(0, 1)).slice(2)}${X.J.length > 1 ? ', then job 2' : ''}.`] : [X.file ? 'nothing waits: open Floor for the figures.' : 'the beams are not known: see why under Do today.'];
   const jump = () => { const e = document.getElementById('s-jobs'); if (e) e.scrollIntoView({behavior: navReduced() ? 'auto' : 'smooth', block: 'start'}); };
@@ -237,4 +246,5 @@ const tdWidth = () => el('div', {class: 'segmented', role: 'group', 'aria-label'
 const tdNone = (w, next) => el('p', {class: 'empty', text: `${w} Next: ${next}`}), tdData = () => tabAllowed('data') ? 'see Other alerts on Data health for the rest.' : 'look again after the next hourly run.';
 const tdFlags = () => flagsCard() || tdNone(`No critical flag in the data or on the floor on ${dfmt(D.latest)}.`, tdData());
 const tdAllFig = () => { const t = actTiles(stMoney()); return kpiSet([D.latest]) ? t : [tdNone(`No loom of ${wLabel()} ran on ${dfmt(D.latest)}.`, 'pick another width, or another day at the top.')]; };
-Object.assign(NP_BUILT, {beams: () => [tdWidth(), beamsCard()], gating: () => [cardFn(gatingCard)], work: () => [tdWidth(), priorityCard(stMoney())], fixed: () => [tdWidth(), cardFn(tickCard)], flags: () => [tdFlags()], allfig: () => [tdWidth(), ...tdAllFig()], 't-trend': () => [tdWidth(), cardFn(() => trendCard('actions', trendSubj0()))]});
+Object.assign(NP_BUILT, {beams: () => [tdWidth(), beamsCard()], gating: () => [cardFn(gatingCard)], work: () => [tdWidth(), priorityCard(stMoney())], fixed: () => [tdWidth(), cardFn(tickCard)], flags: () => [tdFlags()], allfig: () => [tdWidth(), ...tdAllFig()], 't-trend': () => [tdWidth(), cardFn(() => trendCard('actions', trendSubj0()))],
+  't-names': () => [assignCard([...(D.unassigned || []), ...(typeof costNames === 'function' ? costNames() : [])], {pending: true})], 't-prod': () => [prodCheckActions()]});   // MB13B: the plant's own, read only: Fix, which has both, is not its page

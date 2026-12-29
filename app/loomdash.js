@@ -25,6 +25,7 @@ function ldEl() {
 }
 // o: {m (the measure), per (a period for this opening), kept (the history entry is already there: a reload, Forward)}
 function ldOpen(loom, date, ctx, o = {}) {
+  if (npLater(() => ldOpen(loom, date, ctx, o))) return;   // MB14: it needs the older days
   if (!D || !(D.machine || {})[loom]) return;
   const all = days0(), day = date && all.includes(date) ? date : all[all.length - 1] || D.latest, was = LD;
   const m = [o.m, was && was.m, LD_TABM[TAB], 'weft'].find((x) => x && ldMs().includes(x));
@@ -131,7 +132,10 @@ function ldHead(o) {
     : n.bal == null ? ['not known', 'it weaves past zero. Next: enter the new beam\'s length on the loom'] : [`${f0(n.bal)} m`, due ? `about ${dn} days, due ${dfmt(due)}` : 'no pace yet, so no day it is due'];
   const yarns = !r ? ['not known'] : !wt ? ['not known: comes with the next daily run'] : [wt.type === 'unknown' ? `warp not known: ${wtWhy(wt.why)}${wtNext(wt.why) ? `. Next: ${wtNext(wt.why)}` : ''}` : `${wt.yarn_name} · ${wtName(wt.type)}`, wy && wy.k ? wy.name : `weft not known: ${wy && wy.why === 'coming' ? 'comes with the next daily run' : (wy && wy.why) || 'no fabric link'}`];
   const fact = (k, v, note) => el('div', {class: 'ldhf'}, el('dt', {text: k}), el('dd', {class: 'v', text: v}), note ? el('dd', {text: note}) : null);
-  const per = el('div', {class: 'ldper', role: 'group', 'aria-label': 'Period'}, LD_PER.map((p) => el('button', {type: 'button', 'data-p': p, 'aria-pressed': ldPer() === p ? 'true' : 'false', text: LD_PNAME[p], onclick: () => { LDPER = p; vcSet('w2-loom-dash', p); ldSet({per: null}, `[data-p="${p}"]`); }})));
+  // The period: five buttons on a laptop, one list on a phone (MB14, app audit change 39), so the 24 hours are on the first screen
+  const pick = (p, sel) => { LDPER = p; vcSet('w2-loom-dash', p); ldSet({per: null}, sel); };
+  const per = [el('div', {class: 'ldper', role: 'group', 'aria-label': 'Period'}, LD_PER.map((p) => el('button', {type: 'button', 'data-p': p, 'aria-pressed': ldPer() === p ? 'true' : 'false', text: LD_PNAME[p], onclick: () => pick(p, `[data-p="${p}"]`)}))),
+    el('label', {class: 'phsel ldphper'}, el('select', {class: 'chip', 'aria-label': 'Period', onchange: (e) => pick(e.target.value, '.ldphper select')}, LD_PER.map((p) => el('option', {value: p, text: LD_PNAME[p], selected: ldPer() === p ? true : null}))))];
   const P = o.parts, A = o.avg, used = STOP_PARTS.filter((k) => (k !== 'ns' && k !== 'miss') || P.S[k] > 0.5), pc = (X, k) => 100 * X.S[k] / X.tot;
   const span = `${ldSpanTxt(o.on)}, on ${ldQ(o.hg)}`, alone = A.n < 2;
   const time = !(P.tot > 0) ? el('p', {class: 'ldhn', text: ldNoWhy(o)}) : [
@@ -278,7 +282,7 @@ function ldRank(o, F) {
 
 // 8: its breaks a day and per 100k picks against the benchmark, its speed, and its two shifts. A phone: a block a row, never a sideways scroll
 function ldTab(heads, rows, cls) {
-  if (actPhone()) return el('div', {class: 'ldbl ' + (cls || '')}, rows.map((r) => el('div', {class: 'ldb'}, el('div', {class: 'h'}, r[0]), el('div', {class: 'g'}, r.slice(1).map((c, i) => el('div', {}, el('span', {class: 'ldn', text: heads[i + 1]}), el('b', {}, c)))))));
+  if (phoneW()) return el('div', {class: 'ldbl ' + (cls || '')}, rows.map((r) => el('div', {class: 'ldb'}, el('div', {class: 'h'}, r[0]), el('div', {class: 'g'}, r.slice(1).map((c, i) => el('div', {}, el('span', {class: 'ldn', text: heads[i + 1]}), el('b', {}, c)))))));
   return el('table', {class: 'ldtb ' + (cls || '')}, el('thead', {}, el('tr', {}, heads.map((h) => el('th', {scope: 'col', text: h})))), el('tbody', {}, rows.map((r) => el('tr', {}, r.map((c, i) => el(i ? 'td' : 'th', {scope: i ? null : 'row'}, c))))));
 }
 function ldBreaks(o) {
@@ -310,9 +314,10 @@ function ldMoney(o, F) {
   const T = ldRows(o); if (!T) return ldCard('ldrs', title, who, el('p', {class: 'ldn', text: 'Loading the realisation analysis…'}));
   const t = T.t, pace = stopPace(D), pp = fxPace(); let weft = 0, all = 0, gap = 0;
   for (const d of o.on) { const y = o.day.get(d); if (!y.P) continue; const c = pace(o.loom, d), v = c && pp ? pp(o.loom, c.hg, d) : null; for (const k of STOP_PARTS) { if (k === 'run' || k === 'miss' || !(y.P[k] > 0)) continue; if (v == null) { gap += y.P[k]; continue; } const x = y.P[k] * c.ppm / FC_PICKS_PER_INCH * v / 100; all += x; if (k === 'weft') weft += x; } }
+  const rl = (v, n) => [n, ...npRuleOwn(v / o.wt, o.recs)].join(' · ');   // MB15A: the savings rule, one loom's
   const days = o.recs.map((x) => x.date), some = t.priced_ld > 0, G = t.gp > 0 ? fxGuessTag(t) : null, no = `not priced: ${ldGap(T)}`;
   return ldCard('ldrs', title, who, el('div', {class: 'ldfs two lg'}, ldFact('Realisation a day', some ? fxMoney(t.real_ld) : '—', some ? G : no), ldFact('Per folded pick', ok(t.real_fp) ? `${f1(t.real_fp)} p` : '—', ok(t.real_fp) ? null : some ? 'its costing is not in yet' : null),
-    ldFact('Not made, weft stops', some ? fxMoney(weft / o.wt) : '—', 'a day', weft > 0 ? 'neg' : ''), ldFact('Not made, all stops', some ? fxMoney(all / o.wt) : '—', 'a day, powered down too', all > 0 ? 'neg' : ''), ldFact('Profit (loom cost)', t.profit_lc != null ? fxMoney(t.profit_lc_ld) : '—', t.profit_lc != null ? 'a day' : some ? Object.keys(t.lc_gaps)[0] || 'no costing day' : null), ldFact('Profit per folded pick', ok(t.profit_lc_pp) ? `${f1(t.profit_lc_pp)} p` : '—', null)),
+    ldFact('Not made, weft stops', some ? fxMoney(weft / o.wt) : '—', rl(weft, 'a day'), weft > 0 ? 'neg' : ''), ldFact('Not made, all stops', some ? fxMoney(all / o.wt) : '—', rl(all, 'a day, powered down too'), all > 0 ? 'neg' : ''), ldFact('Profit (loom cost)', t.profit_lc != null ? fxMoney(t.profit_lc_ld) : '—', t.profit_lc != null ? 'a day' : some ? Object.keys(t.lc_gaps)[0] || 'no costing day' : null), ldFact('Profit per folded pick', ok(t.profit_lc_pp) ? `${f1(t.profit_lc_pp)} p` : '—', null)),
     fxLoomSpark(o.loom, D.latest),
     el('p', {class: 'ldn', text: `A day on average over the ${some ? t.priced_ld : 0} priced loom-days of the period, As sold${fxBOn()}. Not made = the stopped minutes at this loom's own RPM and realisation per pick. It is not a cost saved.${gap > 1 ? ` ${f1(gap / 60)} stopped hours are not priced and left out.` : ''}${some ? '' : ' Next: see Coverage on the Realisation tab.'}`}),
     el('button', {type: 'button', class: 'link', text: 'Each day\'s realisation ›', onclick: () => pushView(() => ({title: loomQ(o.loom, days[0], days[days.length - 1]), sub: `realisation, ${ldSpanTxt(o.on)}`, body: [card('Each day\'s realisation', null, fxLoomLines(o.loom, days.slice().sort().reverse(), o.recs))]}))}));

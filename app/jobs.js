@@ -68,8 +68,8 @@ function compDayOf(date, fitOf) {
   // Round V, CQ4: sFt3 / sRsFt3, the kWh and rupees per ft³ a CFM saving uses (the energy rate: the slope, never the average;
   // erDay); kwhFt3 / rsFt3 stay the day's own average (Energy per air, the cost of a loom's air)
   const fit = fitOf(d), sFt3 = fit.k;
-  return {date: d, exact: d === date, kwh: p.kwh, rate: p.rate, rupees: p.rupees, ft3, kwhFt3: p.kwh / ft3, rsFt3: p.rupees / ft3, kwhKm3: p.kwh / (ft3 * 0.0283168) * 1000,
-    fit, sFt3, sRsFt3: p.kwh > 0 ? sFt3 * p.rupees / p.kwh : null};
+  return {date: d, exact: d === date, kwh: p.kwh, rate: p.rate, rupees: p.rupees, ft3, kwhFt3: p.kwh / ft3, rsFt3: p.rupees === undefined ? null : p.rupees / ft3, kwhKm3: p.kwh / (ft3 * 0.0283168) * 1000,
+    fit, sFt3, sRsFt3: p.kwh > 0 && p.rupees !== undefined ? sFt3 * p.rupees / p.kwh : null};   // MB14: no rupees in the first part of the loom data (calc.js firstSplit): loading, never 0
 }
 function costDayOn(date) {
   if (typeof cDays !== 'function' || !COST) return null;
@@ -93,7 +93,7 @@ function priorityList(n = 5, o = {}) {
   for (const r of A.cfm) { const o = get(r.x); const ft3 = r.gap * r.x.run; o.ft3 += ft3; o.rsAir += cc ? ft3 * cc.sRsFt3 : 0; o.why.push({k: 'Air', t: `${f1(r.now)} CFM, ${f1(r.gap)} over its reference`}); }
   const looms = (D.pressure.looms || []).map((l) => { const b = bench(l.width, l.hg) || {}, bm = ok(b.main_max) ? b.main_max : (ok(b.main) ? b.main : null), tg = pBest(l.width, l.hg);   // Round A2: the best stands in for a pressure target
     return {loom: l.loom, hg: l.hg, width: l.width, main: l.main, ref: ok(bm) && ok(tg) ? Math.min(bm, tg) : ok(tg) ? tg : bm}; });
-  const F = floorLadder(looms, n);
+  const F = floorLadder(looms, o.steps || n);   // steps: the ladder of a longer list stays the day's own (MB14, the shift sheet)
   let prev = 0;
   const done = [];
   for (const [i, st] of (F.steps || []).entries()) {

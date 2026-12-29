@@ -34,7 +34,7 @@ const ASK_SYN = {
 };
 const ASK_SYN_W = 0.5;
 // A card is what people usually want; a tab, a Working entry and a Guide section follow (their long text would win otherwise).
-const ASK_KIND = {Card: 1, Tab: 0.9, Working: 0.75, Guide: 0.6};
+const ASK_KIND = {Card: 1, Page: 0.9, Tab: 0.9, 'Old name': 0.9, Working: 0.75, 'Old tab': 0.7, Guide: 0.6};   // MB13B: the pages, and what a card or a tab was called before
 const ASK_MIN_WORDS = 3;   // a box with fewer words keeps the name search alone (navMatch)
 const ASK_TOP = 5;
 // Fields and their weight: the place's own name counts most, its tab or group a little, the text behind it least.

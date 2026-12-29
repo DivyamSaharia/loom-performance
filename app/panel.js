@@ -69,7 +69,7 @@ function panelEl() {
   }
   return dlg;
 }
-function pushView(fn) { const d = panelEl(); if (!d.open) STACK.length = 0; STACK.push(fn); drawPanel(); if (!d.open) d.showModal(); }
+function pushView(fn) { if (npLater(() => pushView(fn))) return; const d = panelEl(); if (!d.open) STACK.length = 0; STACK.push(fn); drawPanel(); if (!d.open) openDlg(d); }
 function drawPanel(keepScroll) {
   const d = panelEl(); if (!STACK.length) return;
   LSTEP_PANEL = null;   // the top view sets it again if it has a loom stepper
@@ -245,7 +245,7 @@ function pannaSwitch(w, hg) {
     el('button', {type: 'button', 'aria-pressed': single ? 'true' : 'false', text: 'Single panna', onclick: (e) => { e.stopPropagation(); set(true); }})),
     msg ? el('span', {class: msg[0], text: msg[1]}) : null);
 }
-function refreshAll() { applyPanna(D); render(); if (dlg && dlg.open) drawPanel(true); }
+function refreshAll() { applyPanna(D); fxNewData(); render(); if (dlg && dlg.open) drawPanel(true); }
 
 // ---- Round L1 push 1 (Divyam, 29 Nov 2026; design claude/2026-11-29_head-group-loom-navigation-design.md section 3): the
 // loom stepper, a bar at the top of every one-loom view: ‹ Loom 41 ▾ › and "3 of 9 · <head group> · <width> cm". ‹ › (and
@@ -379,7 +379,7 @@ function openHg(hg, w, date) {
     const ws = [...new Set([...(D.loomdays || []).filter((x) => x.hg === hg && x.date === date).map((x) => String(x.width)), ...(D.benchmarks || []).filter((b) => b.hg === hg).map((b) => String(b.width))])];
     w = ws.includes(W) ? W : ws[0] || '190';
   }
-  if (npIs() && !(dlg && dlg.open) && !LD && npQuals().of.has(key(String(w), hg))) { npGo(npQAddr(String(w), hg)); const P = npP(npPer()); if (date && date !== D.latest && npChDays(P).includes(date)) { NP_DAY = {k: npDayKey(P), d: date}; render(); } return; }   // MB11: on a new page, its own page, on the day the name was tapped on
+  if ((npIs() || NP_MENU) && !(dlg && dlg.open) && !LD && npQuals().of.has(key(String(w), hg))) { npGo(npQAddr(String(w), hg)); const P = npP(npPer()); if (date && date !== D.latest && npChDays(P).includes(date)) { NP_DAY = {k: npDayKey(P), d: date}; render(); } return; }   // MB11: on a new page, its own page, on the day the name was tapped on
   pushView(() => hgView(hg, String(w), date));
 }
 // A quality on one day, for its sheet and for its page (MB11): L = its loom-days, sum = every figure against its benchmark, best and target, looms = the looms that ran it
@@ -391,7 +391,7 @@ function hgDay(hg, w, date) {
   return {L, sum: () => card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)} · ${cqName()}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date, A0}),
       G.low && L60.length ? el('p', {class: 'note', text: `${cqLowTxt(G.h)}, so no figure for the day on Running only. Next: pick As run on Quality, or another day.`}) : null, ot ? el('p', {class: 'note', text: ot}) : null),
     looms: () => card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, `Each loom against the head group benchmark, best and target · ${cqName()}${cqBasis() === 'run' ? ' (a loom that ran only in a changeover shift: As run)' : ''}`,
-      L.length ? loomTable(LB, {range: true, ctx: {hg, w}}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),
+      L.length ? loomTable(LB, {range: true, ctx: {hg, w}}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day. Next: pick another day with the date chip at the top of the page.'}),
       L.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'this loom'), el('span', {class: 'lg'}, legendShape('tick'), 'benchmark'), el('span', {class: 'lg'}, legendShape('circle'), 'best'), el('span', {class: 'lg'}, legendShape('diamond'), 'target'),
         el('span', {text: 'Point at a bar for the figures; ▼ / ▲ = short of or over the benchmark or target. Next: open a loom for its readings.'})) : null)};
 }
@@ -406,7 +406,7 @@ function hgView(hg, w, date) {
   return {title: hg, sub: `${w} cm · ${dfmt(date)}`, body: [wl, gp,
     el('div', {class: 'toolbar', style: 'margin:0'}, benchTag(bench(w, hg)),
       other.map((ow) => el('button', {class: 'ghost', type: 'button', text: `Same quality on ${ow} cm`, onclick: () => openHg(hg, ow, date)})),
-      el('button', {class: 'link', type: 'button', text: 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); setTab('benchmarks'); }}),
+      el('button', {class: 'link', type: 'button', text: NP_MENU ? 'Open its page ›' : 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); if (NP_MENU) npGo(npQAddr(w, hg)); else setTab('benchmarks'); }}),
       // Round L1 (rule 10): set the tab's head group filter to this head group, on a tab with loom-wise cards
       HGF_TABS.includes(TAB) ? el('button', {class: 'link', type: 'button', text: `Show only this head group on ${TITLES[TAB] || TAB} ›`, onclick: () => { closePanel(); hgfSet(hg, w); }}) : null),
     H.sum(),

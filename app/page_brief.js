@@ -7,10 +7,17 @@ const NBD = {day: '', v: null};   // the version read, for this visit only: {day
 const nbRow = (day) => { const R = briefRows(day); return (NBD.day === day && R.find((r) => r.version === NBD.v)) || R[0] || null; };
 const nbIst = (iso) => { const t = iso ? new Date(iso) : null; return t && !isNaN(t) ? `${t.toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata'})}, ${t.toLocaleTimeString('en-IN', {hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Kolkata'})} IST` : 'at a time not kept'; };
 // A link out of the brief: the card with its filters, as from the old tab, but one step of the browser's history, so Back (the phone's too) comes back to the line it was read on
-function nbOpen(k) { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); if (!pl) return; if (!pl.page) { npKeep(); history.pushState(null, '', '#' + pl.tab); } brOpen(k, 'daily'); }
+// MB13B: where each place of the brief and of Ask is on the new pages (BRIEF_PLACES keeps the old tab and card: the writer is told them, and stored briefs name them). Most follow npWent; these went another way
+const NB_PLACE = {'act-picks': 'today/allfig', 'act-eff': 'floor-eff/vs-eff', 'act-cfm': 'floor-air/vs-air', 'act-off': 'floor-eff/day24', 'act-floor': 'floor-air/vs-mx', 'act-real': 'money/r-perq', 'act-fq': 'money/r-perq', 'act-fold': 'money/m-short', 'act-be': 'money/m-be', 'act-guess': 'fix/f-wait', 'cpp-mtd': 'money/m-lines',
+  'stops-24': 'floor-eff/day24', 'stops-trend': (k) => /weft/i.test(k.view || '') ? 'floor-weft/tr-weft' : /^warp/i.test(k.view || '') ? 'floor-warp/tr-warp' : 'floor-eff/tr-eff', bench: 'q/q1-set'};
+function nbAt(k) { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)), a = pl && NB_PLACE[pl.id]; return !pl ? 'today' : typeof a === 'function' ? a(k) : a || npWent(pl.tab, pl.card); }
+const NB_SECN = {price: 'What each quality earns', goes: 'Where the paise go', why: 'Why it moved', any: 'Any cost line, day by day', pace: 'Where the month will end', wait: 'Waiting for you'};
+// The card's name there and its page: "Work on these first on Today"
+const nbAtText = (k) => { const a = nbAt(k), c = a.split('/')[1], pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)), n = pl && pl.open ? pl.card : NP_BY.has(c) ? NP_BY.get(c).t.split(':')[0] : NB_SECN[NP_AT[c]] || ''; return n ? `${n}, on ${pl && pl.id === 'bench' && k.hl ? `the page of ${k.hl.key}` : npWhere(a)}` : npWhere(a); };
+function nbOpen(k) { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); if (!pl) return; if (!pl.page && !NP_MENU) { npKeep(); history.pushState(null, '', '#' + pl.tab); } brOpen(k, 'daily'); }
 const nbLink = (k) => el('button', {type: 'button', class: 'link bropen', onclick: () => nbOpen(k)}, 'Open ', brLinkText(k), ' ›');
-function nbBack() { let i = NPI - 1; while (i >= 0 && (!NPH[i] || NPH[i].a !== 'daily')) i -= 1; if (i >= 0) history.go(i - NPI); else npGo('daily'); }
-const nbOldView = (v) => { npKeep(); history.pushState(null, '', '#brief'); BRVIEW = v; setTab('brief'); };
+function nbBack(to = 'daily') { let i = NPI - 1; while (i >= 0 && (!NPH[i] || NPH[i].a !== to)) i -= 1; if (i >= 0) history.go(i - NPI); else npGo(to); }
+const nbOldView = (v) => { if (NP_MENU) { npGo({cmp: 'fix/f-flag', issues: 'fix/f-issues'}[v] || 'daily'); return; } npKeep(); history.pushState(null, '', '#brief'); BRVIEW = v; setTab('brief'); };
 
 // ---- One finding, open: its title, what it rests on when a data check questions it, its text (a paragraph a blank line), its chart, the days it is based on and one or two links
 function nbFinding(f, B, E) {
@@ -24,7 +31,7 @@ const nbDataNew = () => ISSUES.rows ? diViewOf(D.latest).count : null;
 // ---- The page
 function pageDaily() {
   const day = D.latest, vs = briefRows(day), r = nbRow(day), B = (r && r.brief) || {}, E = (r && r.evidence) || {}, cv = (r && r.covers) || {}, live = !!r && !r.withdrawn, n = live ? nbCount(B) : 0, wd = new Date(day + 'T00:00:00Z').toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'});
-  const dn = nbDataNew(), secs = live ? (B.sections || []).map((S, i) => [`sec${i + 1}`, S]) : [], old = live && vs[0] !== r;
+  const dn = nbDataNew(), secs = live ? (B.sections || []).map((S, i) => [`sec${i + 1}`, S]) : [], old = live && vs[0].version !== r.version;
   const facts = [npFact('Findings', live ? String(n) : '—', live ? `on ${dfmt(day)}, every one open below` : 'no brief to count'), npFact('Written', r ? nbIst(r.written_at) : '—', r ? `covers the loom data${cv.costing ? ' and the costing' : ''} · costs on Actual` : 'see below'),
     npFact('New data issues', dn == null ? '—' : String(dn), dn == null ? (ISSUES.err ? 'the list could not be read. Next: press Refresh' : 'loading the list') : dn ? `found for ${dfmt(day)}, with their fixes on Fix` : `none new for ${dfmt(day)}`, 'fix/f-issues'),
     npFact('Fabric comparison', 'open ›', 'the fabric app against this one, as at Monday', () => nbOldView('cmp'))];
@@ -48,10 +55,13 @@ function pageDaily() {
 const nbShown = () => { const r = D ? nbRow(D.latest) : null; return r && !r.withdrawn ? r : null; };
 // Nothing to list: not read, still loading, or no brief that day
 const nbNoneP = (none = 'No brief is shown for this day. Next: pick another day with the date chip.') => el('p', {class: 'ldn', text: BRIEFS.err ? 'The briefs could not be read. Next: press Refresh (the round-arrow icon).' : !BRIEFS.rows ? 'Loading the briefs… Next: nothing to do; they show here once read.' : none});
+const NBTAB = {quality: 'Qualities', benchmarks: 'Qualities: the benchmarks', cfm: 'Floor, Air a loom', erpm: 'Floor, Effective RPM', pressure: 'Floor, Air a loom: main pressure', utilisation: 'Floor, Weft breaks and Efficiency', warp: 'Floor, Warp breaks', costing: 'Money: the cost', realisation: 'Money: the price and the profit'};
 function nbAlso() {
   const r = nbShown(); if (!r) return nbNoneP(); const B = r.brief || {}, E = r.evidence || {}, A = B.also || [], T = tbAlso(B);
-  return [A.length ? el('ul', {class: 'bralso'}, ...A.map((a) => el('li', {}, brText(a.text, B, E), a.link ? [' ', nbLink(a.link)] : null))) : el('p', {class: 'ldn', text: 'Nothing smaller was noted on this day. Next: nothing to do; the findings above are the whole of it.'}),
-    T.length ? el('p', {class: 'ldn'}, 'Also on the old tabs: ', ...T.flatMap((x, i) => [i ? ' · ' : null, el('button', {type: 'button', class: 'link', text: `${TB_NAME[x.tab]} (${x.n}) ›`, onclick: () => npOldGo(x.tab)})])) : null];
+  return [A.length ? el('ul', {class: 'bralso'}, ...A.map((a) => el('li', {}, brText(a.text, B, E), a.link ? [' ', nbLink(a.link)] : null))) : el('p', {class: 'ldn', text: 'Nothing smaller was noted on this day. Next: nothing to do; ' + (NP_MENU && T.length ? 'what it wrote on each page is below.' : 'the findings above are the whole of it.')}),
+    ...(!T.length ? [] : NP_MENU ? [el('p', {class: 'ldn', text: 'What it wrote on each page. The first sentence of each also stands at the top of its page. Tap one to read all of it.'}), ...T.map((x) => { const p = B.tabs.tabs[x.tab], D1 = {day: r.day ? String(r.day).slice(0, 10) : D.latest, claims: p.claims};
+      return el('details', {class: 'gnames nbtabs'}, el('summary', {text: `${NBTAB[x.tab] || npWhere(npOld(x.tab))} (${x.n})`}), el('p', {}, brText(p.bottom, D1, p.ev || {})), tbList(p, D1.day, nbLink)); })]   // MB13B: the findings of the old "Today on this tab" cards stay readable: each page has its first sentence alone
+    : [el('p', {class: 'ldn'}, 'Also on the old tabs: ', ...T.flatMap((x, i) => [i ? ' · ' : null, el('button', {type: 'button', class: 'link', text: `${TB_NAME[x.tab]} (${x.n}) ›`, onclick: () => npOldGo(x.tab)})]))])];
 }
 function nbNot() {
   const r = nbShown(); if (!r) return nbNoneP(); const N = r.not_covered || [];

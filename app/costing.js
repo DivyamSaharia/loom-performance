@@ -380,7 +380,14 @@ function bgradeSection(cur) {
   // rupees per metre in that day's B.LOSS (50% of the quality's rate), worked out in the pipeline; without one it is a gap
   // ("—"), never ₹0.
   const eRsA = bgEntryRs(E), eRsV = new Map(E.map((e, i) => [e, eRsA[i]])), eRs = (e) => eRsV.get(e);   // calc.js, tested
-  const rsOf = (v, miss) => !ok(v) ? '—' : miss ? el('span', {}, rs(v), el('div', {class: 'note', text: `${miss} entr${miss === 1 ? 'y' : 'ies'} unvalued`})) : rs(v);
+  // On a new page the loss has the savings rule's lines (Divyam, 28 Dec 2026: "Yes"), over the register days the loom data holds; a day it does not hold has no picks to divide by, so its loss is left out of the lines and they say over how many days they are
+  const bgD = regDays.map((d) => d.date).filter((d) => (D.complete_days || []).includes(d)), bgS = new Set(bgD);
+  const bgRule = (L, keep, o = {}) => {
+    const V = L.filter((e) => bgS.has(e.date)).map(eRs).filter(ok); if (!V.length) return [];
+    const a = V.reduce((x, y) => x + y, 0) / npDaysP(bgD).w, R = npRuleL(a, bgD, keep, o), of = o.one ? ' of the period' : '';
+    return !R.length ? [] : bgD.length < regDays.length ? [`${npRs(a)} a day over the ${bgD.length} day${bgD.length === 1 ? '' : 's'} with loom data`, ...R] : bgD.length > 1 ? [`${npRs(a)} a day${of}`, ...R] : R;
+  };
+  const rsOf = (v, miss, L = []) => !ok(v) ? '—' : miss || L.length ? el('span', {}, rs(v), miss ? el('div', {class: 'note', text: `${miss} entr${miss === 1 ? 'y' : 'ies'} unvalued`}) : null, npRuleN(L)) : rs(v);
   const byHg = {};
   for (const d of regDays) for (const [hg, tm] of Object.entries(bq.hg_m[d.date] || {})) { const g = byHg[hg] = byHg[hg] || {hg, m: 0, prod: 0, n: 0, looms: new Set()}; g.prod += tm || 0; }
   for (const e of E) { const g = byHg[e.hg] = byHg[e.hg] || {hg: e.hg, m: 0, prod: 0, n: 0, looms: new Set()}; g.m += e.m; g.n += 1; if (e.loom != null) g.looms.add(e.loom); const v = eRs(e); if (ok(v)) g.rs = (g.rs || 0) + v; else g.miss = (g.miss || 0) + 1; }
@@ -400,7 +407,7 @@ function bgradeSection(cur) {
     // an entry whose 4-digit code names another quality is booked by the loom and named here
     (() => { const X = E.filter((e) => e.code_hg); return X.length ? el('p', {class: 'note', text: `Booked by the loom number: ${X.length} entr${X.length === 1 ? 'y' : 'ies'} whose quality code names another quality (${X.slice(0, 4).map((e) => `loom ${e.loom} on ${dfmt(e.date)}, ${e.item}, ${f0(e.m)} m: in ${e.hg}, the code says ${e.code_hg}`).join('; ')}${X.length > 4 ? '; …' : ''}). Next: ask the plant to correct the code in the B-GRADE register.`}) : null; })(),
     hgR.length ? table(['#', 'Head group', ['B grade', 'm'], ['Rupee impact', '₹ B grade loss'], ['Produced', 'm'], ['B grade share', '% of produced'], ['Share of all B grade', '%'], ['Entries', 'looms']],
-      hgR.map((g, i) => [String(i + 1), bgHgBtn(g.hg), f0(g.m), rsOf(g.rs, g.miss), g.prod ? f0(g.prod) : NA, ok(g.pct) ? g.pct.toFixed(2) + '%' : NA, totB ? (100 * g.m / totB).toFixed(1) + '%' : NA, `${g.n} · ${g.looms.size}`]), [2, 3, 4, 5, 6, 7])
+      hgR.map((g, i) => [String(i + 1), bgHgBtn(g.hg), f0(g.m), rsOf(g.rs, g.miss, bgRule(E.filter((e) => e.hg === g.hg), (x) => x.hg === g.hg)), g.prod ? f0(g.prod) : NA, ok(g.pct) ? g.pct.toFixed(2) + '%' : NA, totB ? (100 * g.m / totB).toFixed(1) + '%' : NA, `${g.n} · ${g.looms.size}`]), [2, 3, 4, 5, 6, 7])
       : el('p', {class: 'empty', text: regDays.length ? 'No B grade in this period.' : `${NA}: no B-grade register for this period.`}),
     el('p', {class: 'note', text: 'Produced metres, not folded: folding is not split by quality. Rupee impact = B grade metres × the quality\'s rupees per metre in that day\'s B.LOSS table (50% of the quality\'s rate); a quality or day missing from B.LOSS shows —. Click a head group for its looms.'}), regNote ? el('p', {class: 'scopenote', text: regNote}) : null));
 
@@ -430,7 +437,8 @@ function bgradeSection(cur) {
   const hs = hgfBar(E.map((e) => ({hg: e.hg, width: lw(e.loom)})).filter((x) => x.width != null), {noAll: true, value: 'all|' + BGHG,
     items: hgOpts.map((n) => ({v: 'all|' + n, label: `${n} · both widths`, pick: () => { BGHG = n; }}))});
   const lm = {}, lrs = {}, lmiss = {};
-  for (const e of E.filter((x) => x.hg === BGHG && !bfOut && (!bf || String(lw(x.loom)) === bf.w))) { const k = e.loom == null ? '—' : e.loom; lm[k] = (lm[k] || 0) + e.m; const v = eRs(e); if (ok(v)) lrs[k] = (lrs[k] || 0) + v; else lmiss[k] = (lmiss[k] || 0) + 1; }
+  const lmE = E.filter((x) => x.hg === BGHG && !bfOut && (!bf || String(lw(x.loom)) === bf.w));   // the entries of the table
+  for (const e of lmE) { const k = e.loom == null ? '—' : e.loom; lm[k] = (lm[k] || 0) + e.m; const v = eRs(e); if (ok(v)) lrs[k] = (lrs[k] || 0) + v; else lmiss[k] = (lmiss[k] || 0) + 1; }
   const rsTot = Object.values(lrs).reduce((a, x) => a + x, 0), missTot = Object.values(lmiss).reduce((a, x) => a + x, 0);
   const hgTot = Object.values(lm).reduce((a, x) => a + x, 0);
   // the share keeps its divisor (rule 2): the head group's B grade metres on both widths, filtered or not
@@ -443,13 +451,13 @@ function bgradeSection(cur) {
         const k = String(l), isOpen = BGLOOM === BGHG + '|' + k, name = l === '—' ? 'Loom not recorded' : 'Loom ' + l;
         const btn = el('button', {type: 'button', class: 'lk', 'aria-expanded': isOpen ? 'true' : 'false', title: isOpen ? 'Hide the entries' : 'Show every entry for this loom in the period',
           onclick: () => { BGLOOM = isOpen ? '' : BGHG + '|' + k; render(); }, text: (isOpen ? '▾ ' : '▸ ') + name});
-        const row = el('tr', {}, el('td', {text: String(i + 1)}), el('td', {}, btn, l === '—' ? null : el('span', {class: 'note', text: ` (${BGHG === 'Unassigned' ? 'no head group' : BGHG})`})), el('td', {class: 'num', text: f0(m)}), el('td', {class: 'num'}, rsOf(lrs[k], lmiss[k])), el('td', {class: 'num', text: (100 * m / hgAll).toFixed(1) + '%'}));
+        const row = el('tr', {}, el('td', {text: String(i + 1)}), el('td', {}, btn, l === '—' ? null : el('span', {class: 'note', text: ` (${BGHG === 'Unassigned' ? 'no head group' : BGHG})`})), el('td', {class: 'num', text: f0(m)}), el('td', {class: 'num'}, rsOf(lrs[k], lmiss[k], bgRule(lmE.filter((x) => String(x.loom == null ? '—' : x.loom) === k), (x) => x.hg === BGHG && String(x.loom) === k, {one: true}))), el('td', {class: 'num', text: (100 * m / hgAll).toFixed(1) + '%'}));
         if (!isOpen) return [row];
         const LE = E.filter((x) => x.hg === BGHG && String(x.loom == null ? '—' : x.loom) === k).sort((a, c) => a.date.localeCompare(c.date) || c.m - a.m);
         return [row, el('tr', {class: 'drillrow'}, el('td', {colspan: 5}, el('div', {class: 'note', style: 'margin-bottom:6px', text: `${name}, ${BGHG}: ${LE.length} entries in ${span}`}),
           table(['Date', 'Quality as written', ['B grade', 'm'], ['Rupee impact', '₹'], 'Remark', 'Reason'], LE.map((x) => [dfmt(x.date), x.item || '—', f0(x.m), ok(eRs(x)) ? rs(eRs(x)) : '—', x.remark || '—', (x.cats || ['Other']).join(', ')]), [2, 3])))];
       }),
-        el('tr', {}, el('td', {}), el('td', {}, el('b', {text: hgfTot()})), el('td', {class: 'num'}, el('b', {text: f0(hgTot)})), el('td', {class: 'num'}, el('b', {}, rsOf(rsTot, missTot))), el('td', {class: 'num', text: hgAll > 0 && Math.abs(hgTot - hgAll) > 1e-9 ? (100 * hgTot / hgAll).toFixed(1) + '%' : '100%'}))], [2, 3, 4])
+        el('tr', {}, el('td', {}), el('td', {}, el('b', {text: hgfTot()})), el('td', {class: 'num'}, el('b', {text: f0(hgTot)})), el('td', {class: 'num'}, el('b', {}, rsOf(rsTot, missTot)), npRuleN(bgRule(lmE, (x) => x.hg === BGHG && (!bf || String(x.width) === bf.w)))), el('td', {class: 'num', text: hgAll > 0 && Math.abs(hgTot - hgAll) > 1e-9 ? (100 * hgTot / hgAll).toFixed(1) + '%' : '100%'}))], [2, 3, 4])
       : el('p', {class: 'empty', text: `${NA}: no loom recorded B grade in this period.`}),
     el('p', {class: 'note', text: 'Only looms with B grade in the period are listed. Click a loom to see every register entry for it in the period. From the plant\'s B-grade register.'}));
   lwCard.id = 'bg-loomwise'; out.append(lwCard);
@@ -847,6 +855,7 @@ function sheetCheckCards(cur) {
   // (c) month to date, file vs correct
   const M = day && day.plant ? sheetMtd(day.plant, scRecomputed(), d, adj, R) : null;
   const ttl = 'Month to date: file vs correct', sub = `1–${dfmt(d)} · the plant file's TOTAL column against the sum of the recomputed day amounts`;
+  if (!M && typeof wkPut === 'function') wkPut('J20', null);   // MB13B: no file, no figures: never those of the day looked at before
   if (!M) out.push(card(ttl, sub, el('p', {class: 'empty', text: `— ${fileNote || 'no plant file for this day'}.${cMon() ? ` Next: ${tcNext()}.` : ''}`})));
   else {
     const T = M.total, xm = !!adj || Math.abs(M.comp || 0) >= SC_TOL.rs;
@@ -966,15 +975,17 @@ function compNote(c, date) {
 // a day. Compressor, that day keeps its rupees; its note gives the kWh and the compressor's cost per pick on the whole floor's
 // picks that day (both widths, one compressor) in place of the ₹ a unit, and names the day when it is not the day shown.
 // kwh: the energy saved a day; picks: the picks the saving is spread over (paise per pick); rate: the Energy rate tile too.
-function worthTiles(c, kwh, picks, scope, date, rate, extra) {   // extra: more words in the brackets (Pressure: the share of the compressor's energy)
+// The new pages (change 21, MB15A): one tile, Saved a day, by the savings rule: rupees a day for all the looms, then paise across the unit (every pick it made that day), paise on the picks of the width shown, rupees a
+// loom (frame.js npRuleL). Cost per pick saved and In a month are in its Working. The plant's has the same saving in units of power. on: the day the saving is of; keep: the looms it is of.
+function worthTiles(c, kwh, picks, scope, date, rate, extra, on, keep) {   // extra: more words in the brackets (Pressure: the share of the compressor's energy)
   const r = kwh * c.rate, p = ppS(r, picks), cp = ppS(c.rupees, floorPicks(c.date));
   if (npNoRs()) return [   // MB9: the plant's view of the new pages: the same saving in units of power, no rupees
-    kpiC('Energy saved', f0(kwh), 'kWh a day', extra || `${scope}`), kpiC('In a month', f0(kwh * LIM('month_days')), 'kWh', `× ${LIM('month_days')} days`),
+    kpiC('Energy saved', f0(kwh), 'kWh a day', `${[extra, scope].filter(Boolean).join(' · ')} · ${f0(kwh * LIM('month_days'))} kWh over ${LIM('month_days')} days at that day's level`),
     kpiC('Compressor, that day', f0(c.kwh), 'kWh', c.exact ? 'both widths' : `from ${dfmt(c.date)}, the latest day with a reading (${dfmt(date)} has none yet)`), rate ? kpiC('Energy rate', f2(c.sFt3 * 1000), 'kWh per 1,000 ft³', erNote(c.fit)) : null].filter(Boolean);
   const saved = `${rs(r)} a day saved (${f0(kwh)} kWh${extra ? ', ' + extra : ''})`;
-  return [
+  return [...(npIs() ? [kpiC('Saved a day', npRs(r), '', [`${f0(kwh)} kWh a day${extra ? ', ' + extra : ''}`, ...npRuleL(r, [on], keep, {own: npOwn()}), scope].join(' · '))] : [
     kpiC('Cost per pick saved', ok(p) ? pz(p) : NA, ok(p) ? 'paise per pick' : '', ok(p) ? `${saved} · over ${pn(picks / 1e5, 2)} lakh picks, ${scope}` : `${saved} · no picks for that day: pick another day with the date chip at the top of the page`),
-    kpiC('In a month', rs(r * LIM('month_days')), `× ${LIM('month_days')} days`, null),
+    kpiC('In a month', rs(r * LIM('month_days')), `× ${LIM('month_days')} days`, null)]),
     kpiC('Compressor, that day', rs(c.rupees), '', `${f0(c.kwh)} kWh · ${ok(cp) ? `${pz(cp)} paise per pick, both widths` : `no picks on ${dfmt(c.date)}: pick another day with the date chip at the top of the page`}${c.exact ? '' : ` · from ${dfmt(c.date)}, the latest day with a reading (${dfmt(date)} has none yet)`}`),
     rate ? kpiC('Energy rate', f2(c.sFt3 * 1000), 'kWh per 1,000 ft³', erNote(c.fit)) : null].filter(Boolean);   // Round V: the rate the CFM saving uses
 }
@@ -991,9 +1002,9 @@ function cfmWorth(day, date) {
   if (!day) return {tiles: [], gap: el('p', {class: 'note', text: `No ${npIs() ? 'CFM reading' : 'loom data'} for ${dfmt(date)}, so there is nothing to value: pick another day with the date chip at the top of the page.`})};
   const saved = (day.now - day.after) * 1440;
   if (typeof wkPut === 'function') { const kwh = saved * c.sFt3, r = kwh * c.rate;   // Round J: the tiles' Working
-    wkPut('E2:kwh', {ft3: saved, kwhFt3: c.sFt3, how: erHow(c.fit)}); wkPut('E2:rs', {kwh, rate: c.rate}); wkPut('E2', {kwh, rate: c.rate}); wkPut('A8:cfm', {rs: r, picks: day.cpk}); wkPut('E2:month', {rs: r});
+    wkPut('E2:kwh', {ft3: saved, kwhFt3: c.sFt3, how: erHow(c.fit)}); wkPut('E2:rs', {kwh, rate: c.rate}); wkPut('E2', {kwh, rate: c.rate}); wkPut('A8:cfm', {rs: r, picks: npIs() ? floorPicks(date) : day.cpk, own: npIs() && day.cpk > 0 && day.cpk < floorPicks(date) * (1 - 1e-9) ? {n: day.cpk, of: npOwn()} : null}); wkPut('E2:month', {rs: r});
     wkPut('E3:day', {date: dfmt(c.date), kwh: c.kwh, rate: c.rate, rupees: c.rupees, src: compSrc(c.date)}); wkPut('E9', erWk(c.fit, c.date)); }
-  return {tiles: worthTiles(c, saved * c.sFt3, day.cpk, `${wLabel()} looms on ${dfmt(date)}`, date, true), gap: null};
+  return {tiles: worthTiles(c, saved * c.sFt3, day.cpk, `${wLabel()} looms on ${dfmt(date)}`, date, true, null, date, (x) => inW(x.width)), gap: null};
 }
 // Period for the air and compressor card's line: 7, 14 or 30 days, all days (default) or the shared "Dates" range.
 let CPWPER = 'all';
@@ -1192,7 +1203,7 @@ function pressWorth(frac) {
     if (typeof wkPut === 'function') { const kwh = frac * c.kwh, r = kwh * c.rate;   // Round J
       wkPut('G3:kwh', {frac, kwh: c.kwh}); wkPut('G3:rs', {kwh, rate: c.rate}); wkPut('A8:press', {rs: r, picks: floorPicks(c.date)}); wkPut('G3:month', {rs: r});
       wkPut('G3:day', {date: dfmt(c.date), kwh: c.kwh, rate: c.rate, rupees: c.rupees, src: compSrc(c.date)}); }
-    return {tiles: worthTiles(c, frac * c.kwh, floorPicks(c.date), `all looms, both widths, on ${dfmt(c.date)}, if the compressor is turned down by the same amount`, D.latest, false, `${f1(frac * 100)}% of the compressor's energy`), gap: null};
+    return {tiles: worthTiles(c, frac * c.kwh, floorPicks(c.date), `all looms, both widths, on ${dfmt(c.date)}, if the compressor is turned down by the same amount`, D.latest, false, `${f1(frac * 100)}% of the compressor's energy`, c.date), gap: null};
   }
   const t = !c ? compNote(c, D.latest)
     : ok(frac) ? 'With every loom at its reference the highest main pressure would be the same, so there is nothing to save. The Floor ladder says which loom holds it.'
@@ -1209,7 +1220,7 @@ function pressFitLink() {
 // figure, the rule only).
 function moneyOne(frac) {
   const c = compDay(D.latest); if (!c || !ok(frac)) return '—';
-  const r = frac * c.kwh * c.rate, pa = ppS(r, floorPicks(c.date));
+  const r = frac * c.kwh * c.rate, pa = ppS(r, floorPicks(c.date)); if (npIs()) return npRuleCell(r, rs(Math.round(r)), npRuleL(r, [c.date]));   // MB15A: a compressor saving is the whole unit's
   return ok(pa) ? el('span', {}, rs(Math.round(r)), el('div', {class: 'note', text: pz(pa) + ' paise/pick'})) : rs(Math.round(r));
 }
 function setPct(x) { const a = saving(x.floor, x.without); return ok(a) ? f1(a * 100) : '—'; }
@@ -1232,16 +1243,17 @@ function compTrendBlock(s, dates) {
 function powerRuleCard() {
   const inp = el('input', {type: 'number', step: '0.5', min: '1', max: '30', value: String(POWER_PCT), 'aria-label': 'Percent of compressor energy saved per 1 kgf/cm²', style: 'width:90px'});
   const msg = el('span', {class: 'meta'});
-  const btn = el('button', {class: 'primary', type: 'button', text: 'Save', disabled: !db, onclick: async () => {   // N4: disabled without write access, as Targets' own Save
+  const btn = el('button', {class: 'primary', type: 'button', text: 'Save', onclick: async () => {
     const v = parseFloat(inp.value); if (!(v >= 1 && v <= 30)) { msg.className = 'err'; msg.textContent = 'Enter a number from 1 to 30.'; return; }
     btn.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
-    try { if (!db) throw new Error('no write access'); await db.collection('targets').doc('power__pct').set({width: 'all', hg: 'all', main: v}); POWER_PCT = v; msg.className = 'saved'; msg.textContent = 'Saved. Applies straight away.'; if (D) setTimeout(render, 600); }
+    try { if (!db) throw new Error('no write access'); await db.collection('targets').doc('power__pct').set({width: 'all', hg: 'all', main: v}); POWER_PCT = PCT_SET = v; msg.className = 'saved'; msg.textContent = 'Saved. Applies straight away.'; if (D) setTimeout(render, 600); }
     catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Save'); }
     btn.disabled = false;
   }});
   return card('Compressor power rule', 'Used on the Pressure tab and the Target cost per pick made tile on Actions',
-    el('div', {class: 'toolbar'}, el('label', {text: 'Energy saved per 1 kgf/cm² of lower pressure'}), inp, el('span', {text: '%'}), btn, msg),
-    el('p', {class: 'note', text: 'Rule of thumb: about 7% of compressor power per 1 kgf/cm² (about 1 bar) of pressure. Set the figure for your compressor; the Pressure tab and the Target cost per pick made tile on Actions use it for every pressure saving.'}));
+    db ? el('div', {class: 'toolbar'}, el('label', {text: 'Energy saved per 1 kgf/cm² of lower pressure'}), inp, el('span', {text: '%'}), btn, msg)
+      : el('p', {}, 'Energy saved per 1 kgf/cm² of lower pressure: ', el('b', {text: `${POWER_PCT}%`})),   // MB14: read, where it cannot be set
+    el('p', {class: 'note', text: `Rule of thumb: about 7% of compressor power per 1 kgf/cm² (about 1 bar) of pressure. ${db ? 'Set the figure for your compressor' : 'The Admin sets the figure'}; the Pressure tab and the Target cost per pick made tile on Actions use it for every pressure saving.`}));
 }
 // ================================================================ Round F (Divyam, 18 Nov 2026): Target cost per pick
 // The Actions tiles (Target cost per pick, Folding shortage) and the "Where the saving is" card. Same day as Actions
@@ -1362,7 +1374,7 @@ function tcActionTiles(kpi, M = true) {   // M false (MB8): Folding shortage alo
   const fs = tcShort(date);
   if (typeof wkPut === 'function') wkPut('B4', ok(fs.s) ? {A: fs.A, B: fs.B, C: fs.C, P: fs.P, days: fs.days, of: fs.of} : null);   // Round J
   out.push(ok(fs.s)
-    ? actTap(kpi('Folding shortage', f1(fs.s * 100), '%', null, `month to date, ${fs.days} of ${fs.of} days (${dfmt(fs.from)}–${dfmt(fs.to)})${actPhone() ? '' : ' · picks woven but not folded as A grade, B grade or cut pieces'}${foldUsedTxt(date)}`), 'fold')   // Round A1: opens Folding shortage by day; MB4: on a phone what it is stays in the Guide and the Working
+    ? actTap(kpi('Folding shortage', f1(fs.s * 100), '%', null, `month to date, ${fs.days} of ${fs.of} days (${dfmt(fs.from)}–${dfmt(fs.to)})${phoneW() ? '' : ' · picks woven but not folded as A grade, B grade or cut pieces'}${foldUsedTxt(date)}`), 'fold')   // Round A1: opens Folding shortage by day; MB4: on a phone what it is stays in the Guide and the Working
     : kpi('Folding shortage', '—', '', null, fs.of ? `no day this month has all its figures yet (${fs.out.map((o) => `${dfmt(o.date)}: ${o.why}`).slice(0, 2).join('; ')})${foldUsedTxt(date)}. Next: ${tcNext()}.` : `no costing day this month up to ${dfmt(date)} yet${foldUsedTxt(date)}. Next: ${tcNext()}.`));
   if (typeof fxTargetTiles === 'function') out.push(...fxTargetTiles(kpi, tc, fs));
   return out;
@@ -1383,8 +1395,8 @@ function tcCard() {
   if (!tc.ok) return card(TC_CARD, `${dfmt(date)} · target cost per pick made, step by step`,
     el('p', {class: 'empty', text: `${tcUnavail(date)}. Next: ${tcNext()}. This card never uses another day's costing.`}));
   const hgTab = (name) => () => navGoCard('quality', name);
-  const go = (t, name) => el('button', {class: 'link', type: 'button', text: name ? `${TITLES[t]}: ${name}` : TITLES[t], onclick: () => name ? navGoCard(t, name) : setTab(t)});
-  const toCosting = (name) => el('button', {class: 'link', type: 'button', text: `Costing: ${name}`, onclick: () => { CDATE = date; navGoCard('costing', name); }});
+  const go = (t, name) => el('button', {class: 'link', type: 'button', text: name ? npNowTxt(t, name) : NP_MENU ? npWhere(npOld(t)) : TITLES[t], onclick: () => name ? navGoCard(t, name) : npTab(t)});
+  const toCosting = (name) => el('button', {class: 'link', type: 'button', text: npNowTxt('costing', name), onclick: () => { CDATE = date; navGoCard('costing', name); }});
   const st = Object.fromEntries(tc.steps.map((x) => [x.id, x]));
   const rsC = (x) => !ok(x) ? '—' : rs(x);
   const left = tcGapText(tc);
@@ -1414,14 +1426,16 @@ function tcCard() {
   // the next step for a row's gap: a missing target → Targets; no picks per metre → Costing; a missing reading → Data health (owner) or tell the owner
   const gapCell = (o) => { const g = o.gap, tg = /no target/.test(g), pm = g.includes('picks per metre');
     const rd = /no CFM reading|no picks recorded/.test(g), next = [];   // one next step per kind of gap the row has
-    if (tg) next.push((typeof tabAllowed !== 'function' || tabAllowed('targets')) && !(typeof isOwnerRole === 'function' && isOwnerRole()) ? el('button', {class: 'link', type: 'button', text: 'Set a target on Targets', onclick: () => setTab('targets')})
+    if (tg) next.push((typeof tabAllowed !== 'function' || tabAllowed('targets')) && !(typeof isOwnerRole === 'function' && isOwnerRole()) ? el('button', {class: 'link', type: 'button', text: 'Set a target on Targets', onclick: () => npTab('targets')})
       : el('span', {class: 'note', text: 'Next: tell Divyam, who sets the targets on Targets.'}));   // N4: the Owner role reads Targets but sets none
     if (pm) next.push(el('button', {class: 'link', type: 'button', text: 'Check the day on Costing', onclick: () => toCosting('Production by quality head group').click()}));
-    if (rd || !next.length) next.push(tcOwner() ? el('button', {class: 'link', type: 'button', text: 'See Files per day on Data health', onclick: () => setTab('data')}) : el('span', {class: 'note', text: 'Next: tell the owner'}));
+    if (rd || !next.length) next.push(tcOwner() ? el('button', {class: 'link', type: 'button', text: 'See Files per day on Data health', onclick: () => npTab('data')}) : el('span', {class: 'note', text: 'Next: tell the owner'}));
     return el('div', {}, el('span', {class: 'pill muted', style: 'white-space:normal', text: g}), ...next.map((n) => el('div', {}, n))); };
   const name = (o) => hg ? el('div', {}, el('button', {class: 'link', type: 'button', text: `${o.hgs[0]} · ${o.width}`, onclick: hgTab('Current vs reference')}))
     : el('div', {}, loomLink(o.loom, date, 'Loom ' + o.loom, null, {beside: true}), el('div', {class: 'note', text: `${o.hgs.join(', ')} · ${o.width} cm`}));
   const cell = (v, fmt) => ok(v) ? fmt(v) : '—';
+  // MB15A: on a new page the CFM saving of a row by the savings rule
+  const svL = (v, o) => npRuleL(v, [date], o ? (hg ? (x) => x.hg === o.hgs[0] && String(x.width) === String(o.width) : (x) => +x.loom === +o.loom && (!hf || hgfIn(x, hf))) : hf ? (x) => hgfIn(x, hf) : undefined, o ? {one: !hg} : {own: 'their own picks'}), svC = (v, o) => { const L = ok(v) ? svL(v, o) : []; return L.length ? npRuleCell(v, rs(v), L) : cell(v, rs); };
   const phone = window.matchMedia('(max-width: 560px)').matches;
   const tot = R.reduce((a, o) => ({cfm: a.cfm + (o.cfmRs || 0), E: a.E + (o.E || 0), dM: a.dM + (o.dM || 0), ef: a.ef + o.effect}), {cfm: 0, E: 0, dM: 0, ef: 0});
   const top = [el('p', {class: 'note tcfull', text: tcFull(tc)}), ...(tcBridgeChart(tc) || [])];
@@ -1432,10 +1446,10 @@ function tcCard() {
       {v: 'cfm', label: 'CFM saving', get: (o) => o.cfmRs}, {v: 'E', label: 'Extra picks', get: (o) => o.E}, {v: 'dM', label: 'Extra metres', get: (o) => o.dM}, {v: 'ef', label: 'Effect on cost per pick made', get: (o) => o.effect, d: 'a'}],
       (RR) => el('div', {}, RR.map((o) => el('div', {style: 'padding:10px 0;border-top:1px solid var(--line, #ddd)'}, name(o),
         hg ? el('div', {text: `Looms: ${o.looms.length}`}) : null,
-        el('div', {text: `CFM saving: ${cell(o.cfmRs, rs)} · Extra picks: ${cell(o.E, (v) => pn(v / 1e5, 3))} lakh · Extra metres: ${cell(o.dM, f0)} m`}),
+        el('div', {text: `CFM saving: ${[cell(o.cfmRs, rs), ...(ok(o.cfmRs) ? svL(o.cfmRs, o) : [])].join(' · ')} · Extra picks: ${cell(o.E, (v) => pn(v / 1e5, 3))} lakh · Extra metres: ${cell(o.dM, f0)} m`}),
         el('div', {text: `Effect on cost per pick made: ${tcPp(o.effect)} paise`}), o.gap ? gapCell(o) : null))), {b: 'ef', d: 'a'})
-    : table(heads, [...R.map((o) => [el('div', {}, name(o), o.gap ? gapCell(o) : null), ...(hg ? [o.looms.length] : []), cell(o.cfmRs, rs), cell(o.E, (v) => pn(v / 1e5, 3)), cell(o.dM, f0), sortAs(el('span', {text: tcPp(o.effect)}), o.none ? null : o.effect)]),
-      [el('b', {text: hf ? hgfTot() : 'Total'}), ...(hg ? [R.reduce((a, o) => a + o.looms.length, 0)] : []), rs(tot.cfm), pn(tot.E / 1e5, 3), f0(tot.dM), tcPp(tot.ef)]], hg ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]);
+    : table(heads, [...R.map((o) => [el('div', {}, name(o), o.gap ? gapCell(o) : null), ...(hg ? [o.looms.length] : []), svC(o.cfmRs, o), cell(o.E, (v) => pn(v / 1e5, 3)), cell(o.dM, f0), sortAs(el('span', {text: tcPp(o.effect)}), o.none ? null : o.effect)]),
+      [el('b', {text: hf ? hgfTot() : 'Total'}), ...(hg ? [R.reduce((a, o) => a + o.looms.length, 0)] : []), svC(tot.cfm), pn(tot.E / 1e5, 3), f0(tot.dM), tcPp(tot.ef)]], hg ? [1, 2, 3, 4, 5] : [1, 2, 3, 4]);
   return card(TC_CARD, `${dfmt(date)} · headline cost per pick made${bName() ? ', ' + bName() : ''} · whole plant, both widths`,
     ...top, steps,
     el('p', {class: 'note', text: `Coverage: ${tc.cover.full} of ${tc.cover.looms} looms that ran have a target CFM, a target RPM and a picks-per-metre figure for their quality on the day's costing; the rest count only the parts they have and are listed below as gaps, never as 0.${left.length ? ' ' + left.join('. ') + '.' : ''}`}),

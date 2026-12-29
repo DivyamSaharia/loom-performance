@@ -172,7 +172,7 @@ function appSetTable() {
     el('h4', {class: 'trh', text: 'Typed in the app'}),
     table([['Setting', 'its key'], 'Value', 'Status'], [[el('span', {}, 'Guessed links: a sure guess prices its loom-days, marked guessed until approved or fixed', el('div', {class: 'note'}, el('code', {text: 'link_guesses_on'}))),
       el('span', {}, seg || (on ? 'On' : 'Off'), m), el('span', {class: 'pill ' + (saved ? 'good' : 'muted'), text: saved ? 'saved in the app' : 'built-in (On)'})]]),
-    el('p', {class: 'note', text: adm ? `${on ? 'On: guesses price their looms, marked guessed on every figure, and wait on Actions for you.' : 'Off: no guess prices anything or shows anywhere; the fabric read still works them out, so On is instant.'} Next: switch it here; it takes effect at once in the app and at the next hourly run in the notification and the brief.`
+    el('p', {class: 'note', text: adm ? `${on ? 'On: guesses price their looms, marked guessed on every figure, and wait for you on Fix.' : 'Off: no guess prices anything or shows anywhere; the fabric read still works them out, so On is instant.'} Next: switch it here; it takes effect at once in the app and at the next hourly run in the notification and the brief.`
       : `${on ? 'On' : 'Off'}. Next: nothing to do; Divyam switches it here.`}));
 }
 
@@ -231,7 +231,7 @@ function prodCheckActions() {
   const lk = x.chk ? st.filter((m) => missedLikely(m, x.chk)).length : 0;
   body.push(el('p', {class: 'note'}, M.length ? `Missed loom readings: ${sh.length ? `${sh.length} loom-shift${sh.length === 1 ? '' : 's'} missing from a shift file (looms ${[...new Set(sh.map((m) => m.loom))].map((l) => l + loomQTxt(l, d)).join(', ')})` : 'no shift file short of looms'}; ${st.length} loom-day${st.length === 1 ? '' : 's'} under ${f0((D.settings || {}).missed_reading_min || 1380)} minutes run + stopped${lk ? `, ${lk} likely missed (its quality reads below the costing file)` : ''}.${PF.length ? ` The costing file gives metres for ${pfWords(PF)}: counted in the totals as a plant figure, and not as powered down.` : ''}` : 'Missed loom readings: none on this day.',
     M.length ? (isPlant() ? ' Next: tell the owner.' : ' Next: ask the plant for the missing readings.') : '',
-    !isPlant() ? ' ' : null, !isPlant() ? el('button', {class: 'link', type: 'button', text: 'Open Data health ›', onclick: () => setTab('data')}) : null));
+    !isPlant() ? ' ' : null, !isPlant() ? el('button', {class: 'link', type: 'button', text: 'Open Data health ›', onclick: () => npTab('data')}) : null));
   return card(PC_TITLE, `${dfmt(d)} · by quality and loom width · ${pcLevels()}`, ...body, pcFoot());
 }
 // Data health: the last 14 days, flagged rows (with the looms behind each) and the days with no check; the levels
@@ -275,7 +275,7 @@ function missedCard() {
   const chk = {}; const ck = (d) => (chk[d] = chk[d] || pcDay(d)).chk;
   const rows0 = M.map((m) => [dfmt(m.date), String(m.loom), m.width ? m.width + ' cm' : '—',
     m.kind === 'shift' ? `shift ${m.shift} file has no reading (it lists ${m.looms} of ${m.of} looms)` : `${f0(m.min)} minutes run + stopped, under ${lim}`,
-    m.kind === 'short' ? (m.hg || m.hg0 || '—') : [...new Set(pfLoom(m.loom, m.date).map((x) => x.hg === 'Unassigned' ? x.name : x.hg))].join(', ') || '—',
+    (m.kind === 'short' ? m.hg || m.hg0 : [...new Set(pfLoom(m.loom, m.date).map((x) => x.hg === 'Unassigned' ? x.name : x.hg))].join(', ')) || loomQStr(loomQuals(D.loomdays || [], m.loom, m.date)) || 'quality not known',
     m.kind === 'short' ? (missedLikely(m, ck(m.date)) ? el('span', {class: 'pill bad', text: 'likely missed'}) : el('span', {class: 'note', text: 'missed or powered down'})) : m.plant > 0 ? el('span', {}, el('span', {class: 'pill bad', text: 'missed'}), el('div', {class: 'note', text: m.np ? `the costing file gives ${f0(m.plant)} m and no picks per inch: in no total. Next: ${isPlant() ? 'tell the owner' : 'ask the plant to fill PICK on the READING sheet'}` : `the costing file gives ${f0(m.plant)} m: plant figure`})) : el('span', {class: 'pill bad', text: 'missed'})]);
   const rows = rows0.map((c, i) => onM(M[i].loom, M[i].date) ? c : el('tr', {class: 'hgfgrey', title: 'On another quality that day'}, c.map((x) => el('td', {}, x))));
   // Round C3 (audit #45): above the table, a loom × day grid of the same readings: dark red a loom missing from a shift file,
@@ -582,5 +582,5 @@ function rngCtl(all, onChange) {
 
 async function loadCosting(force) {   // the costing comes with the loom data from the database (loadDataDb); this only redraws
   if (COST_LOADING || (COST && !force)) return;
-  if (TAB === 'costing') render();
+  if (TAB === 'costing' && !NAV_BUSY) render();   // MB15A: not while the search index draws the old Costing tab off the screen
 }
