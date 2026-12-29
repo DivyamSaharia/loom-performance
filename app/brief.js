@@ -202,7 +202,8 @@ function brOpen(k, from) {
   VISIT = o;
   // MB13B: the card's place on the new pages, one step of the history, so Back (the phone's too) comes back to the line it was read on. Its row of All analysis opens for the visit alone
   if (NP_MENU) {
-    const at = nbAt(k), r = npRoute(at); o.tab = r.t; o.at = at; if (r.q) NPQ = r.q; if (pl.id === 'bench' && BQ) { const [w, ...h] = BQ.split('|'); NPQ = {w, hg: h.join('|')}; } if (r.card && NP_BY.has(r.card)) NP_LINK.add(r.card); if (r.card === 'f-wait') FPW.all = true;
+    const at = nbAt(k), r = npRoute(at) || {t: at.split('/')[0], q: null, card: null}; o.tab = r.t;   // Round RT: a card of a tab of the setup is on its tab
+    o.at = npIs(r.t) ? at : null; if (r.q) NPQ = r.q; if (pl.id === 'bench' && BQ) { const [w, ...h] = BQ.split('|'); NPQ = {w, hg: h.join('|')}; } if (r.card && NP_BY.has(r.card)) NP_LINK.add(r.card); if (r.card === 'f-wait') FPW.all = true;
     npKeep(); history.pushState(null, '', '#' + npAddr(r.t));
   }
   // the loom day first (it loads that day's figures, then redraws); the card is painted once the day is in

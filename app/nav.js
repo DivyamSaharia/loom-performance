@@ -13,6 +13,8 @@ const ICONS = {
   help: [['circle', {cx: 12, cy: 12, r: 9}], 'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6', ['circle', {cx: 12, cy: 17, r: 0.6}]],
   sun: [['circle', {cx: 12, cy: 12, r: 4}], 'M12 2v2', 'M12 20v2', 'M4.9 4.9l1.4 1.4', 'M17.7 17.7l1.4 1.4', 'M2 12h2', 'M20 12h2', 'M4.9 19.1l1.4-1.4', 'M17.7 6.3l1.4-1.4'],
   moon: ['M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z'], brief: ['M6 3h9l3 3v15H6z', 'M9 9h6', 'M9 13h6', 'M9 17h4'], refresh: ['M20 11a8 8 0 0 0-14.6-4.5L4 8', 'M4 4v4h4', 'M4 13a8 8 0 0 0 14.6 4.5L20 16', 'M20 20v-4h-4'],
+  // Round RT: an icon of its own for each screen of the setup, since the folded menu of a laptop shows the icons alone
+  link: ['M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7', 'M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7'], book: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20', 'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'], approve: ['M9 11l3 3L22 4', 'M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11'], pulse: ['M22 12h-4l-3 9L9 3l-3 9H2'],
   rupee: ['M7 5h10', 'M7 9.5h10', 'M7 5h2.5a4.5 4.5 0 0 1 0 9H7l7 6'], ask: ['M4 5h16v11H10l-5 4v-4H4z', 'M8 9.5h8', 'M8 12.5h5'], search: [['circle', {cx: 11, cy: 11, r: 7}], 'M20 20l-4-4'], dial: ['M4.5 17a8.5 8.5 0 1 1 15 0', 'M12 14l4-5', ['circle', {cx: 12, cy: 14, r: 1.3}]], tick: [['circle', {cx: 12, cy: 12, r: 9}], 'M8 12.5l2.8 2.8L16.5 9'], dots: [['circle', {cx: 5, cy: 12, r: 1.4}], ['circle', {cx: 12, cy: 12, r: 1.4}], ['circle', {cx: 19, cy: 12, r: 1.4}]]};
 function icon(name, size = 20) {
   const s = svgEl('svg', {width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'});
@@ -31,10 +33,12 @@ const FAB_NAV = [['approvals', 'Approvals', 'layers', 'approvals'], ['masters', 
 // and tabAllowed hide what a role may not see, and a group whose items are all hidden hides its label (sbGroups).
 // B chain BOT-2: Ask (the ask bot, the Admin's only) under Today, after the Daily Brief; on a phone under More
 // MB13B (app audit change 16; the phone's five places, settled 29 Nov): the new menu, one list: the brief above Today, then the pages in the order of a morning, Fix with what waits, and Ask. Guide has its place at the foot
-const GROUPS = NP_MENU ? [['', ['daily', 'today', 'floor', 'qualities', 'money', 'fix', 'bot']]] : [['Today', ['brief', 'bot', 'actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
+// Round RT (Divyam, 29 Dec 2026): the screens of the setup are in the menu again, in the two groups they had: Setup and Admin, under the pages
+const GROUPS = NP_MENU ? [['', ['daily', 'today', 'floor', 'qualities', 'money', 'fix', 'bot']], ['Setup', ['targets', 'links', 'masters', 'approvals']], ['Admin', ['data', 'fabric', 'access']]] : [['Today', ['brief', 'bot', 'actions']], ['Looms', ['quality', 'benchmarks', 'cfm', 'erpm', 'pressure', 'utilisation', 'warp']], ['Money', ['costing', 'realisation']],
   ['Setup', ['targets', 'links', 'masters', 'approvals']], ['Admin', ['data', 'fabric', 'access', 'today']]];   // MB6: "New pages" (today), the Admin's only until the menu changes
 const ITEMS = NP_MENU ? {daily: {label: 'Daily Brief', short: 'Brief', ic: 'brief'}, today: {label: 'Today', ic: 'bolt'}, floor: {label: 'Floor', ic: 'dial'}, qualities: {label: 'Qualities', ic: 'layers'}, money: {label: 'Money', ic: 'rupee', badge: 'corrections'},
-  fix: {label: 'Fix', ic: 'tick', badge: 'fix'}, bot: {label: 'Ask', ic: 'ask', id: 'sb-bot'}} : Object.assign(Object.fromEntries(NAV.map((n) => [n[0], {label: n[1], ic: n[2]}])), {data: {label: 'Data health', ic: 'db', id: 'sb-data'}, access: {label: 'Access', ic: 'people', id: 'sb-access', db: true, badge: 'access'},
+  fix: {label: 'Fix', ic: 'tick', badge: 'fix'}, bot: {label: 'Ask', ic: 'ask', id: 'sb-bot'}, targets: {label: 'Targets', ic: 'target'}, links: {label: 'Head-group links', ic: 'link', id: 'sb-links', db: true, fx: true}, masters: {label: 'Fabric masters', ic: 'book', id: 'sb-masters', db: true, fx: true},
+  approvals: {label: 'Approvals', ic: 'approve', id: 'sb-approvals', db: true, fx: true, badge: 'approvals'}, data: {label: 'Data health', ic: 'db', id: 'sb-data'}, fabric: {label: 'Fabric health', ic: 'pulse', id: 'sb-fabric', db: true}, access: {label: 'Access', ic: 'people', id: 'sb-access', db: true, badge: 'access'}} : Object.assign(Object.fromEntries(NAV.map((n) => [n[0], {label: n[1], ic: n[2]}])), {data: {label: 'Data health', ic: 'db', id: 'sb-data'}, access: {label: 'Access', ic: 'people', id: 'sb-access', db: true, badge: 'access'},
   fabric: {label: 'Fabric health', ic: 'layers', id: 'sb-fabric', db: true}, brief: {label: 'Daily Brief', short: 'Brief', ic: 'brief', id: 'sb-brief', db: true, fx: true},
   bot: {label: 'Ask', ic: 'ask', id: 'sb-bot', db: true}, today: {label: 'New pages', ic: 'layers', id: 'sb-new', db: true}}, Object.fromEntries(FAB_NAV.map((n) => [n[0], {label: n[1], ic: n[2], id: 'sb-' + n[0], db: true, fx: true, badge: n[3], hidden: n[0] === 'realisation'}])));
 // The phone bar (Round D1, Divyam 29 Nov 2026): the owner's is Brief · Actions · Quality · Costing · More (CFM under More);
@@ -458,7 +462,7 @@ const navTabSub = (t) => 'in ' + navGrp(t);   // a tab's second line: its side-m
 // MB6: a new page in the search and in Favourites: Today is the side menu's own link ("New pages"), the others open from the row of buttons at the top of each
 // MB13B: with the new menu every page is a place of its own, each figure of Floor too
 const navNew = (t) => NP_MENU ? {id: 't:' + t, k: 'Page', label: t === 'money' ? npMoney() : npMeas(t) ? `Floor: ${NP_MS[npMeas(t)]}` : TITLES[t], sub: npMeas(t) ? 'one of the figures of Floor' : 'in the menu'} : {id: 't:' + t, k: t === 'today' ? 'Tab' : 'Page', label: t === 'money' ? npMoney() : TITLES[t], sub: 'New pages, being built'};
-const navTabs = () => [...(NP_MENU ? Object.keys(NP_OLD).filter((t) => t !== 'trends').concat('today') : GROUPS.flatMap((g) => g[1])), ...NP_TABS.slice(1)].filter(tabAllowed);   // MB6: with the new pages, so every check that walks the tabs draws them
+const navTabs = () => [...(NP_MENU ? Object.keys(NP_OLD).filter((t) => t !== 'trends').concat(NP_BACK, 'today') : GROUPS.flatMap((g) => g[1])), ...NP_TABS.slice(1)].filter(tabAllowed);   // MB6: with the new pages, so every check that walks the tabs draws them
 const navOldTabs = () => navTabs().filter((t) => !npIs(t));   // the 1 to 9 keys and the search's old tabs: the new pages have rows of their own there
 const navKeys = () => NP_MENU ? MOB_NEW.slice(1).concat('fix').filter(navMay) : navOldTabs().filter((x) => x !== 'brief' && x !== 'bot');   // the keys 1 to 9: Today, Floor, Qualities, Money, Fix (the Daily Brief takes no number: Round D1)
 let NIDX = null, NIDX_T = 0, NAV_QUIET = false, NAV_BUSY = false;
@@ -488,7 +492,8 @@ function navNewItems(plant) {
   const L = [...NP_NAV.map((x) => x[0]).flatMap((t) => npPage(t) === 'floor' ? NP_FLOOR : [t]).filter(tabAllowed).map(navNew), ...(tabAllowed('sheet') ? [{id: 't:sheet', k: 'Page', label: 'Shift sheet for a master, to print or save as a PDF', sub: 'from Today'}] : []), ...(tabAllowed('bot') ? [{id: 't:bot', k: 'Page', label: TITLES.bot, sub: 'in the menu'}] : [])], seen = new Set();
   const add = (it) => { const k = it.a.split('/')[0] + '|' + navNorm(it.label); if (seen.has(k) || (plant && NAV_MONEY.test(it.label))) return; seen.add(k); L.push(it); };
   for (const [t, s, n, who] of NP_SECS) if (tabAllowed(t) && (!who || (who === 'plant') === plant)) add(navAt(`${t}/s-${s}`, 'Card', n, `on ${npWhere(t)}`));
-  for (const c of NP_CARDS) { const t = c.page[0] === 'floor' ? 'floor-' + (c.ms[0] || 'weft') : c.page[0]; if (tabAllowed(t) && npSee(c)) add(navAt(`${t}/${c.key}`, 'Card', c.t, `on ${npWhere(t)}, under ${t === 'daily' ? 'Also in the brief' : 'All analysis'}`)); }
+  for (const c of NP_CARDS) { if (npSetup(c.page[0])) continue;   // Round RT: a card of a tab of the setup is found on its tab, below
+    const t = c.page[0] === 'floor' ? 'floor-' + (c.ms[0] || 'weft') : c.page[0]; if (tabAllowed(t) && npSee(c)) add(navAt(`${t}/${c.key}`, 'Card', c.t, `on ${npWhere(t)}, under ${t === 'daily' ? 'Also in the brief' : 'All analysis'}`)); }
   return L;
 }
 // The row of the search for an address (a card of several figures of Floor is one row), and the words an old name has beside it
@@ -497,7 +502,7 @@ const navNowAt = (a, at) => { const to = navAtOf(a, at); return to ? `now “${t
 function navIndex0() {
   const items = NP_MENU ? navNewItems(isPlant()) : [], saved = TAB, plant = isPlant(), text = new Map(), alias = new Map(), at = new Map(items.filter((x) => x.a).map((x) => [x.a, x]));
   for (const t of navOldTabs()) {
-    if (!NP_MENU) items.push({id: 't:' + t, k: 'Tab', label: TITLES[t], sub: navTabSub(t)}); else if (t !== 'bot' && t !== 'brief') items.push({id: 't:' + t, k: 'Old tab', label: TITLES[t], sub: navNowAt(npOld(t), at), a: npOld(t)});
+    if (!NP_MENU || npSetup(t)) items.push({id: 't:' + t, k: 'Tab', label: TITLES[t], sub: navTabSub(t)}); else if (t !== 'bot' && t !== 'brief') items.push({id: 't:' + t, k: 'Old tab', label: TITLES[t], sub: navNowAt(npOld(t), at), a: npOld(t)});
     let names = [], notes = [];
     if (NAV_STATIC[t]) names = NAV_STATIC[t].map((x) => typeof x === 'function' ? x() : x).flat().filter(Boolean);
     else {
@@ -513,7 +518,7 @@ function navIndex0() {
       const id = 'c:' + t + '|' + navNorm(n);
       if (!n || seen.has(id) || (plant && NAV_MONEY.test(n)) || (NP_MENU && /^Today on this tab/.test(n))) return;   // the brief's line on a tab is no card of the new pages
       seen.add(id);
-      if (NP_MENU) {   // its place now; the same name there is one row
+      if (NP_MENU && !npSetup(t)) {   // its place now; the same name there is one row
         const a = npWent(t, n), to = navAtOf(a, at), same = to && navNorm(to.label) === navNorm(n) ? to : items.find((x) => x.a && x.id[0] === 'n' && navNorm(x.label) === navNorm(n) && npPage(x.a.split('/')[0]) === npPage(a.split('/')[0]));
         if (same) { alias.set(id, same); if (notes[i] && !text.has(same.id)) text.set(same.id, notes[i]); return; }
         items.push({id, k: 'Old name', label: n, sub: navNowAt(a, at), a});
@@ -550,7 +555,7 @@ function navNote(text) {
 }
 // Go to a card: open its tab, wait for the card (Realisation draws after loading), open it if folded and scroll to it.
 function navGoCard(t, name) {
-  if (NP_MENU && !npIs(t)) { npGo(npWent(t, name)); return; }   // MB13B: the card's place now
+  if (NP_MENU && !npIs(t) && !npSetup(t)) { npGo(npWent(t, name)); return; }   // MB13B: the card's place now; Round RT: a tab of the setup has its cards itself
   if (t === 'brief' && typeof diSearchView === 'function') diSearchView(name);   // Round D3 push 3: a Data issues section opens the view
   if (TAB !== t) { NAV_QUIET = true; try { setTab(t); } finally { NAV_QUIET = false; } }
   if (TAB !== t) return;
@@ -596,6 +601,7 @@ function navResolve(r) {
   if (/^c:utilisation\|(run, stopped and powered down|powered down on|consistently low efficiency)|^w:S_cal$/.test(r.id)) { const it = NIDX && NIDX.by.get('c:utilisation|other lost time'); return it || (tabAllowed('utilisation') ? {id: r.id, k: 'Tab', label: 'Stops', sub: navTabSub('utilisation'), go: () => setTab('utilisation')} : null); }
   if (plant && NAV_MONEY.test(String(r.label || ''))) return null;
   if (p === 't:') return !tabAllowed(v) ? null : npIs(v) ? navNew(v) : {id: r.id, k: 'Tab', label: TITLES[v], sub: navTabSub(v)};
+  if (NP_MENU && p === 'c:' && npSetup(v.split('|')[0]) && /\|today on this tab/.test(r.id)) { const t = v.split('|')[0]; return tabAllowed(t) ? {id: 't:' + t, k: 'Tab', label: TITLES[t], sub: navTabSub(t)} : null; }   // Round RT: the brief's line on a tab of the setup, kept as a place: the tab
   if (p === 'c:' || p === 'g:' || p === 'w:') { const it = NIDX && NIDX.by.get(r.id); return it || null; }   // w: a Working entry (Round J)
   if (p === 'l:') return (D.machine || {})[+v] ? {id: r.id, k: 'Loom', label: `Loom ${+v}`, sub: r.sub || '', go: () => openLoom(+v, D.latest)} : null;
   if (p === 'rl:') return (D.machine || {})[+v] ? {id: r.id, k: 'Trends', label: `Loom ${+v} · all trends`, sub: r.sub || '', go: () => openTrends({kind: 'loom', loom: +v})} : null;

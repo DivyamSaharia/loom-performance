@@ -1147,7 +1147,7 @@ function lPerBar(g, all, o = {}) {
     cur === 'range' && !(g === 'act' && cMon()) ? rngCtl(all, render) : null, B ? el('span', {class: 'note', text: B.span + (o.beamAlso ? ` · ${o.beamAlso}` : '')}) : P.length ? el('span', {class: 'note', text: P.length === 1 ? `${dfmt(P[0])} · 1 day` : `${dfmt(P[0])} – ${dfmt(P[P.length - 1])} · ${P.length} days`}, o.also ? ` · ${o.also}` : null, shutTxt(P) ? ` · ${shutTxt(P)}` : null) : null);
 }
 // K4 (K chain R1, audit B2): the words for a day with no main pressure reading (pressRead in calc.js turns a 0 into a gap)
-const pNoRead = (d) => `No main pressure reading on ${dfmt(d)}: every loom's main pressure is 0 or blank in the day's loom files, so there is no floor pressure for the day. Next: ${typeof isPlant === 'function' && isPlant() ? 'tell the owner the loom files have no pressure for the day' : 'check the day\'s loom files in Files of the last 30 days, on Fix'}, or pick another day with the date chip.`;
+const pNoRead = (d) => `No main pressure reading on ${dfmt(d)}: every loom's main pressure is 0 or blank in the day's loom files, so there is no floor pressure for the day. Next: ${typeof isPlant === 'function' && isPlant() ? 'tell the owner the loom files have no pressure for the day' : 'check the day\'s loom files in Files per day, on Data health'}, or pick another day with the date chip.`;
 // a few looms with no reading among others: named, and left out of the floor and every pressure figure
 function pNoReadNote(looms, P) {
   if (!looms.length) return el('p', {class: 'empty', text: pNoRead(D.latest)});

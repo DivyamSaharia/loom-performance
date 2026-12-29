@@ -905,7 +905,7 @@ function fxGuessParts(G, redraw) {
     try { await fxRpc('fm_link_style', {p_style: g.key, p_width: String(g.width), p_greige: null, p_rfd: null, p_eff: g.first_day, p_mode: 'new', p_note: 'not a fabric (from a guess)'}); await fxOneStepLoad(true); return 'saved'; }
     catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save', 'Not a fabric'); return 'err'; }
   };
-  const doneText = (g, s) => s.st === 'pinned' ? 'Set as not a fabric to value. The guessed link closes at the next fabric read. Next: undo it under Head-group links on Fix, if that was wrong.'
+  const doneText = (g, s) => s.st === 'pinned' ? 'Set as not a fabric to value. The guessed link closes at the next fabric read. Next: undo it on Head-group links, if that was wrong.'
     : s.st === 'moved' ? `Now in head group ${fxHgNow(s.hg, g.width)}, with no fabric link on ${g.width} cm. This guess closes at the next fabric read and one is made for the group. Next: link it on Head-group links.`
     : s.st === 'linked' ? `Saved: linked to ${fxGuessFab(s.value)}. The guessed link closes at the next fabric read. Next: nothing to do.`
     : !s.value ? `Saved under head group ${s.hg}, which has no fabric link on ${g.width} cm. Applies on the next daily run (or Reload data). Next: link it on Head-group links.`
@@ -1282,7 +1282,7 @@ function pageRealisation() {
   const [s, box] = fxPage('realisation', '',   // Round A3 (ask 2): no lead text; each figure's = mark opens its Working
     D ? `Realisation, ${wLabel()} looms, ${dfmt(D.latest)}` : 'Realisation');
   if (!box) return s;
-  if (!fxAnalysisOn()) { box.className = ''; box.replaceChildren(el('p', {class: 'note', text: 'The analysis is hidden. Divyam can switch it on, on Fix.'})); return s; }
+  if (!fxAnalysisOn()) { box.className = ''; box.replaceChildren(el('p', {class: 'note', text: 'The analysis is hidden. Divyam can switch it on, on Fabric masters, under Switches.'})); return s; }
   (async () => {
     try {
       await null;   // let render() attach the page first, so the cached path below sees a connected box
@@ -3251,8 +3251,8 @@ function fxTargetsCard() {
     const inMix = el('input', {type: 'number', step: '1', min: '0', inputmode: 'numeric', 'aria-label': `Target looms for ${hg} ${w} cm`, value: ok(curMix) ? String(curMix) : null, style: 'width:80px'});
     inputs[k] = {w, hg, inMix};
     const gap = tg && T.priced_ld ? T.real_ld - tg.ld : null;
-    // On Fix a quality short of its target has the savings rule's lines (Divyam, 28 Dec 2026: "Yes"): the gap of its priced loom-days is what all its looms earn less a day; the rupees a loom are the figure itself
-    const gd = gap < -0.5 ? -gap * T.priced_ld / npDaysP(mDays).w : null, gl = gd ? npRuleL(gd, mDays, (x) => String(x.width) === w && x.hg === hg, {one: true}) : [];
+    // A quality short of its target has the savings rule's lines (Divyam, 28 Dec 2026: "Yes"): the gap of its priced loom-days is what all its looms earn less a day; the rupees a loom are the figure itself
+    const gd = gap < -0.5 ? -gap * T.priced_ld / npDaysP(mDays).w : null, gl = gd ? npRuleL(gd, mDays, (x) => String(x.width) === w && x.hg === hg, {one: true, tab: true}) : [];   // Round RT: the card is on its own tab again, and keeps the lines
     if (typeof wkPut === 'function' && gap != null && !WKD.K14) wkPut('K14', {hg, real: T.real, ld: T.priced_ld, now: T.real_ld, tgt: tg.ld});   // Round J: the first head group with both
     return [el('span', {}, hgLink(hg, w, latest), el('div', {class: 'note', text: w + ' cm'})),
       T.priced_ld ? sortAs(el('span', {}, fxMoney(T.real_ld), el('div', {class: 'note', text: `${T.priced_ld} priced loom-days · profit (loom cost) ${(() => { const t = fcSum(Rk, false); return t.lc_ld ? fxMoney(t.profit_lc_ld) + ' a loom a day' : 'none yet (no costing day or CFM reading; see Coverage on the Realisation tab)'; })()}`})), T.real_ld) : el('span', {class: 'pill muted', text: 'not priced'}),

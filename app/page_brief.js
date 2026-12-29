@@ -13,7 +13,7 @@ const NB_PLACE = {'act-picks': 'today/allfig', 'act-eff': 'floor-eff/vs-eff', 'a
 function nbAt(k) { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)), a = pl && NB_PLACE[pl.id]; return !pl ? 'today' : typeof a === 'function' ? a(k) : a || npWent(pl.tab, pl.card); }
 const NB_SECN = {price: 'What each quality earns', goes: 'Where the paise go', why: 'Why it moved', any: 'Any cost line, day by day', pace: 'Where the month will end', wait: 'Waiting for you'};
 // The card's name there and its page: "Work on these first on Today"
-const nbAtText = (k) => { const a = nbAt(k), c = a.split('/')[1], pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)), n = pl && pl.open ? pl.card : NP_BY.has(c) ? NP_BY.get(c).t.split(':')[0] : NB_SECN[NP_AT[c]] || ''; return n ? `${n}, on ${pl && pl.id === 'bench' && k.hl ? `the page of ${k.hl.key}` : npWhere(a)}` : npWhere(a); };
+const nbAtText = (k) => { const a = nbAt(k), c = a.split('/')[1], pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)), n = pl && (pl.open || npSetup(pl.tab)) ? pl.card : NP_BY.has(c) ? NP_BY.get(c).t.split(':')[0] : NB_SECN[NP_AT[c]] || ''; return n ? `${n}, on ${pl && pl.id === 'bench' && k.hl ? `the page of ${k.hl.key}` : npWhere(a)}` : npWhere(a); };
 function nbOpen(k) { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); if (!pl) return; if (!pl.page && !NP_MENU) { npKeep(); history.pushState(null, '', '#' + pl.tab); } brOpen(k, 'daily'); }
 const nbLink = (k) => el('button', {type: 'button', class: 'link bropen', onclick: () => nbOpen(k)}, 'Open ', brLinkText(k), ' ›');
 function nbBack(to = 'daily') { let i = NPI - 1; while (i >= 0 && (!NPH[i] || NPH[i].a !== to)) i -= 1; if (i >= 0) history.go(i - NPI); else npGo(to); }

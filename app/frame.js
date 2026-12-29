@@ -17,9 +17,11 @@ const npOpen = (t) => (NP_MENU || NP_ALL || fxIsAdmin()) && !(t === 'fix' && isP
 const NP_TITLES = {today: 'Today', daily: 'Daily Brief', qualities: 'Qualities', q: 'One quality', money: 'Money', fix: 'Fix', sheet: 'Shift sheet', ...Object.fromEntries(NP_FLOOR.map((t) => [t, 'Floor']))};
 // Every old address and the new page that takes its place, a card of the drawer after the stroke
 const NP_OLD = {actions: 'today', quality: 'qualities', benchmarks: 'qualities/q-bm', cfm: 'floor-air', erpm: 'floor-erpm', pressure: 'floor-air/vs-mx', utilisation: 'floor-weft', warp: 'floor-warp', costing: 'money', realisation: 'money/r-kpi',
-  targets: 'fix/f-tgt', links: 'fix/f-links', masters: 'fix/f-fab', approvals: 'fix/f-rate', data: 'fix/f-days', fabric: 'fix/f-read', access: 'fix/f-people', brief: 'daily', bot: 'bot', trends: 'today/t-trend'}, npHomeTab = () => NP_MENU ? 'today' : 'actions';   // npHomeTab: where an address nobody may open leads
-// A page the role may not open gives way to the one that shows it the same thing: the targets, read only, on Floor
-const npOld = (h, on = NP_MENU) => !on || !NP_OLD[h] ? h : h === 'targets' && !npOpen('fix') ? 'floor-erpm/tgt-ro' : NP_OLD[h];
+  brief: 'daily', bot: 'bot', trends: 'today/t-trend'}, npHomeTab = () => NP_MENU ? 'today' : 'actions';   // npHomeTab: where an address nobody may open leads
+// Round RT (Divyam, 29 Dec 2026): the screens of the setup are tabs of the menu again, as before the rebuild, each with its own address and its own cards; Fix keeps what waits and the data's issues.
+// Their rows of NP_CARDS have the tab as their page: an address kept from the days they were under Fix (fix/f-links) opens the tab at that card (npRoute)
+const NP_BACK = ['targets', 'links', 'masters', 'approvals', 'data', 'fabric', 'access'], npSetup = (t) => NP_BACK.includes(t);
+const npOld = (h, on = NP_MENU) => !on || !NP_OLD[h] ? h : NP_OLD[h];
 // The qualities by address: q-<name>-<width>; two names that read the same in an address get -2, -3
 const NP_QS = new WeakMap(), npSlug = (hg) => String(hg === 'Unassigned' ? 'no head group' : hg).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'x';
 function npQuals() {
@@ -38,16 +40,17 @@ function npRoute(h) {
   if (a === 'floor') r = {t: 'floor-weft', q: null};
   else if (a === 'q' || a.startsWith('q-')) { const M = npQuals(), s = a.slice(2); r = {t: 'q', q: s ? M.by.get(s) || (['190', '280'].map((w) => M.by.get(`${s}-${w}`)).find(Boolean)) || null : NPQ || M.top}; if (s && !r.q && D) r = {t: 'qualities', q: null}; }
   else if (NP_SET.has(a)) r = {t: a, q: null};
+  const c = r && card ? NP_BY.get(card) : null; if (c && npSetup(c.page[0])) return {t: c.page[0], q: null, card: null, old: (c.now.find(([x, y]) => x === c.page[0] && y) || [])[1] || null};   // a card that is on its own tab again
   return r ? {...r, card: card && (NP_BY.has(card) || NP_AT[card] || /^s-[a-z0-9]+$/.test(card)) ? card : null} : null;   // s-…: a section of the page itself (MB13B, the search)
 }
 const npAddr = (t = TAB) => t === 'q' ? (NPQ ? npQAddr(NPQ.w, NPQ.hg) : 'q') : t;
 const npMoney = () => isPlant() ? 'Costing' : 'Money', npQN = (hg) => !hg || hg === 'Unassigned' ? 'No head group' : hg;
 // The name of a page, for Back and the browser's tab
-function npName(h) { const r = npRoute(h); if (!r) return TITLES[String(h || '').split('/')[0]] || 'the app'; return r.t === 'q' && r.q ? npQN(r.q.hg) : r.t === 'money' ? npMoney() : NP_TITLES[r.t]; }
+function npName(h) { const r = npRoute(h); if (!r) return TITLES[String(h || '').split('/')[0]] || 'the app'; return r.t === 'q' && r.q ? npQN(r.q.hg) : r.t === 'money' ? npMoney() : NP_TITLES[r.t] || TITLES[r.t]; }
 
 // ---------------------------------------------------------------- Going to a page, and Back
 // Every page gone to is one entry of the browser's history that carries its number (history.state.np), so the phone's own Back, the Back button and Forward agree. NPH: number → {a (address), y (where it was scrolled to)}
-let NPH = [], NPI = -1, NP_CARD = null, NP_WANT = null;   // NP_WANT: a shared link or a reload (read at the end of this file), opened once the data and the role are in (npBoot)
+let NPH = [], NPI = -1, NP_CARD = null, NP_OLDCARD = null, NP_WANT = null;   // NP_WANT: a shared link or a reload (read at the end of this file), opened once the data and the role are in (npBoot)
 const npState = () => (history.state && typeof history.state.np === 'number' ? history.state.np : null);
 // After any change of page (setTab): the entry shown gets its number; a new entry (a link, a typed address) the next one, and what was ahead of it is gone
 function npSeen() {
@@ -56,7 +59,7 @@ function npSeen() {
   else { NPI = n; if (!NPH[n] || NPH[n].a !== a) NPH[n] = {a, y: 0}; }
 }
 // setTab's first question: the address of a new page gives the tab, its quality and its card
-function npTake(h) { h = npOld(h); const r = npRoute(h); if (!r) return h; if (tabAllowed(r.t)) { if (r.q) NPQ = r.q; NP_CARD = r.card; } return r.t; }
+function npTake(h) { h = npOld(h); const r = npRoute(h); if (!r) return h; if (r.old !== undefined) NP_OLDCARD = r.old; if (tabAllowed(r.t)) { if (r.q) NPQ = r.q; NP_CARD = r.card; } return r.t; }
 function npBoot() { const w = NP_WANT; NP_WANT = null; if (w && D && tabAllowed(npRoute(npOld(w)).t) && !LD_WANT) setTab(w); else npSeen(); }
 const npTitle = () => npIs() ? npName(npAddr()) : TITLES[TAB] || 'Loom Performance';
 // The address of the page shown, on the entry of the history it already has
@@ -65,6 +68,7 @@ const npKeep = () => { if (NPH[NPI] && !LD) NPH[NPI].y = window.scrollY; };
 document.addEventListener('click', npKeep, true);
 function npGo(a) {
   const r = npRoute(a); npKeep();
+  if (r && !npIs(r.t)) { history.pushState(null, '', '#' + r.t); if (r.old) navGoCard(r.t, r.old); else setTab(r.t); return; }   // a tab of the setup, at its card
   if (r && r.t === TAB && npAddr() === String(a).split('/')[0]) { if (r.card) { NP_CARD = r.card; render(); npLand(); } else window.scrollTo(0, 0); return; }
   history.pushState(null, '', '#' + a); setTab(a);
 }
@@ -248,7 +252,7 @@ const npSavL = (s, own) => [`${npPpT(s.unit)} across the unit`, s.own == null ? 
 // it is of; o.own = whose picks are its own (none: the whole unit); o.one = a single loom, which has no rupees a loom. None in the plant's view, and none of a figure that is nothing or not known
 const npDaysP = (days, w) => ({k: 'x', T: D.latest, days, w: w || (days.length === 1 ? 1 : days.reduce((a, d) => a + cqDayWt(D, d), 0)), each: false});
 function npRuleL(v, days, keep, o = {}) {   // o.P: a period of its own (since each loom's changeover); o.n: the looms, where they are counted
-  if (!npIs() || npNoRs() || !ok(v) || Math.abs(v) < 0.5 || !days.length) return [];
+  if (!(npIs() || o.tab) || npNoRs() || !ok(v) || Math.abs(v) < 0.5 || !days.length) return [];
   const b = savBase(D, o.P || npDaysP(days, o.w), keep), s = savRule({rs: v, pk: null}, {...b, looms: o.one ? null : o.n || b.looms});
   return [...npSavL(s, o.own || 'its own picks'), s.loom == null ? null : `${npRs(s.loom)} a loom`].filter(Boolean);
 }
@@ -824,37 +828,38 @@ const NP_CARDS = [
   ['m-month', 'money', '', 's', 'The month: file against correct', [105], [['costing', 'Month to date: file vs correct']], 'own'],
   ['m-fh', 'money', '', 's', 'File health, the last 14 days', [107], [['costing', 'File health']], 'own'],
   ['m-rules', 'money', '', 's', 'Day rules: days left out and double pay', [108, 109], [['costing', 'Sheet checks']], 'own'],
-  ['f-links', 'fix', '', 'l', 'Head-group links, all of them', [127], [['links', 'Head-group links']]],
-  ['f-guess', 'fix', '', 'l', 'Guessed links, and what they carry', [128], [['links', 'Guessed links report']]],
-  ['f-direct', 'fix', '', 'l', 'Names linked straight to a fabric', [129], [['links', 'Names linked directly']]],
-  ['f-two', 'fix', '', 'l', 'Head groups holding two qualities', [130], [['links', 'Head groups holding two qualities']], 'some'],
-  ['f-desc', 'fix', '', 'a', 'Changes to names and descriptions', [139], [['approvals', 'Descriptive changes']]],
-  ['f-rate', 'fix', '', 'a', 'Rate changes, with their effect before you approve', [140], [['approvals', null]]],
-  ['f-cannot', 'fix', '', 'a', 'Changes the app cannot read', [141], [['approvals', 'Cannot read']]],
-  ['f-rej', 'fix', '', 'a', 'Changes you rejected', [143], [['approvals', 'Rejected']], 'some'],
-  ['f-fab', 'fix', '', 'm', 'Fabrics: price, PPI, yarn cost, realisation', [132, 133], [['masters', 'Fabrics']]],
-  ['f-yarn', 'fix', '', 'm', 'Yarns and their rates', [134, 189], [['masters', 'Yarns']]],
-  ['f-notin', 'fix', '', 'm', 'Fabrics not brought in', [135], [['masters', 'Not imported']]],
-  ['f-switch', 'fix', '', 'm', 'Switches: pause the sync, switch realisation off', [136], [['masters', 'Switches']]],
-  ['f-hist', 'fix', '', 'm', 'History of every change', [137, 142], [['masters', 'History'], ['approvals', null]]],
-  ['f-first', 'fix', '', 'm', 'First import', [138], [['masters', null]]],
-  ['f-tgt', 'fix', '', 'g', 'Set the targets: CFM and RPM for each quality', [123], [['targets', 'Targets by head group']]],
-  ['f-rule', 'fix', '', 'g', 'Compressor power rule', [124], [['targets', 'Compressor power rule']]],
-  ['f-rtgt', 'fix', '', 'g', 'Realisation targets, and the mix of looms you want', [125], [['targets', 'Realisation targets']], 'adm'],
+  ['f-links', 'links', '', 'l', 'Head-group links, all of them', [127], [['links', 'Head-group links']]],
+  ['f-guess', 'links', '', 'l', 'Guessed links, and what they carry', [128], [['links', 'Guessed links report']]],
+  ['f-direct', 'links', '', 'l', 'Names linked straight to a fabric', [129], [['links', 'Names linked directly']]],
+  ['f-two', 'links', '', 'l', 'Head groups holding two qualities', [130], [['links', 'Head groups holding two qualities']], 'some'],
+  ['f-desc', 'approvals', '', 'a', 'Changes to names and descriptions', [139], [['approvals', 'Descriptive changes']]],
+  ['f-rate', 'approvals', '', 'a', 'Rate changes, with their effect before you approve', [140], [['approvals', null]]],
+  ['f-cannot', 'approvals', '', 'a', 'Changes the app cannot read', [141], [['approvals', 'Cannot read']]],
+  ['f-rej', 'approvals', '', 'a', 'Changes you rejected', [143], [['approvals', 'Rejected']], 'some'],
+  ['f-fab', 'masters', '', 'm', 'Fabrics: price, PPI, yarn cost, realisation', [132, 133], [['masters', 'Fabrics']]],
+  ['f-yarn', 'masters', '', 'm', 'Yarns and their rates', [134, 189], [['masters', 'Yarns']]],
+  ['f-notin', 'masters', '', 'm', 'Fabrics not brought in', [135], [['masters', 'Not imported']]],
+  ['f-switch', 'masters', '', 'm', 'Switches: pause the sync, switch realisation off', [136], [['masters', 'Switches']]],
+  ['f-hist', 'masters', '', 'm', 'History of every change', [137, 142], [['masters', 'History'], ['approvals', null]]],
+  ['f-first', 'masters', '', 'm', 'First import', [138], [['masters', null]]],
+  ['f-tgt', 'targets', '', 'g', 'Set the targets: CFM and RPM for each quality', [123], [['targets', 'Targets by head group']]],
+  ['f-rule', 'targets', '', 'g', 'Compressor power rule', [124], [['targets', 'Compressor power rule']]],
+  ['f-rtgt', 'targets', '', 'g', 'Realisation targets, and the mix of looms you want', [125], [['targets', 'Realisation targets']], 'adm'],
   ['f-issues', 'fix', '', 'x', 'Data issues, every open one', [180], [['brief', null]], 'own'],
-  ['f-30', 'fix', '', 'x', 'Files of the last 30 days', [144, 145], [['data', 'Last 30 days'], ['data', 'Files per day']]],
-  ['f-prod', 'fix', '', 'x', 'Production check: loom readings against the costing file', [22, 154], [['data', 'Production check: loom readings vs the costing file']]],
-  ['f-miss', 'fix', '', 'x', 'Missed loom readings', [146], [['data', 'Missed loom readings']]],
-  ['f-over', 'fix', '', 'x', 'Loom quality overrides', [147], [['data', 'Loom quality overrides']]],
-  ['f-days', 'fix', '', 'x', 'Days, and every file read', [148, 149], [['data', 'Days'], ['data', 'Files']]],
-  ['f-alerts', 'fix', '', 'x', 'Other alerts', [150], [['data', 'Other alerts']]],
-  ['f-back', 'fix', '', 'x', 'Backup, and reload the data', [151, 152], [['data', 'Backup age'], ['data', 'Reload data', 'adm']]],
-  ['f-set', 'fix', '', 'x', 'Settings in use', [153], [['data', 'Settings in use']]],
-  ['f-read', 'fix', '', 'h', 'Reads of Fabric Database', [155, 156], [['fabric', 'Recent reads']]],
-  ['f-flag', 'fix', '', 'h', 'Fabrics flagged, and why; Fabric Database against the app', [4, 157, 181], [['fabric', 'Fabrics'], ['brief', null]]],
-  ['f-stop', 'fix', '', 'h', 'When a read stops: what would have changed', [158, 159], [['fabric', 'About this read']]],
-  ['f-req', 'fix', '', 'u', 'Requests to join, and people who need a new role', [160, 161], [['access', 'Requests']]],
-  ['f-people', 'fix', '', 'u', 'People, roles, and add someone', [162, 163, 164, 165], [['access', 'People']]]
+  ['f-flag', 'fix', '', 'x', 'Fabric Database against the app', [4, 181], [['brief', null]], 'own'],
+  ['f-30', 'data', '', 'x', 'Files of the last 30 days', [144, 145], [['data', 'Last 30 days'], ['data', 'Files per day']]],
+  ['f-prod', 'data', '', 'x', 'Production check: loom readings against the costing file', [22, 154], [['data', 'Production check: loom readings vs the costing file']]],
+  ['f-miss', 'data', '', 'x', 'Missed loom readings', [146], [['data', 'Missed loom readings']]],
+  ['f-over', 'data', '', 'x', 'Loom quality overrides', [147], [['data', 'Loom quality overrides']]],
+  ['f-days', 'data', '', 'x', 'Days, and every file read', [148, 149], [['data', 'Days'], ['data', 'Files']]],
+  ['f-alerts', 'data', '', 'x', 'Other alerts', [150], [['data', 'Other alerts']]],
+  ['f-back', 'data', '', 'x', 'Backup, and reload the data', [151, 152], [['data', 'Backup age'], ['data', 'Reload data', 'adm']]],
+  ['f-set', 'data', '', 'x', 'Settings in use', [153], [['data', 'Settings in use']]],
+  ['f-read', 'fabric', '', 'h', 'Reads of Fabric Database', [155, 156], [['fabric', 'Recent reads']]],
+  ['f-fabs', 'fabric', '', 'h', 'Fabrics flagged, and why', [157], [['fabric', 'Fabrics']]],
+  ['f-stop', 'fabric', '', 'h', 'When a read stops: what would have changed', [158, 159], [['fabric', 'About this read']]],
+  ['f-req', 'access', '', 'u', 'Requests to join, and people who need a new role', [160, 161], [['access', 'Requests']]],
+  ['f-people', 'access', '', 'u', 'People, roles, and add someone', [162, 163, 164, 165], [['access', 'People']]]
 ].map(([key, page, ms, g, t, rows, now, only]) => ({key, page: page.split(' '), ms: ms ? ms.split(' ') : [], g: NP_G[g], t, rows, now, only: only || ''}));
 const NP_BY = new Map(NP_CARDS.map((c) => [c.key, c])), NP_BUILT = {};   // NP_BUILT: key → () → the card's body, once a round has built it
 // The rest of the checklist: rows that are no card of a drawer. brief: the Daily Brief's own page and its line on each page; fix: "Waiting for you" of Fix (page_fix.js); money: Money's own sections (page_money.js; 89, Fixed-cost absorption, is the picks line of Why it moved and "All fixed lines" of the cost chart: app audit change 22); loom: the loom's own page; ask, guide: their own pages; frame: this frame's own controls
@@ -862,7 +867,7 @@ const NP_STAY = {brief: [5, 29, 179], fix: [20, 131, 177, 178], money: [89, 110,
 const npMay = (only) => only === 'plant' ? isPlant() : only === 'own' ? stMoney() : only !== 'adm' || fxIsAdmin(), npNow = (c) => c.now.filter(([t, , only]) => (t === 'hg' || tabAllowed(t)) && npMay(only)), npSee = (c) => npMay(c.only) && npNow(c).length > 0;
 const npDeepOf = (p = npPage(), m = npMeas()) => NP_CARDS.filter((c) => c.page.includes(p) && (p !== 'floor' || !c.ms.length || c.ms.includes(m)) && npSee(c));
 // To an old tab and its card from a new page: one step of the history, so Back comes back here
-function npOldGo(t, name) { if (NP_MENU) { npGo(npWent(t, name)); return; } npKeep(); history.pushState(null, '', '#' + t); if (name) { setTab(t); navGoCard(t, name); } else setTab(t); }
+function npOldGo(t, name) { if (NP_MENU && !npSetup(t)) { npGo(npWent(t, name)); return; } npKeep(); history.pushState(null, '', '#' + t); if (name) { setTab(t); navGoCard(t, name); } else setTab(t); }
 // The cards are drawn by the old tabs' own functions, which name the old tabs and the tiles over them; under All analysis each is said as the new page has it (MB9). [what, instead, the page alone it holds on]: Today has its
 // tiles still, in Every figure of the day. A card drawn again on its own comes here too (cardFn, model.js)
 const NP_SAY = [[/, and the card opens by itself until the owner assigns it/g, ' until the owner assigns it', 'today'], [/\bsee Needs a head group on Actions\b/g, 'see Names with no head group', 'today'], [/^Used on the Pressure tab and the Target cost per pick made tile on Actions$/, 'Used by every pressure saving and by the target cost per pick made', 'floor'], [/\bthe Pressure tab and the Target cost per pick made tile on Actions use it for every pressure saving/g, 'every pressure saving and the target cost per pick made use it', 'floor'],
@@ -907,6 +912,7 @@ const NP_WENT = [['actions', /^(needs a head group|guessed links)/, 'fix/f-wait'
   ['warp', /^loom-wise/, 'floor-warp/wloom'], ['costing', /^fixed-cost absorption/, 'money/m-abs'], ['costing', /^(quality loss|loom-wise b grade|b.grade)/, 'money/m-bgrade'], ['costing', /^(folded cost per pick)/, 'money/r-perq'], ['costing', /^metres per day/, 'money/m-metq'], ['costing', /^month to date$/, 'money/m-lines'], ['costing', /^where the month/, 'money/m-pace'], ['realisation', /^where the month/, 'money/m-pace'], ['realisation', /^what each/, 'money/r-earn'], ['realisation', /^realisation lost to beam/, 'floor-beam/bloss']];
 // → the address of the card, or of the page when the card has no row of its own; t alone: the page
 function npWent(t, name) {
+  if (npSetup(t)) return t;   // a tab of the menu: the card is where it was
   const home = npOld(t, true), hp = npPage(home.split('/')[0]), ok1 = (a) => { const r = npRoute(a); return !!r && tabAllowed(r.t); }, n = name ? navNorm(name) : ''; if (!n || /^today on this tab/.test(n)) return home;
   const w = NP_WENT.find(([x, re]) => x === t && re.test(n)); if (w && ok1(w[2])) return w[2];
   const alt = new Set((NAV_ALT[name] || [name]).map(navNorm)), of = (f) => NP_CARDS.filter((c) => npSee(c) && ok1(c.page[0] === 'floor' ? 'floor' : c.page[0]) && c.now.some(([x, y]) => x === t && y && f(navNorm(y)))), at = (c) => c.page.includes(hp) ? 0 : 1;
@@ -919,39 +925,38 @@ const NP_SECS = [['today', 't24', 'Where the 24 hours went'], ['today', 'chart',
   ['floor-air', 'extra', 'Main pressure'], ['floor-air', 'compr', 'Air and compressor'], ['floor-beam', 'extra', 'Beams changed'], ['floor-beam', 'pairs', 'Changeovers by pair'], ['qualities', 'all', 'Every quality against its benchmark'], ['qualities', 'moves', 'Looms gained and lost'], ['q', 'loom', 'Its looms'], ['q', 'else', 'What else its looms could weave', 'own'],
   ['money', 'price', 'What each quality earns, and the price it needs', 'own'], ['money', 'goes', 'Where the paise go'], ['money', 'why', 'Why it moved'], ['money', 'any', 'Any cost line, day by day'], ['money', 'pace', 'Where the month will end'], ['fix', 'wait', 'Waiting for you'], ['fix', 'data', 'Data']];
 // An old tab from a button: the page that has it now, one step in the history (Back returns)
-const npTab = (t) => { if (NP_MENU) npGo(npOld(t)); else setTab(t); };
+const npTab = (t) => { if (NP_MENU && !npSetup(t)) npGo(npOld(t)); else { if (NP_MENU) { npKeep(); history.pushState(null, '', '#' + t); } setTab(t); } };
 // The words for that place: the page, and the figure of Floor
-const npWhere = (a) => { const r = npRoute(a); return !r ? TITLES[a] || '' : r.t === 'q' ? 'a quality\'s page' : r.t === 'money' ? npMoney() : npMeas(r.t) ? `Floor, ${NP_MS[npMeas(r.t)]}` : NP_TITLES[r.t]; };
+const npWhere = (a) => { const r = npRoute(a); return !r ? TITLES[a] || '' : r.t === 'q' ? 'a quality\'s page' : r.t === 'money' ? npMoney() : npMeas(r.t) ? `Floor, ${NP_MS[npMeas(r.t)]}` : NP_TITLES[r.t] || TITLES[r.t]; };
 
 // A button to an old card, in the words of its place now
-const npNowTxt = (t, name) => { if (!NP_MENU) return `${TITLES[t]}: ${name}`; const a = npWent(t, name), c = NP_BY.get(a.split('/')[1]); return `${c ? c.t.split(':')[0] + ', on ' : ''}${npWhere(a)}`; };
+const npNowTxt = (t, name) => { if (!NP_MENU || npSetup(t)) return `${TITLES[t]}: ${name}`; const a = npWent(t, name), c = NP_BY.get(a.split('/')[1]); return `${c ? c.t.split(':')[0] + ', on ' : ''}${npWhere(a)}`; };
 
 // ================================================================ 10. The words for the old tabs (MB13B)
 // The cards, the Workings, the loom dashboard, the sheets and Ask name the old tabs in their own words ("see Files per day on Data health"). With the new menu each is said as the place it is now. One list, read once over whatever
 // is drawn, at the moment it is drawn; the words of the pages' own cards (NP_SAY) come before it. A name that is also a figure (CFM, Effective RPM, Warp breaks, Realisation) is a place only as "… tab", or after "on"
 const NP_NAMES = (() => {
-  const P = {Actions: 'Today', Quality: 'Qualities', Benchmarks: 'Qualities', CFM: 'Floor, Air a loom', 'Effective RPM': 'Floor, Effective RPM', Pressure: 'Floor, Air a loom', Stops: 'Floor', 'Warp breaks': 'Floor, Warp breaks', Costing: 'Money', Realisation: 'Money', Targets: 'Fix', 'Data health': 'Fix', 'Fabric health': 'Fix', Approvals: 'Fix', 'Head-group links': 'Fix', 'Fabric masters': 'Fix', Access: 'Fix'};
-  const at = (n) => P[n] === 'Money' ? npMoney() : P[n] !== 'Fix' || npOpen('fix') ? P[n] : n === 'Targets' ? 'Floor, Effective RPM' : 'Fix, the Admin\'s page', page = (n) => at(n).split(',')[0], N = Object.keys(P).sort((a, b) => b.length - a.length).join('|');
+  const P = {Actions: 'Today', Quality: 'Qualities', Benchmarks: 'Qualities', CFM: 'Floor, Air a loom', 'Effective RPM': 'Floor, Effective RPM', Pressure: 'Floor, Air a loom', Stops: 'Floor', 'Warp breaks': 'Floor, Warp breaks', Costing: 'Money', Realisation: 'Money', Targets: 'Targets', 'Data health': 'Data health', 'Fabric health': 'Fabric health', Approvals: 'Approvals', 'Head-group links': 'Head-group links', 'Fabric masters': 'Fabric masters', Access: 'Access'};   // Round RT: the last seven are tabs of the menu again and keep their names
+  const at = (n) => P[n] === 'Money' ? npMoney() : P[n] !== n || can(n) ? P[n] : `${n}, the Admin\'s page`, page = (n) => at(n).split(',')[0], N = Object.keys(P).sort((a, b) => b.length - a.length).join('|');
   // a card named with its old tab ("Corrections on Realisation") is told on the page that has the card now, which can be another one than took the tab's place
   const ID = {Actions: 'actions', Quality: 'quality', Benchmarks: 'benchmarks', CFM: 'cfm', 'Effective RPM': 'erpm', Pressure: 'pressure', Stops: 'utilisation', 'Warp breaks': 'warp', Costing: 'costing', Realisation: 'realisation', Targets: 'targets', 'Data health': 'data', 'Fabric health': 'fabric', Approvals: 'approvals', 'Head-group links': 'links', 'Fabric masters': 'masters', Access: 'access'};
-  const here = (n) => npPage() === 'fix' && /^(Data health|Fabric health|Approvals|Head-group links|Fabric masters)$/.test(n);   // on Fix itself its parts keep their names
+  const can = (n) => tabAllowed(ID[n]), here = (n) => P[n] === n && can(n);   // a tab of the setup the reader may open keeps its name as written
   const cards = [...new Set(NP_CARDS.flatMap((c) => c.now.map((x) => x[1]).filter(Boolean)))].sort((a, b) => b.length - a.length).map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-  return [[/\b[Tt]he (?:Hanuman )?fabric (?:database )?app\b/g, 'Fabric Database'], [/\b[Ff]abric app\b/g, 'Fabric Database'], [/\bCoverage on this tab\b/g, () => npPage() === 'money' ? 'Coverage on this page' : 'Coverage on Money'], [/\bthis tab\b/g, 'this page'], [/\bthe tab holds\b/g, 'the app holds'], [/\b(every|each|whole|another|other) tab(s?)\b/g, '$1 page$2'], [/\bloom tabs\b/g, 'loom pages'], [/\bFiles per day on Data health\b/g, 'Files of the last 30 days on Fix'], [/\bCoverage on Realisation\b/g, 'Coverage on Money'], [/\bGuessed links on Actions\b/g, 'Waiting for you on Fix'], [/\bNeeds a head group on Actions\b/g, () => isPlant() ? 'Names with no head group on Today' : 'Waiting for you on Fix'], [/\bNeeds a head group, on Actions\b/g, 'Waiting for you, on Fix'],
+  return [[/\b[Tt]he (?:Hanuman )?fabric (?:database )?app\b/g, 'Fabric Database'], [/\b[Ff]abric app\b/g, 'Fabric Database'], [/\bCoverage on this tab\b/g, () => npPage() === 'money' ? 'Coverage on this page' : 'Coverage on Money'], [/\bthis tab\b/g, 'this page'], [/\bthe tab holds\b/g, 'the app holds'], [/\b(every|each|whole|another|other) tab(s?)\b/g, '$1 page$2'], [/\bloom tabs\b/g, 'loom pages'], [/\bCoverage on Realisation\b/g, 'Coverage on Money'], [/\bGuessed links on Actions\b/g, 'Waiting for you on Fix'], [/\bNeeds a head group on Actions\b/g, () => isPlant() ? 'Names with no head group on Today' : 'Waiting for you on Fix'], [/\bNeeds a head group, on Actions\b/g, 'Waiting for you, on Fix'],
     // what is approved, fixed, picked or given on Actions is under Waiting for you on Fix, and two cards of Actions are on another page than Today
     [/\b([Aa]pprove or fix|[Aa]pproves or fixes)( it| them| the guess)? on Actions\b/g, '$1$2 on Fix, under Waiting for you'], [/\b([Pp]ick (?:it|its fabric)|[Aa]ssign one|head group given) on Actions\b/g, (m, a) => isPlant() ? `${a} by the Admin` : `${a} on Fix, under Waiting for you`],
-    [/\bonly Approve, Fix or Not a fabric on Actions writes one\b/g, 'only Approve, Fix or Not a fabric, under Waiting for you on Fix, writes one'], [/\bReload data on Actions\b/g, 'Reload data on Fix'],
-    [/\b([Ff]olding shortage by day(?: → By quality)?) on Actions\b/g, (m, a) => `${a} on ${npMoney()}`], [/\bProduction check on Actions\b/g, () => `Production check on ${isPlant() ? 'Today' : 'Fix'}`], [/\bGuessed links report on Head-group links\b/g, 'Guessed links, and what they carry on Fix'],
+    [/\bonly Approve, Fix or Not a fabric on Actions writes one\b/g, 'only Approve, Fix or Not a fabric, under Waiting for you on Fix, writes one'], [/\bReload data on Actions\b/g, 'Reload data on Data health'],
+    [/\b([Ff]olding shortage by day(?: → By quality)?) on Actions\b/g, (m, a) => `${a} on ${npMoney()}`], [/\bProduction check on Actions\b/g, () => `Production check on ${isPlant() ? 'Today' : 'Data health'}`],
     [/\bBeams above and Changeovers by pair on Quality show them/g, 'Beams, and Changeovers by pair under Beam changes on Floor, show them'], [/\bChangeovers by pair on Quality\b/g, 'Changeovers by pair on Floor, Beam changes'], [/\bBy quality under Folding shortage on Actions\b/g, 'By quality in Folding shortage by day'], [/\b[Tt]he Target cost per pick made tile on Actions in full\b/g, 'The target cost per pick made in full'], [/\bthe Target cost per pick made tile on Actions\b/g, 'the target cost per pick made'],
     [/\b[Tt]he Actions view (?=[A-Z])/g, ''], [/\bThe tile(s?) on Actions stay/g, 'Today\'s tile$1 stay'], [/\bat the top of Quality\b/g, 'at the top of the card'], [/\bThe line under the Quality bar\b/g, 'The line under that bar'], [/\bEnergy rate on the CFM tab/g, 'Energy rate in Air and compressor'], [/\bon the CFM and Pressure tabs\b/g, 'on Floor, Air a loom'], [/\bthe Pressure tab's Reference switch/g, 'the pressure cards\' Reference switch'],
-    [/\bthe loom (?:tabs|pages), Targets read-only and Costing in the plant's own figures/g, 'Today, Floor, Qualities and Costing in the plant\'s own figures, and the targets read-only'], [/\b([Ss])et ([^.;:,()]{1,40}?) on Targets\b/g, (m, a, b) => npOpen('fix') ? m : `${a === 'S' ? 'T' : 't'}ell the Admin, who sets ${/^(it|one|a target|its target RPM)$/.test(b) ? 'targets' : b}`], [/\bNext: Head-group links\)/g, () => npOpen('fix') ? 'Next: Head-group links on Fix)' : 'Next: tell the Admin)'], [/\b(Fix|fix|link it|link them|set) on (Fabric masters|Head-group links)\b/g, (m, a, n) => !npOpen('fix') ? 'tell the Admin' : `${a} ${a === 'Fix' ? 'it ' : ''}under ${n}${npPage() === 'fix' ? '' : ' on Fix'}`],
-    [/\b([Ss]ee|[Oo]pen) (Head-group links|Fabric masters|Approvals|Data health|Fabric health)(?=$|[.,;:)]| ›)/g, (m, a, n) => npPage() === 'fix' ? m : `${a} ${npOpen('fix') ? `${n === 'Data health' ? 'Data' : n} on Fix` : 'Fix, the Admin\'s page'}`],
+    [/\bthe loom (?:tabs|pages), Targets read-only and Costing in the plant's own figures/g, 'Today, Floor, Qualities and Costing in the plant\'s own figures, and the targets read-only'], [/\b([Ss])et ([^.;:,()]{1,40}?) on Targets\b/g, (m, a, b) => fxIsAdmin() ? m : `${a === 'S' ? 'T' : 't'}ell the Admin, who sets ${/^(it|one|a target|its target RPM)$/.test(b) ? 'targets' : b}`], [/\bNext: Head-group links\)/g, (m) => can('Head-group links') ? m : 'Next: tell the Admin)'], [/\b(Fix|fix|link it|link them|set) on (Fabric masters|Head-group links)\b/g, (m, a, n) => can(n) ? m : 'tell the Admin'],
     [/\b(Actions|Quality|Stops|Warp breaks|Costing|Realisation|Benchmarks|CFM|Effective RPM|Pressure|Data health|Fabric health|Head-group links|Fabric masters|Approvals|Access) → (?=[A-Z])/g, (m, n) => `${at(n)} → `], [/\b[Uu]nder New pages\b/g, 'under The pages'],
     [new RegExp(`\\b(${cards}) on the (${N}) tab\\b`, 'g'), (m, y, n) => { const a = npWent(ID[n], y); return `${y} on ${a.includes('/') ? npWhere(a) : at(n)}`; }], [/\bNeeds a head group\b/g, (m) => isPlant() ? 'Names with no head group' : m],
     [new RegExp(`\\b[Tt]he (${N}) tab's\\b`, 'g'), (m, n) => `${page(n)}'s`], [new RegExp(`\\b(on|from|to|in|of|and|see|open|as on|under) (?:the )?(${N}) tab\\b`, 'g'), (m, a, n) => `${a} ${at(n)}`], [new RegExp(`\\b[Tt]he (${N}) tab\\b`, 'g'), (m, n) => at(n)],
     [new RegExp(`\\b(${cards}) on (${N})\\b(?! tab)`, 'g'), (m, y, n) => { const a = npWent(ID[n], y); return `${y} on ${a.includes('/') ? npWhere(a) : at(n)}`; }],
     [new RegExp(`\\b([Oo]n|[Oo]pen) (${N})(?=$|[.,;:)?!›"”]| (?:›|and|or|shows?|first|for|in full|to the|stays?|has|have|is|are|does|counts?|with|while|sets?|opens?|once|before|after|if|when|until|again|says?|lists?|holds?|marks?|divides?)\\b| [›(])`, 'g'), (m, a, n) => here(n) ? m : `${a} ${at(n)}`],
     // names that are never a figure: a place whatever word follows, unless the page they are on now is said with them
-    [/\b([Oo]n|[Oo]pen(?:ing|s)?|[Ii]n|[Tt]o|[Ss]ee) (Actions|Data health|Fabric health|Approvals|Head-group links|Fabric masters)\b(?! (?:on|in) Fix\b|, on Fix\b|, the Admin)/g, (m, a, n) => here(n) ? `${a.replace(/^on$/, 'under').replace(/^On$/, 'Under')} ${n === 'Data health' ? 'Data' : n}` : `${a} ${at(n)}`]];
+    [/\b([Oo]n|[Oo]pen(?:ing|s)?|[Ii]n|[Tt]o|[Ss]ee) (Actions|Data health|Fabric health|Approvals|Head-group links|Fabric masters)\b(?!, the Admin)/g, (m, a, n) => here(n) ? m : `${a} ${at(n)}`]];
 })();
 const NP_QUICK = /Needs a head group|[Ff]abric (?:database )?app\b|\btabs?\b|Actions|Data health|Fabric health|Head-group links|Fabric masters|Approvals|\b[Oo]n (?:Targets|Quality|Stops|Costing|Realisation|Benchmarks|CFM|Pressure|Effective RPM|Warp breaks|Access)\b|[Oo]pen (?:Stops|Costing|Targets|Quality|Realisation)|Quality bar|top of Quality|New pages|(?:Quality|Stops|Warp breaks|Costing|Realisation|Benchmarks|CFM|Pressure) →/;
 const npNamed = (t) => NP_QUICK.test(t) ? NP_NAMES.reduce((a, [x, y]) => a.replace(x, y), t) : t;

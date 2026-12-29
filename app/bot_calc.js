@@ -157,7 +157,7 @@ const BOT_GAPF = {erpm_gap_t: {gap: true, ref: 'target'}, erpm_gap_b: {gap: true
 const botGapShown = (fig, G) => `${botShow(BC_FIGS.erpm, G.now)} against a ${BOT_GAPF[fig].ref} of ${botShow(BC_FIGS.erpm, G.ref)}, ${botShow(null, G.gap, 'gap')}`;
 function botGapWhy(P, fig, lv, from, to, G) {
   const n = botLvName(P, lv, from, to), t = BOT_GAPF[fig].ref === 'target';
-  if (G.why === 'ref') return t ? {why: `${n} has no saved target RPM on the days it ran.`, next: 'Set it on Fix, under Targets.'} : {why: `${n} has no benchmark effective RPM on the days it ran.`, next: 'See Qualities: a quality gets a benchmark after enough loom-days.'};
+  if (G.why === 'ref') return t ? {why: `${n} has no saved target RPM on the days it ran.`, next: 'Set it on Targets.'} : {why: `${n} has no benchmark effective RPM on the days it ran.`, next: 'See Qualities: a quality gets a benchmark after enough loom-days.'};
   if (G.why === 'min') return {why: `${n} has no loom-day of ${MIN_RUN()} minutes or more with a head group in the window, so nothing is measured against its ${BOT_GAPF[fig].ref}.`, next: 'Ask about other days.'};
   return {why: `${n} did not run on these days.`, next: 'Ask about days it ran, or about another level.'};
 }

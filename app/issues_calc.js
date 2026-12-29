@@ -867,7 +867,7 @@ const ISSUE_CHECKS = [
    }},
   // ---------------- Config sheet
   {id: 'G1', src: 'config', title: 'A setting missing from the Settings tab', sure: 'likely', who: 'admin', route: 'config', figs: [], lvl: null, needs: ['loom'],
-   next: 'See Settings in use on Fix; add the row to the Settings tab',
+   next: 'See Settings in use on Data health; add the row to the Settings tab',
    run(X) {
      const m = [...(X.L.settings_missing || []), ...(((X.CC || {}).limits_missing) || [])];
      return m.length ? [{entry: 'settings', days: [X.L.latest].filter(Boolean), what: `Settings that fell back to their built-in value: ${m.slice(0, 8).map(isTxt).join(', ')}`}] : [];
