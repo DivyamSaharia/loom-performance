@@ -821,6 +821,25 @@ nIn.addEventListener('focus', () => { NF.reset(); navShowRes(); });
 nIn.addEventListener('input', () => { if (nRes.hidden) navShowRes(); });
 nIn.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== nIn) { nRes.hidden = true; nIn.setAttribute('aria-expanded', 'false'); } }, 150));
 window.addEventListener('resize', () => { if (!nRes.hidden) navPlaceRes(); });
+// Fold-away side menu (Divyam, 29 Dec 2026): on a laptop the menu is a strip of icons and opens over the page while the
+// pointer is on it (after a short wait, so a pass across it does not open it), while the keyboard is in it (/ for the
+// search too) or on a tap of the strip on a touch screen. Choosing a page folds it at once, and it stays folded until the
+// pointer has left. Esc or a press anywhere else folds it. No switch and nothing kept: it is always folded.
+(function sbFold() {
+  const sb = $('.sidebar'); if (!sb) return;
+  let tO = 0, tC = 0, hold = false;
+  const open = (now) => { clearTimeout(tC); clearTimeout(tO); if (hold || sb.classList.contains('sb-open')) return; tO = setTimeout(() => { sb.classList.add('sb-open'); setTimeout(() => { if (!nRes.hidden) navPlaceRes(); }, 220); }, now ? 0 : 120); };
+  const shut = (now) => { clearTimeout(tO); clearTimeout(tC); tC = setTimeout(() => { const a = document.activeElement; if (!now && (sb.matches(':hover') || (a && sb.contains(a) && a.matches(':focus-visible')))) return; sb.classList.remove('sb-open'); }, now ? 0 : 280); };
+  sb.addEventListener('mouseenter', () => open());
+  sb.addEventListener('mouseleave', () => { hold = false; shut(); });
+  sb.addEventListener('focusin', (e) => { if (e.target.matches(':focus-visible')) open(true); });
+  sb.addEventListener('focusout', () => shut());
+  sb.addEventListener('click', (e) => { if (e.target.closest('a[data-tab]')) { hold = sb.matches(':hover'); shut(true); } });
+  sb.addEventListener('touchstart', (e) => { if (!e.target.closest('a[data-tab]')) open(true); }, {passive: true});
+  document.addEventListener('pointerdown', (e) => { if (!sb.contains(e.target) && !e.target.closest('#nres')) shut(true); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') shut(true); });
+  const box = sb.querySelector('.sb-find .search'); if (box) box.addEventListener('click', () => { if (document.activeElement !== nIn) nIn.focus(); });
+})();
 // Phone: the search sheet.
 const nSheet = $('#nsheet'), nInM = $('#nq-m');
 const NFM = navFinder(nInM, $('#nres-m'), {favs: true, done: () => nSheet.close()});

@@ -1168,3 +1168,23 @@ details.fold>summary:focus-visible,details.in>summary:focus-visible{outline:2px 
  .phr.phs>tbody>tr>:not(:first-child):not(.phx):not([colspan]){font-size:var(--phn)!important;overflow-wrap:normal!important}
  :is(td,th):has(>.npwrap),.npwrap,.card td button.npwrap{white-space:normal!important;text-align:left}}
 .prio-rl{margin:2px 0 0;text-align:right}
+/* Fold-away side menu (Divyam, 29 Dec 2026): on a laptop the side menu is always a strip of icons (56 px); the whole menu
+   slides out over the page while the pointer or the keyboard is on it, and folds back after (nav.js sbFold). The page
+   under it never moves. No switch; the phone keeps its bar. A group label is a thin line in the strip, a long list scrolls. */
+@media (min-width:1024px){
+  .shell{display:block;padding-left:56px}
+  .sidebar{position:fixed;left:0;top:0;z-index:45;width:56px;padding-inline:8px;overflow:hidden auto;scrollbar-width:none;transition:width .18s ease,padding .18s ease,box-shadow .18s ease}
+  .sidebar::-webkit-scrollbar{display:none}
+  .sidebar.sb-open{width:240px;padding-inline:12px;box-shadow:6px 0 24px rgba(0,0,0,.28)}
+  .sidebar:not(.sb-open) .sb-brand{padding-inline:0;gap:0}
+  .sidebar:not(.sb-open) .sb-logo{width:40px;height:40px;border-radius:9px}
+  .sidebar:not(.sb-open) .sb-brand>div,.sidebar:not(.sb-open) #nfav-sb,.sidebar:not(.sb-open) .sb-find .kbd,.sidebar:not(.sb-open) .sb-item>:not(svg):not(.badge),.sidebar:not(.sb-open) .sb-sync-text,.sidebar:not(.sb-open) .sb-grp:first-child{display:none}
+  .sidebar:not(.sb-open) .sb-find .search{padding:0;gap:0;justify-content:center;cursor:pointer}
+  .sidebar:not(.sb-open) .sb-find .search input{flex:none;width:0;opacity:0}
+  .sidebar:not(.sb-open) .sb-item{position:relative;gap:0}
+  .sidebar:not(.sb-open) .sb-item .badge{position:absolute;top:0;right:-2px;margin:0;transform:scale(.8);transform-origin:top right}
+  .sidebar:not(.sb-open) .sb-grp{font-size:0;height:1px;padding:0;margin:6px 8px;background:rgba(255,255,255,.18)}
+  .sidebar:not(.sb-open) .sb-sync{padding-left:0;justify-content:center}
+}
+@media (min-width:1024px) and (max-width:1365px){.sidebar.sb-open{width:208px}}
+@media (prefers-reduced-motion:reduce){.sidebar{transition:none}}
