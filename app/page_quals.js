@@ -81,16 +81,46 @@ function quMovesCard(V, Z) {
 // Why a quality's warp or weft is not known, in the app's own words, and the next step (nx: the place; the plant tells the owner)
 const npYarnWhy = (x, why, nx) => !x ? 'no loom ran it in the period. Next: pick another period above' : !Array.isArray(D.warp_links) || why === 'coming' ? 'comes with the next daily run. Next: look again tomorrow' : `${why || 'no fabric link'}. Next: ${isPlant() ? 'tell the owner' : `see ${nx || 'Head-group links'}`}`;
 const quWeftWhy = (x, why) => { if (!x || !Array.isArray(D.warp_links) || why === 'coming') return npYarnWhy(x, 'coming'); const n = yarnNext(why || 'no fabric link', !isPlant()); return `${n.why}. Next: ${n.next}`; };   // each reason with its own next step, as in By weft yarn on Floor
-const QU_M = ['erpm', 'eff', 'rpm', 'weft', 'warp', 'air'], quMs = () => [...(stMoney() ? ['earns'] : []), ...QU_M, 'looms'], quM = () => quMs().includes(NPS.pick.q) ? NPS.pick.q : quMs()[0], quN = (m) => m === 'earns' ? 'What a loom-day earns' : m === 'looms' ? 'Looms on it' : NP_MS[m];
+const QU_M = ['erpm', 'eff', 'rpm', 'weft', 'warp', 'air'], quMs = () => [...(stMoney() ? ['earns', 'cost', 'real'] : []), ...QU_M, 'looms'], quM = () => quMs().includes(NPS.pick.q) ? NPS.pick.q : quMs()[0], quN = (m) => m === 'earns' ? 'What a loom-day earns' : m === 'looms' ? 'Looms on it' : QU_PK[m] || NP_MS[m];
 const quSet = (m) => () => { NPS.pick.q = m; npSave(); npRe(`.ldtile[data-m="${m}"]`); };
 const quOnD = (d) => npMemo(`qo|${d}`, () => qualOn(D, d));
 // The figure of each day of a list: what a loom-day earned, the looms on it
 function quDays(m, ds, P) {
   const {w, hg} = NPQ, k = key(w, hg); if (m === 'looms') return ds.map((d) => (quOnD(d).on.get(k) || new Set()).size);
+  if (quPk(m)) return ds.map((d) => { const Q = quDayQ(d, P); return Q ? fcPerPick(Q)[m] : null; });
   return ds.map((d) => { const E = quDayE(d, P); return E ? E.earns_ld : null; });
 }
 // The quality's own rows of one day, and what its looms earned that day; null when nothing is priced with its loom cost
 const quDayQ = (d, P) => { const R = quDayRows(P, d); return R ? R.filter((r) => r.hg === NPQ.hg && String(r.width) === NPQ.w) : null; }, quDayE = (d, P) => { const E = fcEarnOf(quDayQ(d, P) || []); return E.ld ? E : null; };
+// ---- Round QP (Divyam, 29 Dec 2026): a quality's folded cost per pick and its realisation per pick, the two figures of its bar in Realisation per pick by quality (fcPerPick), over the page's period; for those who see money
+const QU_PK = {cost: 'Folded cost per pick', real: 'Realisation per pick'}, quPk = (m) => m === 'cost' || m === 'real', quP2 = (v) => `${fxPaise(v)} p`;
+// The quality's rows the two stand on, so its page and that card never differ: over a period, the card's own rows on this loom width, a day it leaves out whole left out here too (fcPerDays: no costing day, no loom cost, no folding
+// figures, nothing priced); the last day alone, the day as it is; since a changeover, each loom's own days of those. → {R, p (fcPerPick), out: the days left out} | 'loading' (the masters) | null (a role that sees no money)
+function quPick(P) {
+  if (!stMoney()) return null; const A = fxAll(); if (!A || !quRows(P)) return 'loading';
+  return npMemo(`qpk|${P.k}|${P.days.join()}|${NPQ.w}|${NPQ.hg}`, () => {
+    const mine = (r) => r.hg === NPQ.hg && String(r.width) === NPQ.w, a = P.days[0], z = P.days[P.days.length - 1];
+    if (!P.days.length || (P.days.length === 1 && a === D.latest)) { const R = quRows(P).filter(mine); return {R, p: fcPerPick(R), out: []}; }
+    const PR = fxPerRows({from: a, to: z}), DU = fcPerDays([...P.days, ...Object.keys(A.rows.lday || {}).filter((d) => d >= a && d <= z)], PR.filter((r) => String(r.width) === NPQ.w), A.rows.lday, fxFoldBase().fold), S = new Set(DU.days);
+    const R = (P.each ? quRows(P) : PR).filter((r) => S.has(r.date) && mine(r)); return {R, p: fcPerPick(R), out: DU.out};
+  });
+}
+const quPkOf = (K) => K && K !== 'loading' ? K.p : null;
+// Why one of the two has no figure: [why, the next step]
+function quPkWhy(m, K, Z) {
+  if (K === 'loading' || !K) return quNoEarn('loading'); const p = K.p;
+  if (ok(p.real)) return ['No loom-day of it has its loom cost yet.', `${FX_NOLC_NEXT}.`];
+  if (p.priced > 0) return ['Its priced loom-days have no A-grade folded picks yet: their costing is not in.', `${FX_NOLC_NEXT}.`];
+  const o = Z && Z !== 'loading' ? Z.by.get(key(NPQ.w, NPQ.hg)) : null;
+  return o && o.R.some((r) => !r.gap) && K.out.length ? [`Its priced days are left out: ${K.out[0].why}${K.out.length > 1 ? `, and ${K.out.length - 1} more` : ''}.`, `${FX_NOLC_NEXT}.`] : quNoEarn(Z, key(NPQ.w, NPQ.hg));
+}
+// Every quality's two figures: Realisation per pick by quality on Today, on this loom width and, where that card has the page's period, over the same days (since a changeover it has no such period: it keeps its own)
+function quAllLink() {
+  const w = NPQ.w, to = {1: '1', 7: '7', 14: '14', 30: '30', mtd: 'mtd', dates: 'range'}[npPer('q')];
+  return el('button', {type: 'button', class: 'link quall', text: `Both figures for every ${w} cm quality, ${to ? 'the same days' : 'on that card\'s own period'} ›`, onclick: () => {
+    W = w; vcSet('w2-width', w); if (to) { LPG.act = to; lsSet('w2-loom-periods', LPG); } ACTOPEN = 'real'; npGo('today/allfig');
+    requestAnimationFrame(() => { const f = () => TAB === 'today' ? document.getElementById('actview') : null, e = f(); if (e) { e.scrollIntoView({block: 'start'}); npHold(f); } }); }});
+}
 // What a figure cost this quality by the savings rule, in words, with the basis it is counted on
 const quLoss = (s) => (ok(s.rs) && s.rs >= 0.5 ? `${npRs(s.rs)} a day over ${npUnitN(Math.max(1, Math.round(s.base.looms)), 'looms')} (${[...npSavL(s, 'its own picks'), `${npRs(s.loom)} a loom`].join(', ')})` : `${lostPk(s.pk)} picks a day over ${npUnitN(Math.max(1, Math.round(s.base.looms)), 'looms')} (${lostPk(s.pkLoom)} a loom)`) + `, ${npBasis()}`;
 // The loss that costs it most of weft, warp and efficiency: rupees where every one of them has a price, else picks
@@ -107,15 +137,19 @@ function quLineRs(E, Pb, K, X, best, tag, no) {
 function quTiles(P, keep, Z, V) {
   const {w, hg} = NPQ, k = key(w, hg), of = {}, ds = npChDays(P), nd = (o) => o ? new Set(o.R.filter((r) => fcEarns(r) != null).map((r) => r.date)).size : 0, mv = V.of.get(k) || {was: 0, now: 0, ch: 0}, E = quE(Z, k);
   // the words count the days it has a figure on, when that is not all of them
-  if (Z) { const pr = npPrior(P, keep), B = pr ? quEarn(pr) : null, b = quE(B, k), no = E ? null : quNoEarn(Z, k), n1 = E ? nd(Z.by.get(k)) : 0, n0 = b ? nd(B.by.get(k)) : 0; of.earns = {n: 'What a loom-day earns', f: fxMoney, u: `after yarn and what stops with the loom${bTxt()}`, up: true, tag: E ? tdG(Z.by.get(k).R) : null, v: E ? E.earns_ld : null, b: b ? b.earns_ld : null, bs: b && n0 < pr.days.length ? ` over ${npUnitN(n0, 'days')}` : '', say: E && !P.each && n1 < P.days.length ? `on ${n1} of ${P.days.length} days` : '', w: quDays('earns', ds, P), why: no && `${low(no[0])} Next: ${no[1]}`}; }
+  if (Z) { const pr = npPrior(P, keep), B = pr ? quEarn(pr) : null, b = quE(B, k), no = E ? null : quNoEarn(Z, k), n1 = E ? nd(Z.by.get(k)) : 0, n0 = b ? nd(B.by.get(k)) : 0; of.earns = {n: 'What a loom-day earns', f: fxMoney, u: `after yarn and what stops with the loom${bTxt()}`, up: true, tag: E ? tdG(Z.by.get(k).R) : null, v: E ? E.earns_ld : null, b: b ? b.earns_ld : null, bs: b && n0 < pr.days.length ? ` over ${npUnitN(n0, 'days')}` : '', say: E && !P.each && n1 < P.days.length ? `on ${n1} of ${P.days.length} days` : '', w: quDays('earns', ds, P), why: no && `${low(no[0])} Next: ${no[1]}`};
+    const K = quPick(P), Kb = pr ? quPick(pr) : null; for (const q of ['cost', 'real']) { const v = quPkOf(K) ? quPkOf(K)[q] : null, y = ok(v) ? null : quPkWhy(q, K, Z);   // Round QP
+      of[q] = {n: QU_PK[q], f: fxPaise, u: q === 'cost' ? `paise a folded pick, its loom cost${bTxt()}` : 'paise a folded pick, as sold', up: q === 'real', tag: quPkOf(K) ? tdG(K.R) : null, v, b: quPkOf(Kb) ? quPkOf(Kb)[q] : null, w: quDays(q, ds, P), why: y && `${low(y[0])} Next: ${y[1]}`}; } }
   of.looms = {n: 'Looms on it', day: true, f: String, u: `on ${dfmt(D.latest)}`, up: true, v: mv.now, b: null, w: quDays('looms', ds, P), say: V.d0 ? mv.ch ? `${quS(mv.ch)} since ${dfmt(V.d0)}` : `the same as on ${dfmt(V.d0)}` : ''};
-  return {of, follow: 'The days, the day\'s card and its looms follow'};
+  return {of, follow: 'The days, the day\'s card and its looms follow', link: stMoney() ? quAllLink() : null};
 }
 function quChart(m, P, keep, Z, X) {
-  const ds = npChDays(P), own = m === 'earns' || m === 'looms', E = quE(Z, key(NPQ.w, NPQ.hg)), ref = m === 'earns' ? (E ? E.fix_ld : null) : m === 'looms' || !X[m] ? null : X[m].b, f = m === 'earns' ? fxMoney : m === 'looms' ? (v) => npUnitN(v, 'looms') : (v) => npFmtU(m, v) + (m === 'rpm' || m === 'erpm' ? ' RPM' : ''), no = m === 'earns' && !E ? quNoEarn(Z, key(NPQ.w, NPQ.hg)) : ['No figure on these days.', 'pick another period above.'];
-  const refT = !ok(ref) ? '' : m === 'earns' ? ` · dashed: ${fxMoney(ref)}, its share of the costs that run either way; red: a day at a loss after its own share` : ` · dashed: ${m === 'eff' ? 'the line' : 'its benchmark'}, ${f(ref)}`;
-  return npSec('ldg', 'chart', `${quN(m)}, day by day`, `${m === 'earns' ? `₹ a loom a day${bTxt()} · ` : ''}${dfmt(ds[0])} to ${dfmt(ds[ds.length - 1])}${P.each ? ', each day over all the looms on it' : ''}${refT} · tap a day`,
-    npChart({name: quN(m), days: ds, v: own ? quDays(m, ds, P) : npDaily({...P, days: ds}, keep, m), f, ax: m === 'earns' ? (v) => f0(v) : m === 'looms' ? (v) => Math.abs(v - Math.round(v)) < 0.05 ? f0(v) : f1(v) : (v) => npFmt(m, v), ref, half: (d) => cqDayWt(D, d) === 0.5, bad: (v, d) => m === 'earns' ? quDayE(d, P).profit_ld < 0 : m === 'looms' ? false : ldBad(npLd(m), v, ref), sel: npDaySel(ds, P), pick: (d) => npPickDay(d, P), stops: npStopsOf(ds, keep), none: `${no[0]} Next: ${no[1]}`}), m === 'earns' ? fxGuessLine(ds.flatMap((d) => quDayQ(d, P) || [])) : null);
+  const pk = quPk(m), K = pk ? quPick(P) : null, kp = quPkOf(K), ds = npChDays(P), own = m === 'earns' || m === 'looms' || pk, E = quE(Z, key(NPQ.w, NPQ.hg)), ref = m === 'earns' ? (E ? E.fix_ld : null) : pk ? (kp ? kp[m === 'cost' ? 'real' : 'cost'] : null) : m === 'looms' || !X[m] ? null : X[m].b;
+  const f = m === 'earns' ? fxMoney : pk ? quP2 : m === 'looms' ? (v) => npUnitN(v, 'looms') : (v) => npFmtU(m, v) + (m === 'rpm' || m === 'erpm' ? ' RPM' : ''), no = m === 'earns' && !E ? quNoEarn(Z, key(NPQ.w, NPQ.hg)) : pk && !(kp && ok(kp[m])) ? quPkWhy(m, K, Z) : ['No figure on these days.', 'pick another period above.'];
+  const refT = !ok(ref) ? '' : m === 'earns' ? ` · dashed: ${fxMoney(ref)}, its share of the costs that run either way; red: a day at a loss after its own share` : pk ? ` · dashed: its ${m === 'cost' ? 'realisation per pick' : 'folded cost per pick'} over the period, ${quP2(ref)}; red: a day its folded cost ran past its realisation` : ` · dashed: ${m === 'eff' ? 'the line' : 'its benchmark'}, ${f(ref)}`;
+  const lost = (d) => { const Q = quDayQ(d, P), p = Q ? fcPerPick(Q).profit : null; return ok(p) && p < 0; };
+  return npSec('ldg', 'chart', `${quN(m)}, day by day`, `${m === 'earns' ? `₹ a loom a day${bTxt()} · ` : pk ? `paise a folded pick${m === 'cost' ? bTxt() : ', as sold'} · ` : ''}${dfmt(ds[0])} to ${dfmt(ds[ds.length - 1])}${P.each ? ', each day over all the looms on it' : ''}${refT} · tap a day`,
+    npChart({name: quN(m), days: ds, v: own ? quDays(m, ds, P) : npDaily({...P, days: ds}, keep, m), f, ax: m === 'earns' ? (v) => f0(v) : pk ? (v) => f1(v) : m === 'looms' ? (v) => Math.abs(v - Math.round(v)) < 0.05 ? f0(v) : f1(v) : (v) => npFmt(m, v), ref, half: (d) => cqDayWt(D, d) === 0.5, bad: (v, d) => m === 'earns' ? quDayE(d, P).profit_ld < 0 : pk ? lost(d) : m === 'looms' ? false : ldBad(npLd(m), v, ref), sel: npDaySel(ds, P), pick: (d) => npPickDay(d, P), stops: npStopsOf(ds, keep), none: `${no[0]} Next: ${no[1]}`}), m === 'earns' || pk ? fxGuessLine(ds.flatMap((d) => quDayQ(d, P) || [])) : null, pk ? quAllLink() : null);
 }
 // The day picked: what each of its looms earned, lowest first; or its looms, the newest on it first, and those that left
 function quDayEarn(d, P) {
@@ -125,6 +159,17 @@ function quDayEarn(d, P) {
   return [el('p', {class: 'svl'}, el('b', {text: fxMoney(T.earns_ld)}), ` a loom that day, over ${out ? `${L.length} of its ${npUnitN(L.length + out, 'looms')}` : npUnitN(L.length, 'looms')} `, el('small', {text: `${fxMoney(T.profit_ld)} after its share of the costs that run either way (${fxMoney(T.fix_ld)})`}), tdG(Q)), el('span', {class: 'ldn sub', text: `What each loom earned, the lowest first${bTxt()}. Upright line: that share, on average. Red: at a loss after its own share.`}),
     npRank(S.map((g) => ({n: loomLink(g.l, d, `Loom ${g.l}`, {looms: L.map((x) => x.l)}, {beside: true}), s: [`${npQN(hg)}, ${fxMoney(g.E.profit_ld)} after its own share`, tdG(g.rows)], v: g.E.earns_ld, t: f0(g.E.earns_ld), ref: T.fix_ld, bad: g.E.profit_ld < 0})), ['Loom', '₹']), L.length > S.length ? el('span', {class: 'ldn', text: `The lowest 8 of ${L.length}.`}) : null, out ? el('span', {class: 'ldn', text: `${npUnitN(out, 'looms')} left out: no price or no loom cost that day. ${NP_COV}`}) : null];
 }
+// Round QP: the day picked, on one of the two per pick figures: each of its looms, the folded cost highest first or the realisation lowest first, against the day's other figure
+function quDayPk(m, d, P) {
+  const {hg} = NPQ, Q = quDayQ(d, P), o = m === 'cost' ? 'real' : 'cost', nm = low(QU_PK[m]); if (!Q) return [el('p', {class: 'empty', text: 'Loading the fabric masters. Next: if this stays, press Refresh (the round arrow).'})];
+  const T = fcPerPick(Q), L = fcGroup(Q, (r) => String(r.loom)).map((g) => ({l: +g.key, rows: g.rows, p: fcPerPick(g.rows)})).filter((g) => ok(g.p[m])).sort((a, b) => m === 'cost' ? b.p.cost - a.p.cost : a.p.real - b.p.real), S = L.slice(0, 8), out = new Set(Q.map((r) => r.loom)).size - L.length;
+  if (!L.length || !ok(T[m])) return [el('p', {class: 'empty', text: !Q.length ? `No loom ran it on ${dfmt(d)}. Next: tap another day.` : !(T.priced > 0) ? `No price for it on ${dfmt(d)}. ${NP_COV}` : `No ${nm} for it on ${dfmt(d)}: ${ok(T.real) ? 'no loom-day of it has its loom cost' : 'its costing is not in, so it has no A-grade folded picks'}. Next: ${FX_NOLC_NEXT}.`})];
+  const left = (p) => ok(p.profit) ? p.profit >= 0 ? `${quP2(p.profit)} left a pick` : `${quP2(-p.profit)} short a pick` : null;
+  return [el('p', {class: 'svl'}, el('b', {text: quP2(T[m])}), ` a folded pick that day, over ${out ? `${L.length} of its ${npUnitN(L.length + out, 'looms')}` : npUnitN(L.length, 'looms')} `, el('small', {text: ok(T[o]) ? `${low(QU_PK[o])} ${quP2(T[o])}, so ${left(T)}` : `no ${low(QU_PK[o])} that day`}), tdG(Q)),
+    el('span', {class: 'ldn sub', text: `Each loom's ${nm}, the ${m === 'cost' ? `highest first${bTxt()}` : 'lowest first'}. Upright line: the day's ${low(QU_PK[o])}. Red: its folded cost runs past its realisation.`}),
+    npRank(S.map((g) => ({n: loomLink(g.l, d, `Loom ${g.l}`, {looms: L.map((x) => x.l)}, {beside: true}), s: [`${npQN(hg)}${left(g.p) ? `, ${left(g.p)}` : ''}`, tdG(g.rows)], v: g.p[m], t: fxPaise(g.p[m]), ref: T[o], bad: ok(g.p.profit) && g.p.profit < 0})), ['Loom', 'paise']), L.length > S.length ? el('span', {class: 'ldn', text: `The ${m === 'cost' ? 'highest' : 'lowest'} 8 of ${L.length}.`}) : null,
+    out ? el('span', {class: 'ldn', text: `${npUnitN(out, 'looms')} left out: no price, no loom cost or no A-grade folded picks that day. ${NP_COV}`}) : null];
+}
 function quDayLooms(d) {
   const Q = qualStints(D, days0(), d, key(NPQ.w, NPQ.hg), quOnD), L = Q.rows, N = L.map((x) => x.l), S = L.slice(0, 8), left = Q.left, st = L.filter((x) => x.stood).length;
   return [!L.length ? el('p', {class: 'empty', text: `No loom was on it on ${dfmt(d)}. Next: tap another day.`}) : el('span', {class: 'ldn sub', text: `${npUnitN(L.length, 'looms')}, the newest on it first${st ? `; ${st} with no picks that day, kept on the quality ${st === 1 ? 'it' : 'they'} wove last` : ''}`}),
@@ -133,11 +178,14 @@ function quDayLooms(d) {
 }
 // Its looms: on the figure picked, with what each earns beside it for those who see money
 function quLoomTable(m) {
-  const own = m === 'earns' || m === 'looms', of = PAGE_PER, id = `q-${m}-loom`, P = npP(npCardPer(id, of)), R = stMoney() ? quRows(P) : [], G = new Map(); if (!stMoney()) return npByLoom(own ? 'erpm' : m, of, own ? 'Its looms' : `Its looms: ${low(NP_MS[m])}`, {id});
+  const pk = quPk(m), own = m === 'earns' || m === 'looms' || pk, of = PAGE_PER, id = `q-${m}-loom`, P = npP(npCardPer(id, of)), R = stMoney() ? quRows(P) : [], G = new Map(); if (!stMoney()) return npByLoom(own ? 'erpm' : m, of, own ? 'Its looms' : `Its looms: ${low(NP_MS[m])}`, {id});
   for (const r of R || []) if (r.hg === NPQ.hg && String(r.width) === NPQ.w) { const k = +r.loom; if (!G.has(k)) G.set(k, []); G.get(k).push(r); } const E = new Map([...G].map(([l, X]) => [l, fcEarnOf(X)])), at = (r) => { const e = E.get(r.l); return e && e.ld ? e : null; };
   const no = (r) => !R ? npDash(null, true) : npDash(E.get(r.l) && E.get(r.l).out ? [`${npSentence(E.get(r.l).why)}.`, `${fxEarnNext(E.get(r.l).why)}.`] : ['No price for it in the period.', NP_COV.replace('Next: ', '')]);
   const c = (k, h, f, hide) => ({k, h, s: '₹ a loom a day', hide, v: (r) => at(r) ? f(at(r)) : null, t: (r) => at(r) ? [f0(f(at(r))), tdG(G.get(r.l))].filter(Boolean) : no(r), c: (r) => at(r) && at(r).profit_ld < 0 ? 'bad' : ''});
-  return npByLoom(own ? 'erpm' : m, of, own ? 'Its looms' : `Its looms: ${low(NP_MS[m])}`, {id, cols: [c('earn', 'Earns', (e) => e.earns_ld, !own), c('prof', 'Profit', (e) => e.profit_ld, true)], sub: bTxt(), off: own ? 'rs' : null, sort: m === 'earns' && R ? ['earn', 'asc'] : null, note: 'Red under Earns and Profit: it does not cover its share of the costs that run either way.'});
+  // Round QP: each loom's own two per pick figures over the card's period (fcPerPick of its rows), shown on those two cards
+  const PK = new Map([...G].map(([l, X]) => [l, fcPerPick(X)])), pv = (r, k) => { const p = PK.get(r.l); return p && ok(p[k]) ? p[k] : null; }, pno = (r) => PK.get(r.l) && PK.get(r.l).priced > 0 ? npDash(['No loom cost, or no A-grade folded picks, for it in the period.', `${FX_NOLC_NEXT}.`]) : no(r);
+  const pc = (k, h) => ({k, h, s: 'paise a folded pick', hide: !pk, v: (r) => pv(r, k), t: (r) => ok(pv(r, k)) ? [fxPaise(pv(r, k)), tdG(G.get(r.l))].filter(Boolean) : pno(r), c: (r) => ok(PK.get(r.l) && PK.get(r.l).profit) && PK.get(r.l).profit < 0 ? 'bad' : ''});
+  return npByLoom(own ? 'erpm' : m, of, own ? 'Its looms' : `Its looms: ${low(NP_MS[m])}`, {id, cols: [c('earn', 'Earns', (e) => e.earns_ld, !own || pk), c('prof', 'Profit', (e) => e.profit_ld, true), pc('cost', 'Folded cost'), pc('real', 'Realisation')], sub: bTxt(), off: own ? 'rs' : null, sort: m === 'earns' && R ? ['earn', 'asc'] : m === 'cost' && R ? ['cost', 'desc'] : m === 'real' && R ? ['real', 'asc'] : null, note: 'Red under Earns and Profit: it does not cover its share of the costs that run either way. Red under Folded cost and Realisation: its folded cost runs past its realisation.'});
 }
 // What every quality of this loom width earned over the period, the best first, this one shaded
 function quElse(Z, P) {
@@ -155,9 +203,12 @@ function pageOneQual() {
   const RO = (m) => npRows(m, P, keep), none = ['erpm', 'weft', 'warp'].every((m) => !X[m] || X[m].worse == null) ? npWhyNone(RO('erpm'), P) : null, noB = Object.keys(X).filter((m) => X[m] && ok(X[m].v) && X[m].worse == null), noF = Object.keys(X).filter((m) => X[m] && !ok(X[m].v)), nms = (L) => L.map((y) => low(NP_MS[y])).join(', ');
   const noOf = (L) => [['No figure in the period', noF], ['No benchmark yet', noB]].map(([t, F]) => [t, F.filter((y) => L.includes(y))]).filter(([, F]) => F.length).map(([t, F]) => ` ${t} for ${nms(F)}.`).join(''), noT = noOf(Object.keys(X)), m = quM();
   const ms = Object.keys(X).filter((y) => X[y]), worst = ms.filter((y) => X[y].bad).sort((a, c) => (npBr(c) ? 100 : 1) * X[c].worse - (npBr(a) ? 100 : 1) * X[a].worse)[0], t = x && Array.isArray(D.warp_links) ? wtOf(x, x.date) : null, y = x && Array.isArray(D.warp_links) ? wfYarn(D.warp_links, x) : null;
-  const jump = (id) => () => { const e = document.getElementById('s-' + id); if (e) e.scrollIntoView({behavior: navReduced() ? 'auto' : 'smooth', block: 'start'}); }, no = money && !E ? quNoEarn(Z, k) : null, met = (v) => `${fxMet(v)} a metre`, tag = () => o ? tdG(o.R) : null;
+  const jump = (id) => () => { const e = document.getElementById('s-' + id); if (e) e.scrollIntoView({behavior: navReduced() ? 'auto' : 'smooth', block: 'start'}); }, no = money && !E ? quNoEarn(Z, k) : null, met = (v) => `${fxMet(v)} a metre`, tag = () => o ? tdG(o.R) : null, KQ = money ? quPick(P) : null, KP = quPkOf(KQ);   // Round QP: its two per pick figures
+  if (money && typeof wkPut === 'function') wkPut('B2:rlf', KP && ok(KP.real) && ok(KP.cost) ? {hg: `${hg} · ${w}`, real: KP.real, fold: KP.cost, A: KP.A} : null);
   const facts = [...(!money ? [] : E || ok(Pb.now) ? [npFact('What a loom-day earns', E ? fxMoney(E.earns_ld) : '—', E ? [`after yarn and every cost that stops with the loom${bTxt()}; an average loom-day of the ${w} cm looms ${fxMoney(wide.earns_ld)} `, fxGuessTag(fcSum(o.R))] : npGap(no), E ? quSet('earns') : null),
       npFact('Price now', met(Pb.now), [`billed; ${met(Pn.now)} after vatav`, tag()], 'money/r-earn'), npFact('Price to break even', ok(Pb.even) ? met(Pb.even) : '—', ok(Pb.even) ? [`billed; ${met(Pn.even)} after vatav${bTxt()}. Under ${met(Pb.never)} billed it earns nothing`, tag()] : npGap(['No loom-day of it has its loom cost yet.', `${FX_NOLC_NEXT}.`]), ok(Pb.even) ? 'money/r-earn' : null),
+      npFact(QU_PK.cost, KP && ok(KP.cost) ? `${fxPaise(KP.cost)} paise` : KQ === 'loading' ? '…' : '—', KP && ok(KP.cost) ? [`a folded pick: its loom cost ÷ its A-grade folded picks${bTxt()}`, tdG(KQ.R)] : npGap(quPkWhy('cost', KQ, Z)), KP && ok(KP.cost) ? quSet('cost') : null),
+      npFact(QU_PK.real, KP && ok(KP.real) ? `${fxPaise(KP.real)} paise` : KQ === 'loading' ? '…' : '—', KP && ok(KP.real) ? [`a folded pick, as sold${ok(KP.profit) ? KP.profit >= 0 ? `; ${fxPaise(KP.profit)} paise left after its folded cost` : `; ${fxPaise(-KP.profit)} paise short of its folded cost` : ''}`, tdG(KQ.R)] : npGap(quPkWhy('real', KQ, Z)), KP && ok(KP.real) ? quSet('real') : null),
       npFact('Profit a loom-day', E ? fxMoney(E.profit_ld) : '—', E ? [`after ${fxMoney(E.fix_ld)}, its share of the costs that run either way${bTxt()}`, tag()] : npGap(no), E ? jump('loom') : null)] : [npFact('What a loom-day earns', Z === 'loading' ? '…' : 'not known', npGap(no), Z === 'loading' ? null : 'money/r-cov')]),
     npFact('Looms on it', nOn ? String(nOn) : 'none', nOn > nSt ? `on ${dfmt(D.latest)}${nSt ? `, ${nSt} with no picks that day` : ''}${V.d0 && mv.ch ? `, ${quS(mv.ch)} since ${dfmt(V.d0)}` : ''}` : `${nOn ? `${nOn === 1 ? 'it has no picks' : 'none has picks'} on ${dfmt(D.latest)}` : `no loom was on it on ${dfmt(D.latest)}`}. ${b.own == null ? 'Next: pick a longer period above' : 'Its figures are from the days before. Next: tap one of them on the chart below'}`, nOn ? quSet('looms') : null), npPkF(b, P, keep, `${f1(pagePct(b.own, b.unit))}% of the unit's picks`),
     npFact('Warp', t && t.type !== 'unknown' ? wtName(t.type) : 'not known', t && t.type !== 'unknown' ? [t.yarn_name, fxGuessTag(wtOfRecs(pageRecs(D, P, keep), D.warp_links), {warp: true})] : npYarnWhy(x, t && wtWhy(t.why), t && wtNext(t.why))), npFact('Weft', y && y.k ? y.name : 'not known', y && y.k ? null : quWeftWhy(x, y && y.why))];
@@ -166,7 +217,7 @@ function pageOneQual() {
   const d = npDaySel(npChDays(P), P);
   return npPageEl('q', npHead({h: npQN(hg), sub: `${w} cm`, small: npSpan(P), hint: 'Tap a figure for its days and its looms, a loom for its own page', time: npTime(P, keep), facts}),
     npBars([['line', 'In one line'], ['tiles', 'The figures'], ['chart', 'Day by day'], ['loom', 'Its looms'], ...(money ? [['else', 'What else']] : []), ['t24', '24 hours']], false, money ? basisSeg() : null), line,
-    npTiles(quMs(), P, keep, m, quSet, quTiles(P, keep, Z, V)), el('div', {class: 'ldrow'}, quChart(m, P, keep, Z, X), npDayCard(d, m === 'earns' ? quDayEarn(d, P) : m === 'looms' ? quDayLooms(d) : npDayLooms(m, d, keep))), quLoomTable(m), money ? quElse(Z, P) : null);
+    npTiles(quMs(), P, keep, m, quSet, quTiles(P, keep, Z, V)), el('div', {class: 'ldrow'}, quChart(m, P, keep, Z, X), npDayCard(d, m === 'earns' ? quDayEarn(d, P) : quPk(m) ? quDayPk(m, d, P) : m === 'looms' ? quDayLooms(d) : npDayLooms(m, d, keep))), quLoomTable(m), money ? quElse(Z, P) : null);
 }
 
 // ================================================================ 4. The cards of Quality, Benchmarks and the quality's sheet, under All analysis

@@ -1285,6 +1285,19 @@ function fcRealLessFold(real, fold) {
   const diff = real - fold;
   return {diff, cover: Math.max(0, Math.min(real, fold)), over: Math.max(0, diff), short: Math.max(0, -diff)};
 }
+// Round QP (Divyam, 29 Dec 2026): one quality's (or one loom's) two per pick figures as its bar of Realisation per pick by
+// quality has them, so a quality's own page and that card never differ. rows: its loom-days as fcAnalyse gives them. real =
+// its realisation per A-grade folded pick over the priced loom-days with a loom cost profit (fcSum's real_fp_lc; when none
+// has one, over every priced loom-day with A-grade folded picks: real_fp, and lc is false); cost = the folded cost per pick
+// of those same loom-days (cost_fp: their loom cost ÷ their A-grade folded picks; no loom cost not recovered in it, as on
+// the bar); profit = real − cost (fcRealLessFold). Any of them not known = null (a gap, never 0). ld: the loom-days the cost
+// is on; pld: the priced loom-days with A-grade folded picks; nofold: the priced loom-days with none yet; priced: priced picks;
+// A: the A-grade folded picks real is over.
+function fcPerPick(rows) {
+  const n = (v) => typeof v === 'number' && isFinite(v), t = fcSum(rows || [], false);
+  const lc = n(t.real_fp_lc), real = lc ? t.real_fp_lc : n(t.real_fp) ? t.real_fp : null, cost = n(t.cost_fp) ? t.cost_fp : null, d = fcRealLessFold(real, cost);
+  return {real, cost, profit: d ? d.diff : null, lc, ld: t.fl_ld, pld: t.fp_ld, nofold: t.nofold_ld, priced: t.priced, A: lc ? t.afold_lc : t.afold};
+}
 // Round B3 (Divyam, 27 Nov 2026): the realisation share pie of Realisation per pick by quality (Current, Best or Target).
 // items: [{key, real, ...}] with real = the quality's realisation ₹. A slice only for real > 0: its share = real ÷ the total
 // of the slices (so the pie adds to 100%). real ≤ 0 is listed apart (neg), never a slice; real not a number is a gap (gap),

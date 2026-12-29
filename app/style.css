@@ -1000,7 +1000,7 @@ dialog.ldash{position:fixed;inset:0;width:100vw;max-width:none;height:100vh;heig
 .ldv{padding:18px 22px;flex-flow:row wrap;align-items:center;gap:8px 28px}.ldv .t{flex:1 1 420px;font-size:19px;line-height:1.4;font-weight:600;text-wrap:pretty}.ldv .x{flex:1 1 360px;font-size:15px;color:var(--muted);text-wrap:pretty}.ldv .x b{color:var(--accent-ink)}
 .ldtw{display:flex;flex-direction:column;gap:10px}
 .ldtiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(calc(50% - 6px),172px),1fr));gap:12px}
-@media (min-width:1180px){.ldtiles.n7{grid-template-columns:repeat(7,minmax(0,1fr))}.ldtiles.n6{grid-template-columns:repeat(6,minmax(0,1fr))}.ldtiles.n8{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (min-width:1180px){.ldtiles.n7{grid-template-columns:repeat(7,minmax(0,1fr))}.ldtiles.n6{grid-template-columns:repeat(6,minmax(0,1fr))}.ldtiles.n8{grid-template-columns:repeat(4,minmax(0,1fr))}.ldtiles.n10{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .ldtile{text-align:left;border:0;border-radius:14px;padding:14px 14px 12px;background:var(--panel);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:6px;min-width:0;cursor:pointer}
 .ldtile[aria-pressed="true"]{box-shadow:0 0 0 3px var(--accent)}
 .ldtile .n{font-size:14px;font-weight:600;color:var(--muted)}.ldtile .r{display:flex;align-items:baseline;justify-content:space-between;gap:4px;flex-wrap:wrap}.ldtile .v{font-size:26px;line-height:1.15;font-weight:700;letter-spacing:-.03em}.ldtile .l{font-size:14px;font-weight:700}
@@ -1155,6 +1155,25 @@ details.fold>summary:focus-visible,details.in>summary:focus-visible{outline:2px 
 .shtb tbody th{font-weight:700;font-size:15px}.shtb small{display:block;font-size:11.5px;color:#444}.shbox{display:inline-block;width:17px;height:17px;border:1.5px solid #111;border-radius:2px;margin-top:2px}.shs .shmore,.shs .shno{font-size:12px;color:#333}.shnote i{display:block;height:23px;border-bottom:1px solid var(--shl)}
 @media (max-width:640px){.shs{padding:14px 12px}.shhd{flex-direction:column;gap:8px}.shtb th:first-child{width:46px}.shtb th:nth-child(2){width:88px}.shtb th:last-child{width:38px}}
 @page{size:A4;margin:9mm 10mm}
+/* Round QP (Divyam, 29 Dec 2026): on a quality's page the top row (Back, the day, the period) stays in sight. The band's two wrappers give up their boxes (display:contents), so the row sticks to the page itself, above the
+   section bar; each part of the band then carries the band's colour and side padding itself. --q-top: the row's height (nav.js setStickTop) */
+.mk #np-q{--qp:clamp(16px,2.6vw,36px);--qr:max(var(--qp),calc(100% - 1520px + var(--qp)));--qg:24px;--qt:18px}
+.mk #np-q>.ldhd,.mk #np-q>.ldhd>.ldhin{display:contents}
+.mk #np-q>.ldhd>.ldhin>*{background:var(--side);padding:calc(var(--qg)/2) var(--qr) calc(var(--qg)/2) var(--qp);margin:0}
+.mk #np-q>.ldhd>.ldhin>.ldtop{position:sticky;top:0;z-index:23;padding-top:var(--qt)}
+.mk #np-q>.ldhd>.ldhin>:last-child{padding-bottom:30px}
+.mk #np-q>.wbar{top:var(--q-top,0px)}
+.mk #np-q [id^="s-"]{scroll-margin-top:calc(64px + var(--q-top,0px))}
+@media (min-width:1024px) and (max-width:1519px){.app.mk #np-q>.ldhd>.ldhin>.ldtop{padding-right:calc(var(--qr) + 96px)}.app.mk #np-q .hdic{right:var(--qr);top:var(--qt)}}
+@media (max-width:1023px){.mk #np-q{--qt:10px}}
+@media (max-width:639px){.mk #np-q{--qg:16px}.mk #np-q [id^="s-"]{scroll-margin-top:calc(104px + var(--q-top,0px))}}
+/* The same on a loom's page (Divyam, 29 Dec 2026, "on both"): the page is a dialog that scrolls itself, so its top row sticks to the dialog's top; the band is centred there, so each part carries the centring in its side padding */
+dialog.ldash{--lp:max(clamp(16px,2.6vw,36px),calc((100% - 1520px)/2 + clamp(16px,2.6vw,36px)));--lg:24px;--lt:18px}
+dialog.ldash>.ldhd,dialog.ldash>.ldhd>.ldhin{display:contents}
+dialog.ldash>.ldhd>.ldhin>*{background:var(--side);color:#fff;padding:calc(var(--lg)/2) var(--lp);margin:0}
+dialog.ldash>.ldhd>.ldhin>.ldtop{position:sticky;top:0;z-index:23;padding-top:calc(env(safe-area-inset-top,0px) + var(--lt))}
+dialog.ldash>.ldhd>.ldhin>:last-child{padding-bottom:30px}
+@media (max-width:639px){dialog.ldash{--lg:20px;--lt:12px}}
 @media print{html:has(.shs),html:has(.shs) body{background:#fff!important;height:auto!important;overflow:visible!important}html:has(.shs) body *{visibility:hidden}html:has(.shs) :is(.shs,.shs *){visibility:visible!important}html:has(.shs) :is(header.ldhd,.shtools,nav,#tabbar,#sbnav,footer,dialog){display:none!important}
  .shs{position:absolute;left:0;top:0;max-width:none;width:100%;border:0;border-radius:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.shs .shhd{flex-direction:row}.shtb th:first-child{width:62px}.shtb th:nth-child(2){width:142px}.shtb th:last-child{width:40px}.shtb tr,.shnote{break-inside:avoid}}
 /* MB14: the = marks of the new pages */

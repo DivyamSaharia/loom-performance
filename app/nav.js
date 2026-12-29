@@ -225,7 +225,9 @@ function pageWhenDrawn(pg, fn) {
 function setStickTop() {
   const j = $('#main .jump'), w = $('#wbar'), r = document.documentElement.style;
   const cd = dateRowLap() ? $('#main .page>.cdayrow') : null;   // Round U-V: Costing's Day row sticks alone on a laptop
-  r.setProperty('--w-top', ((w && !w.hidden ? w.offsetHeight : 0) + (cd ? cd.offsetHeight : 0)) + 'px');
+  const qt = $('#main #np-q .ldtop'), qh = qt && getComputedStyle(qt).position === 'sticky' ? qt.offsetHeight : 0;   // Round QP: a quality's page keeps its top row (Back, the day, the period) in sight; all that sticks sits under it
+  r.setProperty('--q-top', qh + 'px');
+  r.setProperty('--w-top', ((w && !w.hidden ? w.offsetHeight : 0) + (cd ? cd.offsetHeight : 0) + qh) + 'px');
   r.setProperty('--stick-top', (j && !j.hidden ? j.offsetHeight : 0) + 'px');
 }
 window.addEventListener('resize', () => { dateRowPlace(); setStickTop(); });

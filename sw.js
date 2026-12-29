@@ -5,7 +5,7 @@
 // cache 'w2-last-v1': the loom data's first part, no money in it, so the next visit draws at once; a sign-out deletes it. app/loader.js.) The sealed data files left from the passcode view
 // (switchover, 14 Nov 2026) are deleted from the device on activate. BUILD is stamped by pipeline/publish_site.py.
 'use strict';
-const BUILD = '13dad543a9f8';
+const BUILD = '203525d96ef6';
 const SHELL = 'w2-shell-' + BUILD;
 const NET_WAIT = 4000;   // ms to wait for the network before using the saved copy
 const OLD_DATA = 'w2-data';   // the passcode view's sealed data copies: removed
