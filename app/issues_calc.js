@@ -67,7 +67,7 @@ const IS_LEVELS = {
   c42_pct: 2,              // C42: a production row's PROD.PICK against metres × PICK
   x1_lo: 0, x1_hi: 12, x1_move: 2,
   x2_sd: 3,                // X2: the month's best or worst cost per pick
-  x5_late_h: 26            // X5: backup older than this
+  x5_late_h: 30            // X5: backup older than this (Setup SW2: 19:00 one evening to midnight the next is 29)
 };
 function isLevels(settings) {
   const S = settings || {}, out = {}, missing = [];
@@ -1089,7 +1089,7 @@ const ISSUE_CHECKS = [
    run(X, c) {
      const out = [], today = X.today; if (!today) return out;
      const lat = X.L.latest; if (lat && lat < isAdd(today, -2)) out.push({entry: 'loom data', days: [lat], what: `The loom data ends on ${isDm(lat)}`});
-     const b = (X.backups || []).slice().sort().pop(); if (X.backups && (!b || (Date.parse(X.now) - Date.parse(b + 'T02:17:00+05:30')) / 36e5 > c.lv.x5_late_h + 24)) out.push({entry: 'backup', days: [today], what: b ? `The newest database backup is from ${isDm(b)}` : 'No database backup found'});
+     const b = (X.backups || []).slice().sort().pop(); if (X.backups && (!b || (Date.parse(X.now) - Date.parse(b + 'T19:00:00+05:30')) / 36e5 > c.lv.x5_late_h)) out.push({entry: 'backup', days: [today], what: b ? `The newest database backup is from ${isDm(b)}` : 'No database backup found'});
      return out;
    }},
   // CQ chain CQ1 (23 Dec 2026): the Daily run's figures check (pipeline/figures_check.py live, tests/consistency.js): one entry for

@@ -329,7 +329,7 @@ function ovrCard() {
   return c;
 }
 
-// Backup age (17 Nov 2026, 0016 job_status): when the nightly database backup last succeeded. Red after 26 hours, so a backup
+// Backup age (17 Nov 2026, 0016 job_status): when the evening database backup last succeeded. Red after 30 hours, so a backup
 // that stopped running gets noticed. A gap (never stamped, or not readable) says so; it is never shown as fine.
 const BACKUP_LATE_H = () => LIM('backup_late_h');   // Round E1 (audit H1): Settings backup_late_h
 function backupAge(okAt, now) {
@@ -339,16 +339,16 @@ function backupAge(okAt, now) {
 }
 function backupCard() {
   const body = el('div', {class: 'meta', text: 'Checking…'});
-  const c = card('Backup age', 'The nightly database backup, 02:17 IST, newest 14 kept', body);
+  const c = card('Backup age', 'The evening database backup, from 7 PM IST, newest 14 kept', body);
   (async () => {
     try {
       const rows = await sbRows('job_status', (q) => q.select('job, ok_at, note').eq('job', 'backup'));
       const r = rows[0], a = backupAge(r && r.ok_at, Date.now());
-      if (!a) { body.replaceChildren(el('span', {class: 'pill muted', text: 'no record yet'}), (isAdmin() ? ' No backup recorded yet. The first nightly backup after 17 Nov records itself; if this stays after a night, look at the DB backup Action in GitHub.' : ' No backup recorded yet. If this stays after a night, tell the owner.')); return; }
+      if (!a) { body.replaceChildren(el('span', {class: 'pill muted', text: 'no record yet'}), (isAdmin() ? ' No backup recorded yet. The first evening backup records itself; if this stays after a night, look at the DB backup Action in GitHub.' : ' No backup recorded yet. If this stays after a night, tell the owner.')); return; }
       const ago = a.h < 1 ? 'under an hour ago' : a.h < 48 ? `${Math.floor(a.h)} h ago` : `${Math.floor(a.h / 24)} days ago`;
       body.replaceChildren(el('span', {class: 'pill ' + (a.late ? 'bad' : 'good'), text: a.late ? 'late' : 'ok'}),
         ` Newest backup ${new Date(r.ok_at).toLocaleString('en-GB', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata'})} IST, ${ago}.`,
-        a.late ? (isAdmin() ? ' More than a day old: look at the DB backup Action in GitHub.' : ' More than a day old: tell the owner.') : '');
+        a.late ? (isAdmin() ? ` Over ${BACKUP_LATE_H()} hours old: look at the DB backup Action in GitHub. No run there last evening: tell Claude the evening backup did not start.` : ` Over ${BACKUP_LATE_H()} hours old: tell the owner.`) : '');
     } catch (e) { body.replaceChildren(el('span', {class: 'pill muted', text: '—'}), ' Could not read the backup record: ' + sbErr(e) + ' Tap the round-arrow icon (Refresh); if it stays, tell the owner.'); }
   })();
   return c;
