@@ -76,7 +76,7 @@ function npBackBtn() {
   return el('button', {type: 'button', class: 'ldback pgb', 'aria-label': `Back to ${n}`, onclick: npBack}, ldChev(-1), `Back to ${n}`);
 }
 // A card of the drawer asked for by its address is opened and shown; one that became a section of its page (NP_AT, MB12) is scrolled to
-const NP_AT = {'r-earn': 'price', 'm-paise': 'goes', 'm-abs': 'why', 'm-any': 'any', 'm-pace': 'pace'};
+const NP_AT = {'r-earn': 'price', 'm-paise': 'goes', 'm-abs': 'why', 'm-any': 'any', 'm-pace': 'pace', 'f-wait': 'wait'};
 function npLand() { const k = NP_CARD; NP_CARD = null; if (!k) return; requestAnimationFrame(() => { const e = document.getElementById(NP_AT[k] ? 's-' + NP_AT[k] : 'a-' + k); if (!e) return; e.scrollIntoView({block: 'start'}); const b = e.querySelector('.anh'); if (b) b.focus({preventScroll: true}); }); }
 
 // ================================================================ 2. Periods: a page's, and a card's own
@@ -158,9 +158,11 @@ function npMemo(k, f) { const s = [D, COST, typeof FXALL !== 'undefined' ? FXALL
 // Each loom's realisation per woven pick on a quality over the period's days (paise): null for a role that sees no money, 'loading' while the masters load
 function npPp(P) {
   if (!stMoney() || !P.days.length) return null; const A = fxAllAt(P.days[0], P.days[P.days.length - 1]); if (!A) return 'loading';
-  const S = new Set(P.days), R = A.filter((r) => S.has(r.date)); if (!P.each) return wfPp(R);
-  if (P.k === 'beam') return wfPp(fxBeamRows(R, {by: new Map([...P.by].map(([l, o]) => [l, o.bp]))}));   // the change day at its counted shift's share, as on the old cards
-  return wfPp(R.filter((r) => P.by.has(+r.loom) && P.by.get(+r.loom).days.includes(r.date)));
+  return wfPp(npOwnRows(A, P));
+}
+// The rows of the realisation analysis in a period; since a changeover each loom's own: from the beam, the change day at its counted shift's share, as on the old cards; from the quality, those of the quality it is on alone (as pageRecs)
+function npOwnRows(A, P) {
+  const S = new Set(P.days), R = A.filter((r) => S.has(r.date)); return !P.each ? R : P.k === 'beam' ? fxBeamRows(R, {by: new Map([...P.by].map(([l, o]) => [l, o.bp]))}) : R.filter((r) => { const o = P.by.get(+r.loom); return !!o && o.hg === r.hg && o.days.includes(r.date); });
 }
 // The rows of a measure over a period: {looms: one a loom and quality, quals: one a quality, T: the savings table (none for beams), money, beam (pageBeam), short (picks a day in no row: loom-days under
 // min_run_min on a quality the loom ran no other time)}. Rates on the basis picked (Running only · As run), of looms that ran at least min_run_min minutes, as on Quality; the picks are all it made, with
@@ -292,7 +294,7 @@ function npTime(P, keep) {
 // The two bars that stay in sight: the loom width, and the page's sections with "All analysis" first
 function npBars(secs, width, extra) {
   const wb = width ? el('div', {class: 'segmented', role: 'group', 'aria-label': 'Loom width'}, [['190', '190 cm'], ['280', '280 cm'], ['all', 'Both widths']].map(([w, t]) => el('button', {type: 'button', 'data-w': w, 'aria-pressed': W === w ? 'true' : 'false', text: t, onclick: () => { W = w; vcSet('w2-width', w); npRe(`.mkbar [data-w="${w}"]`); }}))) : null;
-  const go = (id) => { const e = document.getElementById('s-' + id); if (e) e.scrollIntoView({behavior: navReduced() ? 'auto' : 'smooth', block: 'start'}); };
+  const go = (id) => { const e = document.getElementById('s-' + id); if (!e) return; if (e.matches('details')) e.open = true; e.scrollIntoView({behavior: navReduced() ? 'auto' : 'smooth', block: 'start'}); };   // a folded section (Fix, MB13A) opens as it is gone to
   return el('div', {class: 'wbar mkbar'}, wb, extra ? el('div', {class: 'mkx'}, extra) : null, el('div', {class: 'jump'}, el('div', {class: 'jgroups'}, [['deep', npDeepT()], ...secs].map(([id, t]) => el('button', {type: 'button', 'data-jump': id, class: id === 'deep' ? 'dj' : null, text: t, onclick: () => go(id)})))));
 }
 // One line and the next step: next is words, or [words, address]; by: what the line rests on, small (the costing basis)
@@ -300,7 +302,7 @@ const npVerdict = (t, next, by, tag) => el('section', {class: 'ldc ldv', id: 's-
 
 // ---------------------------------------------------------------- Tiles
 const NP_TILE = {picks: {n: 'Picks', f: (v) => pn(v / 1e5, 2), u: 'lakh a day', go: 'qualities'}, beam: {n: 'Beam changes', f: f1, u: npUnit('beam'), go: 'floor-beam'}};
-// on: the measure picked; go: what a tap does ({m → address or function}). X (MB8): the tiles that are not the floor's own: {of: {m → {n, f, u, up, v (its figure), b (before), w (the days of its small line), big (its figure, drawn), d (its change in words), why (no figure: why, and the next step), say (more words)}},
+// on: the measure picked; go: what a tap does ({m → address or function}). X (MB8): the tiles that are not the floor's own: {of: {m → {n, f, u, up, v (its figure), b (before), w (the days of its small line), big (its figure, drawn), d (its change in words), why (no figure: why, and the next step), say (more words), day (its figure is the last day's own)}},
 // follow: what follows the figure picked}
 function npTiles(ms, P, keep, on, go, X = {of: {}}) {
   const K = npMemo(`k|${P.k}|${npKey(keep)}`, () => npKpi(P, keep)), pr = npPrior(P, keep), B = pr ? npMemo(`k|before ${P.k}|${npKey(keep)}`, () => npKpi(pr, keep)) : null;
@@ -308,7 +310,7 @@ function npTiles(ms, P, keep, on, go, X = {of: {}}) {
   const p0 = npPage(), half = !!B && P.k === '1' && cqDayWt(D, P.T) === 0.5;   // one shift shut: an amount of the day is held to half the average day before it, as on Actions (MB5)
   const tile = (m) => {
     const Z = X.of[m], M = Z || NP_TILE[m] || {n: NP_MS[m], f: (v) => npFmt(m, v), u: npUnit(m)}, v = Z ? Z.v : K[m], hv = half && !!NP_TILE[m], b = Z ? Z.b : !B ? null : hv && ok(B[m]) ? B[m] / 2 : B[m], d = ok(v) && ok(b) ? v - b : null, dt = d == null ? null : Z && Z.d ? Z.d(Math.abs(d)) : m === 'eff' ? `${f1(Math.abs(d))} pts` : M.f(Math.abs(d)), same = d != null && chgNone(dt), good = d == null || same ? null : m === 'beam' ? null : (d > 0) === (Z ? Z.up : npUp(m));
-    const pfT = Z ? Z.say || '' : m === 'picks' ? npPf(P, keep) : '', W0 = Z ? Z.w : npDaily(P, keep, m), last = pr && P.k !== '1' ? W0.slice(-1)[0] : null, a = go(m);
+    const pfT = Z ? Z.say || '' : m === 'picks' ? npPf(P, keep) : '', W0 = Z ? Z.w : npDaily(P, keep, m), last = pr && P.k !== '1' && !(Z && Z.day) ? W0.slice(-1)[0] : null, a = go(m);
     return el('button', {type: 'button', class: 'ldtile', 'data-m': m, title: typeof a === 'string' && !on ? `Open ${a === 'qualities' ? 'Qualities' : `Floor on ${low(M.n)}`}` : `Show the ${X.follow ? 'days' : p0 === 'q' ? 'looms' : 'qualities and looms'} on ${low(M.n)}`, 'aria-pressed': on === m ? 'true' : 'false', onclick: typeof a === 'string' ? () => npGo(a) : a},
       el('span', {class: 'n'}, M.n, Z && Z.tag || null), el('span', {class: 'r'}, el('span', {class: 'v'}, ok(v) ? Z && Z.big ? Z.big(v) : M.f(v) : '—'), d == null ? null : el('span', {class: 'dl' + (same || good == null ? ' same' : good ? '' : ' bad'), text: same ? 'no change' : `${d > 0 ? '+' : '−'}${dt}`})),
       npSpark(W0, good), el('span', {class: 'ldn', text: `${M.u}${ok(b) ? ` · ${hv ? 'half the average ' : ''}before ${M.f(b)}${Z && Z.bs || ''}` : ''}${ok(last) ? ` · on ${dfmt(D.latest)} ${M.f(last)}` : ''}${pfT ? ' · ' + pfT : ''}${m === 'air' && !Z && ok(v) && K.nr ? ` · ${npUnitN(K.nr, 'loom-days')} with no CFM reading ${K.nr === 1 ? 'counts' : 'count'} as 0 in it` : ''}${ok(v) ? '' : Z ? ` · ${Z.why}` : m === 'beam' ? ` · no beam balance file. Next: ${on === m ? 'see the line above' : 'tap for what to do'}` : ' · no figure. Next: pick another period above'}`}));
@@ -403,7 +405,7 @@ const npFacets = (o) => NP_FACET.filter(([k]) => !o.facets || o.facets.includes(
 // The rows left by the filters, in the order picked; a row with no figure to sort by stays last either way, the most picks lost first among those (a quality with no price)
 function npTRows(o) {
   const f = npF(o.key), fa = npFacets(o), s = f.find.trim().toLowerCase(), st = npSrt(o), c = o.cols.find((x) => x.k === st[0] && x.v);
-  const R = o.rows.filter((r) => fa.every((x) => !f[x.k].length || f[x.k].includes(x.f(r))) && (!f.lose || !o.lose || o.lose(r)) && (!s || (/^\d+$/.test(s) && r.l != null ? r.l === +s || npQN(r.hg).toLowerCase().includes(s) : `${r.l != null ? `loom ${r.l} ` : ''}${npQN(r.hg)}`.toLowerCase().includes(s))));
+  const R = o.rows.filter((r) => fa.every((x) => !f[x.k].length || f[x.k].includes(x.f(r))) && (!f.lose || !o.lose || o.lose(r)) && (!s || (/^\d+$/.test(s) && r.l != null ? r.l === +s || npQN(r.hg).toLowerCase().includes(s) : o.text ? o.text(r).includes(s) : `${r.l != null ? `loom ${r.l} ` : ''}${npQN(r.hg)}`.toLowerCase().includes(s))));
   const p = o.cols.find((x) => x.k === 'pk' && x.v), pk = (r) => p && p.v(r) != null ? p.v(r) : -1;
   return c ? R.sort((a, b) => { const x = c.v(a), y = c.v(b); if (x == null || y == null) return x == null && y == null ? pk(b) - pk(a) : x == null ? 1 : -1; return (x < y ? -1 : x > y ? 1 : 0) * (st[1] === 'asc' ? 1 : -1); }) : R;
 }
@@ -411,6 +413,12 @@ const npNAct = (o) => { const f = npF(o.key); return ['q', 'w', 'wt', 'y', 'g'].
 // What the rows of a table are, counted: a loom that ran two qualities in the period has a row for each, so the rows are said beside the looms
 const npRowsN = (R, u) => u === 'looms' && new Set(R.map((r) => r.l)).size < R.length ? `${f0(R.length)} rows (${npUnitN(new Set(R.map((r) => r.l)).size, 'looms')})` : npUnitN(R.length, u);
 const npUnitN = (n, u) => `${f0(n)} ${n === 1 ? u.replace(/ies$/, 'y').replace(/s$/, '') : u}`;
+// The words of a card of an old tab that point to a place on that tab, said for the page it stands on now (put: a text → the same in this page's words): the card itself is changed and given back, as a list
+function npWordsIn(x, put) {
+  const L = [].concat(x).flat(3).filter(Boolean);
+  for (const n of L) if (n.nodeType) { const W0 = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); for (let t = W0.nextNode(); t; t = W0.nextNode()) { const v = put(t.nodeValue); if (v !== t.nodeValue) t.nodeValue = v; } for (const e of n.querySelectorAll ? [n, ...n.querySelectorAll('[title], [aria-label]')] : []) for (const a of ['title', 'aria-label']) { const t = e.getAttribute(a), v = t && put(t); if (t && v !== t) e.setAttribute(a, v); } }
+  return L;
+}
 // Change the filters of one table and draw that table alone; the focus stays on the control used
 function npSet(k, fn, sel) {
   fn(npF(k)); const o = NPT.get(k); if (!o) return; const sh = document.querySelector('dialog.npsheet[open]');
@@ -428,7 +436,7 @@ function npCtl(o, sheet) {
     sheet ? el('label', {class: 'pick'}, el('span', {class: 'ldn', text: 'Sort by'}), el('select', {class: 'chip', 'data-f': 'sort', 'aria-label': 'Sort by', onchange: (e) => npSrtSet(o, e.target.value, srt[1] || 'desc', id('sort'))}, sorts.map((c) => el('option', {value: c.k, text: c.s ? `${c.h}, ${c.s}` : c.h, selected: c.k === srt[0] ? true : null})))) : null,
     sheet ? el('button', {type: 'button', class: 'chip', 'data-f': 'dir', text: srt[1] === 'asc' ? 'Lowest first' : 'Highest first', onclick: () => npSrtSet(o, srt[0], srt[1] === 'asc' ? 'desc' : 'asc', id('dir'))}) : null].filter(Boolean);
 }
-// o: {key, rows, cols: [{k, h (heading), s (its unit), v (what it sorts by), t (what it shows), left, hide (not on a phone)}], sort: [column, asc | desc], unit ('looms', 'qualities'), first (rows shown), lose (row → is it losing), group, tot (cells under the rows), row (row → a tap)}
+// o: {key, rows, cols: [{k, h (heading), s (its unit), v (what it sorts by), t (what it shows), left, hide (not on a phone)}], sort: [column, asc | desc], unit ('looms', 'qualities'), first (rows shown), lose (row → is it losing), group, tot (cells under the rows), row (row → a tap), text (row → all its words in small letters, for a table whose rows are no loom and no quality)}
 function npTable(o) {
   NPT.set(o.key, o); const f = npF(o.key), k = o.key, R = npTRows(o), n0 = o.first || 8, G = f.grp && o.group ? [...R.reduce((m, r) => { const g = key(r.w, r.hg); if (!m.has(g)) m.set(g, []); m.get(g).push(r); return m; }, new Map()).values()] : null;
   let cut = R; if (!f.all && R.length > n0 + 2) { if (!G) cut = R.slice(0, n0); else { cut = []; for (const L of G) { if (cut.length >= n0) break; cut.push(...L); } } }
@@ -441,8 +449,8 @@ function npTable(o) {
   const body = !R.length ? null : G ? G.flatMap((L) => { const X = L.filter((r) => S.has(r)); return X.length ? [el('tr', {class: 'band'}, el('th', {colspan: String(o.cols.length), scope: 'colgroup'}, npQN(L[0].hg), el('small', {text: ` · ${L[0].w} cm · ${npUnitN(L.length, o.unit)}`}))), ...X.map(tr)] : []; }) : cut.map(tr);
   const head = o.cols.map((c) => el('th', {scope: 'col', class: [hide(c) ? 'hideph' : '', c.left ? 'lf' : ''].filter(Boolean).join(' ') || null, 'aria-sort': st[0] === c.k ? (st[1] === 'asc' ? 'ascending' : 'descending') : null},
     c.v ? el('button', {type: 'button', class: 'srt', 'data-f': 's-' + c.k, onclick: () => npSrtSet(o, c.k, st[0] === c.k ? (st[1] === 'desc' ? 'asc' : 'desc') : c.left ? 'asc' : 'desc', `[data-f="s-${c.k}"]`)}, c.h, st[0] === c.k ? (st[1] === 'asc' ? ' ▴' : ' ▾') : '') : c.h, c.s ? el('small', {text: c.s}) : null));
-  return el('div', {class: 'dt', 'data-dt': k}, el('div', {class: 'fbar'}, npCtl(o)),
-    el('div', {class: 'fcnt'}, el('button', {type: 'button', class: 'chip fbtn', text: `Filter and sort${act ? ` (${act})` : ''}`, onclick: () => npSheet(k)}), el('span', {class: 'ldn', 'aria-live': 'polite', text: R.length === o.rows.length ? npRowsN(R, o.unit) : `${f0(R.length)} of ${npRowsN(o.rows, o.unit)}`}), ...chips, chips.length ? el('button', {type: 'button', class: 'link', text: 'Clear all', onclick: reset}) : null),
+  return el('div', {class: 'dt', 'data-dt': k}, o.bar === false ? null : el('div', {class: 'fbar'}, npCtl(o)),
+    o.bar === false ? null : el('div', {class: 'fcnt'}, el('button', {type: 'button', class: 'chip fbtn', text: `Filter and sort${act ? ` (${act})` : ''}`, onclick: () => npSheet(k)}), el('span', {class: 'ldn', 'aria-live': 'polite', text: R.length === o.rows.length ? npRowsN(R, o.unit) : `${f0(R.length)} of ${npRowsN(o.rows, o.unit)}`}), ...chips, chips.length ? el('button', {type: 'button', class: 'link', text: 'Clear all', onclick: reset}) : null),
     !R.length ? el('div', {class: 'fempty'}, 'Nothing left with these filters. ', el('button', {type: 'button', class: 'link', text: 'Next: clear them', onclick: reset}))
       : el('div', {class: 'tw'}, el('table', {class: 'ldtb ql' + (full ? ' full' : '')}, el('thead', {}, el('tr', {}, head)), el('tbody', {}, body, o.tot && R.length === o.rows.length ? el('tr', {class: 'tot'}, o.cols.map((c, i) => { const x = o.tot[c.k], cls = [hide(c) ? 'hideph' : '', c.left ? 'lf' : ''].filter(Boolean).join(' ') || null; return i ? el('td', {class: cls}, x == null ? '' : x) : el('th', {scope: 'row', class: cls}, x == null ? '' : x); })) : null))),
     R.length > cut.length || f.all && R.length > n0 + 2 ? el('button', {type: 'button', class: 'link', 'data-f': 'all', text: f.all ? 'Show fewer' : `Show all ${npRowsN(R, o.unit)}`, onclick: () => npSet(k, (z) => { z.all = !z.all; }, '[data-f="all"]')}) : null,
@@ -491,7 +499,7 @@ const npSort = (R) => [R.m === 'beam' ? 'v' : R.money && !R.wait ? 'rs' : 'pk', 
 const npLoseT = (m) => m === 'beam' ? 'Only what stood' : m === 'eff' ? 'Only those under the line' : npAlw(m) ? `Only those more than ${+npAlw(m).toFixed(1)}% ${m === 'air' ? 'over' : 'short'}` : null;
 const npLose = (m) => m === 'beam' ? (r) => r.v > 0 : npBr(m) ? (r) => !!(r.sav && r.sav.pk > 0) : (r) => !!r.bad;
 // What a table leaves out or takes from elsewhere, each with its next step: rows with no benchmark, no price or too few hours, a missing reading, days with no beam file, picks in no row
-const npAssign = () => isPlant() ? 'tell the owner to assign the names' : 'assign the names on Actions';
+const npAssign = () => isPlant() ? 'tell the owner to assign the names' : 'assign the names on Fix';
 function npLeft(R, one, nl) {   // nl: a table with no picks lost in it (Qualities), so nothing is said of them
   const nL = (X) => new Set(X.map((r) => r.l)).size, X = one ? R.looms : R.quals, u = one ? 'looms' : 'qualities', cnt = (f) => { const Y = X.filter(f); return one ? nL(Y) : Y.length; }, out = [], say = (n, t) => { if (n) out.push(t(n)); };
   if (R.beam) { if (R.beam.none.length && R.beam.days.length) out.push(`${npNoBeam(R.beam.none)}: ${R.beam.none.length === 1 ? 'it is' : 'they are'} left out of these hours. Next: ${beamSave()}.`); }
@@ -540,10 +548,11 @@ function npByQual(m, of = NP_PP[npPage()].of) {
   return npSec('', 'qual', 'By quality', `${npSentence(npWhen(P))} · tap a heading to sort, a row to open it`, el('div', {class: 'tools'}, npCardPerCtl(id, of), m === 'beam' ? null : cqSeg()),
     R.quals.length && !npNoData(R) ? npTable({key: id, rows: R.quals, cols: npCols(R, false, 'its own picks'), sort: npSort(R), unit: 'qualities', find: 'Find a quality', lose: npLose(m), loseT: npLoseT(m), tot: npTot(R), row: (r) => npGo(npQAddr(r.w, r.hg))}) : npEmpty(P, R), npLeft(R, false), npEach(P), npNote(R));
 }
-function npByLoom(m, of = PAGE_PER, title = 'By loom') {
-  const id = `${npPage()}-${m}-loom`, P = npP(npCardPer(id, of)), R = npRows(m, P, npKeepF()), two = new Set(R.looms.map((r) => r.l)).size < R.looms.length;
-  return npSec('', 'loom', title, `${npSentence(npWhen(P))} · ${two ? 'a loom that changed quality has a row for each · ' : ''}tap a row for the loom's own page`, el('div', {class: 'tools'}, npCardPerCtl(id, of), m === 'beam' ? null : cqSeg()),
-    R.looms.length && !npNoData(R) ? npTable({key: id, rows: R.looms, cols: npCols(R, true, 'its own picks'), sort: npSort(R), unit: 'looms', find: R.quals.length > 1 ? null : 'Find a loom', lose: npLose(m), loseT: npLoseT(m), group: R.quals.length > 1, row: (r) => openLoom(r.l, D.latest, npListOf(id))}) : npEmpty(P, R), npLeft(R, true), npEach(P), npNote(R));
+// X (MB11): {id, cols (more columns), sub (words after the period), off (a column a phone leaves out for them), sort (its own, to begin with), note (words on them)}, for a quality's own page
+function npByLoom(m, of = PAGE_PER, title = 'By loom', X = {}) {
+  const id = X.id || `${npPage()}-${m}-loom`, P = npP(npCardPer(id, of)), R = npRows(m, P, npKeepF()), two = new Set(R.looms.map((r) => r.l)).size < R.looms.length;
+  return npSec('', 'loom', title, `${npSentence(npWhen(P))} · ${two ? 'a loom that changed quality has a row for each · ' : ''}tap a row for the loom's own page${X.sub || ''}`, el('div', {class: 'tools'}, npCardPerCtl(id, of), m === 'beam' ? null : cqSeg()),
+    R.looms.length && !npNoData(R) ? npTable({key: id, rows: R.looms, cols: [...npCols(R, true, 'its own picks').map((c) => c.k === X.off ? {...c, hide: true} : c), ...(X.cols || [])], sort: X.sort || npSort(R), unit: 'looms', find: R.quals.length > 1 ? null : 'Find a loom', lose: npLose(m), loseT: npLoseT(m), group: R.quals.length > 1, row: (r) => openLoom(r.l, D.latest, npListOf(id))}) : npEmpty(P, R), npLeft(R, true), npEach(P), npNote(R), X.note && R.looms.length ? npPara(X.note) : null);
 }
 // Nothing to show: why, and the next step. [what, next]; null when there is something. The same words stand in the one line at the top of the page, so a gap never reads as "all is well"
 const npNoData = (R) => !!R.beam && !R.beam.days.length;
@@ -574,7 +583,7 @@ const npPageEl = (id, head, bars, ...kids) => el('section', {class: 'page np', i
 function npStand() {
   const B = beamBoard(D, npPage() === 'floor' ? beamW : undefined), u = B.unknown.length, d = dfmt(D.latest); if (!B.file) return [npFact('Beams', 'not known', `no beam balance file for ${d}. Next: ${beamSave()}`)];
   const say = (n, one, many, none) => n ? `${n === 1 ? one : many}, ${d}` : u ? `of the looms whose balance is known, ${d}` : `${none}, ${d}`;
-  return [npFact('In a beam fall', String(B.falls.length), say(B.falls.length, 'loom standing for a beam', 'looms standing for a beam', 'no loom stands for one'), 'floor-beam'),
+  return [npFact('In a beam fall', String(B.falls.length), say(B.falls.length, 'loom standing for a beam', 'looms standing for a beam', 'no loom stands for one'), npPage() === 'floor' ? 'floor-beam/beams' : 'floor-beam'),
     npFact('Beams due within a day', String(B.low.length), say(B.low.length, 'loom needs its next beam ready', 'looms need their next beam ready', 'no loom needs one yet'), npPage() === 'today' ? 'today/beams' : 'floor-beam/beams'),
     u ? npFact('Beam balance not known', npUnitN(u, 'looms'), `${B.unknown.slice(0, 3).map((x) => loomQ(x.loom, D.latest)).join(', ')}${u > 3 ? ` and ${u - 3} more` : ''}, ${d}. Next: enter the new beam's length on ${u === 1 ? 'that loom' : 'each loom'}`) : null];
 }
@@ -585,45 +594,6 @@ const npOnDay = () => (D.loomdays || []).filter((x) => x.date === D.latest && x.
 const low = (s) => s.toLowerCase().replace(/rpm/g, 'RPM');
 // MB10: the loom-days of a period that count as 0 in its averages of air, said under a table that shows them
 const npAirNote = (P, keep) => airOffNote(pageRecs(D, P, keep));
-// Every quality, a figure a column; a figure opens its floor page
-function pageQualities() {
-  const id = 'qualities-all', P = npP(npCardPer(id)), P0 = npP(npPer()), keep = npKeepF(), ms = ['erpm', 'eff', 'weft', 'warp', 'air'], X = Object.fromEntries(ms.map((m) => [m, npRows(m, P, keep)])), on = new Set(npOnDay().filter(keep).map((x) => key(x.width, x.hg)));
-  const rows = X.erpm.quals.map((q) => ({...q, f: Object.fromEntries(ms.map((m) => [m, X[m].quals.find((y) => y.w === q.w && y.hg === q.hg) || {}]))})), b = savBase(D, P0, keep);
-  // the header and the one line are over the page's period, whatever period the table has of its own
-  const W0 = npRows('weft', P0, keep), top = W0.quals.slice().sort((a, c) => c.picks - a.picks)[0], wl = W0.quals.filter((r) => r.sav && r.sav.pk > 0).sort((a, c) => c.sav.pk - a.sav.pk)[0], none = npWhyNone(W0, P0);
-  const col = (m) => ({k: m, h: NP_MS[m], s: npBr(m) ? 'times the benchmark' : m === 'eff' ? 'points off the line' : '% off benchmark', hide: m !== 'erpm' && m !== 'weft', v: (r) => r.f[m].worse, t: (r) => r.f[m].low ? npValT(m, r.f[m]) : ok(r.f[m].v) ? [el('button', {type: 'button', class: 'lk nq', 'aria-label': `${npQN(r.hg)}, ${NP_MS[m]} ${npGapT(m, r.f[m].v, r.f[m].b)}: open Floor on it`, onclick: () => npGo('floor-' + m)}, npGapT(m, r.f[m].v, r.f[m].b)), el('small', {text: npFmt(m, r.f[m].v) + (NP_US[m] || '')})] : npDash(npRowWhy(m, {hg: r.hg, ...r.f[m]})), c: (r) => r.f[m].bad ? 'bad' : ''});
-  return npPageEl('qualities', npHead({h: 'Qualities', sub: `${on.size} on the looms on ${dfmt(D.latest)}`, small: `figures ${npWhen(P0)}`, hint: 'Tap a name for its own page, or a figure to open Floor on it',
-    facts: [npFact('Qualities on the looms', String(on.size), `on ${dfmt(D.latest)}, ${npWd()}`), npFact('Running looms', f1(b.looms), ok(b.looms) ? ['a day', npPf(P0, keep)].filter(Boolean).join(', ') : npGap(npWhyNone(W0, P0))), top ? npFact('Most picks', npQW(top), `${pn(top.picks / 1e5, 2)} lakh a day on ${npUnitN(top.n, 'looms')}`, npQAddr(top.w, top.hg)) : null, wl ? npFact('Most lost to weft', npQW(wl), `${lostPk(wl.sav.pk)} picks a day, ${npBasis()}`, npQAddr(wl.w, wl.hg)) : null]}),
-    npBars([['line', 'In one line'], ['all', 'Every quality']], true),
-    wl ? npVerdict(`${npQW(wl)} loses the most picks to weft breaks: ${lostPk(wl.sav.pk)} a day on ${npUnitN(wl.n, 'looms')}, ${npBasis()}.`, [npLink('open it for its looms, the worst first ›', npQAddr(wl.w, wl.hg))]) : none ? npVerdict(none[0], none[1]) : npLossV(W0, 'sort the table by another figure.'),
-    npSec('', 'all', 'Every quality against its benchmark', `${npSentence(npWhen(P))} · tap a figure to open Floor on it`, el('div', {class: 'tools'}, npCardPerCtl(id), cqSeg()),
-      rows.length ? npTable({key: id, rows, unit: 'qualities', find: 'Find a quality', first: 20, sort: ['pk', 'desc'], lose: (r) => ms.some((m) => r.f[m].bad), row: (r) => npGo(npQAddr(r.w, r.hg)), cols: [{k: 'qual', h: 'Quality', left: true, v: (r) => npQN(r.hg).toLowerCase(), t: npQCell}, {k: 'pk', h: 'Picks', s: 'lakh a day', v: (r) => r.picks, t: (r) => pn(r.picks / 1e5, 2)}, ...ms.map(col)]}) : npEmpty(P, X.erpm), npLeft({...X.erpm, money: false}, false, true), npEach(P),
-      npNote(X.erpm, `Red is worse than the benchmark: ${npAlwAll()}, breaks by any amount; efficiency under its line. A dash: no benchmark yet, or no such figure in its files. Next: look again in a few days. `, true), npAirNote(P, keep)));
-}
-// Why a quality's warp or weft is not known, in the app's own words, and the next step (nx: the place; the plant tells the owner)
-const npYarnWhy = (x, why, nx) => !x ? 'no loom ran it in the period. Next: pick another period above' : !Array.isArray(D.warp_links) || why === 'coming' ? 'comes with the next daily run. Next: look again tomorrow' : `${why || 'no fabric link'}. Next: ${isPlant() ? 'tell the owner' : `see ${nx || 'Head-group links'}`}`;
-// A quality's own page
-function pageOneQual() {
-  if (!NPQ || !npQuals().of.has(key(NPQ.w, NPQ.hg))) NPQ = npQuals().top;
-  if (!NPQ) return npPageEl('q', npHead({h: 'One quality', sub: 'No quality has run yet'}), npBars([], false), npVerdict('No loom has run on the days held.', 'pick another day with the date chip above.'));
-  const {w, hg} = NPQ, P = npP(npPer()), keep = npKeepF(), X = npMemo(`q|${P.k}|${npKey(keep)}|${CQB}`, () => Object.fromEntries(['eff', 'rpm', 'erpm', 'weft', 'warp', 'air'].map((m) => [m, npRows(m, P, keep).quals[0] || null]))), b = savBase(D, P, keep), x = pageRecs(D, P, keep).slice(-1)[0], on = [...new Set(npOnDay().filter(keep).map((y) => +y.loom))].sort((a, c) => a - c);
-  // what the line says when no figure is worse: why there is nothing to judge, or which figures are not known or have no benchmark yet
-  const RO = (m) => npRows(m, P, keep), none = ['erpm', 'weft', 'warp'].every((m) => !X[m] || X[m].worse == null) ? npWhyNone(RO('erpm'), P) : null, noB = Object.keys(X).filter((m) => X[m] && ok(X[m].v) && X[m].worse == null), noF = Object.keys(X).filter((m) => X[m] && !ok(X[m].v)), nms = (L) => L.map((k) => low(NP_MS[k])).join(', ');
-  const noT = `${noF.length ? ` No figure in the period for ${nms(noF)}.` : ''}${noB.length ? ` No benchmark yet for ${nms(noB)}.` : ''}`;
-  const ms = Object.keys(X).filter((m) => X[m]), worst = ms.filter((m) => X[m].bad).sort((a, c) => (npBr(c) ? 100 : 1) * X[c].worse - (npBr(a) ? 100 : 1) * X[a].worse)[0], m = ms.includes(NPS.pick.q) ? NPS.pick.q : 'weft', t = x && Array.isArray(D.warp_links) ? wtOf(x, x.date) : null, y = x && Array.isArray(D.warp_links) ? wfYarn(D.warp_links, x) : null;
-  return npPageEl('q', npHead({h: npQN(hg), sub: `${w} cm`, small: npSpan(P), hint: 'Tap a figure for its looms, a loom for its own page', time: npTime(P, keep),
-    facts: [npFact('Its looms', on.length ? String(on.length) : 'none', on.length ? `on ${dfmt(D.latest)}` : `no loom ran it on ${dfmt(D.latest)}. ${b.own == null ? 'Next: pick a longer period above' : 'Its figures are from the days before'}`, on.length ? () => openHg(hg, w, D.latest) : null), npPkF(b, P, keep, `${f1(pagePct(b.own, b.unit))}% of the unit's picks`), npFact('Warp', t && t.type !== 'unknown' ? wtName(t.type) : 'not known', t && t.type !== 'unknown' ? [t.yarn_name, fxGuessTag(wtOfRecs(pageRecs(D, P, keep), D.warp_links), {warp: true})] : npYarnWhy(x, t && wtWhy(t.why), t && wtNext(t.why))), npFact('Weft', y && y.k ? y.name : 'not known', y && y.k ? null : npYarnWhy(x, y && y.why, y && (/ different weft /.test(y.why) ? 'Head-group links' : / no weft yarn /.test(y.why) ? 'Fabric masters' : wtNext(t.why))))]}),
-    npBars([['line', 'In one line'], ['tiles', 'The figures'], ['loom', 'Its looms'], ['t24', '24 hours']], false),
-    worst ? npVerdict(`${NP_MS[worst]} ${npBr(worst) ? 'are' : 'is'} furthest from ${worst === 'eff' ? 'the line' : npBr(worst) ? 'their benchmark' : 'its benchmark'}: ${npFmtU(worst, X[worst].v)} against ${npFmt(worst, X[worst].b)}, ${npBasis()}.${noT}`, worst === m ? 'start with the first loom below.' : [el('button', {type: 'button', class: 'link', text: 'see its looms on that figure ›', onclick: () => { NPS.pick.q = worst; npSave(); render(); }})]) : none ? npVerdict(none[0], none[1]) : npVerdict(`Nothing ${noT ? 'that can be judged' : 'here'} is worse than its benchmark, ${npBasis()} (${npAlwAll()}; the rest by any amount).${noT}`, noF.length ? npRowWhy(noF[0], X[noF[0]])[1] : noB.length ? 'look again in a few days: a benchmark comes once the looms have run enough.' : 'nothing to do; look again tomorrow.'),
-    npTiles(['eff', 'rpm', 'erpm', 'weft', 'warp', 'air'], P, keep, m, (k) => () => { NPS.pick.q = k; npSave(); npRe(`.ldtile[data-m="${k}"]`); }), npByLoom(m, PAGE_PER, `Its looms: ${low(NP_MS[m])}`));
-}
-// Fix: everything that waits for the Admin or the Owner
-function pageFix() {
-  const n = navPending();
-  return npPageEl('fix', npHead({h: 'Fix', sub: n ? `${npUnitN(n, 'names')} waiting` : 'No name is waiting', hint: 'Names, links, targets, data and people, in one place', facts: [npFact('Names to settle', String(n), n ? 'their figures have no benchmark or no price until then' : 'nothing to do', n ? () => npOldGo('actions', 'Needs a head group') : null)]}),
-    npBars([['line', 'In one line']], false),
-    npVerdict(n ? `${npUnitN(n, 'names')} ${n === 1 ? 'waits' : 'wait'} for a head group or a loom's right quality.` : 'No name waits for you.', n ? [el('button', {type: 'button', class: 'link', text: 'settle them on Actions ›', onclick: () => npOldGo('actions', 'Needs a head group')})] : 'open a row of All analysis below for links, targets, data and people.'));
-}
 
 // ================================================================ 7. "All analysis": every card of the old tabs, on the page it moves to
 // [key, page, measures of the floor ('' = all of them), group, title, rows of the card checklist it stands for (claude/2026-12-25_card-checklist.md, docs branch), where it is now: [[old tab, card | null]], 'own' = people who see money, 'adm' = the Admin alone, 'some' = on its tab only when there is something in it].
@@ -687,7 +657,7 @@ const NP_CARDS = [
   ['q1-set', 'q', '', 'q', 'Which loom-days set the benchmark', [32, 33, 182], [['benchmarks', null]]],
   ['q1-day', 'q', '', 'q', 'The looms that ran it on the day', [183], [['hg', null]]],
   ['q1-m', 'q', '', 'q', 'Metres a day, by shift', [81], [['costing', 'Metres per day, one head group']]],
-  ['q1-share', 'q', '', 'q', 'Its share of the floor', [82], [['costing', 'Production by quality head group']]],
+  ['q1-share', 'q', '', 'q', 'Its share of the unit', [82], [['costing', 'Production by quality head group']]],
   ['q1-wf', 'q', '', 'q', 'Per folded pick: sale value to profit', [34], [['benchmarks', null]], 'own'],
   ['q1-real', 'q', '', 'q', 'Realisation now against benchmark, best and target', [52], [['erpm', 'Realisation now vs benchmark, best and target, by loom']], 'own'],
   ['q1-trend', 'q', '', 'q', 'Trend, any figure', [35], [['hg', null]]],
@@ -725,7 +695,6 @@ const NP_CARDS = [
   ['m-month', 'money', '', 's', 'The month: file against correct', [105], [['costing', 'Month to date: file vs correct']], 'own'],
   ['m-fh', 'money', '', 's', 'File health, the last 14 days', [107], [['costing', 'File health']], 'own'],
   ['m-rules', 'money', '', 's', 'Day rules: days left out and double pay', [108, 109], [['costing', 'Sheet checks']], 'own'],
-  ['f-wait', 'fix', '', 't', 'Waiting for you: names, overrides and guessed links', [20, 131, 177, 178], [['actions', 'Needs a head group'], ['links', 'Names waiting for a fabric']], 'some'],
   ['f-links', 'fix', '', 'l', 'Head-group links, all of them', [127], [['links', 'Head-group links']]],
   ['f-guess', 'fix', '', 'l', 'Guessed links, and what they carry', [128], [['links', 'Guessed links report']]],
   ['f-direct', 'fix', '', 'l', 'Names linked straight to a fabric', [129], [['links', 'Names linked directly']]],
@@ -759,8 +728,8 @@ const NP_CARDS = [
   ['f-people', 'fix', '', 'u', 'People, roles, and add someone', [162, 163, 164, 165], [['access', 'People']]]
 ].map(([key, page, ms, g, t, rows, now, only]) => ({key, page: page.split(' '), ms: ms ? ms.split(' ') : [], g: NP_G[g], t, rows, now, only: only || ''}));
 const NP_BY = new Map(NP_CARDS.map((c) => [c.key, c])), NP_BUILT = {};   // NP_BUILT: key → () → the card's body, once a round has built it
-// The rest of the checklist: rows that are no card of a drawer. brief: the Daily Brief's own page and its line on each page; money: Money's own sections (page_money.js; 89, Fixed-cost absorption, is the picks line of Why it moved and "All fixed lines" of the cost chart: app audit change 22); loom: the loom's own page; ask, guide: their own pages; frame: this frame's own controls
-const NP_STAY = {brief: [5, 29, 179], money: [89, 110, 111, 122, 199, 200], loom: [166, 167, 168, 190], guide: [171], ask: [191], frame: [192, 193, 194, 195, 196, 197]};
+// The rest of the checklist: rows that are no card of a drawer. brief: the Daily Brief's own page and its line on each page; fix: "Waiting for you" of Fix (page_fix.js); money: Money's own sections (page_money.js; 89, Fixed-cost absorption, is the picks line of Why it moved and "All fixed lines" of the cost chart: app audit change 22); loom: the loom's own page; ask, guide: their own pages; frame: this frame's own controls
+const NP_STAY = {brief: [5, 29, 179], fix: [20, 131, 177, 178], money: [89, 110, 111, 122, 199, 200], loom: [166, 167, 168, 190], guide: [171], ask: [191], frame: [192, 193, 194, 195, 196, 197]};
 const npMay = (only) => only === 'own' ? stMoney() : only !== 'adm' || fxIsAdmin(), npNow = (c) => c.now.filter(([t, , only]) => (t === 'hg' || tabAllowed(t)) && npMay(only)), npSee = (c) => npMay(c.only) && npNow(c).length > 0;
 const npDeepOf = (p = npPage(), m = npMeas()) => NP_CARDS.filter((c) => c.page.includes(p) && (p !== 'floor' || !c.ms.length || c.ms.includes(m)) && npSee(c));
 // To an old tab and its card from a new page: one step of the history, so Back comes back here
@@ -768,9 +737,9 @@ function npOldGo(t, name) { npKeep(); history.pushState(null, '', '#' + t); if (
 // The cards are drawn by the old tabs' own functions, which name the old tabs and the tiles over them; under All analysis each is said as the new page has it (MB9). [what, instead, the page alone it holds on]: Today has its
 // tiles still, in Every figure of the day. A card drawn again on its own comes here too (cardFn, model.js)
 const NP_SAY = [[/\bthe reference picked at the top\b/g, 'the reference picked'], [/\bsee Coverage on (?:the Realisation|this) tab/g, 'see Coverage, under All analysis on Money'], [/\bas on Actions → Beams and Beam stops on Stops/g, 'as Beams on Today'], [/, so Powered down here is less than the tile on Actions when a loom was off for its beam/g, ''],
-  [/\bBeam stops on Stops counts/g, 'Beam stops under Where the 24 hours went counts'], [/\bBeam stops on the Stops tab are/g, 'Beam stops under Where the 24 hours went are'], [/\bas the warp yarn on Warp breaks does/g, 'as the warp yarn does in By warp type and warp yarn, under Warp breaks'], [/\b(on|from) the Realisation tab/g, '$1 Money'], [/, the Realisation tab\)/g, ', as on Money)'], [/\bcards on this tab/g, 'cards on this page'],
+  [/\bBeam stops on Stops counts/g, 'Beam stops under Where the 24 hours went counts'], [/\bBeam stops on the Stops tab are/g, 'Beam stops under Where the 24 hours went are'], [/\bas the warp yarn on Warp breaks does/g, 'as the warp yarn does in By warp type and warp yarn, under Warp breaks'], [/\benergy rate on the CFM tab/g, 'energy rate in Air and compressor, on Floor'], [/\bpick As run on Quality\b/g, 'pick As run'], ...['q', 'qualities'].map((p) => [/, on Realisation(?=[.,;])/g, ', on Money', p]), [/\b(on|from) the Realisation tab/g, '$1 Money'], [/, the Realisation tab\)/g, ', as on Money)'], [/\bcards on this tab/g, 'cards on this page'],
   [/\bthe tab's period/g, 'the period above'], [/\bBy warp type \(Warp breaks\)/g, 'By warp type, under Warp breaks'], [/\bTab's period/g, 'Period above'], [/\bLoom-wise shows its looms/g, 'Loom by loom shows its looms'], [/\bsee Loom-wise\b/g, 'see Loom by loom'], [/\bWhat is behind it\b/g, 'What is behind the weft breaks'], [/\bthis tab\b/g, 'this page'],
-  [/, as (?:on )?the tiles?(?= \(|[.;])/g, '', 'floor'], [/ The tiles? above stays? on [^.]+\./g, '', 'floor'], [/, as the Average CFM per loom tile/g, '', 'floor'], [/\bthe Total CFM consumption tile/g, 'the Total', 'floor'], [/\bThe rows add up to the Powered down tile\./g, 'The rows add up to all the time powered down that day, the time off for a beam in it.', 'floor'], [/\bsee Looms to fix first\b/g, 'see Looms to fix first, under Weft breaks', 'floor'], [/\bthe Floor ladder on Pressure/g, 'Floor ladder, under All analysis', 'floor'], [/\bsee Floor by day\b/g, 'see Floor pressure by day and shift', 'floor'], [/, as on Costing\b/g, '', 'floor'], [/\bsee Other lost time on Stops/g, 'see Other lost time, loom by loom, under Efficiency', 'floor'], [/\bthe Gating plan on Actions/g, 'the Gating plan on Today', 'floor'], [/\bsee Beams on Actions/g, 'see Beams on Today', 'floor'], [/\bRealisation lost to beam stops(?: on Money)?(?=,| counts them)/g, 'Realisation lost to beam stops, under Beam changes', 'floor'], [/\bsee Break rate by beam above\b/g, 'see Break rate by beam, under Warp breaks', 'floor'], [/\bBy loom \/ By head group(?= on Money)/g, 'Realisation and profit by loom, or by quality,', 'floor']];
+  [/, as (?:on )?the tiles?(?= \(|[.;])/g, '', 'floor'], [/ The tiles? above stays? on [^.]+\./g, '', 'floor'], [/, as the Average CFM per loom tile/g, '', 'floor'], [/\bthe Total CFM consumption tile/g, 'the Total', 'floor'], [/\bThe rows add up to the Powered down tile\./g, 'The rows add up to all the time powered down that day, the time off for a beam in it.', 'floor'], [/, as the tiles count\b/g, '', 'qualities'], [/\bon the Loom-wise card\b/g, 'in Loom by loom'], [/\bBest product per loom type\b/g, 'Best quality for each loom width'], [/\bsee Looms to fix first\b/g, 'see Looms to fix first, under Weft breaks', 'floor'], [/\bthe Floor ladder on Pressure/g, 'Floor ladder, under All analysis', 'floor'], [/\bsee Floor by day\b/g, 'see Floor pressure by day and shift', 'floor'], [/, as on Costing\b/g, '', 'floor'], [/\bsee Other lost time on Stops/g, 'see Other lost time, loom by loom, under Efficiency', 'floor'], [/\bthe Gating plan on Actions/g, 'the Gating plan on Today', 'floor'], [/\bsee Beams on Actions/g, 'see Beams on Today'], [/\bRealisation lost to beam stops(?: on Money)?(?=,| counts them)/g, 'Realisation lost to beam stops, under Beam changes', 'floor'], [/\bsee Break rate by beam above\b/g, 'see Break rate by beam, under Warp breaks', 'floor'], [/\bBy loom \/ By head group(?= on Money)/g, 'Realisation and profit by loom, or by quality,', 'floor']];
 function npSay(root) {
   if (!npIs() || !root || root.nodeType !== 1) return root; const p = npPage(), L = NP_SAY.filter((s) => !s[2] || s[2] === p), say = (t) => L.reduce((a, [x, y]) => a.replace(x, y), t), T = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let n = T.nextNode(); n; n = T.nextNode()) { const v = say(n.data); if (v !== n.data) n.data = v; }
@@ -797,5 +766,5 @@ function npDeep() {
 }
 
 // ================================================================ 8. What nav.js asks
-const NP_PAGES = {today: () => pageToday(), ...Object.fromEntries(NP_FLOOR.map((t) => [t, () => pageFloor()])), qualities: pageQualities, q: pageOneQual, fix: pageFix};   // Money: page_money.js
+const NP_PAGES = {today: () => pageToday(), ...Object.fromEntries(NP_FLOOR.map((t) => [t, () => pageFloor()])), qualities: () => pageQualities(), q: () => pageOneQual()};   // Money: page_money.js; Qualities and one quality: page_quals.js; Fix: page_fix.js
 NP_WANT = npRoute(location.hash.slice(1)) ? location.hash.slice(1) : null;

@@ -4,12 +4,12 @@
 // with no connection the app opens and says it cannot reach the database. The sealed data files left from the passcode view
 // (switchover, 14 Nov 2026) are deleted from the device on activate. BUILD is stamped by pipeline/publish_site.py.
 'use strict';
-const BUILD = '17e2591f00b8';
+const BUILD = '67c59cb4f605';
 const SHELL = 'w2-shell-' + BUILD;
 const NET_WAIT = 4000;   // ms to wait for the network before using the saved copy
 const OLD_DATA = 'w2-data';   // the passcode view's sealed data copies: removed
 const SHELL_FILES = ['./', 'index.html', 'app/style.css', 'app/core.js', 'app/model.js', 'app/ask.js', 'app/calc.js', 'app/panel.js', 'app/pages-looms.js', 'app/trends.js',
-  'app/pages-config.js', 'app/charts.js', 'app/visuals.js', 'app/costing.js', 'app/guide.js', 'app/glossary.js', 'app/db.js', 'app/fabric_calc.js', 'app/jobs.js', 'app/issues_calc.js', 'app/brief_calc.js', 'app/bot_calc.js', 'app/brief_new.js', 'app/working.js', 'app/fabric.js', 'app/frame.js', 'app/page_today.js', 'app/page_money.js', 'app/page_floor.js', 'app/brief.js', 'app/page_brief.js', 'app/bot.js', 'app/loomdash.js', 'app/nav.js', 'app/loader.js', 'manifest-db.webmanifest', 'pick-manifest.js', 'logo.svg', 'icon.svg',
+  'app/pages-config.js', 'app/charts.js', 'app/visuals.js', 'app/costing.js', 'app/guide.js', 'app/glossary.js', 'app/db.js', 'app/fabric_calc.js', 'app/jobs.js', 'app/issues_calc.js', 'app/brief_calc.js', 'app/bot_calc.js', 'app/brief_new.js', 'app/working.js', 'app/fabric.js', 'app/frame.js', 'app/page_today.js', 'app/page_money.js', 'app/page_floor.js', 'app/page_fix.js', 'app/page_quals.js', 'app/brief.js', 'app/page_brief.js', 'app/bot.js', 'app/loomdash.js', 'app/nav.js', 'app/loader.js', 'manifest-db.webmanifest', 'pick-manifest.js', 'logo.svg', 'icon.svg',
   'icon-192.png', 'apple-touch-icon.png'];
 
 const scopeUrl = new URL(self.registration.scope);

@@ -994,6 +994,12 @@ function fcEarnOf(rows) {
   for (const k of ['real', 'stop', 'earns', 'fix', 'profit']) t[k + '_ld'] = t[k] / ld;
   return t;
 }
+// ---- MB11 (Divyam, 25 Dec 2026; app audit change 12): would speed alone pay for a quality? E: fcEarnOf of its rows, earned at the effective RPM now; its price and its cost a pick held, what it earns moves with its picks.
+// → {need: the effective RPM at which what it earns covers its share of the costs that run either way (null: it earns nothing a pick, so no speed can), tg: its profit a loom-day at the speed tg, faster or slower than now}
+function fcSpeedNeed(E, now, tg) {
+  if (!E || !E.ld || !(now > 0)) return {need: null, tg: null}; const e = E.earns_ld, f = E.fix_ld;
+  return {need: e > 0 ? now * f / e : null, tg: tg > 0 ? e * tg / now - f : null};
+}
 // The prices a quality needs over a set of its rows. The spec: break even = price now − profit a folded metre; never below = price now − what it earns a folded metre, both
 // after vatav, and ÷ (1 − vatav) as billed. Here: the price at which Σ profit (Σ earns) of these rows would have been 0, the rest held: (Σ price part of sale value − Σ profit) ÷
 // Σ (price part ÷ price). At one greige price the two are the same sum; an RFD price moves a greige metre by less than its vatav says (brokering, the RFD shortage), and a period
@@ -1422,6 +1428,40 @@ function fcGroup(rows, key, withU = false) {
   for (const r of rows) { const k = key(r); if (k == null) continue; if (!g.has(k)) g.set(k, []); g.get(k).push(r); }
   return [...g.entries()].map(([k, rs]) => Object.assign({key: k, rows: rs}, fcSum(rs, withU)));
 }
+
+// ---- MB13A (28 Dec 2026; app audit change 14): the loom-days no price covers, as Fix asks for them. rows: the loom-days as fcAnalyse gives them; T: the last day; from: the first of the days a head group is still asked for
+// in, so one whose last day on the looms is before it is not; names: (row) → the names of a loom-day with no head group. No money: picks and looms only.
+// hg: by head group and width, only while the reason still stood on its last day on the looms ({w, root, hg, why, go: where it is put right, last, looms: that day's, now: the last day's, n, picks, pf, since}: n and picks are every
+// loom-day with that reason, pf how many of them are plant figures); why: 'head group|width' → why its last day has no price, null when it has one; day: the loom-days of the names with no head group, each {k, date, loom, picks, pf: the plant's own figure of a missing reading, names}; kept: the looms of
+// the last day on a head group set as not to be valued; rest: why → the looms of the last day with no price for a reason that no name, link or approval settles
+const fcLoomNos = (R) => [...new Set(R.map((r) => +r.loom))].sort((a, b) => a - b);
+function fcUnpriced(rows, T, from, names = (r) => r.styles || []) {
+  const by = new Map(), day = [], kept = new Set(), rest = new Map(), hg = [], whys = new Map();
+  for (const r of rows || []) {
+    if (r.date > T || !(r.picks > 0)) continue;
+    const no = fcNoPrice(r);
+    if (r.hg === 'Unassigned') { if (no) day.push({k: day.length, date: r.date, loom: r.loom, picks: r.picks, pf: !!r.plant, names: names(r)}); continue; }
+    const k = `${r.hg0 || r.hg}|${r.width}`, g = by.get(k) || {w: String(r.width), root: r.hg0 || r.hg, hg: r.hg, last: '', all: []}; by.set(k, g); if (r.date >= g.last) { g.last = r.date; g.hg = r.hg; }
+    if (no) g.all.push(r);
+  }
+  for (const [k, g] of by) {
+    const S = g.all.filter((r) => r.date === g.last), why = S.length ? [...S.reduce((m, r) => m.set(r.gap, (m.get(r.gap) || 0) + r.picks), new Map())].sort((a, b) => b[1] - a[1])[0][0] : null; whys.set(k, why); if (!S.length || g.last < from) continue;
+    const go = FC_GAP_GO(why), R = g.all.filter((r) => r.gap === why), looms = fcLoomNos(S);
+    if (/^not valued/.test(why)) { if (g.last === T) looms.forEach((l) => kept.add(l)); continue; }   // set by a person: nothing to ask
+    if (['links', 'approvals', 'masters'].includes(go)) hg.push({w: g.w, root: g.root, hg: g.hg, why, go, last: g.last, looms, now: g.last === T ? looms : [], n: R.length, picks: R.reduce((a, r) => a + r.picks, 0), pf: R.filter((r) => r.plant).length, since: R.map((r) => r.date).sort()[0]});
+    else if (g.last === T) rest.set(why, [...(rest.get(why) || []), ...looms].sort((a, b) => a - b));
+  }
+  return {hg, why: whys, day, kept: [...kept].sort((a, b) => a - b), rest};
+}
+// The loom-days of one name in it, by its Style-map key (fcStyleKey), as the loom files write a name in more than one way (%20 for a space, a stray dash or space, small letters): {n, picks, pf: how many are plant figures, now: its looms on the last day, keys: their places in day}
+function fcNameUnpriced(X, name, T) {
+  const k = fcStyleKey(name), R = X ? X.day.filter((x) => x.names.some((s) => fcStyleKey(s) === k)) : [];
+  return {n: R.length, picks: R.reduce((a, x) => a + x.picks, 0), pf: R.filter((x) => x.pf).length, now: fcLoomNos(R.filter((x) => x.date === T)), keys: R.map((x) => x.k)};
+}
+// The picks behind the whole list: every head group's, and the loom-days of the names asked for (keys: a list of their places), one with two names once
+const fcUnpricedPicks = (X, keys) => X.hg.reduce((a, g) => a + g.picks, 0) + [...new Set(keys)].reduce((a, k) => a + X.day[k].picks, 0);
+// How many plant figures of missing readings are in those picks
+const fcUnpricedPlant = (X, keys) => X.hg.reduce((a, g) => a + g.pf, 0) + [...new Set(keys)].filter((k) => X.day[k].pf).length;
 
 // ---- R1 (11 Nov 2026): coverage, the per-pick waterfall, product ranking, lost realisation, approval markers.
 // Coverage of a set of rows as one bar: costed (priced with profit), priced only (no costing day yet) and gap picks, with

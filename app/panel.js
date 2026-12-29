@@ -379,13 +379,24 @@ function openHg(hg, w, date) {
     const ws = [...new Set([...(D.loomdays || []).filter((x) => x.hg === hg && x.date === date).map((x) => String(x.width)), ...(D.benchmarks || []).filter((b) => b.hg === hg).map((b) => String(b.width))])];
     w = ws.includes(W) ? W : ws[0] || '190';
   }
+  if (npIs() && !(dlg && dlg.open) && !LD && npQuals().of.has(key(String(w), hg))) { npGo(npQAddr(String(w), hg)); const P = npP(npPer()); if (date && date !== D.latest && npChDays(P).includes(date)) { NP_DAY = {k: npDayKey(P), d: date}; render(); } return; }   // MB11: on a new page, its own page, on the day the name was tapped on
   pushView(() => hgView(hg, String(w), date));
 }
-function hgView(hg, w, date) {
+// A quality on one day, for its sheet and for its page (MB11): L = its loom-days, sum = every figure against its benchmark, best and target, looms = the looms that ran it
+function hgDay(hg, w, date) {
   const L = (D.loomdays || []).filter((x) => x.date === date && String(x.width) === w && x.hg === hg && x.run > 0);
   const L60 = L.filter((x) => x.run >= MIN_RUN());
   // CQ2: the panel's day on the basis picked on Quality (Running only by default); its rupees stay As run
   const G = cqAgg(D, L60, cqBasis()), A = G.A, A0 = agg(L60), LB = cqBasis() === 'run' ? L.map((x) => cqRec(D, x) || x) : L, ot = G.out ? [cqOutTxt(G.out) ? `Taken out: ${cqOutTxt(G.out)}.` : '', cqNcTxt(G.out) ? cqNcTxt(G.out).replace(/^n/, 'N') + '.' : ''].filter(Boolean).join(' ') : '';
+  return {L, sum: () => card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)} · ${cqName()}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date, A0}),
+      G.low && L60.length ? el('p', {class: 'note', text: `${cqLowTxt(G.h)}, so no figure for the day on Running only. Next: pick As run on Quality, or another day.`}) : null, ot ? el('p', {class: 'note', text: ot}) : null),
+    looms: () => card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, `Each loom against the head group benchmark, best and target · ${cqName()}${cqBasis() === 'run' ? ' (a loom that ran only in a changeover shift: As run)' : ''}`,
+      L.length ? loomTable(LB, {range: true, ctx: {hg, w}}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),
+      L.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'this loom'), el('span', {class: 'lg'}, legendShape('tick'), 'benchmark'), el('span', {class: 'lg'}, legendShape('circle'), 'best'), el('span', {class: 'lg'}, legendShape('diamond'), 'target'),
+        el('span', {text: 'Point at a bar for the figures; ▼ / ▲ = short of or over the benchmark or target. Next: open a loom for its readings.'})) : null)};
+}
+function hgView(hg, w, date) {
+  const H = hgDay(hg, w, date), L = H.L;
   const other = (D.benchmarks || []).filter((b) => b.hg === hg && String(b.width) !== w).map((b) => String(b.width));
   // B chain WT: the warp over the panel's 7 days (its trend's), so a link change inside them shows with its date
   const d7 = (D.complete_days || []).filter((d) => d <= date).slice(-7), wl = wtLine((D.loomdays || []).filter((x) => d7.includes(x.date) && String(x.width) === w && x.hg === hg && x.run > 0));
@@ -398,14 +409,10 @@ function hgView(hg, w, date) {
       el('button', {class: 'link', type: 'button', text: 'Open in Benchmarks tab ›', onclick: () => { BQ = key(w, hg); closePanel(); setTab('benchmarks'); }}),
       // Round L1 (rule 10): set the tab's head group filter to this head group, on a tab with loom-wise cards
       HGF_TABS.includes(TAB) ? el('button', {class: 'link', type: 'button', text: `Show only this head group on ${TITLES[TAB] || TAB} ›`, onclick: () => { closePanel(); hgfSet(hg, w); }}) : null),
-    card('Benchmark, best and target', `Day figures from looms that ran at least ${MIN_RUN()} min on ${dfmt(date)} · ${cqName()}`, benchSummary(w, hg, A, `${dfmt(date)}, all looms`, {date, A0}),
-      G.low && L60.length ? el('p', {class: 'note', text: `${cqLowTxt(G.h)}, so no figure for the day on Running only. Next: pick As run on Quality, or another day.`}) : null, ot ? el('p', {class: 'note', text: ot}) : null),
+    H.sum(),
     typeof fxHgEarnBlock === 'function' ? fxHgEarnBlock(hg, w, date) : null,   // MB4: Admin and Owner only
     typeof fxHgFoldBlock === 'function' ? fxHgFoldBlock(hg, w, date) : null,   // Round A8 (scope item 2): owner only
-    card(`Looms running ${hg} on ${dfmt(date)} · ${new Set(L.map((x) => x.loom)).size}`, `Each loom against the head group benchmark, best and target · ${cqName()}${cqBasis() === 'run' ? ' (a loom that ran only in a changeover shift: As run)' : ''}`,
-      L.length ? loomTable(LB, {range: true, ctx: {hg, w}}) : el('div', {class: 'empty', text: 'No loom ran this quality on this day.'}),
-      L.length ? el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'this loom'), el('span', {class: 'lg'}, legendShape('tick'), 'benchmark'), el('span', {class: 'lg'}, legendShape('circle'), 'best'), el('span', {class: 'lg'}, legendShape('diamond'), 'target'),
-        el('span', {text: 'Point at a bar for the figures; ▼ / ▲ = short of or over the benchmark or target. Next: open a loom for its readings.'})) : null),
+    H.looms(),
     hg !== 'Unassigned' ? panelTrend({kind: 'hg', w, hg}) : null]};
 }
 // openGuide lives in app/guide.js

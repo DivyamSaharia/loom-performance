@@ -268,7 +268,9 @@ const fxLk = (x) => fcLk(x), fxLkU = (x) => fcLkU(x);
 const fxPaise = (x) => !ok(x) ? '—' : x.toFixed(2);
 const fxShow = (v) => v == null || v === '' ? 'blank' : Array.isArray(v) ? v.map((l) => `${l.side} ${l.yarn_src || l.yarn}${l.ends ? ' × ' + l.ends : ''}${l.parts ? ' (' + l.parts + ' parts)' : ''}`).join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v);
 const fxLoading = () => el('div', {class: 'loading', text: 'Loading…'});
-const fxErr = (box, e) => { box.className = ''; box.replaceChildren(el('p', {class: 'err', text: /fm_|relation|schema cache/i.test(sbErr(e)) ? 'The database has no fabric masters yet: the 0007 migration has not been applied.' : 'Could not load: ' + sbErr(e)})); };
+// The cards a setup tab draws go into its box. MB13A: on Fix (page_fix.js) the box carries `to`, which gives each card to the row or the section that asks for it, so a card redraws itself there as it does on its tab
+const cardsTo = (box, L) => { const X = L.filter(Boolean); if (box.to) box.to(X); else box.replaceChildren(...X); };
+const fxErr = (box, e) => { box.className = ''; cardsTo(box, [el('p', {class: 'err', text: /fm_|relation|schema cache/i.test(sbErr(e)) ? 'The database has no fabric masters yet: the 0007 migration has not been applied.' : 'Could not load: ' + sbErr(e)})]); };
 function fxPage(id, lead, h2) {
   const s = el('section', {class: 'page', id});
   s.append(el('div', {}, h2 ? el('h2', {text: h2}) : null, lead ? el('p', {class: 'lead', text: lead}) : null));
@@ -297,7 +299,7 @@ function pageMasters() {
 async function drawImport(box) {
   const ps = await sbRows('fm_import_proposals', (q) => q.select('id, created_at, fp, proposal').order('id', {ascending: false}).limit(1));
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
-  if (!ps.length) { box.replaceChildren(card('First import', 'Waiting for the first read', el('p', {class: 'note', text: 'The proposal is built after the next read of the fabric sheet (hourly from 10:40, or Check now on Fabric health).'}))); return; }
+  if (!ps.length) { cardsTo(box, [card('First import', 'Waiting for the first read', el('p', {class: 'note', text: 'The proposal is built after the next read of the fabric sheet (hourly from 10:40, or Check now on Fabric health).'}))]); return; }
   const P = ps[0], p = P.proposal, keep = new Map();
   const names = new Map(p.yarns.map((y) => [y.src_id, y.fields.name || y.src_id]));
   const msg = el('span', {class: 'meta'});
@@ -321,12 +323,12 @@ async function drawImport(box) {
     try { const r = await fxRpc('fm_accept_import', {p_proposal: P.id, p_fp: P.fp, p_skip: skip}); msg.textContent = `Done: ${r.fabrics} fabrics, ${r.yarns} yarns, ${r.rates} rates. Requests start with the next reads; Head-group links is open now.`; FX = null; setTimeout(() => render(), 1200); }
     catch (e) { go.disabled = false; msg.className = 'err'; msg.textContent = saveFail(e, 'write the import', 'Accept the import'); }
   }});
-  box.replaceChildren(
+  cardsTo(box, [
     card('First import', `Proposed from the read at ${fxWhen(P.created_at)} · first rates from ${dfmt(p.start)}`,
       el('p', {class: 'note', text: 'Untick any fabric to leave it out; it waits in a not-imported list and can be brought in later. Samples and tests start unticked. Records that cannot be read or are incomplete cannot be ticked until the fabric app is fixed. Nothing is written until you accept, and a newer read that changes anything replaces this proposal.'}),
       table(['Import', 'Fabric', 'Price', 'PPI', 'Reed space', 'Yarn lines', 'Flags'], rows)),
     card('Yarns these fabrics use', `${p.yarns.length} · a TPM yarn is priced as its base yarn's rate plus its extra, as the fabric app does`, table(['Yarn', 'Kind', 'Count', 'Rates', ''], yrows)),
-    el('div', {class: 'toolbar'}, go, msg));
+    el('div', {class: 'toolbar'}, go, msg)]);
   collapseTables(box);
 }
 
@@ -372,7 +374,7 @@ async function drawMasters(box) {
   const sw = fxIsAdmin() ? el('button', {type: 'button', class: on ? 'ghost' : 'primary', text: on ? 'Switch the analysis off' : 'Switch the analysis on', onclick: async () => {
     try { await fxRpc('fm_set_analysis', {p_on: !on}); await fxSettings(); fxNavRealisation(); render(); } catch (e) { am.className = 'err'; am.textContent = saveFail(e, 'switch the analysis', ''); } }}) : el('span', {class: 'note', text: 'Only Divyam can switch it on.'});
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
-  box.replaceChildren(
+  cardsTo(box, [
     el('div', {class: 'kpis'},
       el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Fabrics'}), el('div', {class: 'val', text: String(frows.length)}), el('div', {class: 'note', text: `first import ${FX.imp ? dfmt(String(FX.imp.accepted_at).slice(0, 10)) : '—'}`})),
       el('div', {class: 'card kpi'}, el('div', {class: 'label', text: 'Yarns'}), el('div', {class: 'val', text: String(yrows.length)})),
@@ -387,7 +389,7 @@ async function drawMasters(box) {
       el('div', {class: 'toolbar'}, pause, sm),
       el('p', {class: 'note', text: `Realisation analysis: ${on ? 'on' : 'hidden'}. You can switch it on once the first import is accepted and the independent review is recorded${reviewed ? ' (recorded)' : ' (not yet recorded)'}. Figures stay greyed out until 90% of the picks are linked and priced. Only you see it; plant view never does.`}),
       el('div', {class: 'toolbar'}, sw, am)),
-    card('History', 'The latest 40 changes; nothing in the masters is ever erased', table(['When', 'What', 'Detail', 'From', 'By'], hrows)));
+    card('History', 'The latest 40 changes; nothing in the masters is ever erased', table(['When', 'What', 'Detail', 'From', 'By'], hrows))]);
   collapseTables(box);
 }
 // The fabric app's on-screen name from a held row (name + reed space rounded + " (RFD)"), for records not in the masters.
@@ -400,7 +402,7 @@ function pageLinks() {
   (async () => {
     try {
       const imp = await sbRows('fm_imports', (q) => q.select('id').limit(1));
-      if (!imp.length) { box.className = ''; box.replaceChildren(el('p', {class: 'note', text: 'Links can be confirmed once the first import is accepted on Fabric masters.'})); return; }
+      if (!imp.length) { box.className = ''; cardsTo(box, [el('p', {class: 'note', text: 'Links can be confirmed once the first import is accepted on Fabric masters.'})]); return; }
       await fxOneStepLoad(true);   // Round LNK: the masters, the fabrics waiting on Approvals and the snapshot, for the waiting names
       // Round F-2 (6 Dec 2026): the snapshot gives code matches; the list itself comes from the loom data (fcLinkRows), and the
       // sync's last save is shown against the last good read so a stopped sync is seen here, not only on GitHub
@@ -414,88 +416,97 @@ function pageLinks() {
   })();
   return s;
 }
-function drawLinks(box, sug) {
+// The fabrics to pick from (greige, RFD), and a list of them with its ★ code matches first
+function fxLinkPools() {
   const M = FX.M, today = fxToday();
   const all = Object.keys(M.fab).map(Number).filter((u) => FX.srcOf[u] && fcVal(M.fab[u], 'status', today) !== 'retired');
   const greigeAll = all.filter((u) => fcVal(M.fab[u], 'finish', today) !== 'RFD').sort((a, b) => fxName(a).localeCompare(fxName(b)));
   const rfdAll = all.filter((u) => fcVal(M.fab[u], 'finish', today) === 'RFD').sort((a, b) => fxName(a).localeCompare(fxName(b)));
-  const rows = fcLinkRows((D && D.loomdays) || [], sug.rows, M).map((r) => Object.assign(r, {cur: fcInForce(M.links[r.style + '|' + r.width], '9999-12-31')}));
-  const unlinked = rows.filter((r) => !r.cur && !r.direct_all);   // Round LNK: a row whose loom-days are all valued by direct links is not waiting
-  const shown = FXLINKS === 'all' ? rows : unlinked;
-  const sel = (label, cands, pick, pool, curv) => {
-    const s = el('select', {'aria-label': label, style: 'max-width:260px'});
-    s.append(el('option', {value: '', text: '— none —'}));
-    if (cands.length) s.append(el('optgroup', {label: 'Code matches'}, cands.map((u) => el('option', {value: u, text: '★ ' + fxName(u), selected: (curv ?? pick) === u ? true : null}))));
-    s.append(el('optgroup', {label: 'All'}, pool.filter((u) => !cands.includes(u)).map((u) => el('option', {value: u, text: fxName(u), selected: curv === u ? true : null}))));
-    return s;
+  return {greigeAll, rfdAll};
+}
+function fxLinkSel(label, cands, pick, pool, curv) {
+  const s = el('select', {'aria-label': label, style: 'max-width:260px'});
+  s.append(el('option', {value: '', text: '— none —'}));
+  if (cands.length) s.append(el('optgroup', {label: 'Code matches'}, cands.map((u) => el('option', {value: u, text: '★ ' + fxName(u), selected: (curv ?? pick) === u ? true : null}))));
+  s.append(el('optgroup', {label: 'All'}, pool.filter((u) => !cands.includes(u)).map((u) => el('option', {value: u, text: fxName(u), selected: curv === u ? true : null}))));
+  return s;
+}
+// One head group on one width: its link as it stands, and the form that changes it. r: its row (fcLinkRows, cur = the link in force), rows: every row, redraw: draws what holds it again. MB13A: its own function, so Fix can open the form of one name
+function fxLinkRow(r, rows, redraw, {greigeAll, rfdAll} = fxLinkPools()) {
+  const M = FX.M, today = fxToday(), sel = fxLinkSel;
+  const cur = r.cur && r.cur.value, root = fcHgName(r.style), isHg = fcIsHg(r.style);
+  // 12 Nov 2026: the head group is called by its linked fabric's name; the link stays saved under its Style-map name (root)
+  const name = isHg ? fxHgNow(root, r.width, r.name) : root;
+  const applied = ((D && D.hg_names) || []).find((x) => x.root === root && String(x.width) === String(r.width));
+  const want = cur ? (cur.greige != null ? cur.greige : cur.rfd) : null;
+  const next = isHg && want != null && (!applied || +applied.uid !== +want) ? fxHgNext(cur) : null;   // linked, not yet renamed
+  const grp = isHg ? (hgGroups()[String(r.width) + '|' + name] || []) : [], mates = grp.filter((x) => x !== root);   // merged under one name
+  const other = isHg ? rows.find((o) => o.style === r.style && o.width !== r.width) : null;   // the same head group on the other loom width
+  const g = sel('Greige fabric for ' + name, r.greige || [], r.pick_greige, greigeAll, cur ? cur.greige : undefined);
+  const f = sel('RFD fabric for ' + name, r.rfd || [], r.pick_rfd, rfdAll, cur ? cur.rfd : undefined);
+  const d = fxDateIn(cur ? r.cur.eff_from : (r.first && r.first < FX_START ? r.first : FX_START), 'Links from');
+  const m = el('span', {class: 'meta'});
+  // the link's default basis for "As sold" rides in its note as JSON (R1, 11 Nov 2026) and is carried into every later row
+  const noteOf = (basis) => basis ? JSON.stringify({basis}) : null;
+  const save = (gu, ru, mode, both) => async () => {
+    if (gu == null && ru == null && !confirm(`Mark ${name} on ${r.width} cm as not a fabric to value? Its picks stay out of the analysis and are counted as a gap.`)) return;
+    m.className = 'meta'; m.textContent = 'Saving…';
+    try {
+      for (const w of both && other ? [r.width, other.width] : [r.width]) await fxRpc('fm_link_style', {p_style: r.style, p_width: w, p_greige: gu, p_rfd: ru, p_eff: d.value || null, p_mode: mode, p_note: noteOf(cur && cur.basis)});
+      m.textContent = 'Linked.'; await fxLoad(true); redraw();
+    } catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'link', ''); }
   };
-  const items = shown.map((r) => {
-    const cur = r.cur && r.cur.value, root = fcHgName(r.style), isHg = fcIsHg(r.style);
-    // 12 Nov 2026: the head group is called by its linked fabric's name; the link stays saved under its Style-map name (root)
-    const name = isHg ? fxHgNow(root, r.width, r.name) : root;
-    const applied = ((D && D.hg_names) || []).find((x) => x.root === root && String(x.width) === String(r.width));
-    const want = cur ? (cur.greige != null ? cur.greige : cur.rfd) : null;
-    const next = isHg && want != null && (!applied || +applied.uid !== +want) ? fxHgNext(cur) : null;   // linked, not yet renamed
-    const grp = isHg ? (hgGroups()[String(r.width) + '|' + name] || []) : [], mates = grp.filter((x) => x !== root);   // merged under one name
-    const other = isHg ? rows.find((o) => o.style === r.style && o.width !== r.width) : null;   // the same head group on the other loom width
-    const g = sel('Greige fabric for ' + name, r.greige || [], r.pick_greige, greigeAll, cur ? cur.greige : undefined);
-    const f = sel('RFD fabric for ' + name, r.rfd || [], r.pick_rfd, rfdAll, cur ? cur.rfd : undefined);
-    const d = fxDateIn(cur ? r.cur.eff_from : (r.first && r.first < FX_START ? r.first : FX_START), 'Links from');
-    const m = el('span', {class: 'meta'});
-    // the link's default basis for "As sold" rides in its note as JSON (R1, 11 Nov 2026) and is carried into every later row
-    const noteOf = (basis) => basis ? JSON.stringify({basis}) : null;
-    const save = (gu, ru, mode, both) => async () => {
-      if (gu == null && ru == null && !confirm(`Mark ${name} on ${r.width} cm as not a fabric to value? Its picks stay out of the analysis and are counted as a gap.`)) return;
-      m.className = 'meta'; m.textContent = 'Saving…';
-      try {
-        for (const w of both && other ? [r.width, other.width] : [r.width]) await fxRpc('fm_link_style', {p_style: r.style, p_width: w, p_greige: gu, p_rfd: ru, p_eff: d.value || null, p_mode: mode, p_note: noteOf(cur && cur.basis)});
-        m.textContent = 'Linked.'; await fxLoad(true); drawLinks(box, sug);
-      } catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'link', ''); }
-    };
-    // one tap sets which record "As sold" values this link on: a correction row with the same fabrics and the new note
-    const def = cur ? fcLinkDefault(cur) : null;
-    const setBasis = (v) => async () => {
-      if (v === def) return;
-      m.className = 'meta'; m.textContent = 'Saving…';
-      try { await fxRpc('fm_link_style', {p_style: r.style, p_width: r.width, p_greige: cur.greige, p_rfd: cur.rfd, p_eff: r.cur.eff_from, p_mode: 'correction', p_note: noteOf(v)}); m.textContent = `As sold on ${v}.`; await fxLoad(true); drawLinks(box, sug); }
-      catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'save', ''); }
-    };
-    const basisSeg = cur && (cur.greige != null || cur.rfd != null) ? el('div', {class: 'toolbar', style: 'margin:6px 0 0'}, el('label', {text: 'As sold on'}),
-      el('div', {class: 'seg', role: 'group', 'aria-label': 'As sold basis for ' + name}, ['Greige', 'RFD'].map((v) => el('button', {type: 'button', 'aria-pressed': def === v ? 'true' : 'false', text: v,
-        disabled: (v === 'Greige' ? cur.greige == null : cur.rfd == null) ? true : null, title: (v === 'Greige' ? cur.greige == null : cur.rfd == null) ? `No ${v} record linked` : `Value this head group on its ${v} record in the As sold view`, onclick: setBasis(v)}))),
-      el('span', {class: 'note', text: cur.basis ? 'set by you' : 'default: greige where linked, else RFD'})) : null;
-    const num = (s) => s.value === '' ? null : +s.value;
-    return el('div', {class: 'req', style: 'padding:10px 0;border-top:1px solid var(--line)'},
-      el('div', {}, el('b', {text: name}), wTag(r.width), ' ', isHg ? el('span', {class: 'pill muted', text: 'head group'}) : null, ' ',
-        r.fresh ? el('span', {class: 'pill warn', text: 'new on the looms'}) : null, ' ',
-        el('span', {class: 'note', text: `${r.loomdays} loom-day${r.loomdays === 1 ? '' : 's'}${r.fresh ? ' in the loom data' : ''} · ${f2((r.fpicks || 0) / FC_PICKS_PER_INCH / 1e5)} lakh picks · ${dfmt(r.first)} to ${dfmt(r.last)}`})),
-      r.fresh ? el('div', {class: 'note', text: `Not in the suggestions the sync last saved, so it has no ★ code matches yet; its picks are valued once a fabric read has copied its loom-days. Next: pick its fabric below and confirm, or wait for the next fabric read for its code matches.`}) : null,
-      isHg && name !== root ? el('div', {class: 'note', text: `Style-map name: ${root}`}) : null,
-      mates.length ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `One head group with ${mates.join(', ')} on ${r.width} cm${grp[0] === root ? '; its targets and switches are used' : `; targets and switches from ${grp[0]}`}. Each keeps its own link.`})) : null,
-      next ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `Takes the name ${next} on the next hourly run`})) : null,
-      isHg && (r.styles || []).length ? fxNamesCovered(r, name, root, sel, greigeAll, rfdAll, () => drawLinks(box, sug)) : null,
-      isHg && !cur && r.direct_all ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `Valued through its names' direct links (${r.direct} of ${r.pagedays} loom-day${r.pagedays === 1 ? '' : 's'} in the loom data)`})) : null,
-      cur ? el('div', {class: 'note', text: `Linked from ${dfmt(r.cur.eff_from)}: greige ${fxName(cur.greige)}, RFD ${fxName(cur.rfd)}${cur.greige == null && cur.rfd == null ? ' (not valued)' : ''}`}) : null,
-      // Round GL2 (design 3.4): a head group with no link, priced for now on its open sure guess: "<fabric> (guessed)"
-      !cur && isHg ? (() => { const gg = fxGuessOfSlot(r.style, r.width); return gg ? el('div', {class: 'note'}, `Valued for now as ${fxGuessFab(gg)} from ${dfmt(gg.first_day)} `, el('span', {class: 'gtag', text: 'guessed'}), '. Next: approve or fix it in Guessed links on Actions, or link it here.') : null; })() : null,
-      basisSeg,
-      (() => { const tw = cur && fcTwinCheck(M, cur, today); return tw ? el('div', {}, el('span', {class: 'pill bad', text: `The greige price ₹${tw.greige} is above the RFD price ₹${tw.rfd}: one is probably on the wrong basis (case 35)`, style: 'white-space:normal'})) : null; })(),
-      (r.why || []).length ? el('div', {class: 'note', text: (r.why || []).join(' · ')}) : null,
-      el('div', {class: 'toolbar', style: 'margin-top:8px;flex-wrap:wrap'}, el('label', {text: 'Greige'}), g, el('label', {text: 'RFD'}), f, el('label', {text: 'from'}), d,
-        el('button', {type: 'button', class: 'primary', text: cur ? 'Change from this date' : 'Confirm', onclick: () => save(num(g), num(f), 'new')()}),
-        !cur && other && !other.cur ? el('button', {type: 'button', class: 'primary', text: `Confirm for ${r.width} and ${other.width} cm`, title: 'The same fabric on both loom widths', onclick: () => save(num(g), num(f), 'new', true)()}) : null,
-        cur ? el('button', {type: 'button', class: 'ghost', text: 'Correct the link', title: 'Replace the current link for its whole period', onclick: () => save(num(g), num(f), 'correction')()}) : null,
-        el('button', {type: 'button', class: 'ghost', text: 'Not a fabric to value', onclick: () => save(null, null, cur ? 'new' : 'new')()}),
-        cur ? el('button', {type: 'button', class: 'ghost', text: 'Undo this link', onclick: async () => { if (!confirm('Undo this link? It is kept in history; the style becomes unlinked for that period.')) return; try { await fxRpc('fm_unlink', {p_link: r.cur.id}); await fxLoad(true); drawLinks(box, sug); } catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'undo', ''); } }}) : null, m));
-  });
+  // one tap sets which record "As sold" values this link on: a correction row with the same fabrics and the new note
+  const def = cur ? fcLinkDefault(cur) : null;
+  const setBasis = (v) => async () => {
+    if (v === def) return;
+    m.className = 'meta'; m.textContent = 'Saving…';
+    try { await fxRpc('fm_link_style', {p_style: r.style, p_width: r.width, p_greige: cur.greige, p_rfd: cur.rfd, p_eff: r.cur.eff_from, p_mode: 'correction', p_note: noteOf(v)}); m.textContent = `As sold on ${v}.`; await fxLoad(true); redraw(); }
+    catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'save', ''); }
+  };
+  const basisSeg = cur && (cur.greige != null || cur.rfd != null) ? el('div', {class: 'toolbar', style: 'margin:6px 0 0'}, el('label', {text: 'As sold on'}),
+    el('div', {class: 'seg', role: 'group', 'aria-label': 'As sold basis for ' + name}, ['Greige', 'RFD'].map((v) => el('button', {type: 'button', 'aria-pressed': def === v ? 'true' : 'false', text: v,
+      disabled: (v === 'Greige' ? cur.greige == null : cur.rfd == null) ? true : null, title: (v === 'Greige' ? cur.greige == null : cur.rfd == null) ? `No ${v} record linked` : `Value this head group on its ${v} record in the As sold view`, onclick: setBasis(v)}))),
+    el('span', {class: 'note', text: cur.basis ? 'set by you' : 'default: greige where linked, else RFD'})) : null;
+  const num = (s) => s.value === '' ? null : +s.value;
+  return el('div', {class: 'req', style: 'padding:10px 0;border-top:1px solid var(--line)'},
+    el('div', {}, el('b', {text: name}), wTag(r.width), ' ', isHg ? el('span', {class: 'pill muted', text: 'head group'}) : null, ' ',
+      r.fresh ? el('span', {class: 'pill warn', text: 'new on the looms'}) : null, ' ',
+      el('span', {class: 'note', text: `${r.loomdays} loom-day${r.loomdays === 1 ? '' : 's'}${r.fresh ? ' in the loom data' : ''} · ${f2((r.fpicks || 0) / FC_PICKS_PER_INCH / 1e5)} lakh picks · ${dfmt(r.first)} to ${dfmt(r.last)}`})),
+    r.fresh ? el('div', {class: 'note', text: `Not in the suggestions the sync last saved, so it has no ★ code matches yet; its picks are valued once a fabric read has copied its loom-days. Next: pick its fabric below and confirm, or wait for the next fabric read for its code matches.`}) : null,
+    isHg && name !== root ? el('div', {class: 'note', text: `Style-map name: ${root}`}) : null,
+    mates.length ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `One head group with ${mates.join(', ')} on ${r.width} cm${grp[0] === root ? '; its targets and switches are used' : `; targets and switches from ${grp[0]}`}. Each keeps its own link.`})) : null,
+    next ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `Takes the name ${next} on the next hourly run`})) : null,
+    isHg && (r.styles || []).length ? fxNamesCovered(r, name, root, sel, greigeAll, rfdAll, redraw) : null,
+    isHg && !cur && r.direct_all ? el('div', {}, el('span', {class: 'pill info', style: 'white-space:normal', text: `Valued through its names' direct links (${r.direct} of ${r.pagedays} loom-day${r.pagedays === 1 ? '' : 's'} in the loom data)`})) : null,
+    cur ? el('div', {class: 'note', text: `Linked from ${dfmt(r.cur.eff_from)}: greige ${fxName(cur.greige)}, RFD ${fxName(cur.rfd)}${cur.greige == null && cur.rfd == null ? ' (not valued)' : ''}`}) : null,
+    // Round GL2 (design 3.4): a head group with no link, priced for now on its open sure guess: "<fabric> (guessed)"
+    !cur && isHg ? (() => { const gg = fxGuessOfSlot(r.style, r.width); return gg ? el('div', {class: 'note'}, `Valued for now as ${fxGuessFab(gg)} from ${dfmt(gg.first_day)} `, el('span', {class: 'gtag', text: 'guessed'}), '. Next: approve or fix it in Guessed links on Actions, or link it here.') : null; })() : null,
+    basisSeg,
+    (() => { const tw = cur && fcTwinCheck(M, cur, today); return tw ? el('div', {}, el('span', {class: 'pill bad', text: `The greige price ₹${tw.greige} is above the RFD price ₹${tw.rfd}: one is probably on the wrong basis (case 35)`, style: 'white-space:normal'})) : null; })(),
+    (r.why || []).length ? el('div', {class: 'note', text: (r.why || []).join(' · ')}) : null,
+    el('div', {class: 'toolbar', style: 'margin-top:8px;flex-wrap:wrap'}, el('label', {text: 'Greige'}), g, el('label', {text: 'RFD'}), f, el('label', {text: 'from'}), d,
+      el('button', {type: 'button', class: 'primary', text: cur ? 'Change from this date' : 'Confirm', onclick: () => save(num(g), num(f), 'new')()}),
+      !cur && other && !other.cur ? el('button', {type: 'button', class: 'primary', text: `Confirm for ${r.width} and ${other.width} cm`, title: 'The same fabric on both loom widths', onclick: () => save(num(g), num(f), 'new', true)()}) : null,
+      cur ? el('button', {type: 'button', class: 'ghost', text: 'Correct the link', title: 'Replace the current link for its whole period', onclick: () => save(num(g), num(f), 'correction')()}) : null,
+      el('button', {type: 'button', class: 'ghost', text: 'Not a fabric to value', onclick: () => save(null, null, cur ? 'new' : 'new')()}),
+      cur ? el('button', {type: 'button', class: 'ghost', text: 'Undo this link', onclick: async () => { if (!confirm('Undo this link? It is kept in history; the style becomes unlinked for that period.')) return; try { await fxRpc('fm_unlink', {p_link: r.cur.id}); await fxLoad(true); redraw(); } catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'undo', ''); } }}) : null, m));
+}
+// The rows of Head-group links with the link in force now: every name the loom data the page holds has, and the snapshot's (sug: the sync's last suggestions)
+const fxLinkRowsNow = (sug) => fcLinkRows((D && D.loomdays) || [], sug || [], FX.M).map((r) => Object.assign(r, {cur: fcInForce(FX.M.links[r.style + '|' + r.width], '9999-12-31')}));
+function drawLinks(box, sug) {
+  const rows = fxLinkRowsNow(sug.rows), P = fxLinkPools(), {greigeAll, rfdAll} = P, sel = fxLinkSel;
+  const unlinked = rows.filter((r) => !r.cur && !r.direct_all);   // Round LNK: a row whose loom-days are all valued by direct links is not waiting
+  const at = box.to ? box.shown || 'all' : FXLINKS, shown = at === 'all' ? rows : unlinked;   // MB13A: Fix opens on every head group, and keeps its own pick
+  const items = shown.map((r) => fxLinkRow(r, rows, () => drawLinks(box, sug), P));
   const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'Styles shown'}, [['unlinked', `Unlinked (${unlinked.length})`], ['all', `All (${rows.length})`]].map(([v, t]) =>
-    el('button', {type: 'button', 'aria-pressed': FXLINKS === v ? 'true' : 'false', text: t, onclick: () => { FXLINKS = v; drawLinks(box, sug); }})));
+    el('button', {type: 'button', 'aria-pressed': at === v ? 'true' : 'false', text: t, onclick: () => { if (box.to) box.shown = v; else FXLINKS = v; drawLinks(box, sug); }})));
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
   const sy = FXLSYNC || {k: 'none', text: ''};
-  box.replaceChildren(...[fxWaitingCard(() => drawLinks(box, sug)), fxSplitCard(() => drawLinks(box, sug)), fxGuessReport(), card('Head-group links', `Listed from the loom data the page holds · one greige and one RFD fabric per head group and loom width (case 18). ★ marks a fabric carrying a code from the group's style names.`,
+  cardsTo(box, [fxWaitingCard(() => drawLinks(box, sug)), fxSplitCard(() => drawLinks(box, sug)), fxGuessReport(), card('Head-group links', `Listed from the loom data the page holds · one greige and one RFD fabric per head group and loom width (case 18). ★ marks a fabric carrying a code from the group's style names.`,
     sy.text ? el('p', {class: 'note', id: 'links-sync'}, sy.k === 'behind' ? el('span', {class: 'pill bad', text: 'sync behind'}) : sy.k === 'paused' ? el('span', {class: 'pill muted', text: 'sync paused'}) : null, sy.k === 'behind' || sy.k === 'paused' ? ' ' : null, sy.text) : null,
-    el('div', {class: 'toolbar'}, seg), items.length ? el('div', {}, items) : el('div', {class: 'empty', text: FXLINKS === 'unlinked' ? 'Every head group the looms ran is linked.' : 'No head groups yet: they come from the loom data. Next: they are listed once the looms have run a head group set on the Style map.'})),
-    fxDirectCard(sel, greigeAll, rfdAll, () => drawLinks(box, sug))].filter(Boolean));   // Round GL2: the Guessed links report (null while the switch is Off)
+    el('div', {class: 'toolbar'}, seg), items.length ? el('div', {}, items) : el('div', {class: 'empty', text: at === 'unlinked' ? 'Every head group the looms ran is linked.' : 'No head groups yet: they come from the loom data. Next: they are listed once the looms have run a head group set on the Style map.'})),
+    fxDirectCard(sel, greigeAll, rfdAll, () => drawLinks(box, sug))]);   // Round GL2: the Guessed links report (null while the switch is Off)
 }
 // Round LNK: "Names waiting for a fabric (n)", the first card on Head-group links: the names Needs a head group lists (from the
 // loom files), each linked to its fabric in one step (assignRow, pages-looms.js)
@@ -534,7 +545,7 @@ function fxSplitCard(redraw) {
         `${R.to} is linked to ${S.shown} on ${S.width} cm from ${dfmt(R.leave.from || (W.links[0] || {}).eff_from || '')}; ${R.root} keeps ${R.keep.shown} on ${R.keep.width} cm and ${R.older ? `its ${S.width} cm link ends on ${dfmt(R.older)}` : `its ${S.width} cm link is undone (kept in history)`}.`,
         W.targets.length || W.single.length ? `The targets saved for ${S.shown} on ${S.width} cm go with it.` : null,
         'Folding %, folded cost per pick and Production check of both qualities are worked again, past days too.',
-        `Until the next daily run its looms on ${S.width} cm show as not linked: press Reload data on Actions straight after.`].filter((x) => x != null).join('\n'))) return;
+        `Until the next daily run its looms on ${S.width} cm show as not linked: press Reload data${TAB === 'fix' ? '' : ' on Actions'} straight after.`].filter((x) => x != null).join('\n'))) return;
       btn.disabled = true; m.className = 'meta'; m.textContent = 'Saving…';
       await holdState(async () => {
         try { await fxSplitWrite(R); flashSet('split', 'saved', `Saved: ${S.shown} on ${S.width} cm is its own quality from the next daily run. Next: press Reload data; until it has run, its looms show as not linked.`); }
@@ -718,7 +729,7 @@ function fxOneStepRow(u, o) {
     if (!picked()) { out.className = 'note os-out'; out.textContent = ''; qsel.hidden = true; btn.disabled = true; return; }
     const r = calc();
     qsel.hidden = !(r.ok && r.alt);
-    if (r.ok && r.alt) qsel.replaceChildren(el('option', {value: 'same', selected: dr.newq ? null : true, text: `Same quality as ${r.alt.shown} on ${r.alt.width} cm (same name in the fabric app)`}), el('option', {value: 'new', selected: dr.newq ? true : null, text: 'A new quality'}));
+    if (r.ok && r.alt) qsel.replaceChildren(el('option', {value: 'same', selected: dr.newq ? null : true, text: `Same quality as ${r.alt.shown} on ${r.alt.width} cm (same name in ${TAB === 'fix' ? 'Fabric Database' : 'the fabric app'})`}), el('option', {value: 'new', selected: dr.newq ? true : null, text: 'A new quality'}));
     out.className = r.ok ? 'note os-out' : 'err os-out';
     // MB2: a costing name on a width its head group does not run on is saved only by its own press, after the warning
     const w = r.ok && u.costing ? asWarn(u, r.root, r.shown) : '';
@@ -771,11 +782,11 @@ const fxGuessStore = () => fxGuessOn() && fxIsOwner() && fxSet.link_guesses && t
 const fxGuessNext = () => fxIsAdmin() ? 'Next: Guessed links on Actions.' : 'Next: nothing to do here; Divyam approves or fixes it on Actions.';
 // The "guessed" tag (design 3.4) beside a figure resting on a guessed link. t: a sum with guessed (the share) and guess_ld
 // (fcSum; wtGroups and wtOfRecs for a warp type, o.warp, which every role sees: no money). Pointing shows its line; a tap or
-// Enter opens the line under the tag (a phone), and never opens the row or chart it sits on.
+// Enter opens the line under the tag (a phone), and never opens the row or chart it sits on. o.tip: the line itself, where what rests on the link is one price and not a sum (Fix, MB13A).
 function fxGuessTag(t, o) {
   o = o || {};
   const nx = o.next || fxGuessNext();
-  const tip = !t || !(t.guessed > 0) ? null : o.warp
+  const tip = o.tip ? o.tip : !t || !(t.guessed > 0) ? null : o.warp
     ? `Its warp type comes from a guessed link on ${t.guess_ld} loom-day${t.guess_ld === 1 ? '' : 's'} (${fcGuessPct(t.guessed)} of the picks). ${nx}` : fcGuessTip(t, nx);
   if (!tip) return null;
   const tg = el('span', {class: 'gtag', tabindex: '0', role: 'note', title: tip, 'aria-label': 'guessed. ' + tip, text: 'guessed'});
@@ -849,6 +860,23 @@ function fxGuessCard() {
     c = card(title, null, fxLoading()); c.id = 'act-guess'; return c;
   }
   if (!FX.imp) { c = card(title, null, el('p', {class: 'note', text: 'Guessed links open once the first import is accepted. Next: accept it on Fabric masters.'})); c.id = 'act-guess'; return c; }
+  const {todo, asks, waiting, sureRow, askRow, allBtn, allMsg} = fxGuessParts(G, redraw);
+  title = `Guessed links: ${waiting.length} waiting for you`;
+  // still priced on the guess: the waiting sure ones, and a name's answer not yet applied
+  const priced = G.sure.filter((g) => { const s = fxGuessSaved(g); return !s || s.st === 'answered'; }).length;
+  const oldest = waiting.map((g) => String(g.first_day)).sort()[0];
+  c = el('div', {class: 'card attn', id: 'act-guess'}, el('div', {class: 'cardhead'}, el('h3', {text: title}),
+      el('span', {class: 'note', text: [priced ? `${priced} priced on a guessed link, marked guessed on every figure` : '', asks.length ? `${asks.length} to pick` : '', oldest ? `oldest since ${dfmt(oldest)}` : ''].filter(Boolean).join(' · ')})),
+    el('p', {class: 'note', style: 'margin:0 0 6px', text: 'The app\'s best guess of the fabric for each new Toyota name, from the codes and reed space in the name and the names you have linked. Nothing is saved as a link until you press a button here; a fix re-prices its looms from the first day.'}),
+    allBtn || allMsg.textContent ? el('div', {class: 'toolbar'}, allBtn, allMsg) : null,
+    el('div', {class: 'assign'}, G.sure.map(sureRow)),
+    G.ask.length ? el('h4', {class: 'trh', text: `Pick the fabric: ${asks.length}`}) : null,
+    G.ask.length ? el('div', {class: 'assign'}, G.ask.map(askRow)) : null,
+    el('div', {class: 'note'}, 'Every guessed link, its evidence and the decisions of the last 90 days: ', el('a', {href: '#links', text: 'Guessed links report on Head-group links ›', onclick: (e) => { e.preventDefault(); navGoCard('links', 'Guessed links report'); }})));
+  return c;
+}
+// What the card is made of: the guesses waiting (todo: the sure ones, asks: those to pick), a row each with its evidence and its buttons, and Approve all sure. redraw: draws what holds them again. MB13A: its own function, so Fix can open the row of one guess
+function fxGuessParts(G, redraw) {
   const M = FX.M, today = fxToday(), wide = typeof matchMedia === 'function' && matchMedia('(min-width: 560px)').matches;
   const save = async (g, slots, msg) => {
     msg.className = 'meta'; msg.textContent = 'Saving…';
@@ -933,35 +961,23 @@ function fxGuessCard() {
     flashSet('act-guess-all', bad ? 'err' : 'saved', `${n} approved${bad ? ` · ${bad} could not be: press Approve on each for the reason` : ''}.`);
     redraw();
   }}) : null;
-  title = `Guessed links: ${waiting.length} waiting for you`;
-  // still priced on the guess: the waiting sure ones, and a name's answer not yet applied
-  const priced = G.sure.filter((g) => { const s = fxGuessSaved(g); return !s || s.st === 'answered'; }).length;
-  const oldest = waiting.map((g) => String(g.first_day)).sort()[0];
-  c = el('div', {class: 'card attn', id: 'act-guess'}, el('div', {class: 'cardhead'}, el('h3', {text: title}),
-      el('span', {class: 'note', text: [priced ? `${priced} priced on a guessed link, marked guessed on every figure` : '', asks.length ? `${asks.length} to pick` : '', oldest ? `oldest since ${dfmt(oldest)}` : ''].filter(Boolean).join(' · ')})),
-    el('p', {class: 'note', style: 'margin:0 0 6px', text: 'The app\'s best guess of the fabric for each new Toyota name, from the codes and reed space in the name and the names you have linked. Nothing is saved as a link until you press a button here; a fix re-prices its looms from the first day.'}),
-    allBtn || allMsg.textContent ? el('div', {class: 'toolbar'}, allBtn, allMsg) : null,
-    el('div', {class: 'assign'}, G.sure.map(sureRow)),
-    G.ask.length ? el('h4', {class: 'trh', text: `Pick the fabric: ${asks.length}`}) : null,
-    G.ask.length ? el('div', {class: 'assign'}, G.ask.map(askRow)) : null,
-    el('div', {class: 'note'}, 'Every guessed link, its evidence and the decisions of the last 90 days: ', el('a', {href: '#links', text: 'Guessed links report on Head-group links ›', onclick: (e) => { e.preventDefault(); navGoCard('links', 'Guessed links report'); }})));
-  return c;
+  return {todo, asks, waiting, save, sureRow, askRow, allBtn, allMsg};
 }
 // Daily Brief, above the brief (design 3.2): "Waiting for you: n guessed links", one line each, while any guess is open,
 // whatever day the date chip shows. Fabric names once the masters are in (loading them redraws the page).
 function fxGuessBrief() {
   const store = fxGuessStore(); if (!store) return null;
   const G = fcGuessOpen(store); if (!G.n) return null;
-  if (!FX && typeof fxLoad === 'function' && !FXP) fxLoad().then(() => { if (TAB === 'brief') render(); }, () => {});
-  const adm = fxIsAdmin(), go = (t) => adm ? el('button', {type: 'button', class: 'link', text: t, onclick: () => navGoCard('actions', 'Guessed links')}) : null;
+  if (!FX && typeof fxLoad === 'function' && !FXP) fxLoad().then(() => { if (TAB === 'brief' || TAB === 'daily') render(); }, () => {});
+  const nw = TAB === 'daily' && tabAllowed('fix'), at = nw ? 'Fix' : 'Actions', adm = fxIsAdmin(), go = (t) => adm ? el('button', {type: 'button', class: 'link', text: t, onclick: () => nw ? npGo('fix/f-wait') : navGoCard('actions', 'Guessed links')}) : null;   // MB13A: the brief's new page opens Fix
   const fab = (g) => FX ? fxGuessFab(g) : 'its guessed fabric';
   const nm = (g) => FX ? fxGuessName(g) : (g.names || []).join(', ');
   const sure = fxGuessWaiting(G.sure), ask = fxGuessWaiting(G.ask), n = sure.length + ask.length;
   if (!n) return null;
   return el('div', {class: 'card attn brguess', id: 'brief-guess'}, el('div', {class: 'cardhead'}, el('h3', {text: `${adm ? 'Waiting for you' : 'Waiting for Divyam'}: ${n} guessed link${n === 1 ? '' : 's'}`})),
     sure.length ? el('ul', {class: 'bralso'}, sure.map((g) => el('li', {text: `${nm(g)} on ${g.width} cm → ${fab(g)}, since ${dfmt(g.first_day)}, ${g.loomdays || 0} loom-day${g.loomdays === 1 ? '' : 's'}`}))) : null,
-    ask.length ? el('p', {class: 'note'}, `${ask.length} name${ask.length === 1 ? ' needs' : 's need'} ${adm ? 'you' : 'Divyam'} to pick ${ask.length === 1 ? 'its' : 'their'} fabric. `, go('Pick on Actions ›')) : null,
-    el('p', {class: 'note'}, adm ? go('Approve or fix on Actions ›') : 'Next: nothing to do here; Divyam approves or fixes them on Actions. Figures resting on them are marked guessed in this brief and on every tab.'));
+    ask.length ? el('p', {class: 'note'}, `${ask.length} name${ask.length === 1 ? ' needs' : 's need'} ${adm ? 'you' : 'Divyam'} to pick ${ask.length === 1 ? 'its' : 'their'} fabric. `, go(`Pick on ${at} ›`)) : null,
+    el('p', {class: 'note'}, adm ? go(`Approve or fix on ${at} ›`) : `Next: nothing to do here; Divyam approves or fixes them on ${at}. Figures resting on them are marked guessed in this brief and on every tab.`));
 }
 // Head-group links → "Guessed links report" (design 3.3), the Admin, under Names waiting for a fabric: every open guess with its
 // evidence, candidates and what rests on it (owner money; the warp type it gives, marked guessed), the names no fabric could
@@ -1038,7 +1054,7 @@ function pageApprovals() {
   (async () => {
     try {
       const imp = await sbRows('fm_imports', (q) => q.select('id').limit(1));
-      if (!imp.length) { box.className = ''; box.replaceChildren(el('p', {class: 'note', text: 'Requests start after the first import is accepted on Fabric masters.'})); return; }
+      if (!imp.length) { box.className = ''; cardsTo(box, [el('p', {class: 'note', text: 'Requests start after the first import is accepted on Fabric masters.'})]); return; }
       await fxLoad(true);
       await drawApprovals(box);
     } catch (e) { fxErr(box, e); }
@@ -1056,10 +1072,10 @@ async function drawApprovals(box) {
   setApprovalsBadge(pending.filter((r) => r.cls !== 'info').length);
   const seg = el('div', {class: 'seg', role: 'group', 'aria-label': 'List'}, [['pending', `Pending (${pending.filter((r) => r.cls !== 'info').length})`], ['rejected', `Rejected (${rejected.length})`], ['history', 'History']].map(([v, t]) =>
     el('button', {type: 'button', 'aria-pressed': FXSHOW === v ? 'true' : 'false', text: t, onclick: () => { FXSHOW = v; drawApprovals(box); }})));
-  const out = [el('div', {class: 'toolbar'}, seg)];
   const redraw = async () => { await fxLoad(true); await drawApprovals(box); };
-  if (FXSHOW === 'pending') {
-    const info = pending.filter((r) => r.cls === 'info'), desc = pending.filter((r) => r.cls === 'descriptive'), money = pending.filter((r) => r.cls === 'money');
+  // MB13A: each list is its own function, so Fix can have them side by side; the tab shows the one picked
+  const waits = () => {
+    const out = [], info = pending.filter((r) => r.cls === 'info'), desc = pending.filter((r) => r.cls === 'descriptive'), money = pending.filter((r) => r.cls === 'money');
     if (!pending.length) out.push(el('div', {class: 'empty', text: 'Nothing waiting. A change in the fabric app shows here after it has held for about 30 minutes.'}));
     if (desc.length) {
       const cbs = desc.map((r) => el('input', {type: 'checkbox', checked: true, 'aria-label': r.title}));
@@ -1077,10 +1093,11 @@ async function drawApprovals(box) {
     for (const r of money) out.push(fxRequestCard(r, raw, redraw));
     if (info.length) out.push(card('Cannot read', `${info.length} · these clear by themselves once the fabric app's value can be read; the dashboard keeps its last good value meanwhile`,
       el('ul', {class: 'alerts'}, info.map((r) => el('li', {}, el('span', {class: 'pill warn', text: 'read'}), el('span', {text: `${r.title}: ${(r.payload.problems || []).map((p) => `${p.field} ${p.why}${p.value != null ? ' (' + p.value + ')' : ''}`).join('; ')}`}))))));
-  } else if (FXSHOW === 'rejected') {
-    out.push(rejected.length ? card('Rejected', 'The fabric app says one thing, you kept another. A rejection is remembered until the fabric app changes the value again.',
-      el('div', {}, rejected.map((r) => fxRequestCard(r, raw, redraw, true)))) : el('div', {class: 'empty', text: 'Nothing rejected.'}));
-  } else {
+    return out;
+  };
+  const no = () => [rejected.length ? card('Rejected', 'The fabric app says one thing, you kept another. A rejection is remembered until the fabric app changes the value again.',
+    el('div', {}, rejected.map((r) => fxRequestCard(r, raw, redraw, true)))) : el('div', {class: 'empty', text: 'Nothing rejected.'})];
+  const past = () => {
     const rows = hist.map((h) => {
       const r = h.request_id && approved.get(h.request_id), m = el('span', {class: 'meta'});
       const undo = r && h.action === 'approved' || r && /fabric added|linked to existing|retired|rate removed|added as a new/.test(h.action) ? el('button', {type: 'button', class: 'ghost', text: 'Undo', onclick: async () => {
@@ -1090,10 +1107,11 @@ async function drawApprovals(box) {
         el('span', {class: 'note', text: [h.field ? fcLinkLabel(h.field) : '', h.old != null ? fxShow(h.old) + ' →' : '', h.new != null ? fxShow(h.new) : ''].filter(Boolean).join(' ').slice(0, 160)}),
         h.eff_from ? dfmt(h.eff_from) + (h.mode && h.mode !== 'new' ? ' · ' + h.mode : '') : '', h.by, el('span', {}, undo, m)];
     });
-    out.push(card('History', 'Everything approved, rejected, undone or imported, newest first', table(['When', 'What', 'Detail', 'From', 'By', ''], rows)));
-  }
+    return [card('History', 'Everything approved, rejected, undone or imported, newest first', table(['When', 'What', 'Detail', 'From', 'By', ''], rows))];
+  };
   box.className = 'fxpage';   // 18 Nov 2026: cards keep the page's 16 px gap
-  box.replaceChildren(...out);
+  if (box.to) return box.to([...waits(), ...no(), ...past()]);
+  box.replaceChildren(el('div', {class: 'toolbar'}, seg), ...(FXSHOW === 'pending' ? waits() : FXSHOW === 'rejected' ? no() : past()));
   collapseTables(box);
 }
 const fxAge = (r) => { const d = Math.floor((Date.now() - new Date(r.created_at)) / 864e5); return d < 1 ? 'today' : `${d} day${d === 1 ? '' : 's'}`; };
@@ -1138,7 +1156,7 @@ function fxDefaultDate(r) {
 }
 function fxRequestCard(r, raw, redraw, isRejected) {
   const p = r.payload || {}, rw = raw.get((r.entity === 'rate' ? 'yarn' : r.entity) + '|' + r.src_id) || {};
-  const m = el('span', {class: 'meta'}), out = el('div');
+  const m = el('span', {class: 'meta'}), out = el('div', {'data-req': isRejected ? 'rejected' : r.cls});   // data-req: what Fix picks its rows by (MB13A)
   const ours = fxOurs(r);
   const who = rw.updated_by || rw.created_by ? `changed by ${rw.updated_by || rw.created_by}${rw.updated_at ? ' at ' + fxWhen(rw.updated_at) : ''} (the fabric app's typed name)` : '';
   const head = el('div', {}, el('span', {class: 'pill ' + (r.cls === 'money' ? 'warn' : 'muted'), text: FX_KIND[r.kind] || r.kind}), ' ', el('b', {text: r.title}),
@@ -1343,6 +1361,14 @@ function fxLostInput(P) {
   }
   return out;
 }
+// Sale value to profit of a set of loom-days, a folded pick, step by step (the panel of a row; a quality's own page: MB11)
+function fxFallCard(title, rows, withU, by = '') {   // by: the basis, where the card stands by itself (a quality's page, MB11)
+  const Wf = fcWaterfall(rows, 'lc', !!withU), cov = fcCoverage(rows), lcWhy = Object.keys(fcSum(rows).lc_gaps)[0];
+  const steps = `sale at A grade's rate → yarn → realisation at A grade's rate → loom cost → B grade below A rate${withU ? ' → loom cost not recovered' : ''} → profit, paise per A-grade folded pick, loom cost basis${by}`;
+  const words = Wf ? `Sale at A grade's rate ${fxMoney(Wf.sale)} − yarn ${fxMoney(Wf.yarn)} = realisation at A grade's rate ${fxMoney(Wf.real)}; − loom cost ${fxMoney(Wf.conv)} − B grade below A rate ${fxMoney(Wf.bgrade)}${withU ? ` − loom cost not recovered ${fxMoney(Wf.unrec)}` : ''} = profit ${fxMoney(Wf.profit)} (loom cost basis), all ÷ ${fxLakh(Wf.picks)} lakh A-grade folded picks.` : '';
+  return Wf ? card('Per folded pick', `${steps}, over the ${Wf.loomdays} costed loom-days`, fxGuessLine(rows, 'The steps'), waterfall(Wf.steps, `Sale value to profit per folded pick, ${title}`, null, {flip: true, dec: 2}), el('p', {class: 'note', text: words}))
+        : card('Per folded pick', null, el('p', {class: 'empty', text: !cov.priced ? `Nothing priced here: every loom-day is a gap. Next: see ${fxCovAt()}.` : cov.costed ? `No loom cost profit here: ${lcWhy || 'not worked out'}. Next: see Files per day on Data health.` : 'No costed loom-day here yet: the waterfall needs a costing day. Next: see Files per day on Data health.'}));
+}
 // The loom-days behind a row, in the panel (the same style as Benchmarks): their own per-pick waterfall and coverage, then
 // one line per loom-day. Loom numbers and head groups open the app's own panels. Round Y: the waterfall is on the loom cost
 // basis (the default; on the per pick basis when the loom cost cannot be worked out) and the table has both profits;
@@ -1358,15 +1384,11 @@ const fxGapCell1 = (r) => !r.gap && r.guess ? el('span', {}, fxGapCell0(r), fxGu
 const fxGapCell = (r) => r.plant ? el('span', {}, pfTag(), ' ', fxGapCell1(r)) : fxGapCell1(r);   // MB2
 function fxDaysPanel(title, sub, rows, withU) {
   pushView(() => {
-    const Wf = fcWaterfall(rows, 'lc', !!withU), cov = fcCoverage(rows);
-    const lcWhy = Object.keys(fcSum(rows).lc_gaps)[0];
+    const cov = fcCoverage(rows);
     const sorted = rows.slice().sort((a, b) => b.date.localeCompare(a.date) || a.loom - b.loom);
-    const steps = `sale at A grade's rate → yarn → realisation at A grade's rate → loom cost → B grade below A rate${withU ? ' → loom cost not recovered' : ''} → profit, paise per A-grade folded pick, loom cost basis`;
-    const words = Wf ? `Sale at A grade's rate ${fxMoney(Wf.sale)} − yarn ${fxMoney(Wf.yarn)} = realisation at A grade's rate ${fxMoney(Wf.real)}; − loom cost ${fxMoney(Wf.conv)} − B grade below A rate ${fxMoney(Wf.bgrade)}${withU ? ` − loom cost not recovered ${fxMoney(Wf.unrec)}` : ''} = profit ${fxMoney(Wf.profit)} (loom cost basis), all ÷ ${fxLakh(Wf.picks)} lakh A-grade folded picks.` : '';
     return {title, sub: sub || null, body: [
       el('p', {class: 'note', style: 'margin:0'}, fxGuessTag(fcSum(rows)), fcSum(rows).guessed > 0 ? ' ' : null, `${cov.loomdays} loom-days · ${fxLakh(cov.picks)} lakh picks · priced ${fxPct(cov.coverage)} · costed ${fxPct(cov.cost_coverage)}${cov.reasons.length ? ' · gaps: ' + cov.reasons.map((x) => `${x.reason} (${fxLakh(x.picks)} lakh)`).join(', ') : ''}${withU && cov.unrec_ld ? ` · loom cost not recovered ${fxMoney(cov.unrec_rs)} (${cov.unrec_ld} loom-day${cov.unrec_ld === 1 ? '' : 's'} not priced)` : ''}`),
-      Wf ? card('Per folded pick', `${steps}, over the ${Wf.loomdays} costed loom-days`, fxGuessLine(rows, 'The steps'), waterfall(Wf.steps, `Sale value to profit per folded pick, ${title}`, null, {flip: true, dec: 2}), el('p', {class: 'note', text: words}))
-        : card('Per folded pick', null, el('p', {class: 'empty', text: !cov.priced ? `Nothing priced here: every loom-day is a gap. Next: see ${fxCovAt()}.` : cov.costed ? `No loom cost profit here: ${lcWhy || 'not worked out'}. Next: see Files per day on Data health.` : 'No costed loom-day here yet: the waterfall needs a costing day. Next: see Files per day on Data health.'})),
+      fxFallCard(title, rows, withU),
       card(`Loom-days · ${sorted.length}`, 'Newest first. A gap row carries its reason, never a zero.',
         table(['Date', 'Loom', 'Head group', ['Picks', 'lakh'], ['Metres', 'm'], ['Sale', '₹'], ['Realisation', '₹'], ['Loom cost', '₹'], ['Profit (loom cost)', '₹'], 'Gap'],
           sorted.map((r) => [dfmt(r.date), loomLink(r.loom, r.date, null, null, {beside: true}), hgLink(r.hg, r.width, r.date), fxLakh(r.picks), f0(r.metres), fxMoney(r.sale), fxMoney(r.real), fxMoney(r.lcost), fxMoney(r.profit_lc), fxGapCell(r)]), [3, 4, 5, 6, 7, 8]))]};
@@ -3002,10 +3024,10 @@ function fxErpmRealTiles(recs, kp) {
 // BM chain BM4 (plan section 6): the same over a period: one row a loom × quality (perLoomRows), each figure the rupees of its priced loom-days added,
 // each loom-day at its own run + stop minutes and its own realisation per woven pick at the period's folding % (fxPerPp), against today's
 // benchmark, best and target for every day. A loom-day not priced is in none of the four and counted (gaps).
-function fxErpmRealPer(P) {
+function fxErpmRealPer(P, w) {   // w: the loom widths it is of (MB11: one quality's own page has none picked)
   if (!fxAll()) return null;
   const by = fxPerPp({from: P.days[0], to: P.days[P.n - 1]});
-  return perRows(P).filter((x) => x.hg !== 'Unassigned').map((x) => {
+  return perRows(P, w).filter((x) => x.hg !== 'Unassigned').map((x) => {
     const o = fcRefSums(x.recs.map((y) => { const pp = by.get(y.date + '|' + y.loom + '|' + y.hg); if (pp == null) return {gap: true};
       const e = erpmRefs(y), min = (y.run || 0) + (y.stop || 0), f = pf(y.width, y.hg), at = (v) => ok(v) ? fcRealAtErpm(v, min, f, pp * 100) : null; return {now: at(y.erpm), bm: at(e.bm), best: at(e.best), tg: at(e.tg)}; }));
     if (x.bp && o.n > 0) { const w = bpDays(x.bp, x.recs, (y) => by.has(y.date + '|' + y.loom + '|' + y.hg)); for (const k of ['now', 'bm', 'best', 'tg']) if (ok(o[k])) o[k] /= w; }   // WD3: rupees a day it ran the quality in the loom's own period
@@ -3013,16 +3035,17 @@ function fxErpmRealPer(P) {
   });
 }
 let FXER_ALL = false;
-function fxErpmRealCard(recs) {
-  const hg = bv('erpm-real') === 'hg', PE = perOf('erpmcmp', !hg), one = PE.one, bp = !!PE.beam, eBar = () => lPerBar('erpmcmp', PE.all, {P: PE, lw: !hg, beamAlso: 'the other comparison cards too, on their Loom-wise view', label: 'Period for the comparison cards', also: 'the three comparison cards on this tab'});
-  const L = one ? fxErpmReal(recs) : fxErpmRealPer(PE), looms = one ? 'loom' : 'loom row';
+// only (MB11): {w, hg}, one quality's looms, on its own page
+function fxErpmRealCard(recs, only) {
+  const hg = bv('erpm-real') === 'hg', PE = only ? perOf('erpmcmp', !hg, (w) => String(w) === only.w, (l, p) => p.days.length ? beamRecs(D, p).some((x) => x.hg === only.hg) : loomChange(D, l, D.latest).hg === only.hg) : perOf('erpmcmp', !hg), one = PE.one, bp = !!PE.beam, eBar = () => lPerBar('erpmcmp', PE.all, {P: PE, lw: !hg, beamAlso: only ? '' : 'the other comparison cards too, on their Loom-wise view', label: only ? 'Period' : 'Period for the comparison cards', also: only ? '' : 'the three comparison cards on this tab'});
+  const L0 = one ? fxErpmReal(recs) : fxErpmRealPer(PE, only ? () => true : undefined), L = L0 && only ? L0.filter((y) => y.r.x.hg === only.hg && String(y.r.x.width) === only.w) : L0, looms = one ? 'loom' : 'loom row', ink = (x) => only || hgfKeep(x).length;
   const title = 'Realisation now vs benchmark, best and target';
   if (!L) return card(title, 'owner only', eBar(), el('p', {class: 'note', text: 'Loading the fabric masters…'}));
   const refOfY = (y) => ok(y.tg) ? y.tg : y.bm;   // sorted on the target, the benchmark where no target RPM is set
   let rows;
-  if (!one && !hg) rows = L.filter((y) => !y.gap && hgfKeep([y.r.x]).length).map((y) => ({x: y.r.x, v: y.now, bm: y.bm, best: y.best, tg: y.tg, ref: refOfY(y), ex: ok(refOfY(y)) ? Math.max(0, refOfY(y) - y.now) : 0, sk: ok(refOfY(y)) ? refOfY(y) - y.now : -1e18,
+  if (!one && !hg) rows = L.filter((y) => !y.gap && ink([y.r.x])).map((y) => ({x: y.r.x, v: y.now, bm: y.bm, best: y.best, tg: y.tg, ref: refOfY(y), ex: ok(refOfY(y)) ? Math.max(0, refOfY(y) - y.now) : 0, sk: ok(refOfY(y)) ? refOfY(y) - y.now : -1e18,
     tip: `Loom ${y.r.x.loom} · ${y.r.x.hg} · ${y.r.x.width} cm · ${bp ? bpRan(y.r.x) : perDaysTxt(y.r.x.n, PE.n)}${y.gaps ? `, ${y.n} of them priced` : ''}: ${bp ? `${fxMoney(y.now)} a day now` : `${fxMoney(y.now)} now (${fxMoney(y.now / y.n)} a day)`} · benchmark ${fxMoney(y.bm)} · best ${fxMoney(y.best)} · target ${fxMoney(y.tg)}`}));
-  else if (!hg) rows = L.filter((y) => !y.gap && ok(y.now) && hgfKeep([y.r.x]).length).map((y) => ({x: y.r.x, v: y.now, bm: y.bm, best: y.best, tg: y.tg, ref: refOfY(y), ex: ok(refOfY(y)) ? Math.max(0, refOfY(y) - y.now) : 0, sk: ok(refOfY(y)) ? refOfY(y) - y.now : -1e18,
+  else if (!hg) rows = L.filter((y) => !y.gap && ok(y.now) && ink([y.r.x])).map((y) => ({x: y.r.x, v: y.now, bm: y.bm, best: y.best, tg: y.tg, ref: refOfY(y), ex: ok(refOfY(y)) ? Math.max(0, refOfY(y) - y.now) : 0, sk: ok(refOfY(y)) ? refOfY(y) - y.now : -1e18,
     tip: `Loom ${y.r.x.loom} · ${y.r.x.hg} · ${y.r.x.width} cm: ${fxMoney(y.now)} now · benchmark ${fxMoney(y.bm)} · best ${fxMoney(y.best)} · target ${fxMoney(y.tg)} · ${fxPaise(y.pp)} paise of realisation per woven pick (after the folding shortage)`}));
   else {
     const by = new Map();
@@ -3040,15 +3063,16 @@ function fxErpmRealCard(recs) {
   const top = Math.max(1, ...rows.map((r) => Math.max(r.v || 0, r.bm || 0, r.best || 0, r.tg || 0))), [, , ticks] = niceRange(0, top), every = ticks.length > 1 ? ticks[1] - ticks[0] : top;
   const noTg = rows.filter((r) => !ok(r.tg)).length, gaps = L.filter((y) => y.gap).length, gLd = one ? 0 : L.reduce((a, y) => a + y.gaps, 0);
   return card(`${title}, ${hg ? 'by head group' : 'by loom'}`, `${one ? dfmt(D.latest) : bp ? PE.span : `${PE.span} · ${PE.n} day${PE.n === 1 ? '' : 's'}`} · ₹ of realisation ${bp ? 'a day it ran' : one ? 'in the day' : hg ? 'in an average loom-day of the period' : 'in the period'} at each effective RPM · in the Sorting basis order`,
-    eBar(), el('div', {class: 'toolbar'}, bvSeg('erpm-real'), hgfBar(L.map((y) => y.r.x), {hgView: hg})),
+    eBar(), el('div', {class: 'toolbar'}, bvSeg('erpm-real'), only ? null : hgfBar(L.map((y) => y.r.x), {hgView: hg})),
     // Round L1: the head group filter (loom-wise only)
     // audit 20 Dec 2026: with the head group filter on, looms that ran it but are not priced are named as that (it said "No loom ran …")
-    !hg && !rows.length && hgf() ? hgfEmpty(hgfKeep(L, (y) => y.r.x).length ? (n) => `No loom on ${n} is priced ${one ? `on ${dfmt(D.latest)}` : `between ${PE.span}`} (see Coverage on the Realisation tab)` : one ? null : (n) => `No loom ran ${n} between ${PE.span}`) : rows.length ? refBars(rows, {limit: hg || FXER_ALL ? 0 : 25, step: every / 2, labelEvery: every, axis: `₹ realisation ${hg ? 'per loom-day' : bp ? 'a day it ran' : one ? 'in the day' : 'in the period'} (sale value less yarn)`, axisShort: '₹ realisation', aria: `Realisation ${hg ? 'by head group' : 'per loom'}: now against benchmark, best and target`, dec: 0, exSign: '−', fmt: (v) => Math.round(v).toLocaleString('en-IN'), tick: (v) => v >= 1000 ? (v / 1000).toLocaleString('en-IN') + 'k' : String(v),
+    !hg && !rows.length && hgf() && !only ? hgfEmpty(hgfKeep(L, (y) => y.r.x).length ? (n) => `No loom on ${n} is priced ${one ? `on ${dfmt(D.latest)}` : `between ${PE.span}`} (see Coverage on the Realisation tab)` : one ? null : (n) => `No loom ran ${n} between ${PE.span}`) : rows.length ? refBars(rows, {limit: hg || FXER_ALL ? 0 : 25, step: every / 2, labelEvery: every, axis: `₹ realisation ${hg ? 'per loom-day' : bp ? 'a day it ran' : one ? 'in the day' : 'in the period'} (sale value less yarn)`, axisShort: '₹ realisation', aria: `Realisation ${hg ? 'by head group' : 'per loom'}: now against benchmark, best and target`, dec: 0, exSign: '−', fmt: (v) => Math.round(v).toLocaleString('en-IN'), tick: (v) => v >= 1000 ? (v / 1000).toLocaleString('en-IN') + 'k' : String(v),
       gapId: hg ? 'real-hg' : 'real-loom', refDefault: 'tg', refName: 'target', unit: 'rupees', legend: chartLegend('realisation', '−n after the value = rupees short of the target (the benchmark where no target is set)')})
+      : only && !L.length ? el('div', {class: 'empty', text: `No loom ran it at least ${MIN_RUN()} minutes ${one ? `on ${dfmt(D.latest)}` : bp ? 'since its own beam changeover' : 'on the days picked'}. Next: pick another period above.`})
       : el('div', {class: 'empty', text: one ? 'No loom with a head group is priced on this day. Next: see Coverage on the Realisation tab.' : `No loom with a head group is priced on the days picked (${PE.span}). Next: pick another period above, or see Coverage on the Realisation tab.`}),
     !hg && rows.length > 25 ? el('button', {class: 'link', type: 'button', text: FXER_ALL ? 'Show the first 25' : `Show all ${rows.length} ${one ? 'looms' : 'loom rows'}`, onclick: () => { FXER_ALL = !FXER_ALL; render(); }}) : null,
     el('p', {class: 'note', text: `Each figure is production × realisation per pick: the effective RPM (now, benchmark, best, or target = ${f0(erpmTgt() * 100)}% of the target RPM) × the loom's run + stop minutes on ${one ? 'the day' : 'each day'} × its panna factor, on the costing basis, × that loom-day's realisation per pick (As sold, the Realisation tab)${one ? '' : bp ? ', for a day it ran the quality since its own beam changeover (days not priced left out)' : hg ? '' : ', added over the days; one row a loom and quality, "3/7" = the days it ran that quality, so a loom with fewer days has a shorter bar (point at it for its figure a day)'}. ${one ? '' : `Every day is set against today's benchmark, best and target, at each quality's own folding % for the period; loom-days under ${MIN_RUN()} minutes are left out. `}There is no separate realisation target. ${hg ? 'Head-group-wise is the average per priced loom-day. ' : ''}${noTg ? `${noTg} ${hg ? 'head group' : looms}${noTg === 1 ? ' has' : 's have'} no target RPM, so ${noTg === 1 ? 'it is' : 'they are'} sorted on the benchmark. ` : ''}${one ? (gaps ? `${gaps} loom${gaps === 1 ? ' is' : 's are'} not priced and left out.` : '') : gLd ? `${gLd} loom-day${gLd === 1 ? ' is' : 's are'} not priced and left out of all four figures. Next: see Coverage on the Realisation tab.` : ''}`}),
-    bp ? perBeamNote(PE.beam) : null, one || bp ? null : fxMixNote({from: PE.days[0], to: PE.days[PE.n - 1], span: PE.span}));
+    bp ? perBeamNote(PE.beam) : null, one || bp || only ? null : fxMixNote({from: PE.days[0], to: PE.days[PE.n - 1], span: PE.span}));
 }
 function fxMixNote(date) {   // BM4: a day (under the tab's first card), or a period {from, to, span} (under Realisation now vs benchmark, best and target)
   if (!fxOn()) return null;

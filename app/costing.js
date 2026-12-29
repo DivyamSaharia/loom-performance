@@ -111,7 +111,7 @@ function perSegC(g) {
 const periodNote = (g, cur) => { const P = cPeriod(g, cur); return !P.length ? '' : P.length === 1 && C_DAY[g] ? `${dfmt(P[0].date)} · 1 day` : `${dfmt(P[0].date)} – ${dfmt(P[P.length - 1].date)} · ${P.length} day${P.length === 1 ? '' : 's'}`; };
 // The period switch for one chart or one group of charts: buttons, the date boxes when "Dates" is on, the span shown, and
 // (past LONGP days) a Daily / Weekly switch for that group.
-const perBar = (g, cur) => el('div', {class: 'toolbar perbar stickper'}, perSegC(g), cPer(g) === 'range' && !cMon() ? rngCtl(cDays().map((d) => d.date), render) : null, viewSeg(g, cPeriod(g, cur).length), el('span', {class: 'note', text: periodNote(g, cur)}), cWk(g, cur));   // cur: the day it all ends on, the day picked on Costing unless given (Floor's Power card: MB9)
+const perBar = (g, cur, wk) => el('div', {class: 'toolbar perbar stickper'}, perSegC(g), cPer(g) === 'range' && !cMon() ? rngCtl(cDays().map((d) => d.date), render) : null, viewSeg(g, cPeriod(g, cur).length), el('span', {class: 'note', text: periodNote(g, cur)}), cWk(g, cur, wk));   // wk: the figure its week compares, when it is not the group's own (a quality's metres on its page: MB11).   // cur: the day it all ends on, the day picked on Costing unless given (Floor's Power card: MB9)
 // This week vs last week on each Costing period bar (Round D, Divyam 17 Nov 2026): the group's own headline figure (D2), the
 // 7 days to the day picked against the 7 before (D1). Per-pick figures are weighted by picks (the week's rupees ÷ its picks);
 // picks, metres and stock are an average a day (D3). An excluded day is not a costing day, so it counts as a missing day.
@@ -128,8 +128,8 @@ const C_WK = {
   labour: {what: 'Labour cost per pick made', get: (d) => d.labour ? d.labour.per_pick : null, w: (d) => d.picks, unit: 'paise', fmt: (v) => pn(v, 2), better: 'down'},
   hg: {what: () => `${CHSEL}, metres a day`, get: cHgM, unit: 'm', fmt: f0, better: 'up'},
   stock: {what: 'Closing stock, average a day', get: (d) => d.stock ? d.stock.closing : null, unit: 'm', fmt: f0, better: null}};
-function cWk(g, cur = cEnd()) {
-  const s = C_WK[g]; if (!s || !cur) return null;
+function cWk(g, cur = cEnd(), s = C_WK[g]) {
+  if (!s || !cur) return null;
   return wkPill(wkMean(cDays(), cur.date, s.get, s.w, s.better), {...s, what: typeof s.what === 'function' ? s.what() : s.what});
 }
 

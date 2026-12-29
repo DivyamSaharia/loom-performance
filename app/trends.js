@@ -43,7 +43,10 @@ const TRTABS = {
   warp: {metrics: ['warp'], mode: () => 'bm'},
   // MB10: Stops' Trend is on Floor twice, each opening on its own page's figure with its own choice kept. Not named as the pages are (TAB): the rows there would each get a ↗ of the old tabs (addRowTrendButtons)
   'np-eff': {metrics: ['eff', 'weft', 'warp', 'weft_hl', 'warp_hl', 'off_hl', 'hours'], mode: () => 'bm'},
-  'np-weft': {metrics: ['weft', 'weft_hl', 'eff', 'warp', 'warp_hl', 'off_hl', 'hours'], mode: () => 'bm'}};
+  'np-weft': {metrics: ['weft', 'weft_hl', 'eff', 'warp', 'warp_hl', 'off_hl', 'hours'], mode: () => 'bm'},
+  // MB11: any quality and figure, on Qualities; the quality of the page, or one of its looms, on its own page (either width)
+  'q-any': {get metrics() { return [...TRTABS.actions.metrics, 'weft']; }, mode: () => 'bm'},
+  'q-one': {get metrics() { return [...TRTABS.actions.metrics, 'weft', 'hours']; }, mode: () => 'bm', allWidths: true}};
 const DASH_METRICS = ['erpm', 'rpm', 'eff', 'cfm', 'apk', 'main_max', 'warp', 'weft'];
 const TR = {};                                   // per tab: {subj, metric}
 const TRP = {loom: '7', hg: '7'};                // period per subject kind, kept with the email (B chain D2)

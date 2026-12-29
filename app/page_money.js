@@ -223,9 +223,8 @@ const PM_WORDS = [[/see Coverage on (?:this|the Realisation) tab/g, 'see Coverag
 const PM_NAMES = {'V yesterday': 'The costing day before', 'V yesterday avg': 'The month\'s average before it', 'V running avg': 'The whole month\'s average', 'Yesterday': 'Day before', 'Avg till yesterday': 'Avg before it'};
 const PM_WORDSP = [[/^Realisation, profit and folded cost by quality use /, 'Folded cost by quality uses ']];   // the plant's page has its cost half alone
 function pmWords(x) {
-  const L = [].concat(x).flat(3).filter(Boolean), V = isPlant() ? [...PM_WORDS, ...PM_WORDSP] : PM_WORDS, put = (t) => PM_NAMES[t] || V.reduce((a, [r, w]) => a.replace(r, w), t);
-  for (const n of L) if (n.nodeType) { const W0 = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); for (let t = W0.nextNode(); t; t = W0.nextNode()) { const v = put(t.nodeValue); if (v !== t.nodeValue) t.nodeValue = v; } for (const e of n.querySelectorAll ? [n, ...n.querySelectorAll('[title], [aria-label]')] : []) for (const a of ['title', 'aria-label']) { const t = e.getAttribute(a), v = t && put(t); if (t && v !== t) e.setAttribute(a, v); } }
-  return L;
+  const V = isPlant() ? [...PM_WORDS, ...PM_WORDSP] : PM_WORDS;
+  return npWordsIn(x, (t) => PM_NAMES[t] || V.reduce((a, [r, w]) => a.replace(r, w), t));
 }
 // The width of the realisation cards that follow it: the app's own choice, as on Floor
 const pmWidth = () => el('div', {class: 'segmented pmwd', role: 'group', 'aria-label': 'Loom width'}, [['190', '190 cm'], ['280', '280 cm'], ['all', 'Both widths']].map(([w, t]) => el('button', {type: 'button', 'data-pmw': w, 'aria-pressed': W === w ? 'true' : 'false', text: t, onclick: (e) => { const id = (e.currentTarget.closest('.anc') || {}).id; W = w; vcSet('w2-width', w); npRe(`${id ? '#' + id + ' ' : ''}[data-pmw="${w}"]`); }})));

@@ -325,7 +325,7 @@ function pageAccess() {
   const draw = async () => {
     let users;
     try { users = await sbRows('app_users', (q) => q.select('email, role, status, invited_by, invited_at, requested_at, decided_at, last_seen').order('invited_at')); }
-    catch (e) { box.replaceChildren(el('p', {class: 'err', text: 'Could not load the list: ' + sbErr(e)})); return; }
+    catch (e) { cardsTo(box, [el('p', {class: 'err', text: 'Could not load the list: ' + sbErr(e)})]); return; }
     const pending = users.filter((u) => u.status === 'pending'), rejected = users.filter((u) => u.status === 'rejected');
     const approved = users.filter((u) => !u.status || u.status === 'approved');
     const people = approved.filter((u) => !accNeedsRole(u)), needs = approved.filter(accNeedsRole);
@@ -370,7 +370,7 @@ function pageAccess() {
       add.disabled = false;
     });
     box.className = '';
-    box.replaceChildren(...[
+    cardsTo(box, [
       card('Requests', pending.length ? `${pending.length} waiting · pick a role and approve, or reject` : 'No requests waiting. New emails that sign in appear here.',
         pending.length ? el('div', {}, reqRows) : null),
       needs.length ? card('Needs a new role', `${needs.length} · ${needs.length === 1 ? 'holds a role' : 'hold roles'} no longer offered (Admin on another email). Each keeps today's access until you pick Owner or Plant here. Next: pick one for each.`,
@@ -380,7 +380,7 @@ function pageAccess() {
       rejected.length ? card('Rejected', `${rejected.length} · they can sign in but see nothing`, table(['Email', 'Rejected', 'Role', ''], rejRows)) : null,
       card('Add someone directly', 'Approved at once, no request needed. They open the same app link, enter this email and get a code.',
         el('div', {class: 'toolbar'}, email, role, add, amsg)),
-      el('p', {class: 'note', text: 'Sign-in emails are sent from dsaharia00@gmail.com. Removing or rejecting someone stops their access at once.'})].filter(Boolean));
+      el('p', {class: 'note', text: 'Sign-in emails are sent from dsaharia00@gmail.com. Removing or rejecting someone stops their access at once.'})]);
   };
   draw();
   return s;
@@ -416,7 +416,7 @@ function pageFabric() {
       // failed is seen here; nothing before the first import (the sync saves only a proposal then) or without 0007
       sync = await Promise.all([sbRows('fm_imports', (q) => q.select('id').limit(1)), sbRows('fm_link_suggestions', (q) => q.select('created_at').order('id', {ascending: false}).limit(1)),
         sbRows('fm_settings', (q) => q.select('value').eq('key', 'sync_paused'))]).then(([im, sg, ps]) => im.length ? {saved: sg[0] && sg[0].created_at, paused: !!ps[0] && ps[0].value === true} : null, () => null);
-    } catch (e) { box.className = ''; box.replaceChildren(el('p', {class: 'err', text: /fabric_|relation|schema cache/i.test(sbErr(e)) ? 'The database has no fabric tables yet: the 0006 migration has not been applied.' : 'Could not load the fabric reads: ' + sbErr(e)})); return; }
+    } catch (e) { box.className = ''; cardsTo(box, [el('p', {class: 'err', text: /fabric_|relation|schema cache/i.test(sbErr(e)) ? 'The database has no fabric tables yet: the 0006 migration has not been applied.' : 'Could not load the fabric reads: ' + sbErr(e)})]); return; }
     const rep = (r) => (r && (reps.find((x) => x.id === r.id) || {}).report) || {};
     const lastOk = reads.find((r) => r.status === 'ok'), latest = reads.find((r) => r.status !== 'skipped');
     const R = rep(lastOk), L = latest && latest !== lastOk ? rep(latest) : R;
@@ -488,7 +488,7 @@ function pageFabric() {
     const hist = reads.slice(0, 10).map((r) => [el('span', {}, when(r.started_at), el('div', {class: 'note', text: r.trigger === 'check-now' ? 'Check now' : r.trigger})), el('span', {}, pill(r.status), r.reason && r.status !== 'unreachable' ? el('div', {class: 'note', text: WHY[r.reason] || r.reason}) : null)]);
     if (hist.length) out.push(card('Recent reads', `Reads run after each hourly run (10:40 to 16:40)${ctl ? ' and when you tap Check now' : ''}.`, table(['Started', 'Result'], hist)));
     box.className = '';
-    box.replaceChildren(...out);
+    cardsTo(box, out);
     if (typeof collapseTables === 'function') collapseTables(box);
   };
   draw();

@@ -574,18 +574,21 @@ function asMixed(root) {
 let OVRW = null, OVRWP = null;
 function ovrOpen() {
   const L = rdDiffers(D); if (!L.length) return [];
-  if (db && !OVRW && !OVRWP) OVRWP = loadOvrRows().then((r) => { OVRW = r; if (typeof TAB !== 'undefined' && TAB === 'actions' && !busyEditing('.assign')) render(); }, () => { OVRW = []; });
+  if (db && !OVRW && !OVRWP) OVRWP = loadOvrRows().then((r) => { OVRW = r; if (typeof TAB !== 'undefined' && (TAB === 'actions' || TAB === 'fix') && !busyEditing('.assign')) render(); }, () => { OVRW = []; });
   const has = (x) => (OVRW || []).some((o) => +o.loom === +x.loom && o.root === x.to.root && String(o.eff_from).slice(0, 10) <= x.first);
   return L.map((x) => ({...x, saved: has(x)}));
 }
+// Puts the loom on the costing file's quality from its first such day: a loom quality override. → what to say. MB13A: its own function, so Fix saves the same way
+const ovrSay = (x) => `Loom ${x.loom} on ${x.to.hg} from ${dfmt(x.first)}`;
+async function ovrUse(x) { await addOvrRow({loom: +x.loom, eff_from: x.first, root: x.to.root, styles: x.styles}); OVRW = await loadOvrRows(); return `${ovrSay(x)}: saved. The next daily run works its days again; it ends by itself when the panel shows another name.`; }
 function ovrDiffs(L, redraw) {
   const adm = db && isAdmin(), box = el('div', {class: 'asdif'}, el('h4', {class: 'trh', text: 'The panel and the costing file disagree'}), el('p', {class: 'note', style: 'margin:0', text: 'The loom weaves one quality by the name on its panel and another by the costing file\'s READING sheet. ' + (isPlant() ? 'Its benchmark and its quality on every tab follow the panel until this is settled.' : 'Its realisation, benchmark and folding follow the panel until this is settled.')}));
   for (const x of L) {
-    const msg = el('div', {class: 'meta'}), day = x.first === x.last ? dfmt(x.first) : `${dfmt(x.first)} – ${dfmt(x.last)}`, say = `Loom ${x.loom} on ${x.to.hg} from ${dfmt(x.first)}`;
+    const msg = el('div', {class: 'meta'}), day = x.first === x.last ? dfmt(x.first) : `${dfmt(x.first)} – ${dfmt(x.last)}`, say = ovrSay(x);
     const b = x.saved ? el('span', {class: 'saved', text: 'Saved. The next daily run works its days again.'}) : !adm ? el('span', {class: 'note', text: isPlant() ? 'Next: tell the owner.' : 'Next: nothing to do; Divyam settles it here.'})
       : el('button', {type: 'button', class: 'primary', text: `Use ${x.to.hg} from ${dfmt(x.first)}`, 'aria-label': say, onclick: async () => {
         b.disabled = true; msg.className = 'meta'; msg.textContent = 'Saving…';
-        try { await addOvrRow({loom: +x.loom, eff_from: x.first, root: x.to.root, styles: x.styles}); OVRW = await loadOvrRows(); flashSet('as-last', 'saved', `${say}: saved. The next daily run works its days again; it ends by itself when the panel shows another name.`); redraw(); }
+        try { flashSet('as-last', 'saved', await ovrUse(x)); redraw(); }
         catch (e) { msg.className = 'err'; msg.textContent = saveFail(e, 'save the loom\'s quality', `Use ${x.to.hg}`); b.disabled = false; } }});
     box.append(el('div', {class: 'row'}, el('div', {}, el('div', {class: 'name'}, loomLink(x.loom, x.last, 'Loom ' + x.loom, null, {beside: true}), el('span', {class: 'asw', text: ` · ${x.w} cm · ${day}`})),
       el('div', {class: 'meta', text: `Its panel: ${x.styles.join(', ') || 'no name'} (${x.hg}). The costing file: ${x.to.name} (${x.to.hg}), on ${x.n} shift${x.n === 1 ? '' : 's'}.`})),
@@ -647,6 +650,17 @@ function assignCard(un, o) {
   return c;
 }
 
+// The head groups suggested for a name, the best first (MB2: first the quality the costing file's READING sheet gives its looms, then the guesses of cost_names.py; those that run on the name's own width before the others). [{root, hg, rd (from the sheet), far, on (runs on its width)}]
+function asGuesses(u, rd) {
+  const R0 = rd && rd.root && rd.sure ? [{root: rd.root, hg: rd.hg, rd: true}] : [];
+  return R0.concat((u.costing ? u.guess || [] : []).filter((g) => !R0.some((x) => x.root === g.root))).map((g, i) => ({...g, i, on: asOnW(u, g.root)})).sort((a, b) => (a.on === false) - (b.on === false) || a.i - b.i);
+}
+// Saves a name under a head group suggested for it. → what to say. MB13A: its own function, so Fix saves the same way
+async function asUse(u, root) {
+  const A = {style: u.style, head_group: root, is_new: false, status: 'pending', at: new Date().toISOString()};
+  await db.collection('assignments').doc(u.style.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120) || 'blank').set(A);
+  assigned[u.style] = A; return `Saved ${u.style} as ${asSavedAs(u)}. Applies on the next daily run, or press Reload data.`;
+}
 // One row of Needs a head group (also the rows of Names waiting for a fabric on Head-group links): the name, its looms and
 // dates, and either the one-step fabric row (the Admin, masters loaded and the first import accepted, unless the name was
 // switched to "No fabric yet") or today's head group picker. Returns {node, save}; save(onlyChanged) answers Save all
@@ -661,18 +675,16 @@ function assignRow(u, o) {
   // CQF (spec 13.2): a costing name's likely head groups, the best first; one tap saves it as the picker does
   // WD1: each with its loom width; one known only by other codes (g.far, cost_names.py) is never "best"; one holding two qualities cannot be approved
   // MB2: first the quality the costing file's READING sheet gives its looms, then the guesses above; those that run on the name's own width before the others, and a Save on another width warns first
-  const rd = !assigned[u.style] ? asReading(u) : null, R0 = rd && rd.root && rd.sure ? [{root: rd.root, hg: rd.hg, rd: true}] : [];
+  const rd = !assigned[u.style] ? asReading(u) : null;
   if (rd) head.append(el('p', {class: 'note asrd', text: rd.why + '.'}));
-  const GS = R0.concat((u.costing ? u.guess || [] : []).filter((g) => !R0.some((x) => x.root === g.root))).map((g, i) => ({...g, i, on: asOnW(u, g.root)})).sort((a, b) => (a.on === false) - (b.on === false) || a.i - b.i);
+  const GS = asGuesses(u, rd);
   if (GS.length && !assigned[u.style] && db && canEdit()) {
     const held = GS.map((g) => [g, asMixed(g.root)]).filter((x) => x[1]), G = GS.filter((g) => !held.some((x) => x[0] === g)), sure = G.some((g) => !g.far && g.on !== false);
     const gm = el('span', {class: 'meta'}), gb = G.map((g, i) => el('button', {type: 'button', class: i || !sure ? 'ghost' : 'primary', text: `${i ? '' : 'Approve '}${withW(g.hg, hgWidths(g.root))}`, 'aria-label': `Approve ${withW(g.hg, hgWidths(g.root))} for ${u.style}`, onclick: async (ev) => {
       const w = asWarn(u, g.root, g.hg); if (w && ev.currentTarget.dataset.sure !== '1') { ev.currentTarget.dataset.sure = '1'; ev.currentTarget.textContent = `Save ${withW(g.hg, hgWidths(g.root))} anyway`; gm.className = 'err'; gm.textContent = w; return; }
       gb.forEach((b) => { b.disabled = true; }); gm.className = 'meta'; gm.textContent = 'Saving…';
       try {
-        const A = {style: u.style, head_group: g.root, is_new: false, status: 'pending', at: new Date().toISOString()};
-        await db.collection('assignments').doc(u.style.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 120) || 'blank').set(A);
-        assigned[u.style] = A; gm.className = 'saved'; gm.textContent = `Saved ${u.style} as ${asSavedAs(u)}. Applies on the next daily run, or press Reload data.`;
+        const t = await asUse(u, g.root); gm.className = 'saved'; gm.textContent = t;
         flashSet('as-last', 'saved', gm.textContent);
         asDone(u, o);
       } catch (e) { gm.className = 'err'; gm.textContent = saveFail(e, 'save', 'a head group button'); gb.forEach((b) => { b.disabled = false; }); }
@@ -831,10 +843,9 @@ function qBar(P) {
   return el('div', {class: 'toolbar perbar stickper', 'data-qper': cur}, sg, cur === 'range' ? rngCtl(qDays(), render) : null,
     el('span', {class: 'note', text: `${P.label}${cur === 'mtd' || cur === 'range' ? ` · ${n} day${n === 1 ? '' : 's'}` : ''} · for both cards below; the week line is always the 7 days to the date chip's day against the 7 before${shutTxt(qDays().filter((d) => d >= P.from && d <= P.to)) ? ' · ' + shutTxt(qDays().filter((d) => d >= P.from && d <= P.to)) : ''}`}), qWk());
 }
-function pageQuality() {
-  const s = el('section', {class: 'page', id: 'quality'}), P = qRange(), one = P.from === P.to;
-  s.append(el('div', {}, el('h2', {text: `Head groups on ${wLabel()} looms, ${P.label}`}),
-    el('p', {class: 'lead', text: `Running conditions over the period picked in the bar below (Last day to begin with; looms that ran at least ${MIN_RUN()} min, run-weighted over a longer period), against each head group's benchmark and your target where set. ${cqBasis() === 'run' ? 'Running only: the shifts a quality changed in, the minutes stood for a beam and shifts the plant was shut are taken out and shown beside the quality; picks and money stay As run.' : 'As run: every shift counts, changeovers and beam stops too.'} Benchmarks are always Running only; they become final after ${S().benchmark_min_loom_days} loom-days on ${S().benchmark_min_dates} dates from ${S().benchmark_min_looms} looms. Open a head group to see its looms.`})));
+// Quality's cards, each a function, for its tab and for Qualities (MB11)
+function qualCards() {
+  const P = qRange(), one = P.from === P.to;
   const L = qRecs(P);   // Round A8: the period's loom-days (Last day: latestRecs())
   const by = new Map();
   for (const x of L) { const k = key(x.width, x.hg); if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
@@ -845,9 +856,7 @@ function pageQuality() {
   // CQ2: A = the figures compared (the basis picked; null with under CQ_MIN_H running hours), A0 = As run (looms, picks, money), recs0 / recs = the loom-days of each
   for (const g of groups) { const G = cqAgg(D, g.recs, cqBasis()); Object.assign(g, {A: G.A, h: G.h, low: G.low, out: G.out, recs0: g.recs, recs: G.recs}); }
   if (typeof wkPut === 'function') { wkPut('C2', null); wkPut('C3', null); wkPut('C4', null); wkPut('C5', null); wkPut('C9', null); }   // Round J: filled by the first head group drawn
-  const wrap = el('div', {class: 'qper'}, qBar(P));   // Round A8: one bar, sticky over both cards
-  s.append(el('div', {class: 'toolbar cqrow'}, cqSeg()), wrap);   // CQ2: above the sticky bar, so the bar keeps its height on a phone
-  wrap.append(cardFn(() => qualityHeat(groups.filter((g) => g.hg !== 'Unassigned'), P)));   // K chain R3: its reference and phone column redraw it alone
+  const C = {P, bar: () => qBar(P), heat: () => cardFn(() => qualityHeat(groups.filter((g) => g.hg !== 'Unassigned'), P))};   // K chain R3: its reference and phone column redraw it alone
   { const g = groups.find((x) => x.hg !== 'Unassigned' && x.A), b = g && bench(g.w, g.hg), t = g && (tgt(g.w, g.hg) || {});   // Round J: A5, the first head group's RPM
     let rv = !g ? null : QREF === 'tgt' ? t.rpm : QREF === 'best' ? bestVal(g.w, g.hg, 'rpm') : b && b.rpm, nm = REF_NAME[QREF];
     if (g && !ok(rv) && b && ok(b.rpm)) { rv = b.rpm; nm = 'benchmark'; }
@@ -855,7 +864,7 @@ function pageQuality() {
     // Round A10 (catalogue A8 M1, M2): the first head group's pooled RPM over the period, with its loom-days
     if (typeof wkPut === 'function') wkPut('C6', g ? {hg: g.hg, w: g.w, picks: g.recs.reduce((a, x) => a + (x.picks || 0), 0), run: g.recs.reduce((a, x) => a + (x.run || 0), 0), ld: g.recs.length, basis: cqName()} : null); }
   // K chain R3: Current vs reference is one build function; its reference and each Looms ▸ redraw this card alone
-  wrap.append(cardFn(() => {
+  C.cvr = () => cardFn(() => {
     MREF = QREF;   // 12 Nov 2026: one reference at a time in this card (reset below)
     const t = el('table');
     // 13 Nov 2026 (Divyam): the money columns sit right after Looms ran, with Total loom realisation (looms ran × ₹ per loom).
@@ -896,11 +905,18 @@ function pageQuality() {
     return card('Current vs reference', `Against the ${HEAT_REF[QREF]} · ${P.label}${qMoneyB()} · ${cqName()} · CFM references are air per 1,000 picks at the RPM actually run`,
       el('div', {class: 'toolbar'}, el('div', {class: 'seg', role: 'group', 'aria-label': 'Reference'}, qb('bm', 'Benchmark'), qb('best', 'Best'), qb('tgt', `Target (${nTq} set)`))),
       sortSeg, el('div', {class: 'tablebox'}, t));
-  }));   // Round A2 (Divyam, 24 Nov 2026): no key note under this table
+  });   // Round A2 (Divyam, 24 Nov 2026): no key note under this table
   // Round A2 (Divyam, 24 Nov 2026): the Trend card moved to Actions (trendSubj0 gives it the same first head group)
-  s.append(cardFn(changeoverCard));   // CQ2: the hours of each change, from quality to quality
-  const dr = (D.alerts || []).filter((a) => a.scope === 'Quality' && (W === 'all' || a.msg.includes(W + ' cm')));
-  s.append(card('Drift alerts', `Latest day vs the 7 days before, and week on week once 14 days exist${cqReady() ? ' · Running only' : ''}`, dr.length ? el('ul', {class: 'alerts'}, dr.map((a) => el('li', {}, el('span', {class: 'pill warn', text: a.level}), el('span', {}, linkify(a.msg, null, true))))) : el('div', {class: 'empty', text: 'No drift on this width.'})));
+  C.drift = () => { const dr = (D.alerts || []).filter((a) => a.scope === 'Quality' && (W === 'all' || a.msg.includes(W + ' cm')));
+    return card('Drift alerts', `Latest day vs the 7 days before, and week on week once 14 days exist${cqReady() ? ' · Running only' : ''}`, dr.length ? el('ul', {class: 'alerts'}, dr.map((a) => el('li', {}, el('span', {class: 'pill warn', text: a.level}), el('span', {}, linkify(a.msg, null, true))))) : el('div', {class: 'empty', text: 'No drift on this width. Next: nothing to do.'})); };
+  return C;
+}
+function pageQuality() {
+  const s = el('section', {class: 'page', id: 'quality'}), C = qualCards(), P = C.P;
+  s.append(el('div', {}, el('h2', {text: `Head groups on ${wLabel()} looms, ${P.label}`}),
+    el('p', {class: 'lead', text: `Running conditions over the period picked in the bar below (Last day to begin with; looms that ran at least ${MIN_RUN()} min, run-weighted over a longer period), against each head group's benchmark and your target where set. ${cqBasis() === 'run' ? 'Running only: the shifts a quality changed in, the minutes stood for a beam and shifts the plant was shut are taken out and shown beside the quality; picks and money stay As run.' : 'As run: every shift counts, changeovers and beam stops too.'} Benchmarks are always Running only; they become final after ${S().benchmark_min_loom_days} loom-days on ${S().benchmark_min_dates} dates from ${S().benchmark_min_looms} looms. Open a head group to see its looms.`})));
+  s.append(el('div', {class: 'toolbar cqrow'}, cqSeg()), el('div', {class: 'qper'}, C.bar(), C.heat(), C.cvr()));   // CQ2: the basis above the sticky bar, so the bar keeps its height on a phone; Round A8: one bar over both cards
+  s.append(cardFn(changeoverCard), C.drift());   // CQ2: the hours of each change, from quality to quality
   return s;
 }
 
@@ -1051,8 +1067,8 @@ const LPER_ALL = {cfmcmp: true, erpmcmp: true};
 const LPER_BEAM = {cfmcmp: true, erpmcmp: true, presscmp: true, ucal: true};
 const lPer = (g, lw) => { if (g === 'act' && cMon()) return pmPer(g) === 'day' ? '1' : pmPer(g); const v = LPG[g] === 'beam' ? (lw && LPER_BEAM[g] ? 'beam' : LPG[g + ':was']) : LPG[g]; return v === 'beam' || LPER_OK.includes(v) || (LPER_DAY[g] && v === '1') ? v : LPER_DAY[g] ? '1' : '14'; };
 // Each loom's own period: {by: Map loom → beamPeriod, on (those with a day), out (those with none), span, days (every day in use)}
-function perBeams(w = inW) {
-  const by = new Map(Object.entries(D.machine || {}).filter(([, m]) => m.active !== false && w(m.width)).map(([l]) => [+l, beamPeriod(D, +l, D.latest)])), all = [...by.values()], on = all.filter((p) => p.days.length), n = on.map((p) => p.days.length), S0 = new Set(on.flatMap((p) => p.days));
+function perBeams(w = inW, is = () => true) {   // is(loom, its period): the looms counted (one quality's: fxErpmRealCard)
+  const by = new Map(Object.entries(D.machine || {}).filter(([, m]) => m.active !== false && w(m.width)).map(([l]) => [+l, beamPeriod(D, +l, D.latest)]).filter(([l, p]) => is(l, p))), all = [...by.values()], on = all.filter((p) => p.days.length), n = on.map((p) => p.days.length), S0 = new Set(on.flatMap((p) => p.days));
   return {by, on, out: all.filter((p) => !p.days.length), days: [...S0].sort(), span: !n.length ? 'no loom has a day since its beam changeover' : `each loom since its own beam changeover · ${Math.min(...n) === Math.max(...n) ? n[0] : `${Math.min(...n)} to ${Math.max(...n)}`} day${Math.max(...n) === 1 ? '' : 's'}`};
 }
 // The looms with no figure since their beam, why and the next step: a gap, never another period instead. ran: only the looms of the card (a head group filter)
@@ -1085,8 +1101,8 @@ function lDays(g, all) {
 }
 // A comparison card's period: its days (Last day = the date chip's day itself), one = that day alone, when the card is drawn exactly as
 // before the round; span and the words its texts use
-function perOf(g, lw, w) {
-  if (lPer(g, lw) === 'beam') { const B = perBeams(w); return {g, all: qDays().filter((d) => d <= D.latest), days: B.days, n: B.days.length, one: false, span: B.span, set: new Set(B.days), beam: B}; }   // WD3
+function perOf(g, lw, w, is) {
+  if (lPer(g, lw) === 'beam') { const B = perBeams(w, is); return {g, all: qDays().filter((d) => d <= D.latest), days: B.days, n: B.days.length, one: false, span: B.span, set: new Set(B.days), beam: B}; }   // WD3
   const all = qDays().filter((d) => d <= D.latest), mon = g === 'act' && cMon(), days = lPer(g) === '1' && !mon ? (D.latest ? [D.latest] : []) : lDays(g, all), n = days.length, one = (lPer(g) === '1' && !mon) || (n === 1 && days[0] === D.latest);
   const span = !n ? 'no day' : n === 1 ? dfmt(days[0]) : `${dfmt(days[0])} – ${dfmt(days[n - 1])}`;
   return {g, all, days, n, one, span, set: new Set(days)};

@@ -2924,23 +2924,23 @@ function cqApply(L) {
     L.alerts = L.alerts.filter((a) => a.scope !== 'Quality').concat(cqDrift(L)).map((a, i) => ({a, i})).sort((x, y) => ord[x.a.level] - ord[y.a.level] || x.i - y.i).map((x) => x.a);
   }
 }
-function cqDrift(L) {
+function cqDrift(L) {   // w, hg, m (MB11): the quality and the figure of a line, for its mark in the table of Qualities
   const st = L.settings || {}, num = (k, d) => cqNo(st[k]) ? st[k] : d, MR = num('min_run_min', 60), T = L.latest, C = (L.complete_days || []).filter((d) => d <= T), out = [];
-  const say = (msg) => out.push({level: 'Warning', scope: 'Quality', msg}), f0_ = (x) => x.toFixed(0), f1_ = (x) => x.toFixed(1), by = new Map();
+  const say = (msg, b, m) => out.push({level: 'Warning', scope: 'Quality', msg, w: String(b.width), hg: b.hg, m}), f0_ = (x) => x.toFixed(0), f1_ = (x) => x.toFixed(1), by = new Map();
   for (const x of L.loomdays || []) if (x.run >= MR) { const k = x.width + '|' + x.hg; if (!by.has(k)) by.set(k, []); by.get(k).push(x); }
   const side = (R, days) => { const s = new Set(days), Q = R.filter((x) => s.has(x.date)), G = cqAgg(L, Q, 'run'); return G.A ? Object.assign(G.A, {days: new Set(G.recs.map((x) => x.date)).size}) : null; };
   const B = (L.benchmarks || []).map((b) => ({b, R: by.get(b.width + '|' + b.hg) || []}));
   for (const {b, R} of B) {
     const A1 = side(R, [T]), A0 = side(R, C.slice(-8, -1)), n = `${b.hg} ${b.width} cm`; if (!A1 || !A0 || A0.days < 3) continue;
-    if (A1.rpm < A0.rpm * (1 - num('tol_rpm_pct', 3) / 100)) say(`${n}: RPM ${f0_(A1.rpm)} vs ${f0_(A0.rpm)} 7-day mean`);
-    if (A1.eff < A0.eff - num('tol_eff_pts', 5)) say(`${n}: efficiency ${f1_(A1.eff)}% vs ${f1_(A0.eff)}% 7-day mean`);
-    if (A1.apk > A0.apk * (1 + num('tol_air_pct', 5) / 100)) say(`${n}: air ${f1_(A1.apk)} vs ${f1_(A0.apk)} ft³/1000 picks 7-day mean`);
+    if (A1.rpm < A0.rpm * (1 - num('tol_rpm_pct', 3) / 100)) say(`${n}: RPM ${f0_(A1.rpm)} vs ${f0_(A0.rpm)} 7-day mean`, b, 'rpm');
+    if (A1.eff < A0.eff - num('tol_eff_pts', 5)) say(`${n}: efficiency ${f1_(A1.eff)}% vs ${f1_(A0.eff)}% 7-day mean`, b, 'eff');
+    if (A1.apk > A0.apk * (1 + num('tol_air_pct', 5) / 100)) say(`${n}: air ${f1_(A1.apk)} vs ${f1_(A0.apk)} ft³/1000 picks 7-day mean`, b, 'air');
   }
   if (C.length >= 14) for (const {b, R} of B) {
     const A1 = side(R, C.slice(-7)), A0 = side(R, C.slice(-14, -7)), n = `${b.hg} ${b.width} cm`; if (!A1 || !A0) continue;
-    if (A1.rpm < A0.rpm * num('wow_rpm_ratio', 0.98)) say(`${n}: RPM down week on week (${f0_(A0.rpm)} → ${f0_(A1.rpm)})`);
-    if (A1.eff < A0.eff - num('wow_eff_pts', 3)) say(`${n}: efficiency down week on week (${f1_(A0.eff)}% → ${f1_(A1.eff)}%)`);
-    if (A1.apk > A0.apk * num('wow_apk_ratio', 1.03)) say(`${n}: air up week on week (${f1_(A0.apk)} → ${f1_(A1.apk)})`);
+    if (A1.rpm < A0.rpm * num('wow_rpm_ratio', 0.98)) say(`${n}: RPM down week on week (${f0_(A0.rpm)} → ${f0_(A1.rpm)})`, b, 'rpm');
+    if (A1.eff < A0.eff - num('wow_eff_pts', 3)) say(`${n}: efficiency down week on week (${f1_(A0.eff)}% → ${f1_(A1.eff)}%)`, b, 'eff');
+    if (A1.apk > A0.apk * num('wow_apk_ratio', 1.03)) say(`${n}: air up week on week (${f1_(A0.apk)} → ${f1_(A1.apk)})`, b, 'air');
   }
   return out;
 }
@@ -3405,6 +3405,12 @@ function plantFigs(L) {
   }
   return m;
 }
+// MB13A: what each head group (its Style-map name) wove on a loom width over DAYS (a Set): 'head group|width' → {fp: fabric picks, the plant's figures of missing readings in them; pf: those figures}; ÷ PICK_LAKH = lakh picks
+function rootPicks(L, days) {
+  const by = new Map(), at = (x) => { const k = `${x.hg0 || x.hg}|${x.width}`; if (!by.has(k)) by.set(k, {fp: 0, pf: []}); return by.get(k); };
+  for (const x of ldAll(L)) if (days.has(x.date)) { const o = at(x); o.fp += x.fpicks || 0; if (x.plant) o.pf.push(x); }
+  return by;
+}
 // Hands the figures to loomQuals, so a loom whose reading is missing is named with the quality it wove; called wherever loom data is made ready (addErpm)
 function plantReady(L) { if (L && Array.isArray(L.loomdays)) LQ_PLANT.set(L.loomdays, plantFigs(L).rows); }
 // The loom-days and the plant's figures together, for the totals; the same array each time (the memos are by array)
@@ -3703,4 +3709,51 @@ function pageCost(days, at, wt = () => 1) {
   const mean = (X) => { const w = X.reduce((a, x) => a + x[1], 0); return w > 0 ? X.reduce((a, x) => a + x[0] * x[1], 0) / w : null; }, F = days.map(at).filter((x) => x && cqNo(x.v) && x.nf > 0);
   const K = days.filter((d) => d.picks > 0), M = K.filter((d) => cqNo(d.cpp)), w = K.length === 1 ? 1 : K.reduce((a, d) => a + wt(d.date), 0);
   return !days.length ? null : {n: days.length, nop: days.length - K.length, noc: days.length - M.length, nof: days.length - F.length, half: K.length === 1 ? 0 : K.filter((d) => wt(d.date) < 1).length, cpp: mean(M.map((d) => [d.cpp, d.picks])), folded: mean(F.map((x) => [x.v, x.nf])), picks: w > 0 ? K.reduce((a, d) => a + d.picks, 0) / w : null};
+}
+
+// ================================================================ MB chain MB11 (Divyam, 25 Dec 2026; app audit change 12): the qualities
+// The looms on each quality on a day: Map 'width|quality' → Set of looms. A loom that wove two that day is on both; one whose reading is missing ran too (the plant's figure: MB2)
+function qualLooms(L, d, keep = () => true) {
+  const m = new Map(); for (const x of ((L && L.loomdays) || []).filter((r) => r.date === d && r.run > 0).concat(plantFigs(L).rows.filter((r) => r.date === d))) { if (!keep(x)) continue; const k = `${x.width}|${x.hg}`; if (!m.has(k)) m.set(k, new Set()); m.get(k).add(+x.loom); }
+  return m;
+}
+// The same with the looms that have no picks that day (a beam fall, powered down, no reading): one stays on what it wove on its last day with picks, however long ago (loomChange's rule: a day it stood ends no run; one
+// that wove two that day is on both), so a loom that only stands never reads as one that left. → {on: Map 'width|quality' → Set of looms, stood: Set of the looms with no picks that day}. One with no picks yet is on none
+function qualOn(L, d, keep = () => true) {
+  const at = new Map(); for (const x of ((L && L.loomdays) || []).filter((r) => r.date <= d && r.run > 0).concat(plantFigs(L).rows.filter((r) => r.date <= d))) { const o = at.get(+x.loom); if (!o || x.date > o.d) at.set(+x.loom, {d: x.date, X: [x]}); else if (x.date === o.d) o.X.push(x); }
+  const on = new Map(), stood = new Set(); for (const [l, o] of at) for (const x of o.X.filter(keep)) { const k = `${x.width}|${x.hg}`; if (!on.has(k)) on.set(k, new Set()); on.get(k).add(l); if (o.d < d) stood.add(l); }
+  return {on, stood};
+}
+// Since when each loom on a quality on a day has been on it (k: 'width|quality'; ds: the plant days held, oldest first; of: qualOn of a day). Back day by day until a day the loom wove others and not this one;
+// a day it stood neither ends the stay nor starts it, and is counted. n: the plant days from its first day on it to d, both in
+// → {prev (the plant day before), left (its looms that day and not on d), rows: [{l, from, n, first (its first day on it is the first day held: it may have come before), stood (no picks on d)}]}, the newest on it first
+function qualStints(L, ds, d, k, of = (x) => qualOn(L, x)) {
+  const i = ds.indexOf(d), on = (x) => of(x).on.get(k) || new Set(), prev = i > 0 ? ds[i - 1] : null, T = on(d), open = new Map([...T].map((l) => [l, i]));
+  const at = new Map(open); for (let j = i - 1; j >= 0 && open.size; j--) { const {on: m, stood} = of(ds[j]), N = on(ds[j]), any = new Set([...m.values()].flatMap((s) => [...s])); for (const l of [...open.keys()]) { if (stood.has(l)) continue; if (N.has(l)) at.set(l, j); else if (any.has(l)) open.delete(l); } }
+  return {prev, left: prev ? [...on(prev)].filter((l) => !T.has(l)).sort((a, b) => a - b) : [], rows: i < 0 ? [] : [...at].map(([l, j]) => ({l, from: ds[j], n: i - j + 1, first: j === 0, stood: of(d).stood.has(l)})).sort((a, b) => a.n - b.n || a.l - b.l)};
+}
+// Which qualities gained and which lost looms between two days (a: then, b: now; qualOn's looms). A loom that moved is in both rows: gone from one, come to the other.
+// → [{k, was, now, ch, came, left (the looms)}], the most gained first; of two alike, the one on more looms now
+function loomMoves(a, b) {
+  const of = (m, k) => [...(m.get(k) || [])].sort((x, y) => x - y);
+  return [...new Set([...b.keys(), ...a.keys()])].map((k) => { const A = of(a, k), B = of(b, k); return {k, was: A.length, now: B.length, ch: B.length - A.length, came: B.filter((l) => !A.includes(l)), left: A.filter((l) => !B.includes(l))}; })
+    .sort((x, y) => y.ch - x.ch || y.now - x.now || x.k.localeCompare(y.k));
+}
+// What part of a sum some rows have, in %: → {part, all, pct, n (their rows with the figure), of (all their rows)}; null where the whole is 0, or where none of theirs has the figure: a gap, never 0%
+function partOf(X, f, keep) { const H = X.filter((x) => cqNo(f(x))), K = H.filter(keep), sum = (Y) => Y.reduce((a, x) => a + f(x), 0), all = sum(H), part = sum(K); return all > 0 && K.length ? {part, all, pct: pagePct(part, all), n: K.length, of: X.filter(keep).length} : null; }
+// A figure of a loom-day as it adds up over a period: as it is; since a changeover, where looms have more or fewer days, over its loom's own days (its average a day), as savBase and pageBeam have it
+const pageADay = (P, f) => !P.each ? f : (x) => { const o = P.by.get(+x.loom), v = f(x); return cqNo(v) && o && o.w > 0 ? v / o.w : null; };
+const realShare = (rows, P, keep) => partOf(rows.filter((r) => !r.gap), pageADay(P, (r) => r.real), keep);   // of the realisation of the loom-days with a price
+// The metres of one quality in the costing file (of: a day → its row there), of all the metres of the same days
+const metreSum = (days, of) => { const L = days.map(of).filter(Boolean), s = (k) => L.reduce((a, h) => a + (h[k] || 0), 0); return L.length ? {n: L.length, tm: s('tm'), dm: s('dm'), nm: s('nm')} : null; };   // its metres over the days it has a row, and those of the day and night shift; null: no such day
+const metreShare = (days, is) => partOf(days.flatMap((d) => d.hg || []), (h) => h.tm, is);   // is(row): a row of it, whatever names it has in the file
+// A quality's metres of one costing day: the rows under any of its names, added ({tm, dm, nm}; a shift no row has: null); null: no row
+function metresOf(d, is) { const R = (d.hg || []).filter(is), s = (k) => { const V = R.map((h) => h[k]).filter(ok); return V.length ? V.reduce((a, v) => a + v, 0) : null; }; return R.length ? {tm: s('tm'), dm: s('dm'), nm: s('nm')} : null; }
+// What part of the whole unit one quality had of a period, in %: {ld (loom-days: a loom on two qualities in a day is shared between them; since a changeover the looms, each by the part of its own days it ran), picks, weft, warp (breaks), beam (hours stood for one), air (ft³)},
+// each as partOf; null where the whole is 0 or none of its loom-days has the figure: a gap, never 0%. Since a changeover every loom's figures are its average a day (pageADay)
+function floorShare(L, P, keep) {
+  const R = pageRecs(L, P), F = pagePlant(L, P), n = new Map(), at = (x) => `${x.date}|${x.loom}`; for (const x of [...R, ...F]) n.set(at(x), (n.get(at(x)) || 0) + 1);
+  const of = (X, f) => partOf(X, pageADay(P, f), keep), wd = (x) => !P.each ? 1 : P.by.get(+x.loom).cut === x.date ? 0.5 : cqDayWt(L, x.date);
+  const B = pageBeam(L, P).rows.map((r) => ({loom: r.l, width: r.w, hg: r.hg, v: r.v}));
+  return {ld: of([...R, ...F], (x) => wd(x) / n.get(at(x))), picks: of([...R, ...F], savPk), weft: of(R, (x) => x.weft), warp: of(R, (x) => x.warp), beam: partOf(B, (x) => x.v, keep), air: of(R, (x) => x.air > 0 ? x.air : null)};   // a CFM of 0 is no reading (MB9)
 }

@@ -431,6 +431,26 @@ function costPickNotes(dates) {
 // ---------------------------------------------------------------- Benchmarks tab
 let BQ = '', BMET = 'rpm', BQS = '', BKIND = 'pct';
 const BMET_LIST = [['rpm', 'RPM'], ['erpm', 'Effective RPM'], ['apk', 'Air & CFM'], ['main_max', 'Main pressure'], ['warp_rate', 'Warp breaks']];
+// The loom-days that set a quality's benchmark and its best, one figure at a time, and what Running only left out of them (Benchmarks; the quality's own page: MB11)
+function benchBehind(w, hg, day) {
+  const b = bench(w, hg);
+  const met = el('div', {class: 'chips', role: 'group', 'aria-label': 'Metric'}, BMET_LIST.map(([k, l]) => el('button', {type: 'button', class: 'chip', 'aria-pressed': BMET === k ? 'true' : 'false', text: l, onclick: (e) => { BMET = k; redrawCard(e.currentTarget); }})));
+  const view = BMET === 'apk' ? {view: 'cfm', rpm: day && day.rpm} : {};
+  const R = b.runs && b.runs[BMET];
+  // Benchmark (percentile) or Best (single best loom-day); warp breaks has no best because its benchmark is a median.
+  const kind = BKIND === 'best' && BEST_OK[BMET] ? 'best' : 'pct';
+  const kindSeg = el('div', {class: 'segmented', role: 'group', 'aria-label': 'Benchmark or best', style: 'min-width:260px'},
+    el('button', {type: 'button', 'aria-pressed': kind === 'pct' ? 'true' : 'false', text: 'Benchmark', onclick: (e) => { BKIND = 'pct'; redrawCard(e.currentTarget); }}),
+    el('button', {type: 'button', 'aria-pressed': kind === 'best' ? 'true' : 'false', text: 'Best', disabled: BEST_OK[BMET] ? null : true,
+      title: BEST_OK[BMET] ? 'The single best loom-day' : 'Warp breaks have no best loom-day: the benchmark is the best quarter of looms over 14 days', onclick: (e) => { BKIND = 'best'; redrawCard(e.currentTarget); }}));
+  if (typeof wkPut === 'function') wkPut('D1', kind === 'best' ? null : wkBench(w, hg, BMET));   // Round J
+  return [el('div', {class: 'toolbar', style: 'margin:0'}, kindSeg, met),
+    kind === 'best'
+      ? el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: best loom-day`})), ...bmDetail(w, hg, BMET, 'best', view))
+      : el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: benchmark${R ? ' · ' + pctText(R.pct) : ''}`})), ...bmDetail(w, hg, BMET, 'pct', view))];
+}
+const benchCq = (b) => { const q = b && b.cq; return !q ? null : el('p', {class: 'note cqbench', text: q.none ? 'As run: no loom-day of this quality is left on Running only, so its benchmark is worked on every shift. Next: it cleans itself as whole running days come in.'
+  : `Running only: ${q.left} loom-day${q.left === 1 ? '' : 's'} with a changeover, a shut shift or a new beam's first ${CQ_START} shifts left out; beam stops taken out of ${q.cut}. ${q.clean === q.days ? 'Every day has beam data.' : `${q.clean} of its ${q.days} days have beam data (they start ${dfmt(beamHours(D).days[0] || D.latest)}); on the others a beam stop could not be seen.`}`}); };
 function pageBench() {
   const s = el('section', {class: 'page', id: 'benchmarks'});
   s.append(el('div', {}, el('h2', {text: `Benchmarks, ${wLabel()}`}),
@@ -463,28 +483,14 @@ function pageBench() {
   // picked on the left changes the list too: render())
   const right = cardFn(() => {
     const [w, hg] = BQ.split('|'); const b = bench(w, hg);
-    const L0 = (D.loomdays || []).filter((x) => x.date === D.latest && String(x.width) === w && x.hg === hg && x.run >= MIN_RUN()), A0 = agg(L0), day = cqAgg(D, L0, cqBasis()).A, q = b.cq;   // CQ2: the latest day on the basis picked on Quality; money As run
-    const met = el('div', {class: 'chips', role: 'group', 'aria-label': 'Metric'}, BMET_LIST.map(([k, l]) => el('button', {type: 'button', class: 'chip', 'aria-pressed': BMET === k ? 'true' : 'false', text: l, onclick: (e) => { BMET = k; redrawCard(e.currentTarget); }})));
-    const view = BMET === 'apk' ? {view: 'cfm', rpm: day && day.rpm} : {};
-    const R = b.runs && b.runs[BMET];
-    // Benchmark (percentile) or Best (single best loom-day); warp breaks has no best because its benchmark is a median.
-    const kind = BKIND === 'best' && BEST_OK[BMET] ? 'best' : 'pct';
-    const kindSeg = el('div', {class: 'segmented', role: 'group', 'aria-label': 'Benchmark or best', style: 'min-width:260px'},
-      el('button', {type: 'button', 'aria-pressed': kind === 'pct' ? 'true' : 'false', text: 'Benchmark', onclick: (e) => { BKIND = 'pct'; redrawCard(e.currentTarget); }}),
-      el('button', {type: 'button', 'aria-pressed': kind === 'best' ? 'true' : 'false', text: 'Best', disabled: BEST_OK[BMET] ? null : true,
-        title: BEST_OK[BMET] ? 'The single best loom-day' : 'Warp breaks have no best loom-day: the benchmark is the best quarter of looms over 14 days', onclick: (e) => { BKIND = 'best'; redrawCard(e.currentTarget); }}));
-    if (typeof wkPut === 'function') wkPut('D1', kind === 'best' ? null : wkBench(w, hg, BMET));   // Round J
+    const L0 = (D.loomdays || []).filter((x) => x.date === D.latest && String(x.width) === w && x.hg === hg && x.run >= MIN_RUN()), A0 = agg(L0), day = cqAgg(D, L0, cqBasis()).A;   // CQ2: the latest day on the basis picked on Quality; money As run
     return el('div', {id: 'bdetail', style: 'display:grid;gap:16px;min-width:0;scroll-margin-top:12px'},
       el('div', {class: 'card'},
         el('div', {class: 'cardhead'}, el('div', {}, el('h2', {}, hgLink(hg, w, D.latest)), el('div', {class: 'note', text: `${w} cm · ${b.n} loom-days on ${b.dates} dates from ${b.looms} looms · click the name for every loom that ran it on ${dfmt(D.latest)}`})),
           el('div', {class: 'sw'}, el('span', {class: 'pill ' + ({published: 'good', 'single-loom': 'info', provisional: 'warn'}[b.status] || 'muted'), text: b.status === 'published' ? 'benchmark' : b.status}))),
         benchSummary(w, hg, day, day ? `Latest day, ${dfmt(D.latest)}` : A0 ? `Latest day (under ${CQ_MIN_H} h)` : `Latest day (did not run)`, {A0}),
-        q ? el('p', {class: 'note cqbench', text: q.none ? 'As run: no loom-day of this quality is left on Running only, so its benchmark is worked on every shift. Next: it cleans itself as whole running days come in.'
-          : `Running only: ${q.left} loom-day${q.left === 1 ? '' : 's'} with a changeover, a shut shift or a new beam's first ${CQ_START} shifts left out; beam stops taken out of ${q.cut}. ${q.clean === q.days ? 'Every day has beam data.' : `${q.clean} of its ${q.days} days have beam data (they start ${dfmt(beamHours(D).days[0] || D.latest)}); on the others a beam stop could not be seen.`}`}) : null),
-      el('div', {class: 'toolbar', style: 'margin:0'}, kindSeg, met),
-      kind === 'best'
-        ? el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: best loom-day`})), ...bmDetail(w, hg, BMET, 'best', view))
-        : el('div', {class: 'card'}, el('div', {class: 'cardhead'}, el('h3', {text: `${BMETA[BMET].label}: benchmark${R ? ' · ' + pctText(R.pct) : ''}`})), ...bmDetail(w, hg, BMET, 'pct', view)));
+        benchCq(b)),
+      ...benchBehind(w, hg, day));
   });
   s.append(el('div', {class: 'bench-layout'}, left, right));
   return s;
