@@ -70,6 +70,13 @@ function agg(L) {
     apk: 1000 * air / fpicks, cfm: air / run, main: mw / run, main_max: mmax, warpRate: warp / picks * 1e5, weft: wfp > 0 ? weft : null, weftRate: wfp > 0 ? weft / wfp * 1e5 : null};
 }
 
+// Divyam, 30 Dec 2026: wherever warp or weft breaks are told per 100k machine picks, the number of breaks behind the rate stands beside it: the breaks of the same loom-days the rate is worked on, added up.
+// A rate with no breaks of its own (a benchmark, a median, the beam line) has none, and none is made up. brkCt: the number in words; brkAnd: a figure in a sentence with its number behind it; brkRate: a cell with
+// the number small under the rate (v: what the column sorts on); brkB: a benchmark in a sentence, with the breaks it allows on the same machine picks
+const brkCt = (n) => !ok(n) ? '' : `${f0(n)} break${Math.round(n) === 1 ? '' : 's'}`, brkAnd = (t, n) => ok(n) ? `${t} (${brkCt(n)})` : t;
+const brkRate = (v, n, t = f2(v)) => !ok(v) || !ok(n) ? t : sortAs(el('span', {}, t, el('small', {class: 'bn', text: brkCt(n)})), v);
+const brkB = (t, b, picks) => { const a = brkAllowed(b, picks); return ok(a) ? `${t}, which allows ${brkCt(a)} on the same picks` : t; };
+
 // MB9: the loom-days a quality's average of air is worked on. All of them, as in the brief; on the new pages a quality with no loom read at all is left out, so a gap is never drawn as 0
 const airAny = (L) => { if (typeof npIs !== 'function' || !npIs()) return L; const on = new Set(L.filter((x) => x.air > 0).map((x) => key(x.width, x.hg))); return L.filter((x) => on.has(key(x.width, x.hg))); };
 // The loom-days with no CFM reading, in words, under a card of the new pages: the loom, its quality and the days. out: the card has no average they count in
@@ -643,6 +650,7 @@ const tolP = () => LIM('pressure_tol_kgf');
 // both widths, so a phone reader sees they are rolling 7 days, not calendar weeks.
 function wkPill(c, o) {
   if (!c) return null;
+  const cnt = (x) => o.n && ok(x.v) ? `, ${brkCt(o.n(x))}` : '';   // o.n (30 Dec 2026): a side's number of breaks, beside its rate
   const sp = (x) => shortRange(x.from, x.to), cov = (x) => x.days < c.of ? ` (${x.days} of ${c.of} days)` : '';
   const tip = `This week = ${sp(c.cur)}, the 7 days to the day shown. Last week = ${sp(c.prev)}, the 7 days before. A week with missing days compares the average of the days it has.`;
   const u = (x) => !x ? '' : x[0] === '%' ? x : ' ' + x, unit = u(o.unit), dunit = u(o.dunit != null ? o.dunit : o.unit), basis = o.basis ? ` · ${o.basis}` : '';
@@ -658,7 +666,7 @@ function wkPill(c, o) {
   const cls = zero || c.good == null ? 'flat' : c.good ? 'up-good' : 'up-bad';
   const chg = zero ? 'no change' : (c.d > 0 ? '▲ +' : '▼ −') + o.fmt(ad) + dunit;
   return el('div', {class: 'wkcmp', 'data-wk': c.dir, title: tip},
-    el('b', {text: o.what}), ', this week', dd(c.cur), ` ${o.fmt(c.cur.v)}${unit}${cov(c.cur)} vs last week`, dd(c.prev), ` ${o.fmt(c.prev.v)}${unit}${cov(c.prev)} `,
+    el('b', {text: o.what}), ', this week', dd(c.cur), ` ${o.fmt(c.cur.v)}${unit}${cnt(c.cur)}${cov(c.cur)} vs last week`, dd(c.prev), ` ${o.fmt(c.prev.v)}${unit}${cnt(c.prev)}${cov(c.prev)} `,
     el('span', {class: 'delta ' + cls, text: chg}), basis,
     typeof wkMark === 'function' ? wkMark(['A7', ...((o.wk && o.wk.ids) || [])], `This week vs last week: ${o.what}`, Object.assign({A7: {cur: c.cur.v, prev: c.prev.v, cn: c.cur.days, pn: c.prev.days, of: c.of, fmt: o.fmt, unit, dunit}}, (o.wk && o.wk.data) || {})) : null);   // Round J; Round A10: o.wk adds a line's own entries (the Quality bar's C7)
 }

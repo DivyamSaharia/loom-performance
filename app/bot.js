@@ -332,13 +332,13 @@ function botVisDraw(v, id) {
   if (d.kind === 'line') {
     const cc = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
     const series = d.series.map((s, i) => ({name: s.name, key: 's' + i, vals: s.vals, color: cc[i]})).concat(d.ref ? [{name: d.ref.name, key: 'ref', vals: d.ref.vals, color: 'var(--muted)'}] : []);
-    box.append(lineChart({id, dates: d.dates, series, fmt: say, aria: `${d.title}: ${d.series.map((s) => s.name).join(', ')}`, noread: true, breaks: true}));
+    box.append(lineChart({id, dates: d.dates, series, fmt: say, ...(d.series.some((s) => s.nb) ? {tips: d.dates.map((x, i) => dfmt(x) + (d.series.length === 1 ? bcBrkTxt(d.series[0].nb[i]) : ` (breaks: ${d.series.map((s) => `${s.name} ${bcOk(s.nb[i]) ? botN(s.nb[i]) : '—'}`).join(', ')})`))} : {}), aria: `${d.title}: ${d.series.map((s) => s.name).join(', ')}`, noread: true, breaks: true}));
     if (d.series.length === 1 && !d.ref) box.append(el('p', {class: 'note', text: d.series[0].name}));
     if (d.ref_why) box.append(el('p', {class: 'note', text: `${d.ref_why.why} Next: ${d.ref_why.next}`}));
     const miss = d.series.reduce((a, s) => a + s.vals.filter((x) => x == null).length, 0);
     if (miss) box.append(el('p', {class: 'note', text: 'A break in a line is a day with no figure. Next: ask about that day for its reason.'}));
   } else if (d.kind === 'bars') {
-    const R = d.rows.filter((r) => r.v != null), rows = R.map((r) => ({label: r.name, v: r.v, val: r.v, text: say(r.v), title: `${r.name}: ${r.shown}`}));
+    const R = d.rows.filter((r) => r.v != null), rows = R.map((r) => ({label: r.name, v: r.v, val: r.v, text: say(r.v) + ((m) => m ? ` · ${m[1]}` : '')(/ \(([\d,]+ breaks?)\)$/.exec(r.shown || '')), title: `${r.name}: ${r.shown}`}));   // Divyam, 30 Dec 2026: a break rate with its number of breaks
     box.append((R.some((r) => r.v < 0) ? signedBars0 : hbars0)(rows, {fmt, aria: d.title, axis: ax, labelW: 220, labelShare: 0.52}));
     const g = gone(d.rows); if (g) box.append(g);
   } else if (d.kind === 'target') {
@@ -350,7 +350,7 @@ function botVisDraw(v, id) {
     const g = gone(d.rows); if (g) box.append(g);
   } else {
     const num = d.cols.map((_, i) => i + 1);
-    box.append(el('div', {class: 'botscroll'}, table(['', ...d.cols], d.rows.map((r) => [r.name, ...r.cells.map((c) => c.v == null ? el('span', {class: 'note', text: 'no figure', title: c.why || null}) : c.shown.replace(/ (RPM|CFM|kgf\/cm²|ft³|paise per folded pick|paise|lakh|a day|per 100k machine picks|loom-h a day|looms|metres a day)$/, ''))]), num)));
+    box.append(el('div', {class: 'botscroll'}, table(['', ...d.cols], d.rows.map((r) => [r.name, ...r.cells.map((c) => c.v == null ? el('span', {class: 'note', text: 'no figure', title: c.why || null}) : c.shown.replace(/ (RPM|CFM|kgf\/cm²|ft³|paise per folded pick|paise|lakh|a day|per 100k machine picks|loom-h a day|looms|metres a day)(?=$| \([\d,]+ breaks?\)$)/, ''))]), num)));
     const w = [...new Set(d.rows.flatMap((r) => r.cells.filter((c) => c.v == null && c.why).map((c) => c.why)))];
     if (w.length) box.append(el('p', {class: 'note', text: `${w.slice(0, 3).join(' ')} Next: set or ask for what is missing, or pick days with a figure.`}));
   }

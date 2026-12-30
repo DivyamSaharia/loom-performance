@@ -63,7 +63,7 @@ const botVsNote = (P, from, to, vs) => (bcIs7(P, {from, to, vs}) ? {vs_note: BOT
 const botAvg7 = (P, fig, lv, vs, day, O) => { const wt = (d) => bcIsShut(P, d) ? 0.5 : 1; return priorMean(botDayVals(P, fig, lv, vs.from, vs.to, O).map(([d, v]) => [v, wt(d)]), wt(day)); };
 function botVsRec(P, fig, lv, from, to, vs) {
   const b = botRec(P, fig, lv, vs.from, vs.to), a = b.v != null && bcIs7(P, {from, to, vs}) ? (botX(fig) ? botAvg7(P, fig, lv, vs, to) : bcAvg7(P, fig, lv, to)) : null;
-  return a && bcOk(a.v) ? Object.assign(b, {v: botR(a.v), shown: botShow(botFigDef(P, fig), a.v), n: a.n}) : b;
+  return a && bcOk(a.v) ? Object.assign(b, {v: botR(a.v), shown: botShow(botFigDef(P, fig), a.v) + bcBrkTxt(bcBrkN(P, fig, lv, vs.from, vs.to)), n: a.n}) : b;
 }
 
 // ---------------------------------------------------------------- the app's printers
@@ -121,7 +121,7 @@ function botRec(P, fig, lv, from, to) {
   const no = botNoWhy(P, F, fig, lv, from, to);
   if (no) return Object.assign(base, {v: null, shown: 'no figure', unit: F ? F.unit : null, n: 0, of: 0, doubt: []}, no);
   const r = botVal(P, fig, lv, from, to);
-  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, r.unj ? {left_out: `${r.unj} loom${r.unj === 1 ? '' : 's'} that cannot be judged on these days (${botLostNo(fig)})`} : {}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {}, bcOk(r.v) && r.np_txt ? {not_priced: `${r.np_txt}: their cost counts, their realisation is not known`} : {}, bcOk(r.v) && r.na ? {left_out: `${r.na} loom${from === to ? '' : '-day'}${r.na === 1 ? '' : 's'} with no CFM reading: no loom cost, so in neither the profit nor the looms`} : {},
+  const o = Object.assign(base, {v: botR(r.v), shown: botShow(F, r.v) + (BC_BRK[fig] && bcOk(r.v) ? bcBrkTxt(r.nb) : ''), unit: F.unit, n: r.n, of: r.of, doubt: botDoubt(P, fig, lv, from, to)}, r.unj ? {left_out: `${r.unj} loom${r.unj === 1 ? '' : 's'} that cannot be judged on these days (${botLostNo(fig)})`} : {}, bcOk(r.v) ? botGuessed(P, fig, lv, from, to) : {}, bcOk(r.v) && r.np_txt ? {not_priced: `${r.np_txt}: their cost counts, their realisation is not known`} : {}, bcOk(r.v) && r.na ? {left_out: `${r.na} loom${from === to ? '' : '-day'}${r.na === 1 ? '' : 's'} with no CFM reading: no loom cost, so in neither the profit nor the looms`} : {},
     bcOk(r.v) && r.held && !r.caught ? {held_at: `held at ${botDm(r.held)}, ${r.forced ? `the day nearest to normal of the last ${LIM('fold_held_max')} costing days, as folding has been off its normal on each of them` : 'the last day folding was caught up'}`} : {}, bcOk(r.v) ? botPaceOf(F, r) : {}, bcOk(r.v) && r.price_changed ? {price_changed: 'its price changed in these days: each day is worked at its own, and the share is of the price in force on the last of them'} : {},
     bcOk(r.v) && r.other_ld ? {other_ld: `${r.other_ld} loom-day${r.other_ld === 1 ? '' : 's'} on another fabric record, left out of its price`} : {});   // MB1: Over break-even; MB3: Folding % at the held day
   // MB2: picks, looms and rupees that hold the plant's own figure for a loom whose reading is missing say so, always
@@ -311,7 +311,7 @@ function botFigure(P, a) {
     const s = bcStat(P, {fig: a.fig, lv: a.lv, from: a.from, to: a.to, stat: a.stat, order: a.order, dir: a.dir, of: a.of});
     const v = s.v, dp = bcStatDp(P, {fig: a.fig, stat: a.stat});
     const shown = !bcOk(v) ? 'no figure' : ['rank', 'days', 'streak'].includes(a.stat) ? String(Math.round(v)) : a.stat === 'share' ? fwN(v, 1) + '%'
-      : a.stat === 'slope' ? (v > 0 ? '+' : '') + fwN(v, dp) + ' a day' : a.stat === 'total' ? botShow(F, v, 'tot') : botShow(F, v);
+      : a.stat === 'slope' ? (v > 0 ? '+' : '') + fwN(v, dp) + ' a day' : a.stat === 'total' ? botShow(F, v, 'tot') : botShow(F, v) + bcBrkTxt(bcClaimN(P, {fig: a.fig, lv: a.lv, from: a.from, to: a.to, stat: a.stat}));
     r.stat = Object.assign({name: a.stat, v: botR(v), shown}, bcOk(v) ? {} : {why: s.why || 'No figure for this statistic in the window.'});
   }
   return r;
@@ -327,7 +327,7 @@ function botDaily(P, a) {
   if (no) return Object.assign({fig: a.fig, lv: a.lv, days: []}, no);
   if (botNDays(a.from, a.to) > BOT_LIM.daily) return {fig: a.fig, lv: a.lv, days: [], why: `A day-by-day list is ${BOT_LIM.daily} days at most.`, next: 'Ask for a shorter window, or for the window\'s figure.'};
   const gap = BOT_GAPF[a.fig] && BOT_GAPF[a.fig].gap;   // BM1: a gap's day carries both its numbers
-  const days = botDayVals(P, a.fig, a.lv, a.from, a.to).map(([d, v]) => [d, botR(v), botShow(F, v)].concat(gap && bcOk(v) ? [botGapShown(a.fig, bcGapSides(P, a.fig, a.lv, d, d))] : []));
+  const days = botDayVals(P, a.fig, a.lv, a.from, a.to).map(([d, v]) => [d, botR(v), botShow(F, v) + bcBrkTxt(bcBrkN(P, a.fig, a.lv, d, d))].concat(gap && bcOk(v) ? [botGapShown(a.fig, bcGapSides(P, a.fig, a.lv, d, d))] : []));
   return Object.assign({fig: a.fig, name: F.name, lv: a.lv, level: botLvName(P, a.lv, a.from, a.to), unit: F.unit, from: a.from, to: a.to, days, n: days.filter((x) => x[1] != null).length, of: days.length, doubt: botDoubt(P, a.fig, a.lv, a.from, a.to)},
     botGuessed(P, a.fig, a.lv, a.from, a.to));   // Round GL1: over the whole window
 }
@@ -430,7 +430,7 @@ function botReview(P, a) {
     return r;
   };
   const ro = P.ro && ['quality', 'loom'].includes(k);   // CQ2: a quality or a loom on Running only, unless As run is asked
-  const loom = BOT_REV_LOOM.filter((f) => BC_FIGS[f].lv.includes(k) && (P.comp || !BC_FIGS[f].comp)).map((f) => botRoFig(P, f, k, a.basis)).map(row);
+  const loom = BOT_REV_LOOM.filter((f) => BC_FIGS[f].lv.includes(k) && (P.comp || !BC_FIGS[f].comp) && bcBrkFig(f, lv, a.from, a.to) === f).map((f) => botRoFig(P, f, k, a.basis)).map(row);
   const money = P.money ? BOT_REV_MONEY.filter((f) => BC_FIGS[f].lv.includes(k)).map(row) : [];
   const cd = bcWinDays(P, 'money', a.from, a.to), ev = botEventsOf(P, lv, a.from, a.to);
   const checks = botChecksOf(loom.concat(money));
@@ -507,7 +507,7 @@ const BOT_BEAMAB = {ranking: ['ranking'], start_end: ['since_on', 'left'], lengt
 // MB5 (app audit change 30): the beams numbered in a row that break together, a beam of them still on a loom: one warping job each, by the rule of Work on these first
 function botRuns(P, L, keep) {
   const W = beamRunsNow(L, keep), R = W.runs, br = (v) => fwN(v, 2) + ' breaks per 100k machine picks';
-  return R.length ? R.map((r) => ({beams_shown: beamRunNames(r), quality: `${r.hg} · ${r.width} cm`, beams: r.beams.map((o) => ({beam_shown: o.no, loom: o.b.loom, level: `Loom ${o.b.loom} (${r.hg})`, on: o.b.on ? o.b.on.day : null, off: o.b.off ? o.b.off.day : null, rate_shown: br(o.b.rate), times_shown: o.x == null ? 'not known' : bkTimes(o.x) + ' the cloth\'s other beams',
+  return R.length ? R.map((r) => ({beams_shown: beamRunNames(r), quality: `${r.hg} · ${r.width} cm`, beams: r.beams.map((o) => ({beam_shown: o.no, loom: o.b.loom, level: `Loom ${o.b.loom} (${r.hg})`, on: o.b.on ? o.b.on.day : null, off: o.b.off ? o.b.off.day : null, rate_shown: br(o.b.rate) + bcBrkTxt(o.b.warp), times_shown: o.x == null ? 'not known' : bkTimes(o.x) + ' the cloth\'s other beams',
     picks_lost_shown: bcOk(o.lost) ? `${fwN(o.lost, 0)} picks a day above the other beams` : 'not known'})), others_shown: `${br(r.med)}, the median of the ${r.others} other beams`, next: 'One warping job: ask warping what these beams shared, then set each loom.', place: 'warp-runs'}))
     : W.gap ? {why: 'The machine picks of each shift are not in this data yet, so no beam has a break rate, and whether beams in a row break together is not known.', next: 'They come with the next daily run (every hour, 10:40 to 16:40 IST).'} : {none_shown: `No ${BEAM_RUN_N} of ${BEAM_RUN_OF} beams numbered in a row break over ${BEAM_RUN_X} times their cloth's other beams.`};
 }
@@ -541,7 +541,7 @@ function botBeams(P, a) {
     .sort((x, y) => (y.end || '9').localeCompare(x.end || '9') || x.loom - y.loom);
   // BM3: every beam this loom has had in the data, newest first (a beam is told by the day it went on, not its number)
   if (k === 'loom') out.beams = (beamLives(L).by[lv.slice(2)] || []).slice().reverse().slice(0, BOT_LIM.events).map((b) => ({beam_shown: b.no || 'no number', number_not_changed: b.same || undefined, qualities: b.hgs, on: b.on ? b.on.day : null, on_note: b.on ? undefined : 'on before the beam data starts',
-    off: b.off ? b.off.day : null, now: b.off ? undefined : true, woven_shown: botM(b.m), change_shown: b.h != null ? botH(b.h) : 'not known', rate_shown: b.rate != null ? fwN(b.rate, 2) + ' breaks per 100k machine picks' : 'not known'}));
+    off: b.off ? b.off.day : null, now: b.off ? undefined : true, woven_shown: botM(b.m), change_shown: b.h != null ? botH(b.h) : 'not known', rate_shown: b.rate != null ? fwN(b.rate, 2) + ' breaks per 100k machine picks' + bcBrkTxt(b.warp) : 'not known'}));
   if (k === 'loom') { const x = N.looms.find((y) => 'l|' + y.loom === lv); if (x) out.now = st(x); else Object.assign(out, N.file ? {why: 'This loom is not in the latest beam balance file.', next: 'Check the monitor\'s sheet for it.'} : BOT_NOBEAM); }
   else if (!N.file) Object.assign(out, BOT_NOBEAM);
   else {
@@ -573,7 +573,7 @@ function botWeft(P, a) {
   const from = bcAdd(d, 1 - WF.win), W = BC_FIGS.weft_rate, R = bcWfRows(P, lv, d), G = R.filter((r) => r.g), pp = bcWfPp(P, d), rsOf = (r, v) => { const q = pp.get(`${r.l}|${r.w}|${r.hg}`); return q && bcOk(v) ? v * q.pp / 100 : null; }, now = d === P.day && P.wfb ? P.wfb.q || {} : {};
   const sum = (L, f) => { const v = L.map(f).filter(bcOk); return v.length ? v.reduce((x, y) => x + y, 0) : null; };
   const lost = (L) => { const v = sum(L, (r) => r.fd), m = P.money ? sum(L, (r) => rsOf(r, bcOk(r.fd) ? r.fd / FC_PICKS_PER_INCH : null)) : null; return {picks_lost_shown: v == null ? 'no figure' : v > 0 ? (v / PICK_LAKH < 0.0005 ? 'under 0.001 lakh' : botShow(BC_FIGS.weft_gain, v / PICK_LAKH)) : 'none', ...(P.money ? {realisation_shown: m == null ? 'not priced' : botRsShow(m)} : {})}; };
-  const loom = (r) => ({loom: r.l, level: `loom ${r.l} (${r.hg})`, width: r.w, rate_shown: botShow(W, r.r), ...(bcOk(r.b) ? {benchmark_shown: botShow(W, r.b) + (r.e ? ', estimated' : '')} : {}), days_shown: `${r.n} day${r.n === 1 ? '' : 's'}`,
+  const loom = (r) => ({loom: r.l, level: `loom ${r.l} (${r.hg})`, width: r.w, rate_shown: botShow(W, r.r) + bcBrkTxt(r.r * r.p / 1e5), ...(bcOk(r.b) ? {benchmark_shown: botShow(W, r.b) + (r.e ? ', estimated' : '')} : {}), days_shown: `${r.n} day${r.n === 1 ? '' : 's'}`,
     ...(r.g ? {grade: r.g, times_shown: botTimes(r.x), over_shown: `over ${WF.often} times it on ${r.o} of its last ${r.of} days`, consistent: r.c === 1, ...(bcOk(r.e0) ? {erpm_now_shown: `${fwN(r.e0, 0)} RPM`, erpm_at_benchmark_shown: `${fwN(r.e1, 0)} RPM`} : {}),
       picks_lost_shown: botLost(r.pk), ...(P.money ? {realisation_shown: rsOf(r, r.pk) == null ? 'not priced' : botRsShow(rsOf(r, r.pk))} : {})}
       : {why: `Under ${WF.days} clean days or ${WF.lakh} lakh picks in the ${WF.win} days, so no grade.`, next: 'Ask again once it has run longer.'}),
@@ -585,7 +585,7 @@ function botWeft(P, a) {
   out.grades_shown = WF_LET.map((g) => `${g}: ${G.filter((r) => r.g === g).length}`).join(', ') + ` (looms on a quality; ${R.length - G.length} with too little running)`; out.consistent_shown = `${G.filter((r) => r.c).length} consistent`;
   out.above_benchmark = lost(G); if (k === 'quality') Object.assign(out, setBy(lv));
   if (k !== 'loom' && k !== 'quality') { const by = new Map(); for (const r of R) { const q = `q|${r.w}|${r.hg}`; if (!by.has(q)) by.set(q, []); by.get(q).push(r); }
-    out.qualities = [...by].map(([q, L]) => ({q, L, v: sum(L, (r) => r.fd)})).sort((x, y) => (y.v ?? -1) - (x.v ?? -1)).slice(0, BOT_WFROWS).map(({q, L}) => ({lv: q, quality: bcLvName(q), rate_shown: botShow(W, L.reduce((x, r) => x + r.r * r.p, 0) / L.reduce((x, r) => x + r.p, 0)), benchmark_shown: bcOk(L[0].b) ? botShow(W, L[0].b) + (L[0].e ? ', estimated' : '') : 'none yet', ...setBy(q), grades_shown: WF_LET.map((g) => `${g}: ${L.filter((r) => r.g === g).length}`).join(', '), ...lost(L)})); }
+    out.qualities = [...by].map(([q, L]) => ({q, L, v: sum(L, (r) => r.fd)})).sort((x, y) => (y.v ?? -1) - (x.v ?? -1)).slice(0, BOT_WFROWS).map(({q, L}) => ({lv: q, quality: bcLvName(q), rate_shown: botShow(W, L.reduce((x, r) => x + r.r * r.p, 0) / L.reduce((x, r) => x + r.p, 0)) + bcBrkTxt(L.reduce((x, r) => x + r.r * r.p, 0) / 1e5), benchmark_shown: bcOk(L[0].b) ? botShow(W, L[0].b) + (L[0].e ? ', estimated' : '') : 'none yet', ...setBy(q), grades_shown: WF_LET.map((g) => `${g}: ${L.filter((r) => r.g === g).length}`).join(', '), ...lost(L)})); }
   const S = (a.grade ? R.filter((r) => r.g === a.grade) : k === 'loom' ? R : k === 'quality' ? R.slice() : G.filter((r) => 'DE'.includes(r.g))).sort((x, y) => (y.pk ?? -1) - (x.pk ?? -1) || (y.x ?? -1) - (x.x ?? -1) || x.l - y.l);
   if (a.grade) out.grade = `${a.grade}, ${WF_WORD[a.grade]} the benchmark`;
   out.looms = S.slice(0, BOT_WFROWS).map(loom); out.count = S.length; out.more = S.length > out.looms.length;
@@ -599,13 +599,13 @@ function botWeftYarn(P, a, d) {
   const Y = P.wfy || [], W = BC_FIGS.weft_rate, name = (y) => `${y.name}, ${y.w} cm`, w = bcLvKind(String(a.lv || 'floor')) === 'width' ? String(a.lv).split('|')[1] : null, all = Y.filter((y) => !w || y.w === w), from = bcAdd(P.day, 1 - WF.win);
   if (d !== P.day) return {yarn: a.yarn, why: `The looms behind a weft yarn are kept for the latest day only, ${botDm(P.day)}.`, next: 'Ask without a day.'};
   if (!all.length) return {yarn: a.yarn, why: 'No weft yarn is known for the looms of these 14 days.', next: 'The weft yarn comes from each quality\'s fabric link; ask the weft tool by quality instead.'};
-  const line = (y) => ({yarn: y.name, width: y.w, rate_shown: botShow(W, y.wb / y.p * 1e5), average_at_width_shown: botShow(W, y.own), breaks_shown: `${fwN(y.wb, 0)} weft breaks`, looms_shown: `${new Set(y.rows.map((r) => r.l)).size} looms`, picks_lost_shown: bcOk(y.pl) ? (y.pl > 0 ? `${botShow(BC_FIGS.weft_gain, y.pl)} above the width's average` : 'none') : 'no figure'});
+  const line = (y) => ({yarn: y.name, width: y.w, rate_shown: botShow(W, y.wb / y.p * 1e5) + bcBrkTxt(y.wb), average_at_width_shown: botShow(W, y.own), breaks_shown: `${fwN(y.wb, 0)} weft breaks`, looms_shown: `${new Set(y.rows.map((r) => r.l)).size} looms`, picks_lost_shown: bcOk(y.pl) ? (y.pl > 0 ? `${botShow(BC_FIGS.weft_gain, y.pl)} above the width's average` : 'none') : 'no figure'});
   const n = String(a.yarn).trim().toLowerCase(), hit = n === 'all' ? [] : all.filter((y) => y.name.toLowerCase() === n), M = hit.length ? hit : n === 'all' ? [] : all.filter((y) => y.name.toLowerCase().includes(n));
   const out = {from, to: P.day, rule: `Weft breaks per 100k machine picks over the ${WF.win} days, the first ${CQ_START} shifts after a new beam counted (the grades leave them out).`};
   if (!M.length) return Object.assign(out, {yarns: all.slice(0, BOT_WFROWS).map(line), more: all.length > BOT_WFROWS, ...(n === 'all' ? {} : {why: `No weft yarn named "${a.yarn}" ran in these days.`, next: 'Use one of the names listed.'})});
   out.yarns = M.slice(0, 3).map((y) => { const by = new Map(); for (const r of y.rows) { const o = by.get(r.hg) || {n: 0, wb: 0, p: 0}; o.n++; o.wb += r.wb; o.p += r.p; by.set(r.hg, o); }
-    return Object.assign(line(y), {qualities: [...by].map(([q, o]) => ({quality: `${q} · ${y.w}`, rate_shown: botShow(W, o.wb / o.p * 1e5), looms_shown: `${o.n} loom${o.n === 1 ? '' : 's'}`, breaks_shown: `${fwN(o.wb, 0)} weft breaks`})),
-      looms: y.rows.slice(0, BOT_WFROWS).map((r) => ({loom: r.l, level: `loom ${r.l} (${r.hg})`, days_shown: `${r.n} day${r.n === 1 ? '' : 's'}`, breaks_shown: `${fwN(r.wb, 0)} weft breaks`, rate_shown: botShow(W, r.wb / r.p * 1e5), ...(bcOk(r.b) ? {benchmark_shown: botShow(W, r.b) + (r.e ? ', estimated' : ''), times_shown: r.b > 0 ? botTimes(r.wb / r.p * 1e5 / r.b) : 'no figure'} : {}), picks_lost_shown: botLost(r.pk), ...(bcOk(r.m) ? {minutes_a_stop_shown: `${fwN(r.m, 1)} minutes a stop`} : {}), ...(r.g ? {grade: r.g} : {})})), more: y.rows.length > BOT_WFROWS}); });
+    return Object.assign(line(y), {qualities: [...by].map(([q, o]) => ({quality: `${q} · ${y.w}`, rate_shown: botShow(W, o.wb / o.p * 1e5) + bcBrkTxt(o.wb), looms_shown: `${o.n} loom${o.n === 1 ? '' : 's'}`, breaks_shown: `${fwN(o.wb, 0)} weft breaks`})),
+      looms: y.rows.slice(0, BOT_WFROWS).map((r) => ({loom: r.l, level: `loom ${r.l} (${r.hg})`, days_shown: `${r.n} day${r.n === 1 ? '' : 's'}`, breaks_shown: `${fwN(r.wb, 0)} weft breaks`, rate_shown: botShow(W, r.wb / r.p * 1e5) + bcBrkTxt(r.wb), ...(bcOk(r.b) ? {benchmark_shown: botShow(W, r.b) + (r.e ? ', estimated' : ''), times_shown: r.b > 0 ? botTimes(r.wb / r.p * 1e5 / r.b) : 'no figure'} : {}), picks_lost_shown: botLost(r.pk), ...(bcOk(r.m) ? {minutes_a_stop_shown: `${fwN(r.m, 1)} minutes a stop`} : {}), ...(r.g ? {grade: r.g} : {})})), more: y.rows.length > BOT_WFROWS}); });
   return out;
 }
 
@@ -677,9 +677,22 @@ function botNums(text) {
 const BOT_VALK = new Set(['v', 'vs_v', 'change', 'pct_change', 'rs', 'rank', 'now_v', 'ref_v']);
 const BOT_CNTK = new Set(['n', 'of', 'count', 'levels', 'rank_of', 'notable_count']);
 const BOT_CHGK = new Set(['change', 'pct_change', 'change_shown', 'pct_shown']);
+// Divyam, 30 Dec 2026: a break rate always stands with its number of breaks, which a result shows in brackets after it. botBrkIn writes the number in where a text gives such a rate without it: the only edit code makes to a figure's sentence, as botBrackets does for a loom's quality
+const BOT_BRKR = /per 100k machine picks \(([\d,]+) breaks?\)$/;
+const botBrkNo = (s) => { const m = BOT_BRKR.exec(typeof s === 'string' ? s : ''); return m ? +m[1].replace(/,/g, '') : null; };
+function botBrkIn(P, text, pool, W) {
+  let t = String(text); const has = new Set(botNums(t).filter((n) => n.int).map((n) => n.x)), at = [], seen = new Set();
+  for (const n of botNums(botBlank(P, t, W))) {
+    if (n.int || t.substr(n.i, n.t.length) !== n.t) continue; const tol = 0.5 * Math.pow(10, -n.d) + 1e-9, hit = pool.E.filter((e) => Math.abs(e.x - n.x) <= tol), k = hit.length ? hit[0].brk : null;
+    if (k == null || has.has(k) || seen.has(k) || !hit.every((e) => e.brk === k)) continue; seen.add(k);
+    const u = /^ (?:(?:warp |weft )?breaks? )?(?:per|a) 100k(?: machine)?(?: picks)?/i.exec(t.slice(n.i + n.t.length)); at.push([n.i + n.t.length + (u ? u[0].length : 0), k]);
+  }
+  for (const [i, k] of at.reverse()) t = t.slice(0, i) + bcBrkTxt(k) + t.slice(i);
+  return t;
+}
 function botPool(log) {
   const E = [], C = new Set(), says = [];
-  const put = (c, x, sign, chg, gap) => E.push({x: Math.abs(x), sign, chg: !!chg, good: c.good, doubt: c.doubt || (!!chg && !!c.moved), gap: gap || null, fig: c.fig, lv: c.lv, from: c.from, to: c.to, vs: chg && c.moved ? c.vs : null});
+  const put = (c, x, sign, chg, gap, brk) => E.push({x: Math.abs(x), brk: brk == null ? null : brk, sign, chg: !!chg, good: c.good, doubt: c.doubt || (!!chg && !!c.moved), gap: gap || null, fig: c.fig, lv: c.lv, from: c.from, to: c.to, vs: chg && c.moved ? c.vs : null});
   const walk = (o, ctx, key) => {
     if (o == null) return;
     if (Array.isArray(o)) {
@@ -689,7 +702,8 @@ function botPool(log) {
           const m = botNums(x[3]), g = {now: m[0].x, ref: m[1].x};
           put(ctx, x[1], Math.sign(x[1]), false, g); for (const n of botNums(x[2])) put(ctx, n.x, 0, false, g);
           put(ctx, g.now, 0); put(ctx, g.ref, 0);
-        } else walk(x, ctx, key === 'days' ? 'dayv' : key);
+        } else if (key === 'days' && Array.isArray(x) && botBrkNo(x[2]) != null) { const k = botBrkNo(x[2]); put(ctx, x[1], 1, false, null, k); for (const n of botNums(x[2])) put(ctx, n.x, 0, false, null, n.int ? null : k); }
+        else walk(x, ctx, key === 'days' ? 'dayv' : key);
       }
       return;
     }
@@ -706,14 +720,15 @@ function botPool(log) {
       for (const [k, v] of Object.entries(o)) {
         if (k === 'gap_shown') continue;   // its three numbers are now, ref and v
         const g = gap && (k === 'v' || k === 'shown') ? gap : null;
+        const bn = k === 'v' ? botBrkNo(o.shown) : botBrkNo(v);
         if (typeof v === 'number' && isFinite(v)) {
           if (BOT_CNTK.has(k) && Number.isInteger(v)) C.add(v);
-          if (BOT_VALK.has(k)) put(c, v, Math.sign(v), BOT_CHGK.has(k), g);
+          if (BOT_VALK.has(k)) put(c, v, Math.sign(v), BOT_CHGK.has(k), g, bn);
         } else if (typeof v === 'string' && (/shown$/.test(k) || ['why', 'next', 'vs_why', 'what', 'rule'].includes(k))) {
           if (/^\d{4}-\d\d-\d\d$/.test(v)) continue;
           if (['why', 'vs_why', 'what'].includes(k)) says.push(v);
           const neg = /^\s*[−-]/.test(v), pos = /^\s*\+/.test(v);
-          for (const n of botNums(v.replace(/\b\d{4}-\d\d-\d\d\b/g, ' '))) put(c, n.x, neg ? -1 : pos ? 1 : 0, BOT_CHGK.has(k), g);
+          for (const n of botNums(v.replace(/\b\d{4}-\d\d-\d\d\b/g, ' '))) put(c, n.x, neg ? -1 : pos ? 1 : 0, BOT_CHGK.has(k), g, n.int ? null : bn);
         } else if (v && typeof v === 'object') walk(v, c, k);
       }
       return;
@@ -883,7 +898,7 @@ function botCheck(ans, log, ctx) {
   if (typeof ans.text !== 'string' || !ans.text.trim() || ans.text.length > BOT_LIM.text) why.push(`text: 1 to ${BOT_LIM.text} characters`);
   const L = Array.isArray(ans.links) ? ans.links : [];
   if (!L.length || L.length > BOT_LIM.links) why.push(`links: 1 to ${BOT_LIM.links}`);
-  const text = typeof ans.text === 'string' ? named(ans.text, 'text') : '';
+  const text = typeof ans.text === 'string' ? botBrkIn(P, named(ans.text, 'text'), pool, W) : '';
   const T = botNumWhy(P, text, pool, 'text', W);
   why.push(...T.why, ...botMissWhy(text, pool, 'text'));
   const used = T.used.slice(), links = [];
@@ -929,6 +944,7 @@ const BOT_VREF = {Target: 'erpm_gap_t', Benchmark: 'erpm_gap_b'};
 const botVFigs = (v) => v.kind === 'table' ? (Array.isArray(v.figs) ? v.figs : v.fig ? [v.fig] : []) : v.kind === 'target' ? ['erpm'] : [v.fig];
 // Why a visual cannot be drawn ('' = it can)
 function botVisWhy(P, v) {
+  v = botBrkV(v);
   const K = v && typeof v === 'object' ? BOT_VISK[v.kind] : null;
   if (!K) return `kind must be ${Object.keys(BOT_VISK).join(', ')}.`;
   const lv = Array.isArray(v.levels) ? v.levels : [], figs = botVFigs(v);
@@ -960,11 +976,12 @@ function botRowName(P, lv, from, to) {
 }
 // What a visual draws, every value worked here: {kind, title, sub, fig, unit, …}; a day or level with no figure is null, never 0
 function botVisual(P, v) {
+  v = botBrkV(v);
   const figs = botVFigs(v), F = botFigDef(P, figs[0]), span = botSpanTxt(v.from, v.to), lv = v.levels, nm = (x) => botRowName(P, x, v.from, v.to);
   const o = {kind: v.kind, from: v.from, to: v.to, unit: F.unit, title: `${figs.map((f) => botFigDef(P, f).name).join(' and ')}${v.kind === 'target' ? ` against its ${v.ref.toLowerCase()}` : ''}, ${span}`};
   if (v.kind === 'line') {
     const g = v.ref ? (v.ref === 'Target' ? 'erpm_t' : 'erpm_b') : null, by = lv.map((x) => botDayVals(P, v.fig, x, v.from, v.to));
-    o.fig = v.fig; o.dates = by[0].map((d) => d[0]); o.series = lv.map((x, i) => ({lv: x, name: nm(x), vals: by[i].map((d) => bcOk(d[1]) ? d[1] : null)}));
+    o.fig = v.fig; o.dates = by[0].map((d) => d[0]); o.series = lv.map((x, i) => ({lv: x, name: nm(x), vals: by[i].map((d) => bcOk(d[1]) ? d[1] : null), ...(BC_BRK[v.fig] ? {nb: by[i].map((d) => bcBrkN(P, v.fig, x, d[0], d[0]))} : {})}));
     if (g) o.ref = {name: v.ref, vals: botDayVals(P, g, lv[0], v.from, v.to).map((d) => bcOk(d[1]) ? d[1] : null)};
     if (g && !o.ref.vals.some(bcOk)) { o.ref_why = botGapWhy(P, g, lv[0], v.from, v.to, bcGapSides(P, g, lv[0], v.from, v.to)); o.ref = null; }
     return o;
@@ -991,11 +1008,21 @@ const BOT_FIG_OUT = {cpicks: 'the costing file\'s own picks, for a question abou
 
 // ---------------------------------------------------------------- one runner per tool of supabase/functions/ask/tools.json
 // BOT_TOOLS[name](P, input, log) → the tool's result; answer is the checker
+// Divyam, 30 Dec 2026: one loom on one day is told by its number of breaks, never by a rate. A break rate asked of it is answered by its count, and the result says so.
+const BOT_BRKN = 'One loom on one day is told by its number of breaks, not by a rate per 100k machine picks. Its rate is told over several days.';
+const botBrkSaid = (r, on) => on && r && typeof r === 'object' ? Object.assign(r, {breaks_note: BOT_BRKN}) : r;
+function botBrkA(a, lv, one) {   // a tool's input with the count in place of the rate where every value is one loom on one day
+  const f = a && a.since == null && one ? bcBrkFig(a.fig, lv, 'd', 'd') : a && a.fig; return !a || f === a.fig ? [a, false] : [Object.assign({}, a, {fig: f}), true];
+}
+function botBrkV(v) {   // a visual: a line of looms is a value a day; bars and a table of looms, over one day
+  if (!v || typeof v !== 'object' || !Array.isArray(v.levels) || !v.levels.length || !v.levels.every((x) => bcLvKind(String(x)) === 'loom') || (v.kind !== 'line' && v.from !== v.to)) return v;
+  const g = (f) => BC_BRK[f] || f; return Object.assign({}, v, v.fig ? {fig: g(v.fig)} : {}, Array.isArray(v.figs) ? {figs: [...new Set(v.figs.map(g))]} : {});
+}
 const BOT_TOOLS = {
   find: (P, a) => botFind(P, a),
-  figure: (P, a) => botFigure(P, a),
-  daily: (P, a) => botDaily(P, a),
-  compare: (P, a) => botCompare(P, a),
+  figure: (P, a) => { const [b, on] = botBrkA(a, a && a.lv, a && a.from === a.to); return botBrkSaid(botFigure(P, b), on); },
+  daily: (P, a) => { const [b, on] = botBrkA(a, a && a.lv, true); return botBrkSaid(botDaily(P, b), on); },
+  compare: (P, a) => { const [b, on] = botBrkA(a, a && a.kind === 'loom' ? 'l|' : '', a && a.from === a.to); return botBrkSaid(botCompare(P, b), on); },
   review: (P, a) => botReview(P, a),
   events: (P, a) => botEvents(P, a),
   beams: (P, a) => botBeams(P, a),

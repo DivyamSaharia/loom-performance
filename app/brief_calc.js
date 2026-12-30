@@ -197,6 +197,15 @@ const BC_FIGS = {
   over_be: {name: 'Over break-even', unit: '₹ a loom a day', dp: 0, side: 'money', agg: 'ratio', good: 1, lv: ['floor']}
 };
 // CQ2: each As run figure's Running only twin at the quality and loom levels, and back
+// Divyam, 30 Dec 2026: one loom on one day is told by its number of breaks, never by a rate. BC_BRK: a break rate's count; bcBrkFig: the figure to tell a level's window by;
+// bcSaidKeys: what a claim tells (a loom's count tells its rate too, so a candidate found on the rate is not told twice)
+const BC_BRK = {warp_rate: 'warp', warp_ro: 'warp', weft_rate: 'weft', weft_ro: 'weft'};
+// The words for a rate's number of breaks: ' (412 breaks)', '' with none (a benchmark, a median or a change has no number of its own); bcBrkN: that number of a level's window
+const bcBrkTxt = (n) => bcOk(n) ? ` (${fwN(n, 0)} break${Math.round(n) === 1 ? '' : 's'})` : '';
+const bcBrkN = (P, fig, lv, from, to) => BC_BRK[fig] ? ((x) => bcOk(x.v) && bcOk(x.nb) ? x.nb : null)(bcFig(P, fig, lv, from, to)) : null;
+const bcBrkFig = (fig, lv, from, to) => BC_BRK[fig] && from === to && String(lv).startsWith('l|') ? BC_BRK[fig] : fig;
+const bcBrkOf = (lv, figs) => String(lv).startsWith('l|') ? Object.keys(BC_BRK).filter((k) => figs.includes(BC_BRK[k])) : [];
+const bcSaidKeys = (c) => [c.fig].concat(bcBrkOf(c.lv, [c.fig])).map((f) => f + '|' + c.lv);
 const BC_RO = {eff: 'eff_ro', rpm: 'rpm_ro', erpm: 'erpm_ro', cfm: 'cfm_ro', apk: 'apk_ro', warp_rate: 'warp_ro', weft_rate: 'weft_ro'};
 const BC_ASRUN = Object.fromEntries(Object.entries(BC_RO).map(([a, b]) => [b, a]));
 // A cost line in paise per pick (the costing's own line names): 'line:POWER'
@@ -349,12 +358,12 @@ function bcBeamHist(L, keep, len) {
   const R = beamRank(L, keep), E = beamEnds(L, keep), G = beamLength(L, len, keep), F = beamFallsBy(L, keep); if (!R.ok || !R.from) return null;
   const f = (v, d, u) => bcOk(v) ? fwN(v, d) + (u || '') : 'not known', br = (v) => f(v, 2, ' breaks per 100k machine picks'), WT = beamRankWt(L, R);
   const span = ([lo, hi]) => hi === Infinity ? `over ${fwN(lo, 0)} m` : lo === 0 ? `up to ${fwN(hi, 0)} m` : `${fwN(lo, 0)} to ${fwN(hi, 0)} m`;
-  const bin = (x) => x.n >= BEAM_MIN_N && x.rate != null ? {stretch_shown: span([x.lo, x.hi]), rate_shown: br(x.rate), efficiency_shown: f(x.eff, 1, '%'), shifts_shown: `${x.n} shifts`} : {stretch_shown: span([x.lo, x.hi]), why: `fewer than ${BEAM_MIN_N} whole shifts`};
+  const bin = (x) => x.n >= BEAM_MIN_N && x.rate != null ? {stretch_shown: span([x.lo, x.hi]), rate_shown: br(x.rate) + bcBrkTxt(x.warp), efficiency_shown: f(x.eff, 1, '%'), shifts_shown: `${x.n} shifts`} : {stretch_shown: span([x.lo, x.hi]), why: `fewer than ${BEAM_MIN_N} whole shifts`};
   const fall = (x) => x.med != null ? {median_shown: f(x.med, 1, ' h'), falls_shown: `${x.n} falls`} : {falls_shown: `${x.n} falls`, why: `fewer than ${BEAM_MIN_N} falls`};
   return {from: R.from, to: R.to,
     ranking: {compared_shown: `${R.rows.length} beams`, ...(R.rows.length ? {median_shown: br(R.med), one_in_ten_over_shown: br(R.p90)} : {why: R.gap ? 'the machine picks of each shift are not in the data yet' : `no beam that went on in these days has woven ${fwN(BEAM_RANK_M, 0)} m`}),
       ...(R.worst != null ? {worst_fifth_shown: `${R.k} beams carry ${fwN(R.worst, 0)}% of the breaks`} : {}),
-      worst: R.rows.slice(0, 10).map((r) => ({loom: r.b.loom, beam_shown: r.b.no || 'no number', quality: `${r.b.hg} · ${r.b.width} cm`, on: r.b.on.day, off: r.b.off ? r.b.off.day : null, woven_shown: f(r.b.mr, 0, ' m'), rate_shown: br(r.b.rate),
+      worst: R.rows.slice(0, 10).map((r) => ({loom: r.b.loom, beam_shown: r.b.no || 'no number', quality: `${r.b.hg} · ${r.b.width} cm`, on: r.b.on.day, off: r.b.off ? r.b.off.day : null, woven_shown: f(r.b.mr, 0, ' m'), rate_shown: br(r.b.rate) + bcBrkTxt(r.b.warp),
         ...(r.rank ? {quality_median_shown: br(r.med), times_shown: r.x != null ? f(r.x, 1, '×') : 'not known', rank_shown: `${r.rank} of ${r.n}`} : {why: `no rank: its quality has fewer than ${BEAM_MIN_N} beams to compare`})})),
       warp_types: WT.map((t) => ({type: wtName(t.type), beams_shown: `${t.n} beams`, ...(t.med != null ? {median_shown: br(t.med)} : {why: `fewer than ${BEAM_MIN_N} beams`})}))},
     since_on: E.start.map(bin), left: E.end.map(bin),
@@ -750,14 +759,14 @@ function bcLoomFig(P, fig, lv, from, to) {
   if (BC_FIGS[fig].hl) return bcHoursFig(P, fig, lv, ds);   // WD3
   if (fig === 'weft' || fig === 'weft_rate' || fig === 'weft_h') {
     const k = fig === 'weft_h' ? 'fk' : 'fq', R = ds.filter((d) => D[d] && D[d][k] > 0).map((d) => D[d]), t = (z) => R.reduce((a, o) => a + o[z], 0), n = R.length, nw = R.reduce((a, o) => a + (o.hf || 1), 0); if (!n) return {v: null, n: 0, of: ds.length, w: 0};
-    return fig === 'weft' ? {v: t('fb') / nw, n, of: ds.length, w: t('fb')} : fig === 'weft_h' ? {v: t('fm') / 60 / nw, n, of: ds.length, w: t('fm')} : {v: t('fb') / t('fq') * 1e5, n, of: ds.length, w: t('fq')};
+    return fig === 'weft' ? {v: t('fb') / nw, n, of: ds.length, w: t('fb')} : fig === 'weft_h' ? {v: t('fm') / 60 / nw, n, of: ds.length, w: t('fm')} : {v: t('fb') / t('fq') * 1e5, n, of: ds.length, w: t('fq'), nb: t('fb')};
   }
   if (BC_ASRUN[fig]) {
     if (!P.ro) return {v: null, n: 0, of: ds.length, w: 0, why: 'the data does not hold each shift\'s rows'};
     const X = {xr: 0, xs: 0, xp: 0, xf: 0, xa: 0, xw: 0, xb: 0, xq: 0}; let n = 0; for (const d of ds) { const o = D[d]; if (!o || !(o.xr > 0)) continue; n++; for (const k of Object.keys(X)) X[k] += o[k]; }
     if (!(X.xr > 0) || X.xr < CQ_MIN_H * 60) return {v: null, n: 0, of: ds.length, w: 0, low: X.xr / 60, why: `under ${CQ_MIN_H} running hours left in the window (${(X.xr / 60).toFixed(1)} h) once changeovers, beam stops and shut shifts are taken out`};
     const [v, w] = {eff_ro: [100 * X.xr / (X.xr + X.xs), X.xr + X.xs], rpm_ro: [X.xp / X.xr, X.xr], erpm_ro: [X.xp / (X.xr + X.xs), X.xr + X.xs], cfm_ro: [X.xa / X.xr, X.xr], apk_ro: [X.xf > 0 ? 1000 * X.xa / X.xf : null, X.xf], warp_ro: [X.xp > 0 ? X.xw / X.xp * 1e5 : null, X.xp], weft_ro: [X.xq > 0 ? X.xb / X.xq * 1e5 : null, X.xq]}[fig];
-    return {v: bcOk(v) ? v : null, n, of: ds.length, w};
+    return {v: bcOk(v) ? v : null, n, of: ds.length, w, ...(BC_BRK[fig] && bcOk(v) ? {nb: fig === 'warp_ro' ? X.xw : X.xb} : {})};   // nb: the breaks the rate is worked on
   }
   const F0 = (P.pf || {})[lv];
   if (F0 && (fig === 'picks' || fig === 'looms')) {   // MB2: with the plant's own figures, on every day with either
@@ -784,7 +793,7 @@ function bcLoomFig(P, fig, lv, from, to) {
     case 'main': { const nm = ds.filter((d) => D[d] && D[d].mr > 0).length;   // K4: over the run minutes and the days with a reading
       return S.mr > 0 ? {v: S.mw / S.mr, n: nm, of: ds.length, w: S.mr} : {v: null, n: 0, of: ds.length, w: 0}; }
     case 'warp': return r(S.wb / nw, S.wb);
-    case 'warp_rate': return r(S.p > 0 ? S.wb / S.p * 1e5 : null, S.p);
+    case 'warp_rate': return {...r(S.p > 0 ? S.wb / S.p * 1e5 : null, S.p), nb: S.wb};
     case 'looms': return r(S.looms / n, S.looms);
   }
   return r(null, 0);
@@ -1138,7 +1147,7 @@ function bcScanAll(P) {
   const T = P.day, out = [];
   if (!T) return {up: [], out};
   const said = new Set();
-  for (const b of P.last || []) for (const f of b.findings || []) for (const c of f.claims || []) said.add(c.fig + '|' + c.lv);
+  for (const b of P.last || []) for (const f of b.findings || []) for (const c of f.claims || []) bcSaidKeys(c).forEach((k) => said.add(k));
   for (const [fig, by] of Object.entries(P.series)) {
     const F = bcFigDef(P, fig);
     if (fig === 'fold_mtd' && !bcMtdReady(P, T)) continue;   // CQF: a month's first costing days move with the timing of folding
@@ -1927,6 +1936,7 @@ function bcCheck(P, B, tab, LIM = BC_LIM) {
     if (own && nbDef(P, c.fig)) { why.push(`{${id}}: no figure ${c.fig}`); continue; }   // MB7: an item of P.nb is the new brief's alone
     if (!BC_STATS.includes(c.stat)) { why.push(`{${id}}: no statistic "${c.stat}"; use one of ${BC_STATS.join(', ')}`); continue; }
     const fy = bcFoldWhy(P, c) || bcShutWhy(P, c); if (fy) { why.push(`{${id}}: ${fy}`); continue; }   // CQF; CQ2: a half day
+    if (c.since == null && bcBrkFig(c.fig, c.lv, c.from, c.to) !== c.fig) { why.push(`{${id}}: one loom on one day is told by its number of breaks, never a rate: use ${BC_BRK[c.fig]}, not ${c.fig}`); continue; }   // Divyam, 30 Dec 2026
     const r = bcStat(P, c);
     got[id] = {want: c.value, got: r.v};
     if (r.v == null) { why.push(`{${id}}: ${r.why || `${(bcFigDef(P, c.fig) || {}).name || c.fig} on ${bcLvName(c.lv)} has no figure for ${c.from}${c.to !== c.from ? ' to ' + c.to : ''}`}`); continue; }
@@ -2015,12 +2025,19 @@ function bcBoard(P) {
     // MB1: Over break-even names the looms it counts that have no price
     const x = fig === 'over_be' ? bcFig(P, fig, lv, T, T) : null, hu = fig === 'fold_mtd' && P.cost[T] && bcOk(P.cost[T].fu) ? P.cost[T] : null,
       note = x && bcOk(x.v) ? {note: `over ${x.over_txt}`} : hu ? {note: bcFoldNote(hu)} : {};
-    return {fig, lv, place, ...note, name: F.name, unit: F.unit, dp: F.dp, good: F.good, money: F.side === 'money', v, prev: pr ? pr[1] : null, prev_day: pr ? pr[0] : null, ...(P.before7 ? ((a) => ({avg: a.v, avg_n: a.n, ...(a.half ? {avg_half: 1} : {})}))(bcAvg7(P, fig, lv)) : {}), spark: s};
+    return {fig, lv, place, ...note, name: F.name, unit: F.unit, dp: F.dp, good: F.good, money: F.side === 'money', v, ...(BC_BRK[fig] ? {nb: bcBrkN(P, fig, lv, T, T)} : {}), prev: pr ? pr[1] : null, prev_day: pr ? pr[0] : null, ...(P.before7 ? ((a) => ({avg: a.v, avg_n: a.n, ...(a.half ? {avg_half: 1} : {})}))(bcAvg7(P, fig, lv)) : {}), spark: BC_BRK[fig] ? s.map((x) => [x[0], x[1], bcBrkN(P, fig, lv, x[0], x[0])]) : s};
   });
 }
 // The evidence of each claim: its daily values over its window and the week before it (line), or the five levels of its
 // kind ranked on the window figure with its own level marked (bars), so a past brief's charts show the figures it was
 // written on.
+// The number of breaks behind a claim on a break rate (Divyam, 30 Dec 2026: a rate always stands with it): its window's; the highest or lowest day's own. null: a change, a slope or a rank has none
+function bcClaimN(P0, c) {
+  if (!c || !BC_BRK[c.fig]) return null; const P = c.since === 'beam' ? bcSince(P0, c.lv).P || P0 : P0;
+  if (c.stat === 'value') return bcBrkN(P, c.fig, c.lv, c.from, c.to); if (c.stat !== 'highest' && c.stat !== 'lowest') return null;
+  const L = bcDaily(P, c.fig, c.lv, c.from, c.to).filter((x) => bcOk(x[1])); if (!L.length) return null;
+  const m = L.reduce((a, x) => (c.stat === 'highest' ? x[1] > a[1] : x[1] < a[1]) ? x : a); return bcBrkN(P, c.fig, c.lv, m[0], m[0]);
+}
 function bcEvidence(P0, B) {
   const out = {};
   for (const [id, c] of Object.entries((B && B.claims) || {})) {
@@ -2028,18 +2045,19 @@ function bcEvidence(P0, B) {
     if (F.nb) { out[id] = {fig: c.fig, lv: c.lv, name: F.name, unit: F.unit, dp: F.dp, good: F.good, ...(F.signed ? {signed: true} : {}), from: c.from, to: c.to, line: [], bars: null, base: null, ...bcDoubtTag(P0, c)}; continue; }   // MB7: an item's own figure has no days behind it
     const from = c.vs && c.vs.from && c.vs.from < c.from ? c.vs.from : bcAdd(c.from, -7);
     const k = bcLvKind(c.lv), first = (F.side === 'loom' ? P.days : Object.keys(P.cost).sort())[0] || c.from;
-    const line = bcDaily(P, c.fig, c.lv, from < first ? first : from, c.to).map((x) => [x[0], bcOk(x[1]) ? +x[1].toPrecision(10) : null]);
-    const rank = k === 'floor' || c.since ? null : bcLvOf(P, k).map((lv) => ({lv, name: bcLvName(lv), ...(k === 'loom' && (P.levels[lv] || {}).q ? {q: P.levels[lv].q} : {}), v: bcFig(P, c.fig, lv, c.from, c.to).v})).filter((x) => bcOk(x.v))
+    const cnt = k === 'loom' && BC_BRK[c.fig] ? BC_FIGS[BC_BRK[c.fig]] : null;   // Divyam, 30 Dec 2026: each point of one loom is its number of breaks
+    const line = bcDaily(P, cnt ? BC_BRK[c.fig] : c.fig, c.lv, from < first ? first : from, c.to).map((x) => [x[0], bcOk(x[1]) ? +x[1].toPrecision(10) : null].concat(BC_BRK[c.fig] && !cnt ? [bcBrkN(P, c.fig, c.lv, x[0], x[0])] : []));
+    const rank = k === 'floor' || c.since ? null : bcLvOf(P, k).map((lv) => ({lv, name: bcLvName(lv), ...(k === 'loom' && (P.levels[lv] || {}).q ? {q: P.levels[lv].q} : {}), v: bcFig(P, c.fig, lv, c.from, c.to).v, ...(BC_BRK[c.fig] ? {nb: bcBrkN(P, c.fig, lv, c.from, c.to)} : {})})).filter((x) => bcOk(x.v))
       .sort((a, b) => (F.good < 0 ? a.v - b.v : b.v - a.v));
     let bars = null;
     if (rank) { const i = rank.findIndex((x) => x.lv === c.lv); bars = rank.slice(0, 5); if (i >= 5) bars = bars.slice(0, 4).concat([rank[i]]); }
-    out[id] = {fig: c.fig, lv: c.lv, name: F.name, unit: F.unit, dp: F.dp, good: F.good, from: c.from, to: c.to, ...(c.since ? {since: (P.bsp[c.lv.slice(2)] || {}).txt} : {}), line, bars, base: bcFig(P, c.fig, c.lv, c.from, c.to), ...bcDoubtTag(P0, c)};
+    out[id] = {fig: c.fig, lv: c.lv, name: F.name, unit: F.unit, dp: F.dp, good: F.good, from: c.from, to: c.to, ...(c.since ? {since: (P.bsp[c.lv.slice(2)] || {}).txt} : {}), line, ...(cnt ? {line_name: cnt.name, line_dp: cnt.dp} : {}), bars, base: bcFig(P, c.fig, c.lv, c.from, c.to), ...(bcOk(bcClaimN(P0, c)) ? {nb: bcClaimN(P0, c)} : {}), ...bcDoubtTag(P0, c)};
   }
   return out;
 }
 // Not covered in this brief: the scan's largest candidates by rupees a day that no claim touches (the same figure and level)
 function bcNotCovered(P, B, n = 8) {
-  const said = new Set(Object.values((B && B.claims) || {}).map((c) => c.fig + '|' + c.lv)), run = (c) => c.kind === 'run' && c.now.some((l) => said.has('warp_rate|l|' + l) || said.has('warp_ro|l|' + l));   // MB5: a warping job is told by its looms too
+  const said = new Set(Object.values((B && B.claims) || {}).flatMap(bcSaidKeys)), run = (c) => c.kind === 'run' && c.now.some((l) => said.has('warp_rate|l|' + l) || said.has('warp_ro|l|' + l));   // MB5: a warping job is told by its looms too
   return (P.cands || []).filter((c) => bcOk(c.rs) && !said.has(c.fig + '|' + c.lv) && !run(c))
     .filter((c, i, a) => a.findIndex((x) => x.fig === c.fig && x.lv === c.lv) === i).slice(0, n)
     .map((c) => ({id: c.id, kind: c.kind, fig: c.fig, lv: c.lv, name: (bcFigDef(P, c.fig) || {}).name, lvname: bcLvName(c.lv, P), rs: c.rs, from: c.from, to: c.to, place: c.place || bcPlaceOf(c.fig),
@@ -2078,7 +2096,7 @@ function brClaim(c, ev) {
   const u = brUnit((ev && ev.unit) || '', c), dp = ev && bcOk(ev.dp) ? ev.dp : 2, v = c.value;
   switch (c.stat) {
     case 'value': case 'highest': case 'lowest': case 'total': if (u === BK_TB && v > BK_XMAX) return `over ${BK_XMAX} ${u}`;   // MB5 (29), as on the screens
-      return brNum(v, c.stat === 'total' ? u.replace(/ a day$/, '') : u, dp, !!(ev && ev.signed));
+      return brNum(v, c.stat === 'total' ? u.replace(/ a day$/, '') : u, dp, !!(ev && ev.signed)) + (ev && c.stat !== 'total' ? bcBrkTxt(ev.nb) : '');   // Divyam, 30 Dec 2026: a break rate with its number of breaks
     case 'change': case 'mix': case 'rate': return brNum(v, u, dp, true);
     case 'pct_change': return brNum(v, '%', 1, true);
     case 'slope': return brNum(v, u.replace(/ a day$/, ''), dp + 1, true) + ' a day';
@@ -2180,10 +2198,12 @@ function tbHeld(P, c) {
   return {day_n: n, so_far: +D.reduce((a, x) => a + x[1] - c.before, 0).toPrecision(8), so_far_unit: F.unit.replace(/ a day$/, '')};
 }
 // The figures a candidate stands on: its own, those beside it, and each one's As run or Running only twin
-const tbFigs = (c) => new Set([c.fig].concat((c.with || []).map((x) => x.fig)).flatMap((f) => [f, BC_RO[f], BC_ASRUN[f]].filter(Boolean)));
+// (and, for one loom, a break rate's count)
+const tbFigs = (c) => new Set([c.fig].concat((c.with || []).map((x) => x.fig)).flatMap((f) => [f, BC_RO[f], BC_ASRUN[f], ...tbBrk(c, f)].filter(Boolean)));
+const tbBrk = (c, f) => BC_BRK[f] && (c.kind === 'run' || String(c.lv).startsWith('l|')) ? [BC_BRK[f]] : [];
 // What the main brief already told of a candidate: the finding (its id and title) or the Also noted line with a claim on the candidate's own figure and level; null = not told
 function tbTold(B, c) {
-  const K = (B && B.claims) || {}, own = new Set([c.fig, BC_RO[c.fig], BC_ASRUN[c.fig]].concat(c.kind === 'rise' ? ['comp_rise', 'comp_rise_rs'] : []).filter(Boolean)), hit = (id) => K[id] && K[id].lv === c.lv && own.has(K[id].fig);
+  const K = (B && B.claims) || {}, own = new Set([c.fig, BC_RO[c.fig], BC_ASRUN[c.fig], ...(c.kind === 'run' ? [] : tbBrk(c, c.fig))].concat(c.kind === 'rise' ? ['comp_rise', 'comp_rise_rs'] : []).filter(Boolean)), hit = (id) => K[id] && K[id].lv === c.lv && own.has(K[id].fig);
   for (const S of (B && B.sections) || []) for (const f of S.findings || []) if ((f.claims || []).some(hit)) return {id: f.id, title: String(f.title || '')};
   for (const a of (B && B.also) || []) if ([...String(a.text || '').matchAll(/\{(c\w+)\}/g)].some((m) => hit(m[1]))) return {id: 'also', title: String(a.text || '')};
   return null;
@@ -2235,7 +2255,7 @@ function tbPartWhy(P, t, S, p) {
     if (!f || typeof f !== 'object') { out.push(`${w}: not an object`); return; }
     if (!c) { const m = S.told.find((x) => x.cand === f.cand); out.push(m ? `${w}: the main brief tells ${f.cand} already ("${m.title}"): leave it out, the page links to it` : `${w}: cand must be one of ${S.open.map((x) => x.id).join(', ')}`); return; }
     if (used.has(c.id)) out.push(`${w}: ${c.id} is told twice`); used.add(c.id);
-    const own = tbFigs(c); if (c.kind === 'rise') { own.add('comp_rise'); own.add('comp_rise_rs'); } if (c.kind === 'grade') { own.add('weft_gain'); own.add('weft_rs'); own.add('weft_ro'); }
+    const own = tbFigs(c); if (c.kind === 'rise') { own.add('comp_rise'); own.add('comp_rise_rs'); } if (c.kind === 'grade') { own.add('weft_gain'); own.add('weft_rs'); own.add('weft_ro'); own.add('weft'); }
     if (!(f.claims || []).some((id) => q[id] && q[id].lv === c.lv && own.has(q[id].fig)) && !(c.kind === 'run' && (f.claims || []).some((id) => q[id] && c.now.some((l) => q[id].lv === 'l|' + l) && own.has(q[id].fig)))) out.push(`${w}: needs a claim on ${c.fig} at ${c.lv}, what ${c.id} is about`);
     if (typeof f.text === 'string' && f.text.length > TB_LIM.text) out.push(`${w}: ${TB_LIM.text} characters at most`);
     if (!(Array.isArray(f.links) && f.links.some((k) => { const pl = BRIEF_PLACES.find((x) => x.id === (k && k.place)); return pl && pl.tab === t; }))) out.push(`${w}: one link must open a card of this tab (${BRIEF_PLACES.filter((x) => x.tab === t).map((x) => x.id).join(', ')})`);

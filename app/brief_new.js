@@ -64,7 +64,7 @@ function nbDue(P, F) {
 const nbGuess = (F) => F.side === 'money' && F.item.guessed > 0 ? F.item.guessed : 0;
 // A claim with its value as the check wants it; null with no figure (a gap is never a 0)
 function nbClaim(P, c) { const r = bcStat(P, c); return r && bcOk(r.v) ? {...c, value: nbNum(r.v, bcStatDp(P, c))} : null; }
-const nbVal = (fig, lv, W) => ({fig, lv, stat: 'value', from: W.from, to: W.to});
+const nbVal = (fig, lv, W) => ({fig: bcBrkFig(fig, lv, W.from, W.to), lv, stat: 'value', from: W.from, to: W.to});
 // Raw items → items: the largest first, numbered, each with its ready claims (asked: those a sentence will want; then its own figures) and its link where that place takes it
 function nbPut(P, key, pre, L, keep = NB_OPEN) {
   P.nb[key] = L.slice(0, keep).map((x, i) => ({id: pre + (i + 1), ...x})); NB_IDX.delete(P.nb);
@@ -489,7 +489,7 @@ function nbWork(P, inp) {
 const NB_JOB = /\{(j\d+)\}/g, NB_TOK = /\{(c\w+)\}/g;
 const nbStr = (x) => typeof x === 'string' ? x : '';
 // The unit a claim prints, as brClaim prints it: '' for one it has none of; and the claim's words cut in two, the amount and the unit
-const nbEv = (P, c) => { const F = bcFigDef(P, c.fig) || {}; return {unit: F.unit || '', dp: bcOk(F.dp) ? F.dp : 2, signed: F.signed}; };
+const nbEv = (P, c) => { const F = bcFigDef(P, c.fig) || {}; return {unit: F.unit || '', dp: bcOk(F.dp) ? F.dp : 2, signed: F.signed, nb: bcClaimN(P, c)}; };
 // MB7 part C: a claim as the new brief prints it. A change in a figure that is itself a % is in points ("−4.3 points", never "−4.3%", which reads as a share of it); one of a thing is said in the singular ("1 loom")
 const NB_ONE = {looms: 'loom', beams: 'beam', days: 'day', weeks: 'week', 'plant days': 'plant day', qualities: 'quality', times: 'time'};
 function nbSay(c, ev) {
@@ -502,14 +502,14 @@ const NB_DIR_UP = /\b(up|rose|rises|risen|higher|gained|grew|climbed|increased|a
 const nbSigned = (c, ev) => ['change', 'pct_change', 'mix', 'rate', 'slope'].includes(c.stat) || !!(ev && ev.signed);
 // A long unit in rupees ("for the month at this pace", "a loom a day") said once in a sentence: the amount and what follows it
 const nbRsCut = (t) => /^([+−±]?₹[\d,]+)( \D.*)$/.exec(t);
-function nbCut(c, ev) { const t = nbSay(c, ev), m = /^([+−±]?₹?[\d,.]+)(%| \D.*)?$/.exec(t); return m && !t.includes('₹') ? [m[1], m[2] || ''] : [t, '']; }
+function nbCut(c, ev) { const t = nbSay(c, ev), b = ev && bcOk(ev.nb) ? bcBrkTxt(ev.nb) : '', s = b && t.endsWith(b) ? t.slice(0, -b.length) : t, m = /^([+−±]?₹?[\d,.]+)(%| \D.*)?$/.exec(s), n = s === t ? '' : b; return m && !t.includes('₹') ? [m[1], m[2] || '', n] : [s, '', n]; }   // the third: a break rate's number of breaks, which every figure keeps
 // ---- A sentence with its figures printed: [{t: text} | {c: the claim's id, t: what it prints} | {j: the job's id, t}]. A unit is said once: of two figures joined by an arrow, "to", "and", "or" or "against", only
 // the last carries it ("17.31 → 16.90 paise"). saves: {j1: words}, stored with the brief
 function nbParts(text, claims, ev, saves) {
   const S = nbStr(text).split(/(\{c\w+\}|\{j\d+\}|\{e\d+\})/).filter((x) => x && !/^\{e\d+\}$/.test(x)), out = [], id = (x) => (/^\{(c\w+)\}$/.exec(x || '') || [])[1], cut = (i) => { const c = claims[id(S[i])]; return c ? nbCut(c, ev[id(S[i])]) : null; };
   S.forEach((x, i) => {
     const j = /^\{(j\d+)\}$/.exec(x); if (j) { out.push({j: j[1], t: (saves || {})[j[1]] || '—'}); return; } if (!id(x)) { out.push({t: x}); return; }
-    const a = cut(i), b = id(S[i + 2]) && /^\s*(→|to|and|or|against)\s*$/.test(S[i + 1]) ? cut(i + 2) : null, one = (u) => { const w = u.trim(); return Object.keys(NB_ONE).find((k) => NB_ONE[k] === w) || w; }; let t = !a ? '—' : b && a[1] && one(a[1]) === one(b[1]) ? a[0] : a.join('');   // 'from 1 to 3 looms'
+    const a = cut(i), b = id(S[i + 2]) && /^\s*(→|to|and|or|against)\s*$/.test(S[i + 1]) ? cut(i + 2) : null, one = (u) => { const w = u.trim(); return Object.keys(NB_ONE).find((k) => NB_ONE[k] === w) || w; }; let t = !a ? '—' : b && a[1] && one(a[1]) === one(b[1]) ? a[0] + a[2] : a.join('');   // 'from 1 to 3 looms'
     const c = claims[id(x)], e = ev[id(x)], before = i && !id(S[i - 1]) && !/^\{/.test(S[i - 1]) ? S[i - 1] : '';
     if (c && nbSigned(c, e) && bcOk(c.value) && ((t[0] === '+' && NB_DIR_UP.test(before)) || (t[0] === '−' && NB_DIR_DN.test(before)))) t = t.slice(1);
     const r = c ? nbRsCut(t) : null; if (r && r[2].trim().split(/\s+/).length >= 3) for (let k = i + 1; k < S.length; k++) { if (!id(S[k])) { if (/[.;:!?]["'”’)\]]*(\s|$)/.test(S[k])) break; continue; } const y = claims[id(S[k])], z = y ? nbRsCut(nbSay(y, ev[id(S[k])])) : null; if (z && z[2] === r[2]) t = r[1]; break; }   // the next figure of the sentence alone: one in another unit between them keeps both
@@ -530,7 +530,7 @@ function nbTextWhy(P, text, claims, where) {
   for (const s of t.split(/(?<=[.;!?])\s+/)) { const m = NB_CAUSEW.exec(s); if (m && !BC_CAUSE.test(s) && !(/\{e\d+\}/.test(s) || at.some((x) => s.includes(`{${x.id}}`) && (['share', 'mix', 'rate'].includes(x.c.stat) || x.c.who)))) out.push(`${where}: "${m[0]}" names a cause, and needs an event ({e…}) or a share, mix or rate claim in the same sentence; else say "at the same time as" or "goes with"`); }
   if (/\bdata doubt\b/i.test(t)) out.push(`${where}: the page says each data doubt once, by code, from doubt: true: take the words "data doubt" and their sentence out of the text`);
   let i = 0; for (const s of t.split(/(?<=[.;!?])\s+/)) { const a = t.indexOf(s, i), X = at.filter((x) => x.i >= a && x.i < a + s.length && x.c.stat === 'value' && !(bcFigDef(P, x.c.fig) || {}).nb); i = a + s.length;
-    X.forEach((x, n) => { const y = X.slice(n + 1).find((y) => y.id !== x.id && y.c.fig === x.c.fig && y.c.lv === x.c.lv && (y.c.from !== x.c.from || y.c.to !== x.c.to) && brClaim(y.c, nbEv(P, y.c)) === brClaim(x.c, nbEv(P, x.c))); if (y) out.push(`${where}: {${x.id}} and {${y.id}} print the same: a comparison that did not change is not told; leave it out`); }); }
+    X.forEach((x, n) => { const y = X.slice(n + 1).find((y) => y.id !== x.id && y.c.fig === x.c.fig && y.c.lv === x.c.lv && (y.c.from !== x.c.from || y.c.to !== x.c.to) && brClaim(y.c, {...nbEv(P, y.c), nb: null}) === brClaim(x.c, {...nbEv(P, x.c), nb: null})); if (y) out.push(`${where}: {${x.id}} and {${y.id}} print the same: a comparison that did not change is not told; leave it out`); }); }
   return out;
 }
 // Why a claim cannot be a finding's chart ('' = it can): a line needs two days with a figure, bars a level that has others beside it (brief_calc.js bcEvidence, brief.js brChart)
