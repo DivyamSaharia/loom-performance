@@ -111,7 +111,7 @@ function beamStats(recs, idOf = beamOwnNo) {
     if (x.date < b.first) b.first = x.date;
     if (x.date >= b.last) { b.last = x.date; b.hg = x.hg; }
   }
-  return [...by.values()].map((b) => ({...b, days: b.dates.size, dates: [...b.dates].sort(), rate: b.picks > 0 ? b.warp / b.picks * 1e5 : null}))
+  return [...by.values()].map((b) => ({...b, days: b.dates.size, dates: [...b.dates].sort(), rate: b.picks > 0 ? b.warp / b.picks * 1e5 : null, k: brkK(b.picks, recMin(b.recs))}))
     .sort((a, b) => (b.rate ?? -1) - (a.rate ?? -1) || a.loom - b.loom || a.beam.localeCompare(b.beam));
 }
 // The beam each loom carries now: the beam of its latest record (the longer-running one when a day has two). A beam that has
@@ -1193,6 +1193,8 @@ function monthPace(vals, day) {
 }
 // {line, res, unit, v}: the line is `pre`, then sep (" = " unless the result is read, not worked), then the result and unit
 const wkOut = (pre, res, unit, v, sep = ' = ') => ({line: pre + sep + wkShown(res, unit), res, unit: unit || '', v});
+// Breaks a loom a day (30 Dec 2026): the breaks ÷ the loom-days of the hours, run plus stopped (24 hours each), which is the rate × brkK; the rate per 100k machine picks stands small before it. t: the minutes; one: a loom or a beam
+const wkPdOut = (pre, n, what, p, t, one) => { const v = brkPd(n / p * 1e5, brkK(p, t)); return wkOut(`${pre}${wkN(n)} ${what} break${n === 1 ? '' : 's'} (${wkF(n / p * 1e5, 2)} per 100k machine picks) ÷ ${wkN(t / 1440, 2)} ${one ? 'days' : 'loom-days'} of 24 hours`, wkF(v, 1), one ? 'a day' : 'a loom a day', v); };
 const WKL = {
   // ---- A. ideas used on every tab
   A1: (d) => { if (!d || !(d.fpicks > 0)) return null; const p = d.fpicks / 39.37, v = p / 1e5 / (d.days || 1);
@@ -1219,7 +1221,7 @@ const WKL = {
   B1c: (d) => { if (!d || !(d.run > 0)) return null; const v = d.air / d.run; return wkOut(`${wkN(d.air)} ft³ of air ÷ ${wkN(d.run)} minutes run`, wkF(v, 1), 'CFM', v); },
   B1t: (d) => { if (!d || !ok(d.air)) return null; const v = d.air / 1440; return wkOut(`${wkN(d.air)} ft³ of air in the day ÷ 1,440 minutes`, f0(v), 'CFM', v); },
   B1o: (d) => { if (!d || !ok(d.min)) return null; const v = d.min / 60; return wkOut(`${wkN(d.min)} loom-minutes powered down (24 h less run and stopped, loom by loom) ÷ 60`, wkF(v, 1), 'loom-h', v); },
-  B1w: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.wb / d.picks * 1e5; return wkOut(`${wkN(d.wb)} weft breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k machine picks', v); },
+  B1w: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.wb / d.picks * 1e5; if (d.t > 0) return wkPdOut('', d.wb, 'weft', d.picks, d.t); return wkOut(`${wkN(d.wb)} weft breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k machine picks', v); },
   B1f: (d) => { if (!d || !ok(d.floor)) return null; return wkOut(`the highest main pressure of any loom that day, on loom ${d.loom} (${d.hg})`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ': '); },
   B3: (d) => { if (!d || !ok(d.c0)) return null; const S = d.steps.filter((s) => ok(s.pp)), v = d.c0 + wkSum(S, (s) => s.pp);
     return wkOut(`${wkF(d.c0, 2)} paise now ${S.map((s) => `${s.pp < 0 ? '−' : '+'} ${Math.abs(s.pp).toFixed(Math.abs(s.pp) < 0.1 && s.pp !== 0 ? 3 : 2)} (${s.name})`).join(' ')}${d.left ? ` (left out: ${d.left})` : ''}`, wkF(v, 2), 'paise', v); },
@@ -1310,7 +1312,8 @@ const WKL = {
   G5: (d) => { if (!d) return null; return wkOut(`${d.hg}: only its looms brought down to their reference (the others as they ran); the highest main pressure is then`, wkF(d.floor, 2), 'kgf/cm²', d.floor, ' '); },
   // ---- H, I. Stops (CQ3) and Warp breaks
   H1: (d) => { if (!d || !(d.tot > 0)) return null; const v = wkSum(d.parts, (p) => p.m) / 60; return wkOut(`${d.span}: ${d.parts.map((p) => `${p.n.toLowerCase()} ${wkN(p.m / 60, 1)}`).join(' + ')} loom-hours`, wkN(v, 1), 'loom-h, every loom\'s 24 hours', v); },
-  H3: (d) => { if (!d || !(d.p > 0) || !(d.b > 0)) return null; const v = d.wb / d.p * 1e5, x = v / d.b;
+  H3: (d) => { if (!d || !(d.p > 0) || !(d.b > 0)) return null; const v = d.wb / d.p * 1e5, x = v / d.b, k = d.t > 0 ? brkK(d.p, d.t) : null;
+    if (k) return wkOut(`${d.name || `Loom ${d.loom}`}: ${wkN(d.wb)} weft breaks ÷ ${wkN(d.t / 1440, 2)} loom-days of 24 hours = ${wkF(brkPd(v, k), 1)} a loom a day; ÷ the ${wkF(brkPd(d.b, k), 1)} its ${d.est ? 'estimated ' : ''}benchmark of ${wkF(d.b, 2)} per 100k allows on the same ${wkN(d.p)} machine picks`, x > BK_XMAX ? `over ${BK_XMAX}` : wkF(x, 2), BK_TB, x);
     return wkOut(`${d.name || `Loom ${d.loom}`}: ${wkN(d.wb)} weft breaks ÷ ${wkN(d.p)} machine picks × 1,00,000 = ${wkF(v, 2)} per 100k machine picks; ÷ its ${d.est ? 'estimated ' : ''}benchmark ${wkF(d.b, 2)}`, x > BK_XMAX ? `over ${BK_XMAX}` : wkF(x, 2), BK_TB, x); },
   H4: (d) => { if (!d) return null; const A = {run: d.run, stop: d.stop, p: d.p, rate: d.rate, mpb: d.mpb, fp: d.p * d.pf}, W = wfGain(A, d.b); if (!W) return null; const v = W.fp / 39.37 / d.nd;
     return wkOut(`Loom ${d.loom}${d.q || ''}: on for ${wkN(d.run + d.stop)} minutes, ran ${wkN(d.run)}; (${wkF(d.rate, 2)} − ${wkF(d.b, 2)}) ÷ 1,00,000 × ${wkN(d.p)} picks × ${wkF(d.mpb, 2)} minutes a stop = ${wkN((d.rate - d.b) / 1e5 * d.p * d.mpb)} minutes saved; run at the benchmark ${wkN(d.run + W.min)}, ${wkF((W.k - 1) * 100, 1)}% more; effective RPM ${wkN(W.erpm0)} → ${wkN(W.erpm1)}; ${wkN(W.fp)} fabric picks ÷ 39.37 ÷ ${wkN(d.nd, d.nd % 1 ? 1 : 0)} days it ran`, wkN(v), 'picks lost a day', v); },
@@ -1318,10 +1321,12 @@ const WKL = {
     return wkOut(`${d.date}: (${wkR(N)} + ${wkR(d.add)} of the lines that grow + ${wkR(d.cut)} of cut pieces) ÷ (${wkN(d.P)} + ${wkN(d.E)} picks) × 100, against ${wkF(d.now, 2)} now`, wkF(v, 2), 'paise', v); },
   I1: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5, al = d.one ? brkAllowed(d.bm, d.picks) : null;   // d.one: one day of the loom, told by its number of breaks (Divyam, 30 Dec 2026)
     if (d.one) return al > 0 ? wkOut(`${d.what}, ${wkN(d.warp)} warp breaks (${bkTimes(d.warp / al)}): its quality's warp benchmark of ${wkF(d.bm, 2)} per 100k × ${wkN(d.picks)} machine picks ÷ 1,00,000`, wkF(al, 1), 'breaks the benchmark allows', al) : wkOut(`${d.what}: the warp breaks in the loom file that day; no benchmark yet`, wkN(d.warp), 'warp breaks', d.warp);
+    if (d.t > 0) { const k = brkK(d.picks, d.t); return wkPdOut(`${d.what}${ok(d.bm) && d.bm > 0 ? ` (${bkTimes(v / d.bm)} the ${wkF(brkPd(d.bm, k), 1)} a day its quality's warp benchmark allows on its picks)` : ''}: `, d.warp, 'warp', d.picks, d.t, d.loom); }
     return wkOut(`${d.what}${ok(d.bm) && d.bm > 0 ? ` (${bkTimes(v / d.bm)} its quality's warp benchmark of ${wkF(d.bm, 2)})` : ''}: ${wkN(d.warp)} warp breaks ÷ ${wkN(d.picks)} machine picks × 1,00,000`, wkF(v, 2), 'per 100k machine picks', v); },
   I2: (d) => { if (!d || !(d.picks > 0)) return null; const v = d.warp / d.picks * 1e5;
+    if (d.t > 0) return wkPdOut(`Beam ${d.beam} on loom ${d.loom} (${d.q ? d.q.slice(2, -1) + '; ' : ''}its beam line allows ${wkF(brkPd(d.line, brkK(d.picks, d.t)), 1)} a day): `, d.warp, 'warp', d.picks, d.t, true);
     return wkOut(`Beam ${d.beam} on loom ${d.loom} (${d.q ? d.q.slice(2, -1) + '; ' : ''}its beam line is ${wkF(d.line, 2)}): ${wkN(d.warp)} breaks ÷ ${wkN(d.picks)} machine picks over its ${d.days} day${d.days === 1 ? '' : 's'} × 1,00,000`, wkF(v, 2), 'per 100k machine picks', v); },
-  I4: (d) => d && d.med > 0 && ok(d.rate) ? wkOut(`Beam ${d.beam} on loom ${d.loom}${d.q || ''}: ${wkF(d.rate, 2)} breaks per 100k machine picks ÷ ${wkF(d.med, 2)}, the median of the ${d.n} other beams on this cloth`, bkTimes(d.rate / d.med), 'the other beams', d.rate / d.med) : null,
+  I4: (d) => d && d.med > 0 && ok(d.rate) ? d.k > 0 ? wkOut(`Beam ${d.beam} on loom ${d.loom}${d.q || ''}: ${wkF(brkPd(d.rate, d.k), 1)} breaks a day (${wkF(d.rate, 2)} per 100k machine picks) ÷ ${wkF(brkPd(d.med, d.k), 1)}, what the median of the ${d.n} other beams on this cloth (${wkF(d.med, 2)}) gives on the same picks`, bkTimes(d.rate / d.med), 'the other beams', d.rate / d.med) : wkOut(`Beam ${d.beam} on loom ${d.loom}${d.q || ''}: ${wkF(d.rate, 2)} breaks per 100k machine picks ÷ ${wkF(d.med, 2)}, the median of the ${d.n} other beams on this cloth`, bkTimes(d.rate / d.med), 'the other beams', d.rate / d.med) : null,
   B8: (d) => { if (!d || !ok(d.a) || !ok(d.b)) return null; const v = d.a - d.b, [f, u, w] = d.k === 'air' ? [(x) => wkF(x, 1), 'CFM', 'CFM'] : d.k === 'press' ? [(x) => wkF(x, 2), 'kgf/cm²', 'kgf/cm² of main pressure'] : [wkN, 'picks a day', 'picks a whole day'];   // the job judged by what it was for
     return wkOut(`Loom ${d.loom} on ${d.q}: ${f(d.a)} ${w} over ${d.na} day${d.na === 1 ? '' : 's'} after − ${f(d.b)} over ${d.nb} before`, (v < 0 ? '−' : v > 0 ? '+' : '') + f(Math.abs(v)), u, v); },
 };
@@ -2008,11 +2013,11 @@ function wtGroups(L, level, WL) {
     if (unk) o.why[t.why] = (o.why[t.why] || 0) + (x.picks || 0);
     tot.warp += x.warp || 0; tot.picks += x.picks || 0; tot.ld++;
   }
-  const rows = [...by.values()].map((o) => Object.assign(o, {rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, share: tot.warp > 0 ? o.warp / tot.warp : null, pshare: tot.picks > 0 ? o.picks / tot.picks : null,
+  const rows = [...by.values()].map((o) => Object.assign(o, {rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, pk: brkK(o.picks, recMin(o.recs)), share: tot.warp > 0 ? o.warp / tot.warp : null, pshare: tot.picks > 0 ? o.picks / tot.picks : null,
     guessed: o.picks > 0 ? o.gp / o.picks : o.gld ? 1 : 0, guess_ld: o.gld}));
   const ix = (t) => WT_ORDER.indexOf(t);
   rows.sort(level === 'yarn' ? (a, b) => (a.type === 'unknown') - (b.type === 'unknown') || b.warp - a.warp || String(a.name).localeCompare(String(b.name)) : (a, b) => ix(a.type) - ix(b.type));
-  tot.rate = tot.picks > 0 ? tot.warp / tot.picks * 1e5 : null;
+  tot.rate = tot.picks > 0 ? tot.warp / tot.picks * 1e5 : null; tot.k = brkK(tot.picks, recMin(L));
   return {rows, tot};
 }
 // CQF (Divyam, 23 Dec 2026, spec 13.3): the qualities under one warp yarn (or Not known) as rows of the same columns: recs = that row's
@@ -2029,7 +2034,7 @@ function wtQRows(recs, last) {
     o.warp += x.warp || 0; o.picks += x.picks || 0; o.looms.add(x.loom); o.recs.push(x); W += x.warp || 0;
     if (last && x.date === last) o.on.add(x.loom);
   }
-  return [...by.values()].map((o) => Object.assign(o, {rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, share: W > 0 ? o.warp / W : null, now: last ? o.on.size : null}))
+  return [...by.values()].map((o) => Object.assign(o, {rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, pk: brkK(o.picks, recMin(o.recs)), share: W > 0 ? o.warp / W : null, now: last ? o.on.size : null}))
     .sort((a, b) => b.warp - a.warp || b.picks - a.picks || a.k.localeCompare(b.k));
 }
 // A quality's warp type over loom-days (the By quality column and box): one type when its loom-days agree, else 'mixed'
@@ -2420,7 +2425,7 @@ function beamLives(L) {
       // no whole shift counted: the quality of the days it was on, the latest first
       if (!H.length) for (const d of Object.keys(days).sort().reverse()) { const r = LD.get(n + '|' + d) || []; if (r.length === 1) { H.push(r[0].hg); break; } }
       const w0 = LD.get(n + '|' + Object.keys(days).sort().pop()), mc = ((L.machine || {})[n] || {}).width;
-      Object.assign(b, {hg: H[0] || null, hgs: H, width: String(mc != null ? mc : w0 && w0[0] ? w0[0].width : ''), rate: b.picks > 0 ? b.warp / b.picks * 1e5 : null, eff: b.run + b.stop > 0 ? 100 * b.run / (b.run + b.stop) : null});
+      Object.assign(b, {hg: H[0] || null, hgs: H, width: String(mc != null ? mc : w0 && w0[0] ? w0[0].width : ''), rate: b.picks > 0 ? b.warp / b.picks * 1e5 : null, k: brkK(b.picks, b.run + b.stop), eff: b.run + b.stop > 0 ? 100 * b.run / (b.run + b.stop) : null});
       out.beams.push(b); out.by[n].push(b);
     }
   }
@@ -2463,6 +2468,7 @@ function beamRank(L, keep = () => true) {
   out.rows.sort((a, b) => v(b.x) - v(a.x) || b.b.rate - a.b.rate || a.b.loom - b.b.loom);
   const r = out.rows.map((x) => x.b).sort((a, b) => b.rate - a.rate), k = Math.floor(r.length / 5), W = r.reduce((a, b) => a + b.warp, 0);
   out.med = beamMed(r.map((b) => b.rate)); out.p90 = r.length ? r[r.length - 1 - Math.floor(0.9 * r.length)].rate : null;
+  const pd = r.map((b) => brkPd(b.rate, b.k)).filter((v) => v != null).sort((a, b) => b - a); out.med_d = beamMed(pd); out.p90_d = pd.length ? pd[pd.length - 1 - Math.floor(0.9 * pd.length)] : null;   // the same two in breaks a day
   out.worst = k > 0 && W > 0 ? 100 * r.slice(0, k).reduce((a, b) => a + b.warp, 0) / W : null; out.k = k;
   return out;
 }
@@ -2530,7 +2536,7 @@ function beamEnds(L, keep = () => true) {
   const V = beamLives(L), A = V.beams.filter((b) => keep(b));
   const bin = (B, f) => B.map(([lo, hi]) => { const o = {lo, hi, n: 0, picks: 0, warp: 0, run: 0, stop: 0}, S = new Set();
     for (const b of A) for (const x of b.xs) { const v = f(x); if (x.long || v == null || v < lo || v >= hi) continue; o.n++; S.add(b.id); for (const k of ['picks', 'warp', 'run', 'stop']) o[k] += x[k]; }
-    return {...o, beams: S.size, rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, eff: o.run + o.stop > 0 ? 100 * o.run / (o.run + o.stop) : null}; });
+    return {...o, beams: S.size, rate: o.picks > 0 ? o.warp / o.picks * 1e5 : null, k: brkK(o.picks, o.run + o.stop), eff: o.run + o.stop > 0 ? 100 * o.run / (o.run + o.stop) : null}; });
   return {ok: V.ok, from: V.from, to: V.to, gap: A.some((b) => b.pg), start: bin(BEAM_START, (x) => x.since), end: bin(BEAM_END, (x) => x.left > 0 ? x.left : null)};
 }
 // ---- Beam length: changes and beam-stop hours per lakh metres woven, by quality, at its own set length and at `len` metres. A beam weaves its set length less
@@ -2580,7 +2586,7 @@ function beamWt(L, b) {
 function beamRankWt(L, R) {
   if (!Array.isArray(L.warp_links)) return [];
   const by = new Map(); for (const x of R.rows) { const t = beamWt(L, x.b); if (!by.has(t)) by.set(t, []); by.get(t).push(x.b); }
-  return WT_ORDER.filter((t) => by.has(t)).map((t) => { const B = by.get(t), p = B.reduce((a, b) => a + b.picks, 0); return {type: t, n: B.length, med: B.length >= BEAM_MIN_N ? beamMed(B.map((b) => b.rate)) : null, rate: p > 0 ? B.reduce((a, b) => a + b.warp, 0) / p * 1e5 : null}; });
+  return WT_ORDER.filter((t) => by.has(t)).map((t) => { const B = by.get(t), p = B.reduce((a, b) => a + b.picks, 0); return {type: t, n: B.length, med: B.length >= BEAM_MIN_N ? beamMed(B.map((b) => b.rate)) : null, med_d: B.length >= BEAM_MIN_N ? beamMed(B.map((b) => brkPd(b.rate, b.k)).filter((v) => v != null)) : null, rate: p > 0 ? B.reduce((a, b) => a + b.warp, 0) / p * 1e5 : null}; });
 }
 
 // ================================================================ CQ chain CQ2 (Divyam, 23 Dec 2026): clean quality figures
@@ -2797,7 +2803,7 @@ function jobKey(o, rows) {
 function tickSide(R) {
   const s = (k) => R.reduce((t, x) => t + (x[k] || 0), 0), m = s('run') + s('stop'), p = s('picks');
   const w = (k) => { const Q = R.filter((x) => x[k] > 0), r = Q.reduce((t, x) => t + x.run, 0); return Q.length >= TICK_MIN && r > 0 ? Q.reduce((t, x) => t + x[k] * x.run, 0) / r : null; };
-  return {n: R.length, cfm: w('cfm'), main: w('main_max'), eff: m > 0 ? 100 * s('run') / m : null, warp: p > 0 ? 1e5 * s('warp') / p : null, warp_n: p > 0 ? s('warp') : null, pk: m > 0 ? R.reduce((t, x) => t + (cqNo(x.fpicks) ? x.fpicks : x.picks || 0), 0) / 39.37 / m * 1440 : null};
+  return {n: R.length, cfm: w('cfm'), main: w('main_max'), eff: m > 0 ? 100 * s('run') / m : null, warp: p > 0 ? 1e5 * s('warp') / p : null, warp_n: p > 0 ? s('warp') : null, warp_d: p > 0 ? brkPd(1e5 * s('warp') / p, brkK(p, m)) : null, pk: m > 0 ? R.reduce((t, x) => t + (cqNo(x.fpicks) ? x.fpicks : x.picks || 0), 0) / 39.37 / m * 1440 : null};
 }
 // What a ticked job was for, from its own stored words (jobRow, app/pages-looms.js: "Loom 46 on Organza Twill 50: Efficiency 57.6%, …; Air 512.0 CFM, …"), so it is judged by the
 // same thing: air in CFM, main pressure in kgf/cm², everything else (and a job whose words name none of these) in picks. → {kinds, picks, air, press}
@@ -3058,7 +3064,7 @@ function wfSum(R, cause = 'weft') {
     if (c && r.cb == null) continue;
     o.wb += c ? r.cb : r.wb; o.m += c ? r.cm : r.m; o.mb += c ? r.cmb : r.mb; o.p += r.p; o.run += r.run; o.stop += r.stop; o.fp += r.fp; if (r.run > WF.run) o.days++;
   }
-  o.rate = o.p > 0 ? o.wb / o.p * 1e5 : null; o.mpb = o.mb > 0 ? o.m / o.mb : null;
+  o.rate = o.p > 0 ? o.wb / o.p * 1e5 : null; o.k = brkK(o.p, o.run + o.stop); o.mpb = o.mb > 0 ? o.m / o.mb : null;
   return o;
 }
 const wfEnough = (A) => A.days >= WF.days && A.p >= WF.lakh * 1e5;
@@ -3133,12 +3139,23 @@ function wfGain(A, b) {
 // line to hold them to, (w, hg, l) → rate
 // Divyam, 30 Dec 2026: one loom on one day is told by its number of breaks, never by a rate. What a rate (a benchmark, the beam line) allows on that day's machine picks: null with no rate or no picks
 const brkAllowed = (rate, picks) => cqNo(rate) && picks > 0 ? rate * picks / 1e5 : null;
+// Divyam, 30 Dec 2026 (evening): over several looms or days the main figure is the breaks a loom a day, then their number, then the rate. A loom counts by its hours, run plus stopped: 24 of them are
+// one loom-day, so a loom powered down for half the day, or left with half of it on Running only, counts as half. brkK: the machine picks such a loom-day makes, in 100k; a rate × it is the breaks a loom
+// a day, for the loom's own rate and for a benchmark on the same picks alike, so a row stands to its benchmark as its rate does: what is graded, flagged or lost does not move
+const brkK = (picks, min) => picks > 0 && min > 0 ? picks / 1e5 * 1440 / min : null;
+const recMin = (R) => (R || []).reduce((a, x) => a + (x.run || 0) + (x.stop || 0), 0);   // the hours of loom-days, in minutes: run plus stopped
+// The same for a quality with no picks of its own beside the figure (a benchmark or a median standing alone): its loom-days of min_run_min (60) minutes or more in the 14 days to T, or in every day held where it did not run in those
+function brkKQ(L, w, hg, T) {
+  const MR = cqNo((L.settings || {}).min_run_min) ? L.settings.min_run_min : 60, A = (L.loomdays || []).filter((x) => x.hg === hg && String(x.width) === String(w) && x.run >= MR && x.date <= T), d0 = (L.complete_days || []).filter((d) => d <= T).slice(-14)[0];
+  const R = A.filter((x) => d0 && x.date >= d0), S = R.length ? R : A; return brkK(S.reduce((a, x) => a + (x.picks || 0), 0), recMin(S));
+}
+const brkPd = (rate, k) => cqNo(rate) && cqNo(k) ? rate * k : null;
 // A loom of Flagged looms (pipeline.py warp_list: rate = the average of the rates of its days past the line, days of the last 5 it ran its quality): the warp breaks of those same days, added up; null
 // when the days here are not the ones the pipeline counted
 function warpFlagN(L, w) {
   const st = L.settings || {}, num = (k, d) => cqNo(st[k]) ? st[k] : d, lim = Math.max(num('warp_multiple', 2) * w.median, num('warp_min_rate', 3));
   const R = (L.loomdays || []).filter((x) => +x.loom === +w.loom && x.hg === w.hg && x.run >= num('min_run_min', 60) && x.date <= L.latest).sort((a, b) => a.date < b.date ? -1 : 1).slice(-5).filter((x) => (x.warp_rate || 0) > lim);
-  return R.length === w.days ? R.reduce((a, x) => a + (x.warp || 0), 0) : null;
+  return R.length === w.days ? {n: R.reduce((a, x) => a + (x.warp || 0), 0), k: brkK(R.reduce((a, x) => a + (x.picks || 0), 0), recMin(R))} : null;
 }
 function bkSum(L, recs, cause) {
   const o = {wb: 0, p: 0, m: 0, mb: 0, run: 0, stop: 0, fp: 0}, w = cause === 'warp', mk = w ? 'warp_min' : 'weft_min', nk = w ? 'warp' : 'weft';
@@ -3147,7 +3164,7 @@ function bkSum(L, recs, cause) {
     o.wb += x[nk]; o.p += x.picks; o.run += x.run || 0; o.stop += x.stop || 0; o.fp += cqNo(x.fpicks) ? x.fpicks : x.picks;
     const c = x.cq ? x : cqRec(L, x); if (c && cqNo(c[mk]) && cqNo(c[nk])) { o.m += c[mk]; o.mb += c[nk]; }
   }
-  o.rate = o.p > 0 ? o.wb / o.p * 1e5 : null; o.mpb = o.mb > 0 ? o.m / o.mb : null;
+  o.rate = o.p > 0 ? o.wb / o.p * 1e5 : null; o.k = brkK(o.p, o.run + o.stop); o.mpb = o.mb > 0 ? o.m / o.mb : null;
   return o;
 }
 function bkLost(L, T, recs, cause, days, line = null) {
@@ -3192,11 +3209,11 @@ function wfGrades(L, T) {
 }
 // ---- Section 4: one loom on one quality by the day, over the days it ran it (r: a row of wfGrades, or several of one quality together): {n (days, a shut shift's a half), rpm (picks ÷ run minutes), sd
 // (the sample standard deviation of its daily RPM, days over 60 run minutes; null under 3 of them), sdn, brk (weft breaks a day), bm (breaks a day at the benchmark rate, on the same picks)}.
-// brk ÷ bm is the rate's own "times": both over the same days.
+// brk ÷ bm is the rate's own "times": both over the same hours (a day = 24 hours of the loom running or stopped: brkK).
 function wfLoomDay(r) {
   const rs = Array.isArray(r) ? r : [r], s = (f) => rs.reduce((a, x) => a + f(x), 0), n = s((x) => x.dq), run = s((x) => x.A.run), v = rs.length === 1 ? rs[0].R.filter((x) => x.run > WF.sd).map((x) => x.p / x.run) : [];
-  const m = v.reduce((a, x) => a + x, 0) / (v.length || 1), b = rs[0].b;
-  return {n, rpm: run > 0 ? s((x) => x.A.p) / run : null, sd: v.length >= WF.sdn ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)) : null, sdn: v.length, brk: n > 0 ? s((x) => x.A.wb) / n : null, bm: n > 0 && b != null ? b * s((x) => x.A.p) / 1e5 / n : null};
+  const m = v.reduce((a, x) => a + x, 0) / (v.length || 1), b = rs[0].b, k = brkK(s((x) => x.A.p), s((x) => x.A.run + x.A.stop));   // k: the day of a loom is 24 of its hours (30 Dec 2026)
+  return {n, rpm: run > 0 ? s((x) => x.A.p) / run : null, sd: v.length >= WF.sdn ? Math.sqrt(v.reduce((a, x) => a + (x - m) ** 2, 0) / (v.length - 1)) : null, sdn: v.length, brk: s((x) => x.A.p) > 0 ? brkPd(s((x) => x.A.wb) / s((x) => x.A.p) * 1e5, k) : null, bm: brkPd(b, k)};
 }
 // A loom's own row: on the quality asked, else the one it ran last (most picks of two)
 const wfLoom = (L, T, l, w, hg) => { const R = wfGrades(L, T).rows.filter((r) => r.l === +l && (hg == null || (r.hg === hg && r.w === String(w)))); return R.sort((a, b) => b.last.localeCompare(a.last) || b.A.p - a.A.p)[0] || null; };
@@ -3204,7 +3221,7 @@ const wfLoom = (L, T, l, w, hg) => { const R = wfGrades(L, T).rows.filter((r) =>
 function wfQuals(G, keep = () => true) {
   const by = new Map(); for (const r of G.rows) { if (!keep(r)) continue; const k = `${r.w}|${r.hg}`; if (!by.has(k)) by.set(k, []); by.get(k).push(r); }
   return [...by.values()].map((R) => { const s = (k) => R.reduce((a, r) => a + r.A[k], 0), known = R.filter((r) => r.gain != null);
-    return {w: R[0].w, hg: R[0].hg, rows: R, rate: s('wb') / s('p') * 1e5, mpb: s('mb') > 0 ? s('m') / s('mb') : null, b: R[0].b, est: R[0].est, B: R[0].B, n: WF_LET.map((g) => R.filter((r) => r.g === g).length), no: R.filter((r) => !r.g).length, gain: known.length ? known.reduce((a, r) => a + r.gain, 0) : null}; })
+    return {w: R[0].w, hg: R[0].hg, rows: R, rate: s('wb') / s('p') * 1e5, wb: s('wb'), k: brkK(s('p'), s('run') + s('stop')), mpb: s('mb') > 0 ? s('m') / s('mb') : null, b: R[0].b, est: R[0].est, B: R[0].B, n: WF_LET.map((g) => R.filter((r) => r.g === g).length), no: R.filter((r) => !r.g).length, gain: known.length ? known.reduce((a, r) => a + r.gain, 0) : null}; })
     .sort((a, b) => (b.gain ?? -1) - (a.gain ?? -1) || b.rate - a.rate);
 }
 // What to do next where a weft yarn is not known (wfYarn's reason)
@@ -3245,20 +3262,20 @@ function wfBehind(L, T, view, keep = () => true) {
     else if (view === 'beam') { const n = (ends[c.l] || {})[c.k], i = n ? WF_SINCE.findIndex(([a, b]) => n >= a && n <= b) : -1; if (i < 0) { out(c, 'no new beam seen on the loom yet'); continue; } k = String(i); name = WF_SINCE[i][2]; sort = i; }
     else if (view === 'line') { const n = Math.floor((c.l - 1) / BEAM_LINE) + 1; k = `${n}${c.sh || ''}`; name = `Line ${n}${c.sh ? `, shift ${c.sh}` : ''}`; sort = n * 2 + (c.sh === 'B' ? 1 : 0); }
     else { k = String(c.l); name = `Loom ${c.l}`; sort = 0; }
-    const o = by.get(k) || {k, name, sort, w: c.w, l: view === 'restart' ? c.l : null, wb: 0, p: 0, m: 0, mb: 0, exp: 0, expm: 0, looms: new Set(), qs: new Set(), at: new Map()}, q = Q.get(view === 'yarn' ? c.w : c.q);
-    for (const z of ['wb', 'p', 'm', 'mb']) o[z] += c[z]; o.exp += c.p * q.wb / q.p; if (q.mb > 0) o.expm += c.mb * q.m / q.mb; o.looms.add(c.l); o.qs.add(c.q); by.set(k, o);
+    const o = by.get(k) || {k, name, sort, w: c.w, l: view === 'restart' ? c.l : null, wb: 0, p: 0, m: 0, mb: 0, t: 0, exp: 0, expm: 0, looms: new Set(), qs: new Set(), at: new Map()}, q = Q.get(view === 'yarn' ? c.w : c.q);
+    for (const z of ['wb', 'p', 'm', 'mb']) o[z] += c[z]; o.t += c.run + c.stop; o.exp += c.p * q.wb / q.p; if (q.mb > 0) o.expm += c.mb * q.m / q.mb; o.looms.add(c.l); o.qs.add(c.q); by.set(k, o);
     const pk = `${c.l}|${c.q}`, z0 = o.at.get(pk) || {l: c.l, w: c.w, hg: c.hg, q: c.q, wb: 0, p: 0, m: 0, mb: 0, run: 0, stop: 0, fp: 0, ds: new Set(), avg: q.wb / q.p * 1e5}; for (const z of ['wb', 'p', 'm', 'mb', 'run', 'stop', 'fp']) z0[z] += c[z]; z0.ds.add(c.d); o.at.set(pk, z0);
   }
   // WD2: the loom × quality rows behind each group (their breaks and picks add up to it), each against its quality's benchmark, and the group's picks lost against its own tick (avg): the
   // looms above it, a day over the 14 days, lakh; null with no weft minutes
   const nd = ((L && L.complete_days) || []).filter((d) => d >= from && d <= T).reduce((a, d) => a + cqDayWt(L, d), 0), BM = wfBench(L, T), GR = new Map(wfGrades(L, T).rows.map((r) => [`${r.l}|${r.w}|${r.hg}`, r]));
   for (const o of by.values()) {
-    o.parts = [...o.at.values()].map((r) => { const A = {...r, rate: r.wb / r.p * 1e5, mpb: r.mb > 0 ? r.m / r.mb : null}, b = BM.of(r.w, r.hg), W = b ? wfGain(A, b.v) : null, t = wfGain(A, r.avg), dq = [...r.ds].reduce((a, d) => a + cqDayWt(L, d), 0);
+    o.parts = [...o.at.values()].map((r) => { const A = {...r, rate: r.wb / r.p * 1e5, k: brkK(r.p, r.run + r.stop), mpb: r.mb > 0 ? r.m / r.mb : null}, b = BM.of(r.w, r.hg), W = b ? wfGain(A, b.v) : null, t = wfGain(A, r.avg), dq = [...r.ds].reduce((a, d) => a + cqDayWt(L, d), 0);
       return {l: r.l, w: r.w, hg: r.hg, q: r.q, A, days: r.ds.size, dq, b: b ? b.v : null, est: !!(b && b.est), x: b && b.v > 0 ? A.rate / b.v : null, W, lost: W ? W.fp / 39.37 / dq : null, gt: t ? t.fp : null, g: (GR.get(`${r.l}|${r.w}|${r.hg}`) || {}).g || null, avg: r.avg}; })
       .sort((a, b) => (b.A.wb - b.avg * b.A.p / 1e5) - (a.A.wb - a.avg * a.A.p / 1e5) || a.l - b.l);
     const K = o.parts.filter((r) => r.gt != null); o.pl = K.length && nd > 0 ? K.reduce((a, r) => a + r.gt, 0) / PICK_LAKH / nd : null; delete o.at;
   }
-  const rows = [...by.values()].map((o) => ({...o, looms: o.looms.size, qs: [...o.qs], rate: o.wb / o.p * 1e5, own: o.exp / o.p * 1e5, x: o.exp > 0 ? o.wb / o.exp : null, mpb: o.mb > 0 ? o.m / o.mb : null, ownm: o.mb > 0 ? o.expm / o.mb : null}))
+  const rows = [...by.values()].map((o) => ({...o, looms: o.looms.size, qs: [...o.qs], rate: o.wb / o.p * 1e5, pk: brkK(o.p, o.t), own: o.exp / o.p * 1e5, x: o.exp > 0 ? o.wb / o.exp : null, mpb: o.mb > 0 ? o.m / o.mb : null, ownm: o.mb > 0 ? o.expm / o.mb : null}))
     .filter((o) => view !== 'restart' || o.mb >= 50).map((o) => ({...o, lost: o.mpb != null && o.ownm != null ? (o.mpb - o.ownm) * o.mb / 60 : null}));
   rows.sort(view === 'yarn' ? (a, b) => (b.x ?? 0) - (a.x ?? 0) : view === 'restart' ? (a, b) => (b.lost ?? -1e9) - (a.lost ?? -1e9) || a.l - b.l : (a, b) => a.sort - b.sort);
   return {rows, left, share: tot > 0 ? left.p / tot : 0, why: rows.length ? null : 'none', clean: S.ok};
@@ -3373,7 +3390,7 @@ function loomDash(L, loom, T, per) {
   const wfOfL = (l) => { const R = (W.by.get(`${w}|${hg}|${l}`) || []).filter((r) => has(l, r.d) && !cut(l, r.d)); return {R, dq: [...new Set(R.map((r) => r.d))].reduce((a, d) => a + cqDayWt(L, d), 0)}; };
   const B = {weft: wfBench(L, T), warp: wpBench(L, T)}, hasQ = hg != null && hg !== 'Unassigned';
   const brk = (o, cause) => { const A = wfSum(o.R, cause), b0 = hasQ ? B[cause].of(w, hg) : null, b = b0 ? b0.v : null, W1 = b == null || A.rate == null ? null : wfGain(A, b);
-    return {A, B: b0, b, x: b > 0 && A.rate != null ? A.rate / b : null, W: W1, dq: o.dq, brk: o.dq > 0 && A.p > 0 ? A.wb / o.dq : null, bm: b != null && o.dq > 0 ? b * A.p / 1e5 / o.dq : null, lost: W1 && o.dq > 0 ? W1.fp / 39.37 / o.dq : null, fpd: o.dq > 0 ? A.fp / 39.37 / o.dq : null,
+    return {A, B: b0, b, x: b > 0 && A.rate != null ? A.rate / b : null, W: W1, dq: o.dq, brk: brkPd(A.rate, A.k), bm: brkPd(b, A.k), lost: W1 && o.dq > 0 ? W1.fp / 39.37 / o.dq : null, fpd: o.dq > 0 ? A.fp / 39.37 / o.dq : null,
       why: !(A.p > 0) ? (o.R.length ? `no ${cause} breaks in its files` : 'no whole shift on this quality after a new beam or a changeover in these days') : b == null ? 'no benchmark yet' : W1 ? null : `no ${cause} minutes in its files`}; };
   const ids = !hg ? [] : peers || [...new Set((L.loomdays || []).filter((x) => onS.has(x.date) && x.hg === hg && String(x.width) === w && x.run > 0).map((x) => x.loom))];
   const looms = ids.map((l) => { const recs = recsOf(l), o = wfOfL(l); return {l, recs, on: [...new Set(recs.map((x) => x.date))].sort(), weft: brk(o, 'weft'), warp: brk(o, 'warp'), wf: o}; }).filter((x) => x.recs.length).sort((a, b) => a.l - b.l);
@@ -3388,7 +3405,7 @@ function loomShifts(L, S, recs) {
   const at = {A: null, B: null};
   for (const x of recs) { const I = cqOf(S, x); if (!I) continue; for (const s of I.slots) { if (s.box || s.su) continue; const k = s.k.slice(-1), o = at[k] || (at[k] = {sh: k, n: 0, run: 0, stop: 0, p: 0, wb: 0, cb: 0});
     o.n++; for (const r of s.rows) { o.run += r[2] || 0; o.stop += r[3] || 0; o.p += r[4] || 0; o.wb += r[9] || 0; o.cb = o.cb == null || !cqNo(r[8]) ? null : o.cb + r[8]; } if (s.beam) o.stop -= s.parts.other + s.parts.warp; } }
-  return ['A', 'B'].map((k) => at[k]).filter((o) => o && o.run > 0).map((o) => ({sh: o.sh, n: o.n, eff: 100 * o.run / (o.run + Math.max(0, o.stop)), rpm: o.p / o.run, weft: o.p > 0 ? o.wb / o.p * 1e5 : null, warp: o.p > 0 && o.cb != null ? o.cb / o.p * 1e5 : null, wb: o.wb, cb: o.cb, stop: Math.max(0, o.stop) / 60 / o.n}));
+  return ['A', 'B'].map((k) => at[k]).filter((o) => o && o.run > 0).map((o) => ({sh: o.sh, n: o.n, eff: 100 * o.run / (o.run + Math.max(0, o.stop)), rpm: o.p / o.run, weft: o.p > 0 ? o.wb / o.p * 1e5 : null, warp: o.p > 0 && o.cb != null ? o.cb / o.p * 1e5 : null, wb: o.wb, cb: o.cb, k: brkK(o.p, o.run + Math.max(0, o.stop)), stop: Math.max(0, o.stop) / 60 / o.n}));
 }
 // ---- A measure of the loom-days given, on Running only (as the benchmarks): a loom-day of minRun minutes or more, a CFM only over the loom-days with a reading; null under CQ_MIN_H running hours
 const LD_M = {eff: 'eff', rpm: 'rpm', erpm: 'erpm', cfm: 'cfm'};

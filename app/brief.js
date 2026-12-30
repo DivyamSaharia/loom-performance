@@ -75,7 +75,7 @@ function brChart(f, B, E) {
   const u = String(ev.unit || ''), fmt = (v) => brNum(v, u.startsWith('₹') ? '₹' : u.startsWith('%') ? '%' : '', ev.dp), say = (v) => u === BK_TB && v > BK_XMAX ? `over ${BK_XMAX}` : fmt(v);   // MB5 (29): as on the screens; the axis keeps its numbers
   if (ch.kind === 'bars' && ev.bars && ev.bars.length) {
     const neg = ev.bars.some((b) => b.v < 0);
-    const rows = ev.bars.map((b) => ({label: b.q && String(b.lv || '').startsWith('l|') ? `${b.name} · ${b.q}` : b.name, loom: String(b.lv || '').startsWith('l|') ? +String(b.lv).slice(2) : null, v: b.v, val: b.v, text: say(b.v) + (ok(b.nb) ? ` · ${brkCt(b.nb)}` : ''), title: `${b.name}${b.q ? ` (${b.q})` : ''}: ${say(b.v)}${bcBrkTxt(b.nb)}`,   /* WD1: a loom's bar names its quality */ color: b.lv === ev.lv ? 'var(--c1)' : 'var(--muted)'}));
+    const rows = ev.bars.map((b) => ({label: b.q && String(b.lv || '').startsWith('l|') ? `${b.name} · ${b.q}` : b.name, loom: String(b.lv || '').startsWith('l|') ? +String(b.lv).slice(2) : null, v: b.v, val: b.v, text: say(b.v) + (ok(b.nb) ? ` · ${brkCt(b.nb)}` : ''), title: `${b.name}${b.q ? ` (${b.q})` : ''}: ${say(b.v)}${bcBrkTxt(b.nb, b.rate)}`,   /* WD1: a loom's bar names its quality */ color: b.lv === ev.lv ? 'var(--c1)' : 'var(--muted)'}));
     const ax = `${ev.name}, ${u.split(' (')[0]}`;
     return el('div', {class: 'brchart'}, neg ? signedBars0(rows, {fmt, aria: ev.name, axis: ax}) : hbars0(rows, {fmt, aria: ev.name, axis: ax}));
   }
@@ -87,7 +87,7 @@ function brChart(f, B, E) {
     {name: `${dfmt(ev.from)}${ev.to !== ev.from ? '–' + dfmt(ev.to) : ''}`, key: 'w', vals: L.map((x) => inWin(x[0]) ? x[1] : null), color: 'var(--c1)'}]
     .filter((s) => s.vals.filter(ok).length > (s.key === 'b' ? 1 : 0));
   const n = ev.line_name;   // Divyam, 30 Dec 2026: a loom's break rate is drawn as its number of breaks each day
-  return el('div', {class: 'brchart'}, n ? el('p', {class: 'note', text: `${n} each day`}) : null, lineChart({id: 'brief:' + (B.day || '') + ':' + f.id, dates, series, fmt: n ? (v) => brNum(v, '', ev.line_dp) : say, ...(L.some((x) => ok(x[2])) ? {tips: L.map((x) => dfmt(x[0]) + bcBrkTxt(x[2]))} : {}), aria: (n || ev.name) + ', ' + bcLvName(ev.lv), noread: true, breaks: true, ...(ok(ev.bench) ? {refs: [{v: ev.bench, label: `Benchmark ${say(ev.bench)}`}]} : {})}));   // MB7b: a speed chart shows the benchmark it is read against
+  return el('div', {class: 'brchart'}, n ? el('p', {class: 'note', text: `${n} each day`}) : null, lineChart({id: 'brief:' + (B.day || '') + ':' + f.id, dates, series, fmt: n ? (v) => brNum(v, '', ev.line_dp) : say, ...(L.some((x) => ok(x[2])) ? {tips: L.map((x) => dfmt(x[0]) + bcBrkTxt(x[2], x[3]))} : {}), aria: (n || ev.name) + ', ' + bcLvName(ev.lv), noread: true, breaks: true, ...(ok(ev.bench) ? {refs: [{v: ev.bench, label: `Benchmark ${say(ev.bench)}`}]} : {})}));   // MB7b: a speed chart shows the benchmark it is read against
 }
 
 // ---- Open: a link is a visit, not a setting (Divyam, 29 Nov 2026; design section 3). It opens its place with the filters
@@ -191,7 +191,7 @@ function brOpen(k, from) {
   if (pl.id === 'real-earns') { FXEARNV = hl ? (hl.kind === 'loom' ? 'loom' : 'q') : k.view === 'By loom' || k.since === 'beam' ? 'loom' : 'q'; FXEARNP = 'bill'; if (k.view) bits.push(FXEARNV === 'q' ? 'By quality' : 'By loom'); }   // MB4
   if (pl.id === 'cfm-cmp') byHg('cfm'); if (pl.id === 'erpm-cmp') byHg('erpm'); if (pl.id === 'real-by' && hl) byHg('fx-by');
   if (k.view) {
-    const v = k.view, set = {'act-real': () => { FXRQV = v === 'Pie' ? 'pie' : 'bars'; }, 'warp-q': () => { WQV = v === 'Rate' ? 'rate' : v === 'Breaks' ? 'n' : 'pl'; }, 'real-by': () => { BVIEW['fx-by'] = v === 'By head group' ? 'hg' : 'loom'; },
+    const v = k.view, set = {'act-real': () => { FXRQV = v === 'Pie' ? 'pie' : 'bars'; }, 'warp-q': () => { WQV = ['A loom a day', 'Rate'].includes(v) ? 'rate' : ['In all', 'Breaks'].includes(v) ? 'n' : 'pl';   /* a brief kept from before 30 Dec 2026 names the old buttons */ }, 'real-by': () => { BVIEW['fx-by'] = v === 'By head group' ? 'hg' : 'loom'; },
       'warp-type': () => { WTL = v === 'Warp yarn' ? 'yarn' : 'type'; },
       'cfm-cmp': () => { GAPV['cfm-' + (bv('cfm') === 'hg' ? 'hg' : 'loom')] = v === 'Gap' ? 'gap' : 'bars'; }}[pl.id];
     if (set) { set(); bits.push(v); }
@@ -298,8 +298,8 @@ function brBoard(board, day, open = brOpen) {
     const pl = BRIEF_PLACES.find((x) => x.id === t.place), opens = pl && NP_MENU ? `Opens ${nbAtText({place: pl.id})}` : pl ? `Opens ${pl.card}${pl.tab !== 'actions' ? ` on ${TITLES[pl.tab] || pl.tab}` : ''}` : '';
     const tile = el('div', {class: 'card kpi brtile', role: 'button', tabindex: 0, title: opens},
       el('div', {class: 'label', text: t.name + ' ›'}), el('div', {class: 'val'}, el('span', {class: 'brbig' + (big.length > 8 ? ' long' : ''), text: big}), ok(t.v) && unit ? el('small', {text: unit}) : null),
-      ok(t.v) ? (t.note || ok(t.nb) ? el('div', {class: 'note', text: t.note || brkCt(t.nb)}) : null) : el('div', {class: 'note', text: why}),   // MB1: the looms Over break-even counts
-      dl, yd, el('div', {class: 'note onph', text: opens}), vals.filter(ok).length > 1 ? spark(vals, {aria: `${t.name}, this month`, title: (t.spark || []).map((x) => `${dfmt(x[0])} ${ok(x[1]) ? brNum(x[1], '', t.dp) + bcBrkTxt(x[2]) : '—'}`).join(' · ')}) : null);
+      ok(t.v) ? (t.note || ok(t.nb) ? el('div', {class: 'note', text: t.note || brkSm(t.rate, t.nb)}) : null) : el('div', {class: 'note', text: why}),   // MB1: the looms Over break-even counts
+      dl, yd, el('div', {class: 'note onph', text: opens}), vals.filter(ok).length > 1 ? spark(vals, {aria: `${t.name}, this month`, title: (t.spark || []).map((x) => `${dfmt(x[0])} ${ok(x[1]) ? brNum(x[1], '', t.dp) + bcBrkTxt(x[2], x[3]) : '—'}`).join(' · ')}) : null);
     const go = () => open({place: t.place});
     tile.addEventListener('click', go); tile.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
     box.append(tile);

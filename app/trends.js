@@ -18,10 +18,10 @@ const TM = {
   cfm: {label: 'CFM', unit: 'ft³/min running', fmt: f1, hi: false, tol: (r) => tolAir(r)},
   apk: {label: 'Air per 1,000 picks', unit: 'ft³ / 1,000 picks', fmt: f1, hi: false, tol: (r) => tolAir(r)},
   main_max: {label: 'Main pressure', unit: 'kgf/cm², day max', fmt: f2, hi: false, tol: () => tolP()},
-  warp: {label: 'Warp breaks', unit: 'per 100k machine picks', fmt: f2, hi: false},
+  warp: {label: 'Warp breaks', unit: BRK_U, fmt: f1, hi: false},
   // WD chain WD3 (Divyam, 24 Dec 2026; spec claude/2026-12-24_weft-drilldowns-and-loom-dashboard-plan.md section 6, docs branch): Stops' own measures. The three hours are the
   // parts of Where the 24 hours went (stopTrend, calc.js), so a day reads the same in both
-  weft: {label: 'Weft breaks', unit: 'per 100k machine picks', fmt: f2, hi: false, tol: () => 0},
+  weft: {label: 'Weft breaks', unit: BRK_U, fmt: f1, hi: false, tol: () => 0},
   weft_hl: {label: 'Hours lost to weft', unit: 'h a loom a day', fmt: f1, hi: false},
   warp_hl: {label: 'Hours lost to warp', unit: 'h a loom a day', fmt: f1, hi: false},
   off_hl: {label: 'Hours powered down', unit: 'h a loom a day', fmt: f1, hi: false},
@@ -144,7 +144,8 @@ function trSlots(s, dates, hrs) {   // hrs (WD3): the hours measures' parts of t
   let next = null; for (const sl of slots.slice().reverse()) { if (sl.hg) next = sl.hg; if (!sl.rhg) sl.rhg = next; }
   return slots;
 }
-// Divyam, 30 Dec 2026: a day of one loom (one) is its number of breaks, never a rate; a head group's day, many looms together, keeps the rate
+// Divyam, 30 Dec 2026: a day of one loom (one) is its number of breaks, never a rate; a head group's day, many looms together, is its breaks a loom a day
+// (calc.js brkPd; the same day, later). slotVal gives the rate per 100k machine picks for a head group: the verdicts are judged on it and trSeries turns it into the figure drawn
 const trOne = (m, one) => !!one && (m === 'warp' || m === 'weft');
 const trBrk = (x) => !ok(x) ? '—' : Math.abs(x - Math.round(x)) < 1e-9 ? f0(x) : f1(x);
 const trM = (m, one) => trOne(m, one) ? Object.assign({}, TM[m], {unit: 'breaks a day', fmt: trBrk, n: true}) : TM[m];
@@ -167,7 +168,7 @@ function slotVal(sl, m, one) {
 // Everything a chart needs: values, references, colour verdicts, changeover and beam markers, the period figure.
 function trSeries(s, m, mode, dates) {
   const sl = trSlots(s, dates, !!HRS_M[m]);
-  const one = trOne(m, s.kind === 'loom'), M = trM(m, one);
+  const one = trOne(m, s.kind === 'loom'), M = trM(m, one), br = !one && (m === 'warp' || m === 'weft');
   // Reference lines are flat (10 Nov 2026): the latest benchmark, best and target of the quality the subject is on at the end
   // of the period, and for CFM worked at the RPM of its latest running day there. A loom's days on another quality before a
   // changeover are drawn but not judged against them (marked "other quality"), so a line never jumps at a changeover.
@@ -186,6 +187,8 @@ function trSeries(s, m, mode, dates) {
     if (other) worse = null;
     // a loom's breaks: the count, against what each reference allows on that day's picks (one loom-day, so the verdict is the rate's own). R0: the rates, for the picks lost
     if (one) { const al = (y) => x.A && !other ? brkAllowed(y, x.A.picks) : null; return Object.assign({v: slotVal(x, m, true), R0: R, R: Object.fromEntries(Object.entries(R).map(([k, y]) => [k, al(y)])), ref: other ? null : al(ref), worse, other}, x); }
+    // a head group's breaks: the rate and each reference as breaks a loom a day on that day's own picks and hours, so the verdict is the rate's own. R0: the rates
+    if (br) { const k = x.A ? x.A[m + 'K'] : null, al = (y) => brkPd(y, k); return Object.assign({v: al(v), rate: v, R0: R, R: Object.fromEntries(Object.entries(R).map(([q, y]) => [q, al(y)])), ref: other ? null : al(ref), worse, other}, x); }
     // the hours of a day count however short the loom ran: only a rate needs min_run_min (60) minutes
     return Object.assign({v, R, ref: other ? null : ref, worse, other}, x, HRS_M[m] ? {short: false} : null);
   });
@@ -211,8 +214,8 @@ function trSeries(s, m, mode, dates) {
   else if (HRS_M[m]) { const K = pts.filter((p) => ok(p.v)), w = K.reduce((a, p) => a + (m === 'off_hl' ? p.h.wt : p.h.kw), 0); per = w > 0 ? K.reduce((a, p) => a + p.h[HRS_M[m]], 0) / 60 / w : null; }
   else if (m === 'hours') { const K = pts.filter((p) => ok(p.v)), n = K.reduce((a, p) => a + (p.part ? 0.5 : 1), 0); per = K.length ? K.reduce((a, p) => a + p.v, 0) / n : null; }
   else if (REAL_M.has(m)) { let re = 0, n = 0, days = 0; for (const p of pts) { const q = fxRecsReal(p.d, p.recs); if (q) { re += q.real; n += q.n; days += p.part ? 0.5 : 1; } } per = !days ? null : m === 'real_ld' ? re / n : re / days; }
-  else if (one) { const K = pts.filter((p) => ok(p.v) && !p.short), w = K.reduce((a, p) => a + (p.part ? 0.5 : 1), 0); per = w > 0 ? K.reduce((a, p) => a + p.v, 0) / w : null; }   // breaks a day
-  else if (PA) per = m === 'warp' ? PA.warpRate : m === 'weft' ? PA.weftRate : m === 'main_max' ? (Math.max(...counted.map((r) => r.main_max || 0)) || null) : PA[m];
+  else if (one || br) per = PA ? brkPd(PA[m + 'Rate'], PA[m + 'K']) : null;   // breaks a day, or a loom a day: 24 hours of a loom, run plus stopped, so a part day counts as its part
+  else if (PA) per = m === 'main_max' ? (Math.max(...counted.map((r) => r.main_max || 0)) || null) : PA[m];
   return {s, m, M, pts, marks, beams, per, PA};
 }
 
@@ -359,7 +362,7 @@ function trChart(T, o = {}) {
   vi.forEach((i) => {
     const p = pts.at(i), X = x(i), Y = y(p.v);
     const col = p.short ? cGrey : p.worse === true ? cWarn : p.worse === false ? cGood : cGrey;
-    const g = svgEl('g', {class: 'trpt', tabindex: '0', role: 'button', 'aria-label': `${dfmt(p.d)}: ${M.fmt(p.v)} ${M.unit}${ok(trND(T, p)) ? `, ${brkCt(trND(T, p))}` : ''}${((t) => t ? `, ${t}` : '')(trLost(T, p))}`});
+    const g = svgEl('g', {class: 'trpt', tabindex: '0', role: 'button', 'aria-label': `${dfmt(p.d)}: ${M.fmt(p.v)} ${M.unit}${trND(T, p) ? `, ${trND(T, p)}` : ''}${((t) => t ? `, ${t}` : '')(trLost(T, p))}`});
     g.append(svgEl('circle', {cx: X, cy: Y, r: 14, fill: 'transparent'}));
     const dot = svgEl('circle', {cx: X, cy: Y, r: rDot, fill: p.short ? panel : col, stroke: p.short ? cGrey : panel, 'stroke-width': p.short ? 1.6 : 1.2});
     g.append(dot);
@@ -412,10 +415,10 @@ function detail(T, i) {
   out.push(el('span', {}, el('b', {text: M.fmt(p.v)}), ' ', M.n ? `${T.m} break${p.v === 1 ? '' : 's'}` : M.unit));
   const R = p.R;
   if (T.m === 'eff') out.push(el('span', {text: `line ${f0(R.line)}`}));
-  else if (T.m === 'warp') { const rr = M.n ? [ok(R.bm) ? `the benchmark allows ${f1(R.bm)}` : '', ok(R.line) ? `the beam line ${f1(R.line)}` : ''] : [ok(R.bm) ? `benchmark ${f2(R.bm)}` : '', ok(R.line) ? `beam line ${f2(R.line)}` : ''].filter(Boolean); if (rr.length) out.push(el('span', {text: rr.join(' · ')}));
-    const lt = trLost(T, p); if (lt) out.push(el('span', {text: lt})); if (!M.n && p.A && ok(p.A.warp)) out.push(el('span', {text: `${f0(p.A.warp)} breaks`})); }
-  else if (T.m === 'weft') { if (ok(R.bm)) out.push(el('span', {text: `${M.n ? `the benchmark allows ${f1(R.bm)}` : `benchmark ${f2(R.bm)}`}${R.bm > 0 && !p.other ? ` · ${bkTimesW(p.v / R.bm)}` : ''}`})); if (p.other) out.push(el('span', {class: 'note', text: `on ${p.rhg}: the line is ${T.pts.at(-1).rhg || 'the current quality'}'s, so this day is not judged`}));
-    const lt = trLost(T, p); if (lt) out.push(el('span', {text: lt})); if (!M.n && p.A && ok(p.A.weft)) out.push(el('span', {text: `${f0(p.A.weft)} breaks`})); }
+  else if (T.m === 'warp') { const rr = M.n ? [ok(R.bm) ? `the benchmark allows ${f1(R.bm)}` : '', ok(R.line) ? `the beam line ${f1(R.line)}` : ''] : [ok(R.bm) ? `benchmark ${f1(R.bm)}` : '', ok(R.line) ? `beam line ${f1(R.line)}` : ''].filter(Boolean); if (rr.length) out.push(el('span', {text: rr.join(' · ')}));
+    const lt = trLost(T, p); if (lt) out.push(el('span', {text: lt})); if (trND(T, p)) out.push(el('span', {text: trND(T, p)})); }
+  else if (T.m === 'weft') { if (ok(R.bm)) out.push(el('span', {text: `${M.n ? `the benchmark allows ${f1(R.bm)}` : `benchmark ${f1(R.bm)}`}${R.bm > 0 && !p.other ? ` · ${bkTimesW(p.v / R.bm)}` : ''}`})); if (p.other) out.push(el('span', {class: 'note', text: `on ${p.rhg}: the line is ${T.pts.at(-1).rhg || 'the current quality'}'s, so this day is not judged`}));
+    const lt = trLost(T, p); if (lt) out.push(el('span', {text: lt})); if (trND(T, p)) out.push(el('span', {text: trND(T, p)})); }
   else if (HRS_M[T.m]) { const h = p.h; if (T.s.kind === 'hg') out.push(el('span', {text: `${f1((T.m === 'off_hl' ? h.off : h[HRS_M[T.m]]) / 60)} h over ${T.m === 'off_hl' ? h.n : h.k} loom${(T.m === 'off_hl' ? h.n : h.k) === 1 ? '' : 's'}${T.m === 'off_hl' && h.last ? `, ${h.last} of them off all day and counted under ${h.last === 1 ? 'its' : 'their'} last quality` : ''}`})); }
   else {
     const refs = [['benchmark', R.bm], ['best', R.best], ['target', R.tg]].filter((r) => ok(r[1])).map((r) => `${r[0]} ${M.fmt(r[1])}`);
@@ -444,8 +447,8 @@ function detail(T, i) {
   else out.push(el('span', {class: 'note', text: T.s.kind === 'loom' ? 'No running record this day.' : 'Not run this day.'}));
   return out;
 }
-// The breaks behind a day's rate and behind the period's (a head group's; one loom's chart is its breaks already): null on every other measure
-const trNo = (T) => ['warp', 'weft'].includes(T.m) && !T.M.n, trND = (T, p) => trNo(T) && p && ok(p.v) && p.A && ok(p.A[T.m]) ? p.A[T.m] : null, trNP = (T) => trNo(T) && ok(T.per) && T.PA && ok(T.PA[T.m]) ? T.PA[T.m] : null;
+// The number of breaks and the rate behind a head group's day (one loom's day is its breaks already) and behind the period's figure, in words: '' on every other measure
+const trNo = (T) => ['warp', 'weft'].includes(T.m), trND = (T, p) => trNo(T) && !T.M.n && p && ok(p.v) && p.A ? brkSm(p.rate, p.A[T.m]) : '', trNP = (T) => trNo(T) && ok(T.per) && T.PA ? brkSm(T.PA[T.m + 'Rate'], T.PA[T.m]) : '', trAnd = (t, x) => x ? `${t} (${x.replace(' · ', ', ')})` : t;
 function trSummary(T) {
   const M = T.M, P = T.pts.filter((p) => ok(p.v));
   if (!P.length) return el('div', {class: 'trsum'});
@@ -454,8 +457,8 @@ function trSummary(T) {
   const judged = P.filter((p) => p.worse != null && !p.short), worse = judged.filter((p) => p.worse).length;
   const refName = T.m === 'eff' ? 'the line' : T.m === 'warp' ? 'the beam line' : T.m === 'weft' ? 'the weft benchmark' : 'reference';
   return el('div', {class: 'trsum'},
-    el('span', {}, 'Latest ', el('b', {text: brkAnd(M.fmt(last.v), trND(T, last))})),
-    el('span', {}, T.m === 'looms' || T.m === 'hours' || HRS_M[T.m] || M.n ? 'Average ' : 'Period ', el('b', {text: brkAnd(M.fmt(T.per), trNP(T))})),
+    el('span', {}, 'Latest ', el('b', {text: trAnd(M.fmt(last.v), trND(T, last))})),
+    el('span', {}, T.m === 'looms' || T.m === 'hours' || HRS_M[T.m] || M.n ? 'Average ' : 'Period ', el('b', {text: trAnd(M.fmt(T.per), trNP(T))})),
     P.length > 1 ? el('span', {}, 'Change ', chgNone(M.fmt(Math.abs(ch))) ? el('b', {class: 'flat', text: 'no change'}) : el('b', {class: better ? 'up-good' : 'up-bad', text: `${ch >= 0 ? '+' : '−'}${M.fmt(Math.abs(ch))} ${ch > 0 ? '▲' : ch < 0 ? '▼' : ''}`})) : null,
     judged.length ? el('span', {}, `Days worse than ${refName} `, el('b', {text: `${worse} of ${judged.length}`})) : null);
 }
@@ -628,7 +631,7 @@ function trHrsNote(m, s) {
 // main pressure the average of the day maxima, as D3 compares averages), over the 7 complete days to the day shown and the 7 before.
 // Plain units on the line (the chart units carry shorthand such as "RPM × eff").
 const TR_WK = {erpm: {unit: 'RPM'}, rpm: {unit: 'RPM'}, eff: {unit: '%', dunit: 'points'}, cfm: {unit: 'ft³ a minute'}, apk: {unit: 'ft³ per 1,000 picks'},
-  main_max: {what: 'Main pressure, average of the day maxima', unit: 'kgf/cm²'}, warp: {what: 'Warp breaks', unit: 'per 100k machine picks'}, weft: {what: 'Weft breaks', unit: 'per 100k machine picks'},
+  main_max: {what: 'Main pressure, average of the day maxima', unit: 'kgf/cm²'}, warp: {what: 'Warp breaks', unit: BRK_U}, weft: {what: 'Weft breaks', unit: BRK_U},
   weft_hl: {unit: 'h a loom a day'}, warp_hl: {unit: 'h a loom a day'}, off_hl: {unit: 'h a loom a day'},
   hours: {what: 'Hours run', unit: 'hours a day'}, looms: {what: 'Looms running', unit: 'a day'}, real_ld: {unit: 'per loom per day'}, real_tot: {unit: 'a day'}};
 function trWk(s, m, mode) {
@@ -636,7 +639,7 @@ function trWk(s, m, mode) {
   const fig = m === 'main_max' ? (L) => { const v = trSeries(s, m, mode, L).pts.map((p) => p.v).filter(ok); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : null; }
     : (L) => trSeries(s, m, mode, L).per;
   const o = m === 'cfm' && npIs() ? {unit: 'CFM'} : TR_WK[m] || {};
-  return wkPill(wkBy(days0(), D.latest, (d) => d, fig, M.hi ? 'up' : 'down'), {what: o.what || M.label, fmt: M.fmt, unit: M.n ? 'a day' : o.unit || M.unit, dunit: o.dunit, n: ['warp', 'weft'].includes(m) && !M.n ? (x) => trNP(trSeries(s, m, mode, days0().filter((d) => d >= x.from && d <= x.to))) : null});
+  return wkPill(wkBy(days0(), D.latest, (d) => d, fig, M.hi ? 'up' : 'down'), {what: o.what || M.label, fmt: M.fmt, unit: M.n ? 'a day' : o.unit || M.unit, dunit: o.dunit, n: ['warp', 'weft'].includes(m) ? (x) => ((T) => T.PA ? T.PA[m] : null)(trSeries(s, m, mode, days0().filter((d) => d >= x.from && d <= x.to))) : null});
 }
 // The Trend card's period bar (audit D1, Divyam 21 Dec 2026): the standard set without Last day (a Trend draws day by day, and one
 // day is one dot): 7, 14, 30 days, Month to date, then a loom's own Since beam changeover (WD3) and Since quality changeover, then Dates. The span it covers sits beside it.
@@ -708,8 +711,8 @@ function trendsView(s, st, ctx) {
     if (p && p.worse != null) arrow = el('span', {class: p.worse ? 'up-bad' : 'up-good', text: p.worse ? (M.hi ? ' ▼ worse' : ' ▲ worse') : ' ✓ ok'});
     const label = k === 'hours' ? (s.kind === 'loom' ? 'Run hours' : 'Looms running') : M.label;
     return el('button', {type: 'button', class: 'trtile', onclick: () => { const t = document.getElementById('trc-' + k); if (t) t.scrollIntoView({behavior: 'smooth', block: 'start'}); }},
-      el('div', {class: 'label', text: label}), el('div', {class: 'big'}, p ? M.fmt(p.v) : '—', arrow), ok(trND(S2, p)) ? el('div', {class: 'note', text: brkCt(trND(S2, p))}) : null,
-      el('div', {class: 'note', text: k === 'hours' ? `avg ${M.fmt(S2.per)} ${s.kind === 'loom' ? 'h a day' : 'looms a day'}` : `period ${M.fmt(S2.per)} · ${M.unit}${ok(trNP(S2)) ? ` · ${brkCt(trNP(S2))}` : ''}`}));
+      el('div', {class: 'label', text: label}), el('div', {class: 'big'}, p ? M.fmt(p.v) : '—', arrow), trND(S2, p) ? el('div', {class: 'note', text: trND(S2, p)}) : null,
+      el('div', {class: 'note', text: k === 'hours' ? `avg ${M.fmt(S2.per)} ${s.kind === 'loom' ? 'h a day' : 'looms a day'}` : `period ${M.fmt(S2.per)} · ${M.unit}${trNP(S2) ? ` · ${trNP(S2)}` : ''}`}));
   }));
   // charts
   const small = (k, label) => {
@@ -732,9 +735,9 @@ function trendsView(s, st, ctx) {
     const by = new Map(); for (const x of L) { if (!by.has(x.loom)) by.set(x.loom, []); by.get(x.loom).push(x); }
     const rows = [...by.entries()].map(([loom, R]) => ({loom, R, A: agg(R), days: new Set(R.map((x) => x.date)).size})).filter((r) => r.A).sort((a, c) => c.A.cfm - a.A.cfm);
     recs = card(`Looms on ${s.hg} in this period · ${rows.length}`, `Period figures per loom (loom-days of ${MIN_RUN()} min or more). Open a loom for its own trends.`,
-      table(['Loom', ['Days', 'ran'], ['RPM', 'machine picks/min'], ['Eff', '%'], ['Eff. RPM', 'RPM × eff'], ['CFM', 'ft³/min running'], ['Air', 'ft³/1,000 picks'], ['Main max', 'kgf/cm²'], ['Warp breaks', 'per 100k machine picks'], ['Weft breaks', 'per 100k machine picks']],
+      table(['Loom', ['Days', 'ran'], ['RPM', 'machine picks/min'], ['Eff', '%'], ['Eff. RPM', 'RPM × eff'], ['CFM', 'ft³/min running'], ['Air', 'ft³/1,000 picks'], ['Main max', 'kgf/cm²'], ['Warp breaks', 'a day'], ['Weft breaks', 'a day']],
         rows.map((r) => [el('span', {}, el('button', {type: 'button', class: 'lk', 'data-loom': String(r.loom), text: String(r.loom), onclick: (e) => openTrends({kind: 'loom', loom: r.loom}, st.mode, lsListCtx({hg: s.hg, w: s.w}, e.currentTarget))}), el('div', {class: 'note', text: r.R[0].type || ''})),
-          r.days, f0(r.A.rpm), f1(r.A.eff), f0(r.A.erpm), f1(r.A.cfm), f1(r.A.apk), f2(Math.max(...r.R.map((x) => x.main_max || 0)) || null), brkRate(r.A.warpRate, r.A.warp), ok(r.A.weftRate) ? brkRate(r.A.weftRate, r.A.weft) : '—']), [1, 2, 3, 4, 5, 6, 7, 8, 9]));
+          r.days, f0(r.A.rpm), f1(r.A.eff), f0(r.A.erpm), f1(r.A.cfm), f1(r.A.apk), f2(Math.max(...r.R.map((x) => x.main_max || 0)) || null), brkDayC(r.A.warpRate, r.A.warp, r.A.warpK), brkDayC(r.A.weftRate, r.A.weft, r.A.weftK)]), [1, 2, 3, 4, 5, 6, 7, 8, 9]));
   }
   return {title: `${subjName(s)} · all trends`, sub,
     body: [s.kind === 'loom' ? loomStep({loom: s.loom, date: D.latest, ctx, metric: null, where: 'panel', go: (l, dir) => loomStepGo(() => trendsView({kind: 'loom', loom: l}, st, ctx), dir),

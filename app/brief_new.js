@@ -271,7 +271,7 @@ function nbShared(P, L) {
         say: `${NB_CAUSE[cause].n} are high on most looms ${line ? `of ${g.name}` : `that share ${g.name}`}, and on few of the others${!line && qs.length === 1 ? `; every one of them runs ${nbQName(qs[0])}, so the yarn and the cloth cannot be told apart` : ''}`,
         figs: {bad: nbInt(b, 'looms', `Looms with ${NB_CAUSE[cause].n} graded D or E`), of: nbInt(of, 'looms', 'Looms that share it'), rest_bad: nbInt(rb, 'looms', 'Looms graded D or E among the others'), rest: nbInt(ro, 'looms', 'The other looms'), ...(pk == null ? {} : {lost: {v: pk / 1e5, unit: 'lakh picks a day', dp: 3, name: 'Picks they lose', good: -1}}), ...(rs == null ? {} : {worth: nbRsFig(rs, 'What those picks are worth')}),
           ...Object.fromEntries(bad.slice(0, 3).map((r, i) => { const n = nbLoom(P, r.l); return [`l${i + 1}`, {v: r.x, unit: 'times its benchmark', dp: 1, good: -1, name: `${NB_CAUSE[cause].n[0].toUpperCase()}${NB_CAUSE[cause].n.slice(1)}: ${n}${n.endsWith(`(${r.hg})`) ? '' : ` on ${r.hg}`}`}]; }))},
-        due: bad.slice(0, 3).map((r) => nbVal(NB_CAUSE[cause].fig, 'l|' + r.l, W)), link: cause === 'weft' ? {place: 'weft-why', view: line ? 'Line and shift' : 'Weft yarn'} : line ? {place: 'warp-q', view: 'Breaks'} : {place: 'warp-type', view: 'Warp yarn', from: W.from, to: W.to}});
+        due: bad.slice(0, 3).map((r) => nbVal(NB_CAUSE[cause].fig, 'l|' + r.l, W)), link: cause === 'weft' ? {place: 'weft-why', view: line ? 'Line and shift' : 'Weft yarn'} : line ? {place: 'warp-q', view: 'In all'} : {place: 'warp-type', view: 'Warp yarn', from: W.from, to: W.to}});
     }
   }
   return out;
@@ -282,7 +282,7 @@ function nbShift(P, L) {
   const S = cqShifts(L), W = nbWin(P, Math.min(NB_DAYS, P.days.length)), C = [], out = []; if (!S.ok || W.days.length < 6) return out;
   for (const x of L.loomdays || []) { if (x.date < W.from || x.date > W.to || !(x.run > 0) || !x.hg || x.hg === 'Unassigned') continue; const I = cqOf(S, x); if (!I) continue;
     for (const s of I.slots) if (!s.box) { const t = (i) => nbSum(s.rows, (r) => r[i]); C.push({d: x.date, sh: s.k.slice(-1), q: `${x.width}|${x.hg}`, p: t(4), run: t(2), stop: Math.max(0, t(3) - (s.beam ? s.parts.other + s.parts.warp : 0)), weft: t(9), warp: t(8)}); } }
-  for (const [k, name, up, dn, link] of [['weft', 'weft breaks', (c) => c.weft, (c) => c.p, {place: 'weft-why', view: 'Line and shift'}], ['warp', 'warp breaks', (c) => c.warp, (c) => c.p, {place: 'warp-q', view: 'Breaks'}], ['stop', 'minutes stopped', (c) => c.stop, (c) => c.run + c.stop, {place: 'act-eff'}]]) {
+  for (const [k, name, up, dn, link] of [['weft', 'weft breaks', (c) => c.weft, (c) => c.p, {place: 'weft-why', view: 'Line and shift'}], ['warp', 'warp breaks', (c) => c.warp, (c) => c.p, {place: 'warp-q', view: 'In all'}], ['stop', 'minutes stopped', (c) => c.stop, (c) => c.run + c.stop, {place: 'act-eff'}]]) {
     const q = new Map(); for (const c of C) { const o = q.get(c.q) || [0, 0]; o[0] += up(c); o[1] += dn(c); q.set(c.q, o); }
     const x = (X) => { const e = nbSum(X, (c) => { const o = q.get(c.q); return o[1] > 0 ? o[0] / o[1] * dn(c) : 0; }); return e > 0 ? nbSum(X, up) / e : null; }, of = (s, d) => x(C.filter((c) => c.sh === s && (!d || c.d === d)));
     const A = of('A'), B = of('B'); if (!(A > 0) || !(B > 0)) continue; const hi = A >= B ? 'A' : 'B', lo = hi === 'A' ? 'B' : 'A', r = Math.max(A, B) / Math.min(A, B), D = W.days.map((d) => [of(hi, d), of(lo, d)]).filter((v) => v.every(bcOk)), n = D.filter((v) => v[0] > v[1]).length;
@@ -337,10 +337,11 @@ function nbDrift(P, L) {
   for (const kind of ['floor', 'quality', 'loom']) for (const lv of bcLvOf(P, kind)) { if ((kind === 'loom' && (one.get(lv) || new Set()).size !== 1) || !nbRan(P, lv)) continue;
     for (const fig of NB_DRIFT[kind]) {
       const F = bcFigDef(P, fig); if (!F || !P.figs[fig] || (F.side === 'money' && !P.money) || !nbEven(P, fig, ...B)) continue; const V = B.map((b) => bcFig(P, fig, lv, b.from, b.to)); if (!V.every((v) => bcOk(v.v) && v.n >= 4)) continue;
+      const g = BC_LD[fig] || fig, G = BC_FIGS[g] || F;   // breaks: the drift is found on the rate and told a loom a day, where that figure drifts too
       const v = V.map((x) => x.v), s = Math.sign(v[NB_WEEKS - 1] - v[0]), st = v.slice(1).map((x, i) => (x - v[i]) * s), tot = Math.abs(v[NB_WEEKS - 1] - v[0]); if (!s || !st.every((x) => x > 0) || Math.max(...st) > 0.6 * tot) continue;
-      const need = F.unit === '%' ? 2 : (/^(warp|weft)_/.test(fig) ? 0.2 : 0.05) * nbBase(P, fig, lv, B[0], v[0]); if (!(tot >= need) || !(need > 0)) continue;
-      out.push({kind: 'drift', key: `drift|${fig}|${lv}`, lv, name: nbName(P, lv), fig, from: D[0], to: P.day, worse: F.good ? s * F.good < 0 : undefined, rs: null, size: tot / need, rank: ['floor', 'quality', 'loom'].indexOf(kind), say: `${F.name} ${kind === 'floor' ? 'of the unit' : `of ${kind === 'loom' ? nbLoom(P, lv.slice(2)) : nbQName(lv)}`} has ${s > 0 ? 'risen' : 'fallen'} a little every week, ${NB_WEEKS} weeks in a row`,
-        figs: {weeks: nbInt(NB_WEEKS, 'weeks', 'Weeks in a row', {fixed: true})}, ask: [...B.map((b) => nbVal(fig, lv, b)), {fig, lv, stat: nbPct(fig), from: B[NB_WEEKS - 1].from, to: B[NB_WEEKS - 1].to, vs: {from: B[0].from, to: B[0].to}}]});
+      const need = F.unit === '%' ? 2 : (/^(warp|weft)_/.test(fig) ? 0.2 : 0.05) * nbBase(P, fig, lv, B[0], v[0]); if (!(tot >= need) || !(need > 0)) continue; if (g !== fig) { const t = B.map((b) => bcFig(P, g, lv, b.from, b.to).v); if (!t.every(bcOk) || !t.slice(1).every((x, i) => (x - t[i]) * s > 0)) continue; }
+      out.push({kind: 'drift', key: `drift|${fig}|${lv}`, lv, name: nbName(P, lv), fig: g, from: D[0], to: P.day, worse: F.good ? s * F.good < 0 : undefined, rs: null, size: tot / need, rank: ['floor', 'quality', 'loom'].indexOf(kind), say: `${G.name} ${kind === 'floor' ? 'of the unit' : `of ${kind === 'loom' ? nbLoom(P, lv.slice(2)) : nbQName(lv)}`} has ${s > 0 ? 'risen' : 'fallen'} a little every week, ${NB_WEEKS} weeks in a row`,
+        figs: {weeks: nbInt(NB_WEEKS, 'weeks', 'Weeks in a row', {fixed: true})}, ask: [...B.map((b) => nbVal(g, lv, b)), {fig: g, lv, stat: nbPct(g), from: B[NB_WEEKS - 1].from, to: B[NB_WEEKS - 1].to, vs: {from: B[0].from, to: B[0].to}}]});
     } }
   out.sort((a, b) => a.rank - b.rank || (b.worse === true) - (a.worse === true) || b.size - a.size); let n = 0; return out.filter((o) => { delete o.rank; return bcLvKind(o.lv) !== 'loom' || ++n <= 5; });
 }
@@ -398,7 +399,7 @@ function nbMoved(P, L) {
   return out.sort((a, b) => b.size - a.size || (a.key < b.key ? -1 : 1));
 }
 // ---- The bigger picture: 7, 14 and 30 plant days against as many before them, even when the day itself is quiet (quiet: the day is within 3% of the 7 before, and the longer window is not)
-const NB_BIG = [['picks', 'floor'], ['picks', 'width'], ['eff', 'floor'], ['cfm', 'floor'], ['apk', 'floor'], ['weft_rate', 'floor'], ['warp_rate', 'floor'], ['lost_h', 'floor'], ['cpp', 'floor'], ['fold_mtd', 'floor'], ['real', 'floor'], ['profit', 'floor'], ['profit_ld', 'floor'], ['real_fp', 'floor'], ['comp_air', 'floor']];
+const NB_BIG = [['picks', 'floor'], ['picks', 'width'], ['eff', 'floor'], ['cfm', 'floor'], ['apk', 'floor'], ['weft_ld', 'floor'], ['warp_ld', 'floor'], ['lost_h', 'floor'], ['cpp', 'floor'], ['fold_mtd', 'floor'], ['real', 'floor'], ['profit', 'floor'], ['profit_ld', 'floor'], ['real_fp', 'floor'], ['comp_air', 'floor']];
 function nbBig(P) {
   const out = [];
   for (const [fig, kind] of NB_BIG) for (const lv of bcLvOf(P, kind)) {
@@ -426,7 +427,7 @@ function nbWorked(P, L, inp) {
   const seen = new Set(), i = P.days.indexOf(P.day);
   for (const b of inp.told || []) {
     const j = P.days.indexOf(b.day); if (j < 7 || i - j < 7 || i - j > 9) continue; const wB = {from: P.days[j - 7], to: P.days[j - 1]}, wA = {from: P.days[j + 1], to: P.days[j + 7]};
-    for (const f of b.findings || []) { const c = (f.claims || []).find((x) => x && ['loom', 'quality'].includes(bcLvKind(String(x.lv || ''))) && P.levels[x.lv] && bcFigDef(P, BC_RO[x.fig] || x.fig)); if (!c) continue; const fig = BC_RO[c.fig] || c.fig, F = bcFigDef(P, fig), k = `${fig}|${c.lv}`; if (F.nb || !F.good || seen.has(k) || !F.lv.includes(bcLvKind(c.lv))) continue; seen.add(k);
+    for (const f of b.findings || []) { const c = (f.claims || []).find((x) => x && ['loom', 'quality'].includes(bcLvKind(String(x.lv || ''))) && P.levels[x.lv] && bcFigDef(P, BC_RO[x.fig] || x.fig)); if (!c) continue; const f0 = BC_RO[c.fig] || c.fig, fig = BC_LD[f0] || f0, F = bcFigDef(P, fig), k = `${fig}|${c.lv}`; if (F.nb || !F.good || seen.has(k) || !F.lv.includes(bcLvKind(c.lv))) continue; seen.add(k);
       const v = nbFig(P, fig, c.lv, wA), u = nbFig(P, fig, c.lv, wB); if (!bcOk(v) || !bcOk(u) || !nbEvery(P, fig, c.lv, wA, wB) || !nbEven(P, fig, wA, wB) || !(Math.abs(v - u) >= 0.05 * nbBase(P, fig, c.lv, wB, u)) || v === u) continue;
       // MB7 part C: an amount a day of a quality (breaks, picks, rupees) moves with the looms on it: where they moved by a tenth or more it is neither better nor worse, and says so with the two counts
       const amt = bcLvKind(c.lv) === 'quality' && (F.add || (/ a day$/.test(F.unit || '') && !/a loom a day$/.test(F.unit))), lb = amt ? nbFig(P, 'looms', c.lv, wB) : null, la = amt ? nbFig(P, 'looms', c.lv, wA) : null, mv = bcOk(lb) && bcOk(la) && Math.abs(la - lb) >= 0.1 * Math.max(lb, 1) - 1e-9, good = (v - u) * F.good > 0;
@@ -493,7 +494,7 @@ function nbWork(P, inp) {
 const NB_JOB = /\{(j\d+)\}/g, NB_TOK = /\{(c\w+)\}/g;
 const nbStr = (x) => typeof x === 'string' ? x : '';
 // The unit a claim prints, as brClaim prints it: '' for one it has none of; and the claim's words cut in two, the amount and the unit
-const nbEv = (P, c) => { const F = bcFigDef(P, c.fig) || {}; return {unit: F.unit || '', dp: bcOk(F.dp) ? F.dp : 2, signed: F.signed, nb: bcClaimN(P, c)}; };
+const nbEv = (P, c) => { const F = bcFigDef(P, c.fig) || {}; return {unit: F.unit || '', dp: bcOk(F.dp) ? F.dp : 2, signed: F.signed, ...bcClaimE(P, c)}; };
 // MB7 part C: a claim as the new brief prints it. A change in a figure that is itself a % is in points ("−4.3 points", never "−4.3%", which reads as a share of it); one of a thing is said in the singular ("1 loom")
 const NB_ONE = {looms: 'loom', beams: 'beam', days: 'day', weeks: 'week', 'plant days': 'plant day', qualities: 'quality', times: 'time'};
 function nbSay(c, ev) {
@@ -506,7 +507,7 @@ const NB_DIR_UP = /\b(up|rose|rises|risen|higher|gained|grew|climbed|increased|a
 const nbSigned = (c, ev) => ['change', 'pct_change', 'mix', 'rate', 'slope'].includes(c.stat) || !!(ev && ev.signed);
 // A long unit in rupees ("for the month at this pace", "a loom a day") said once in a sentence: the amount and what follows it
 const nbRsCut = (t) => /^([+−±]?₹[\d,]+)( \D.*)$/.exec(t);
-function nbCut(c, ev) { const t = nbSay(c, ev), b = ev && bcOk(ev.nb) ? bcBrkTxt(ev.nb) : '', s = b && t.endsWith(b) ? t.slice(0, -b.length) : t, m = /^([+−±]?₹?[\d,.]+)(%| \D.*)?$/.exec(s), n = s === t ? '' : b; return m && !t.includes('₹') ? [m[1], m[2] || '', n] : [s, '', n]; }   // the third: a break rate's number of breaks, which every figure keeps
+function nbCut(c, ev) { const t = nbSay(c, ev), b = ev ? bcBrkTxt(ev.nb, ev.rate) : '', s = b && t.endsWith(b) ? t.slice(0, -b.length) : t, m = /^([+−±]?₹?[\d,.]+)(%| \D.*)?$/.exec(s), n = s === t ? '' : b; return m && !t.includes('₹') ? [m[1], m[2] || '', n] : [s, '', n]; }   // the third: a break rate's number of breaks, which every figure keeps
 // ---- A sentence with its figures printed: [{t: text} | {c: the claim's id, t: what it prints} | {j: the job's id, t}]. A unit is said once: of two figures joined by an arrow, "to", "and", "or" or "against", only
 // the last carries it ("17.31 → 16.90 paise"). saves: {j1: words}, stored with the brief
 function nbParts(text, claims, ev, saves) {
@@ -534,7 +535,7 @@ function nbTextWhy(P, text, claims, where) {
   for (const s of t.split(/(?<=[.;!?])\s+/)) { const m = NB_CAUSEW.exec(s); if (m && !BC_CAUSE.test(s) && !(/\{e\d+\}/.test(s) || at.some((x) => s.includes(`{${x.id}}`) && (['share', 'mix', 'rate'].includes(x.c.stat) || x.c.who)))) out.push(`${where}: "${m[0]}" names a cause, and needs an event ({e…}) or a share, mix or rate claim in the same sentence; else say "at the same time as" or "goes with"`); }
   if (/\bdata doubt\b/i.test(t)) out.push(`${where}: the page says each data doubt once, by code, from doubt: true: take the words "data doubt" and their sentence out of the text`);
   let i = 0; for (const s of t.split(/(?<=[.;!?])\s+/)) { const a = t.indexOf(s, i), X = at.filter((x) => x.i >= a && x.i < a + s.length && x.c.stat === 'value' && !(bcFigDef(P, x.c.fig) || {}).nb); i = a + s.length;
-    X.forEach((x, n) => { const y = X.slice(n + 1).find((y) => y.id !== x.id && y.c.fig === x.c.fig && y.c.lv === x.c.lv && (y.c.from !== x.c.from || y.c.to !== x.c.to) && brClaim(y.c, {...nbEv(P, y.c), nb: null}) === brClaim(x.c, {...nbEv(P, x.c), nb: null})); if (y) out.push(`${where}: {${x.id}} and {${y.id}} print the same: a comparison that did not change is not told; leave it out`); }); }
+    X.forEach((x, n) => { const y = X.slice(n + 1).find((y) => y.id !== x.id && y.c.fig === x.c.fig && y.c.lv === x.c.lv && (y.c.from !== x.c.from || y.c.to !== x.c.to) && brClaim(y.c, {...nbEv(P, y.c), nb: null, rate: null}) === brClaim(x.c, {...nbEv(P, x.c), nb: null, rate: null})); if (y) out.push(`${where}: {${x.id}} and {${y.id}} print the same: a comparison that did not change is not told; leave it out`); }); }
   return out;
 }
 // Why a claim cannot be a finding's chart ('' = it can): a line needs two days with a figure, bars a level that has others beside it (brief_calc.js bcEvidence, brief.js brChart)

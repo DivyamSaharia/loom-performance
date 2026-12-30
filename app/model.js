@@ -59,23 +59,26 @@ function addErpm(data) {
 }
 
 function agg(L) {
-  let picks = 0, fpicks = 0, run = 0, stop = 0, air = 0, warp = 0, mw = 0, mmax = 0, weft = 0, wfp = 0; const looms = new Set();
+  let picks = 0, fpicks = 0, run = 0, stop = 0, air = 0, warp = 0, mw = 0, mmax = 0, weft = 0, wfp = 0, wfm = 0; const looms = new Set();
   for (const x of L) {
     picks += x.picks || 0; fpicks += ok(x.fpicks) ? x.fpicks : (x.picks || 0); run += x.run || 0; stop += x.stop || 0; air += x.air || 0; warp += x.warp || 0;
-    if (ok(x.weft)) { weft += x.weft; wfp += x.picks || 0; }   // CQ3: weft breaks, over the loom-days that carry them (none: a gap)
+    if (ok(x.weft)) { weft += x.weft; wfp += x.picks || 0; wfm += (x.run || 0) + (x.stop || 0); }   // CQ3: weft breaks, over the loom-days that carry them (none: a gap)
     mw += (x.main || 0) * (x.run || 0); mmax = Math.max(mmax, x.main_max || 0); looms.add(x.loom);
   }
   if (!run || !picks) return null;
   return {looms: looms.size, picks, fpicks, run, stop, air, warp, rpm: picks / run, eff: 100 * run / (run + stop), erpm: picks / (run + stop),
-    apk: 1000 * air / fpicks, cfm: air / run, main: mw / run, main_max: mmax, warpRate: warp / picks * 1e5, weft: wfp > 0 ? weft : null, weftRate: wfp > 0 ? weft / wfp * 1e5 : null};
+    apk: 1000 * air / fpicks, cfm: air / run, main: mw / run, main_max: mmax, warpRate: warp / picks * 1e5, warpK: brkK(picks, run + stop), weftK: brkK(wfp, wfm), weft: wfp > 0 ? weft : null, weftRate: wfp > 0 ? weft / wfp * 1e5 : null};
 }
 
 // Divyam, 30 Dec 2026: wherever warp or weft breaks are told per 100k machine picks, the number of breaks behind the rate stands beside it: the breaks of the same loom-days the rate is worked on, added up.
-// A rate with no breaks of its own (a benchmark, a median, the beam line) has none, and none is made up. brkCt: the number in words; brkAnd: a figure in a sentence with its number behind it; brkRate: a cell with
-// the number small under the rate (v: what the column sorts on); brkB: a benchmark in a sentence, with the breaks it allows on the same machine picks
+// A rate with no breaks of its own (a benchmark, a median, the beam line) has none, and none is made up. brkCt: the number in words; brkAnd: a figure in a sentence with its number behind it.
 const brkCt = (n) => !ok(n) ? '' : `${f0(n)} break${Math.round(n) === 1 ? '' : 's'}`, brkAnd = (t, n) => ok(n) ? `${t} (${brkCt(n)})` : t;
-const brkRate = (v, n, t = f2(v)) => !ok(v) || !ok(n) ? t : sortAs(el('span', {}, t, el('small', {class: 'bn', text: brkCt(n)})), v);
-const brkB = (t, b, picks) => { const a = brkAllowed(b, picks); return ok(a) ? `${t}, which allows ${brkCt(a)} on the same picks` : t; };
+// Divyam, 30 Dec 2026 (evening): the breaks a loom a day come first, then their number, then the rate, small. k: the machine picks of a loom-day, in 100k (calc.js brkK). brkSm: the small words;
+// brkDayC: a cell (x: more small words; the column sorts on the breaks a loom a day); brkSay: a figure in a sentence; brkRef: a benchmark or a line, which has no number of breaks of its own
+const brkF = (v, k) => ok(brkPd(v, k)) ? f1(brkPd(v, k)) : '—', brkSm = (v, n) => [ok(n) ? brkCt(n) : null, ok(v) ? `${f2(v)} per 100k` : null].filter(Boolean).join(' · ');
+const brkDayC = (v, n, k, ...x) => !ok(v) || !ok(k) ? '—' : sortAs(el('span', {}, brkF(v, k), el('small', {class: 'bn'}, ok(n) ? [el('span', {text: brkCt(n)}), el('i', {text: ' · '})] : null, el('span', {text: `${f2(v)} per 100k`})), ...x), brkPd(v, k));
+const BRK_U = 'a loom a day', brkSay = (v, n, k, u = 'breaks a loom a day') => !ok(v) || !ok(k) ? '—' : `${brkF(v, k)} ${u} (${[ok(n) ? `${f0(n)} in all` : null, `${f2(v)} per 100k machine picks`].filter(Boolean).join(', ')})`;
+const brkRef = (b, k, u = 'a loom a day') => !ok(b) ? '—' : ok(k) ? `${brkF(b, k)} ${u} (${f2(b)} per 100k machine picks)` : `${f2(b)} per 100k machine picks`;
 
 // MB9: the loom-days a quality's average of air is worked on. All of them, as in the brief; on the new pages a quality with no loom read at all is left out, so a gap is never drawn as 0
 const airAny = (L) => { if (typeof npIs !== 'function' || !npIs()) return L; const on = new Set(L.filter((x) => x.air > 0).map((x) => key(x.width, x.hg))); return L.filter((x) => on.has(key(x.width, x.hg))); };
@@ -398,7 +401,7 @@ const SORT_DEFS = [
   [/^Powered down on /, 'Powered down:d'], [/^Consistently low efficiency/, 'Below line:d'],
   [/^By quality$/, 'Picks lost:d', 'Rate:d'], [/^Loom-wise: /, 'Picks lost:d', 'Rate:d'],   // MB5 (app audit change 29)
   [/^Flagged looms/, 'Rate:d'], [/^Qualities breaking/, 'Median rate:d'],
-  [/^Break rate by beam|^Realisation lost on each beam/, 'Realisation lost:d', 'Warp stops:d'],
+  [/^Breaks by beam|^Realisation lost on each beam/, 'Realisation lost:d', 'Warp stops:d'],
   [/^Why cost per pick made moved/, 'Effect:d'], [/^Fixed against variable cost/, 'Amount:d'],
   [/^Production by quality head group/, 'Total:d'], [/^B grade by head group$/, 'B grade:d'], [/^B grade share by head group/, 'Period:d'],
   [/^Loom-wise B grade/, 'B-grade metres produced:d'], [/^B-grade reasons/, 'B grade where named:d', 'B grade:d'],

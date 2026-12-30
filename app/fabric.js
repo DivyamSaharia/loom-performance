@@ -3196,15 +3196,15 @@ function fxBeamTable(beams, recs) {
       {v: 'min', label: 'Warp stops', get: (r) => r.min}, {v: 'picks', label: 'Picks lost on warp stops', get: (r) => r.picks}, {v: 'rs', label: 'Realisation lost', get: (r) => r.rs},
       {v: 'days', label: 'Days counted', get: (r) => r.timed}], (RR) => el('div', {class: 'beamlist'}, RR.map((r) => el('div', {style: 'padding:10px 0;border-top:1px solid var(--line, #ddd)'},
         el('div', {}, el('strong', {text: 'Beam ' + r.b.beam}), ' · ', loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom)),
-        el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} breaks /100k machine picks, ${brkCt(r.b.warp)}${wtOn ? ' · ' + wtT(r) : ''}`}),
+        el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${brkSay(r.b.rate, r.b.warp, r.b.k, 'breaks a day')}${wtOn ? ' · ' + wtT(r) : ''}`}),
         el('div', {}, 'Realisation lost: ', rsC(r)),
         el('div', {text: `Warp stops: ${hrs(r)} h · Picks lost on warp stops: ${lk(r)} lakh`}),
         el('div', {}, 'Days counted: ', dc(r))))), {b: 'rs', d: 'd'})
     : wtOn ? table(['Beam', 'Loom', 'Warp type', ['Warp stops', 'h on this beam'], ['Picks lost on warp stops', 'lakh'], ['Realisation lost', '₹'], 'Days counted'],
-      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom, null, {beside: true}), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} /100k, ${brkCt(r.b.warp)}`})),
+      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom, null, {beside: true}), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${brkF(r.b.rate, r.b.k)} breaks a day · ${brkSm(r.b.rate, r.b.warp)}`})),
         el('span', {title: r.wt && r.wt.type !== 'unknown' ? r.wt.yarn_name : r.wt ? wtWhy(r.wt.why) : ''}, wtT(r)), hrs(r), lk(r), rsC(r), dc(r)]), [3, 4, 5])
     : table(['Beam', 'Loom', ['Warp stops', 'h on this beam'], ['Picks lost on warp stops', 'lakh'], ['Realisation lost', '₹'], 'Days counted'],
-      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom, null, {beside: true}), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${f2(r.b.rate)} /100k, ${brkCt(r.b.warp)}`})),
+      rows.map((r) => [r.b.beam, el('span', {}, loomLink(r.b.loom, r.b.last, 'Loom ' + r.b.loom, null, {beside: true}), el('div', {class: 'note', text: `${r.b.hg} · ${r.b.width} cm · ${brkF(r.b.rate, r.b.k)} breaks a day · ${brkSm(r.b.rate, r.b.warp)}`})),
         hrs(r), lk(r), rsC(r), dc(r)]), [2, 3, 4]);
   return el('div', {}, el('h3', {text: 'Realisation lost on each beam'}), body,
     el('p', {class: 'note', text: 'Warp stops are the report\'s "Warp (min)": the minutes each loom stood on warp breaks on this beam\'s loom-days. Picks lost on warp stops = those minutes × the loom\'s RPM, and Realisation lost values them at that loom-day\'s realisation per pick (As sold, from the Realisation tab). Weft and other stops are not charged to the beam. A day without warp minutes is left out and shown in Days counted, never counted as 0; "—" means no day of the beam has warp minutes yet.'}),
