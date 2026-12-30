@@ -628,6 +628,10 @@ ol.prio p{margin:3px 0 0;line-height:1.45}
 .trsearch.pick input.trq{font-size:14px}
 .sortbar .seg button{font-size:12.5px}
 @media (max-width:560px){.sortbar .trsearch.pick{flex:1 1 100%}}
+/* Round TH: a heading that sorts its table (sortHeads, model.js): the words are a button, the whole heading takes the tap; the arrow is drawn from aria-sort */
+.thsort{font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;text-align:inherit;white-space:inherit;border:0;background:none;padding:0;margin:0;min-height:0;height:auto;cursor:pointer}
+.thtap{cursor:pointer}.thtap:hover .thsort{color:var(--accent)}.thtap[aria-sort] .thsort{color:var(--accent-ink);font-weight:700}
+.thtap[aria-sort] .thsort::after{content:"\00a0▾";font-size:12px}.thtap[aria-sort=ascending] .thsort::after{content:"\00a0▴"}
 .dbar{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:8px 10px;margin-top:6px;background:var(--fill);border-radius:9px;font-size:13px}
 .dbar .ro i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 .prio-sec{margin-top:6px}
@@ -995,7 +999,7 @@ dialog.ldash{position:fixed;inset:0;width:100vw;max-width:none;height:100vh;heig
 .ldch{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 20px}.ldc h2{margin:0;font-size:20px;font-weight:700}.ldc h3{margin:0;font-size:15px;font-weight:700}
 .ldn{font-size:13px;color:var(--muted)}.ldn b{color:var(--ink)}.ldc .bad,.ldn b.bad{color:var(--bad)}.ldn.sub{font-size:14px;margin-top:-12px}
 .fnd{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px;min-width:0}.ldch+.fnd{border-top:0;padding-top:0}.fnd h3{font-size:17px;line-height:1.35;text-wrap:pretty}.fnd p{font-size:16px;line-height:1.55;max-width:86ch;text-wrap:pretty}.fnd p.ldn{font-size:13px;line-height:1.5}.brv.nbsav{white-space:normal}.fndf{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:baseline}
-.bigp{font-size:19px;line-height:1.45;font-weight:600;text-wrap:pretty}#s-short>p:not(.ldn){max-width:86ch}#s-short>p:not(.bigp):not(.ldn){font-size:16px;line-height:1.55}.ldtb.nbold td,.ldtb.nbold th{text-align:left}.ldtb.nbold .num{text-align:right;padding-right:18px}.ldtb.nbold td,.ldtb.nbold tbody th{vertical-align:baseline}.ldtb.nbold tbody th{text-transform:none;letter-spacing:0;font-size:14px;font-weight:600;color:var(--ink)}.ldtb.nbold .link{min-height:0;padding-block:0}
+.bigp{font-size:19px;line-height:1.45;font-weight:600;text-wrap:pretty}#s-short>p:not(.ldn){max-width:86ch}#s-short>p:not(.bigp):not(.ldn){font-size:16px;line-height:1.55}[data-dt=brief-old] .link{min-height:0;padding-block:0}
 .nbline{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;padding:0 4px;font-size:15px;line-height:1.5}.nbline .nbx{flex:1 1 420px;min-width:0}.nbline p{margin:0;text-wrap:pretty}.nbline .nbt{color:var(--muted);font-size:13px}
 .ldv{padding:18px 22px;flex-flow:row wrap;align-items:center;gap:8px 28px}.ldv .t{flex:1 1 420px;font-size:19px;line-height:1.4;font-weight:600;text-wrap:pretty}.ldv .x{flex:1 1 360px;font-size:15px;color:var(--muted);text-wrap:pretty}.ldv .x b{color:var(--accent-ink)}
 .ldtw{display:flex;flex-direction:column;gap:10px}

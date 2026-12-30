@@ -238,6 +238,7 @@ const sortGet = (k) => brSortOver(k) || sortAll()[k] || null;
 // Round D1: a link from the Daily Brief sorts its card's tables for the visit only (VISIT.sort: a column heading), never saved
 function brSortOver(k) {
   if (typeof VISIT === 'undefined' || !VISIT || !VISIT.sort || !k.startsWith('t:')) return null;
+  if (VISIT.picks && VISIT.picks[k]) return VISIT.picks[k];   // TH: sorted by hand during the visit: kept for the visit, not saved
   const [card, hs] = k.slice(2).split('|'), nm = (t) => nameBase(t || '').trim().toLowerCase();
   if (!VISIT.cards.some((n) => nm(card).startsWith(nm(n).replace(/\d+/g, '#')))) return null;
   const i = (hs || '').split('/').findIndex((h) => nm(h).startsWith(nm(VISIT.sort.basis).replace(/\d+/g, '#')));
@@ -407,7 +408,24 @@ const SORT_DEFS = [
   [/^Did the fix work\?$/, 'Ticked on:d'],   // MB5 (app audit change 33): the newest tick first
   [/^Where the saving is$/, 'Effect on cost per pick made:a'],   // Round F: the biggest saving (most negative effect) first
 ];
-const headLabel = (h) => (h.firstChild && h.firstChild.nodeType === 3 ? h.firstChild.textContent : h.textContent).trim();
+const headLabel = (h) => (h.firstChild && (h.firstChild.nodeType === 3 || h.firstChild.className === 'thsort') ? h.firstChild.textContent : h.textContent).trim();
+// Round TH (Divyam, 30 Dec 2026): a table is sorted by a tap on a column's heading too, beside its Sorting basis: the same
+// choice, kept the same way. A tap on the column it is sorted by turns the order round; another column starts on its default
+// order, else words A to Z and figures largest first. The heading's words become a button (its unit stays outside), the whole
+// heading takes the tap, and an arrow (style.css, from aria-sort) says the order, so no heading's text changes.
+const sortWords = (rows, i) => { const V = rows.map((r) => sortVal(r.children[i])).filter(Boolean); return V.filter((v) => v.t != null).length * 2 > V.length; };
+function sortHeads(heads, rows, st, def, set) {
+  heads.forEach((h, i) => {
+    const on = !!st && st.b === String(i), lab = headLabel(h);
+    if (on) h.setAttribute('aria-sort', st.d === 'a' ? 'ascending' : 'descending'); else h.removeAttribute('aria-sort');
+    if (!lab) return;
+    h._sort = () => set({b: String(i), d: on ? (st.d === 'a' ? 'd' : 'a') : def && def.b === String(i) ? def.d : sortWords(rows, i) ? 'a' : 'd'});
+    if (h.classList.contains('thtap') || h.querySelector('button,a,input,select')) return;
+    const b = el('button', {type: 'button', class: 'thsort', title: `Sort by ${lab}`}), f = h.firstChild;
+    f.before(b); if (f.nodeType === 3) b.append(f); else b.append(...[...h.childNodes].filter((x) => x !== b && !(x.classList && x.classList.contains('unit'))));
+    h.classList.add('thtap'); h.addEventListener('click', () => h._sort());
+  });
+}
 function sortTables(root) {
   if (!root) return;
   for (const t of root.querySelectorAll('.tablebox>table,.heatbox>table')) {
@@ -421,7 +439,7 @@ function sortTables(root) {
     const total = last && /^(#?\s*)?(total|together|plant|all)\b/i.test(lead) ? last : null;
     if (total) main = main.slice(0, -1);
     const heads = [...t.querySelectorAll(':scope>thead>tr:last-child>th')];
-    if (main.length < 3 || heads.length < 2 || !heads[0].textContent.trim()) continue;   // a blank first heading = rows of figures, not records
+    if (main.length < 3 || heads.length < 2 || !heads[0].textContent.trim() && !t.classList.contains('sortrows')) continue;   // a blank first heading = rows of figures, not records (sortrows: a list with a tick box first)
     // Round U-V: a table with a fixed order (the Utilisation calendar: most hours first) has no sort bar; Group by quality
     // orders its qualities by each row's data-fv summed (its data-fcap names it), most first
     if (t.classList.contains('fixsort')) {
@@ -434,14 +452,18 @@ function sortTables(root) {
     const k = 't:' + tableKey(t);
     main.forEach((r, i) => { if (r.dataset.o == null) r.dataset.o = i; });
     let bar = box.previousElementSibling && box.previousElementSibling.classList.contains('sortbar') ? box.previousElementSibling : null;
+    const def = sortDefCol(t, heads, main);
+    const set = (v) => {
+      if (brSortOver(k)) VISIT.picks = {...VISIT.picks, [k]: v}; else sortPut(k, v.b ? v : null);
+      if (bar) { bar.remove(); bar = null; } sortTables(box.parentElement); collapseTables(box.parentElement, false);
+    };
     if (!bar) {
-      const def = sortDefCol(t, heads, main);
       const bases = heads.map((h, i) => ({v: String(i), label: headLabel(h), sub: (h.querySelector('.unit') || {}).textContent || '', d: def && def.b === String(i) ? def.d : 'd'})).filter((x) => x.label);
-      const set = (v) => { sortPut(k, v.b ? v : null); const nb = sortBar(bases, sortGet(k) || sortDefCol(t, heads, main), set); bar.replaceWith(nb); bar = nb; sortTables(box.parentElement); collapseTables(box.parentElement, false); };
       bar = sortBar(bases, sortGet(k) || def, set);
       box.before(bar);
     }
-    const st = sortGet(k) || sortDefCol(t, heads, main), col = st && st.b && st.b !== 'none' ? +st.b : -1;
+    const st = sortGet(k) || def, col = st && st.b && st.b !== 'none' ? +st.b : -1;
+    sortHeads(heads, main, col < 0 ? null : st, def, set);
     const order = main.slice().sort(col < 0 || col >= heads.length ? (a, b) => a.dataset.o - b.dataset.o
       : (a, b) => sortCmp(sortVal(a.children[col]), sortVal(b.children[col]), st.d !== 'a') || a.dataset.o - b.dataset.o);
     if (!order.every((r, i) => r === main[i])) {

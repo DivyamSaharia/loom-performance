@@ -85,8 +85,13 @@ function nbOldBriefs() {
   const days = [...new Set(BRIEFS.rows.map((r) => String(r.day).slice(0, 10)))], can = new Set([...((LATEST && LATEST.snapshots) || []), LATEST && LATEST.latest]);
   const read = (d, v) => { NBD.day = d; NBD.v = v; const w = LATEST && d === LATEST.latest ? '' : d; window.scrollTo(0, 0); if (d === D.latest) render(); else { const s = $('#day'); if (s && [...s.options].some((o) => o.value === w)) { s.value = w; s.dispatchEvent(new Event('change')); } else setView(w); } };
   const rows = days.flatMap((d) => briefRows(d).map((r, i, A) => ({d, r, i, n: A.length})));
-  return el('div', {class: 'tw'}, el('table', {class: 'ldtb ql nbold'}, el('thead', {}, el('tr', {}, ['Day', 'Version', 'Written', 'Findings', 'Read'].map((h) => el('th', {scope: 'col', class: h === 'Findings' ? 'num' : null, text: h})))), el('tbody', {}, rows.map(({d, r, i, n}) => el('tr', {}, el('th', {scope: 'row', text: i ? '' : dfmt(d)}), el('td', {text: n > 1 ? `${r.version}${i ? '' : ', the latest'}` : String(r.version)}), el('td', {text: nbIst(r.written_at)}),
-    el('td', {class: 'num', text: r.withdrawn ? 'withdrawn' : String(nbCount(r.brief))}), el('td', {}, nbRow(D.latest) === r ? 'shown above' : can.has(d) ? el('button', {type: 'button', class: 'link', text: 'Read it ›', 'aria-label': `Read the brief of ${dfmt(d)}, version ${r.version}`, onclick: () => read(d, i ? r.version : null)}) : 'its day is no longer kept. Next: read a later day above'))))));
+  // Round TH: its headings sort, as every table's; the day stands on each row, so a row reads by itself in any order
+  return npTable({key: 'brief-old', rows, unit: 'briefs', bar: false, facets: [], first: 30, sort: ['day', 'desc'], cols: [
+    {k: 'day', h: 'Day', left: true, v: (x) => x.d, t: (x) => dfmt(x.d)},
+    {k: 'ver', h: 'Version', left: true, v: (x) => +x.r.version, t: (x) => x.n > 1 ? `${x.r.version}${x.i ? '' : ', the latest'}` : String(x.r.version)},
+    {k: 'at', h: 'Written', left: true, v: (x) => { const t = Date.parse(x.r.written_at); return isNaN(t) ? null : t; }, t: (x) => nbIst(x.r.written_at)},
+    {k: 'n', h: 'Findings', v: (x) => x.r.withdrawn ? null : nbCount(x.r.brief), t: (x) => x.r.withdrawn ? 'withdrawn' : String(nbCount(x.r.brief))},
+    {k: 'go', h: 'Read', left: true, t: ({d, r, i}) => nbRow(D.latest) === r ? 'shown above' : can.has(d) ? el('button', {type: 'button', class: 'link', text: 'Read it ›', 'aria-label': `Read the brief of ${dfmt(d)}, version ${r.version}`, onclick: () => read(d, i ? r.version : null)}) : 'its day is no longer kept. Next: read a later day above'}]});
 }
 NP_BUILT['b-also'] = nbAlso; NP_BUILT['b-not'] = nbNot; NP_BUILT['b-old'] = nbOldBriefs;
 NP_PAGES.daily = pageDaily;

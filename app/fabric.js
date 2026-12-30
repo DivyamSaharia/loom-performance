@@ -1111,7 +1111,7 @@ async function drawApprovals(box) {
       const cbs = desc.map((r) => el('input', {type: 'checkbox', checked: true, 'aria-label': r.title}));
       const m = el('span', {class: 'meta'});
       out.push(card('Descriptive changes', `${desc.length} · names, weave, notes and other words that change no figure`,
-        table(['', 'Change', 'Was', 'Now', 'Waiting'], desc.map((r, i) => [cbs[i], r.title, fxShow(r.base), fxShow(r.payload.value), fxAge(r)])),
+        (() => { const x = table(['', 'Change', 'Was', 'Now', 'Waiting'], desc.map((r, i) => [cbs[i], r.title, fxShow(r.base), fxShow(r.payload.value), fxAge(r)])); x.firstChild.classList.add('sortrows'); return x; })(),
         el('div', {class: 'toolbar', style: 'margin-top:10px'}, el('button', {type: 'button', class: 'primary', text: 'Approve the ticked ones together', onclick: async () => {
           const pick = desc.filter((r, i) => cbs[i].checked);
           if (!pick.length) return;
