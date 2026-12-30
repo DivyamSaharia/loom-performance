@@ -281,9 +281,9 @@ function bcBase(inp) {
   return P;
 }
 // ---- MB8 (Divyam, 25 Dec 2026; app audit change 41): the day's five jobs in one line for the morning notice, the jobs Today shows on "Do today" (jobs.js, one list for both). Loom numbers with
-// their quality, no rupees. Off until the new brief goes live (MB7b turns it on): the pack then has no `jobs` and its id is what it was. Worked last, on the pack's own loom data (D), saved
+// their quality, no rupees. On since the new brief went live (MB7b, 30 Dec 2026); off: the pack has no `jobs`. Worked last, on the pack's own loom data (D), saved
 // benchmarks (BM), costing and money rows; a day with no loom data: null.
-let BRIEF_JOBS_ON = false;
+let BRIEF_JOBS_ON = true;
 function bcJobs(P, inp, C) {
   if (!P.day || D !== inp.loom) return null; const was = [...BM], pw = (inp.targets || []).map((t) => String((t && t.id) || '').startsWith('power__') ? Number(t.main) : NaN).find((n) => n >= 1 && n <= 30), pct = pw || ((D.power || {}).rule_pct ?? 7);
   try {
@@ -2051,7 +2051,7 @@ function bcEvidence(P0, B) {
       .sort((a, b) => (F.good < 0 ? a.v - b.v : b.v - a.v));
     let bars = null;
     if (rank) { const i = rank.findIndex((x) => x.lv === c.lv); bars = rank.slice(0, 5); if (i >= 5) bars = bars.slice(0, 4).concat([rank[i]]); }
-    out[id] = {fig: c.fig, lv: c.lv, name: F.name, unit: F.unit, dp: F.dp, good: F.good, from: c.from, to: c.to, ...(c.since ? {since: (P.bsp[c.lv.slice(2)] || {}).txt} : {}), line, ...(cnt ? {line_name: cnt.name, line_dp: cnt.dp} : {}), bars, base: bcFig(P, c.fig, c.lv, c.from, c.to), ...(bcOk(bcClaimN(P0, c)) ? {nb: bcClaimN(P0, c)} : {}), ...bcDoubtTag(P0, c)};
+    out[id] = {fig: c.fig, lv: c.lv, name: F.name, unit: F.unit, dp: F.dp, good: F.good, from: c.from, to: c.to, ...(c.since ? {since: (P.bsp[c.lv.slice(2)] || {}).txt} : {}), line, ...(cnt ? {line_name: cnt.name, line_dp: cnt.dp} : {}), bars, base: bcFig(P, c.fig, c.lv, c.from, c.to), ...(bcOk(bcClaimN(P0, c)) ? {nb: bcClaimN(P0, c)} : {}), ...(B.shape != null && c.fig === 'rpm_ro' && P0.nb && P0.nb.bench && bcOk(P0.nb.bench[c.lv]) ? {bench: P0.nb.bench[c.lv]} : {}), ...bcDoubtTag(P0, c)};   // MB7b: a quality's speed, Running only, in a brief of the new shape: its benchmark RPM, the line its chart is read against
   }
   return out;
 }

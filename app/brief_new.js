@@ -7,9 +7,10 @@
 'use strict';
 
 // ================================================================ 1. The switch
-// Off until Divyam has approved a sample (round MB7b turns it on). Off: Brief load refuses a brief of the new shape, the nine tabs keep their own briefs, and the live brief, its runbook and its check are as
-// they were. The pack already carries P.nb, so that the sample can be written from a real day; no part of the live writer's steps reads it.
-const BRIEF_NEW_ON = false;
+// On since round MB7b (30 Dec 2026): Divyam said yes to the sample of 26 Dec 2026 "after the fixes" (29 Dec 2026), and the fixes are part C. On: Brief load takes a brief of the new shape, a line
+// for each page stands in place of the nine tab briefs, and the scheduled task follows BRIEF_RUNBOOK_NEW.md. Off (false, with BRIEF_JOBS_ON in brief_calc.js and the first line of BRIEF_RUNBOOK.md):
+// Brief load refuses the new shape and the live brief, its runbook and its check are as they were; stored briefs of either shape stay readable. The pack carries P.nb either way.
+const BRIEF_NEW_ON = true;
 const NB_SHAPE = 2;
 const nbIs = (B) => !!B && typeof B === 'object' && B.shape != null;
 
@@ -83,7 +84,7 @@ const nbRs = (a, b) => (b.rs ?? -1) - (a.rs ?? -1) || (b.size ?? 0) - (a.size ??
 // not known, so they are in none of it. on: [the days it is worked on, the page's days], when some have no money yet. part: the share of its own picks it is known for (their money, their air reading), when it is not all of them
 const NB_NO = {price: 'no price yet for this cloth. Next: see Coverage on Realisation', rate: 'no power rate yet for these days. Next: nothing to do; it comes with the costing', lost: 'the loom files hold no warp minutes for it, so the picks lost are not known. Next: see Files per day on Data health'};
 // MB7 part C: why the days left out have no money: the costing is not in (cost), it is in and the cloth has no price (price), or some of each (mixed)
-const NB_ON = {cost: 'the money of the rest is not in yet', price: 'on the rest it ran cloth with no price yet', mixed: 'the rest have no price or no costing yet'};
+const NB_ON = {cost: 'the money of the rest is not in yet', price: 'on the rest it ran cloth with no price yet. Next: see Coverage on Realisation', mixed: 'the rest have no price or no costing yet. Next: see Coverage on Realisation for the cloth with no price'};
 const nbOnWhy = (P, per, D) => { const S = new Set(D.days), out = per.days.filter((d) => !S.has(d)), c = out.filter((d) => (P.cost || {})[d]).length; return !out.length || !c ? undefined : c === out.length ? 'price' : 'mixed'; };
 function nbSavTxt(s) {
   if (!s) return '—'; const pk = (v) => Math.round(v).toLocaleString('en-IN'), rs = (v) => '₹' + Math.round(v).toLocaleString('en-IN'), pp = (v) => Math.abs(v) < 0.0005 ? 'under 0.001' : v.toFixed(Math.abs(v) < 0.1 ? 3 : 2);
@@ -96,8 +97,8 @@ const nbSav = (s, x = {}) => ({rs: nbNum(s.rs, 2), unit: nbNum(s.unit, 6), own: 
 // The page's days a job's rupees are worked on, as a period: the picks it is divided by are of the same days (the savings rule). A day the money of has not come in is in neither, never a day that lost nothing
 const nbPerOn = (L, per, keep) => { const days = per.days.filter(keep), w = days.length === 1 ? 1 : nbSum(days, (d) => cqDayWt(L, d)); return days.length && days.length < per.days.length ? {...per, days, w} : per; };
 // Each loom on each quality over the period: its picks lost and what they are worth, weft and warp exactly as Floor's Worth (frame.js npRows0: looms of min_run_min minutes, Running only, against its quality's benchmark,
-// priced at its own realisation a woven pick). cause: 'weft' | 'warp' (bkLost), 'speed' (the picks it would have made at its benchmark RPM over the whole period; inside the app's allowance: none. Floor's RPM page, MB9,
-// adds each day's own loss, with no allowance: MB7b settles the two on one before the brief's sample). A loom whose loss is not known (no
+// priced at its own realisation a woven pick). cause: 'weft' | 'warp' (bkLost), 'speed' (MB7b: as Floor's RPM page, MB9: the picks it would have made at its benchmark RPM on each day it ran slower, each day's
+// own loss added, so a fast day hides no slow one and the job's picks are Floor's; a loom is named and counted only when it is slower over the period by more than the app's allowance: off). A loom whose loss is not known (no
 // benchmark, no minutes in the loom files) stays, with pk null
 function nbLost(P, L, per, cause, pp) {
   const recs = pageRecs(L, per).filter((x) => x.run >= MIN_RUN() && x.hg && x.hg !== 'Unassigned'), pf = pagePlant(L, per), at = (x) => `${x.loom}|${x.width}|${x.hg}`, by = new Map();
@@ -105,7 +106,8 @@ function nbLost(P, L, per, cause, pp) {
   if (cause !== 'speed') { for (const r of bkLost(L, P.day, cqRecs(L, recs), cause, per.days).rows) { const o = by.get(`${r.l}|${r.w}|${r.hg}`); if (o && r.W) Object.assign(o, {v: r.A.rate, pk: r.W.fp / SAV_IN, x: r.x, b: r.b, est: r.est}); } }
   else for (const o of by.values()) {
     const b = nbBench(L, o.w, o.hg), R = cqRecs(L, o.recs), run = R.reduce((a, x) => a + (x.run || 0), 0), p = R.reduce((a, x) => a + (x.picks || 0), 0); if (!b || !bcOk(b.rpm) || !(run > 0)) continue;
-    const v = p / run, bad = v < b.rpm - tolRpm(b.rpm); Object.assign(o, {v, b: b.rpm, x: v / b.rpm, pk: bad ? o.recs.reduce((a, x) => a + savPk(x), 0) * (b.rpm / v - 1) : 0});
+    const G = cqAgg(L, o.recs, 'run'); if (G.low) continue;   // under the hours a loom on a quality needs to be judged (Floor's own floor, cqAgg): no figure, never a loss
+    const v = p / run, r = offRow('rpm', G.recs, () => b.rpm); Object.assign(o, {v, b: b.rpm, x: v / b.rpm, off: v < b.rpm - tolRpm(b.rpm), pk: r ? r.pk : null});   // MB7b: each day's own loss, then added, as Floor (offRow); off: slower than the benchmark over the period by more than the allowance
   }
   return [...by.values()].map((o) => { const pr = pp.get(`${o.l}|${o.w}|${o.hg}`) || null; return {...o, pk: bcOk(o.pk) ? o.pk : null, pr, rs: pickRs(o.pk, pr && pr.pp)}; });
 }
@@ -123,11 +125,11 @@ function nbJobs(P, L) {
   for (const cause of ['weft', 'warp', 'speed']) {
     const C = NB_CAUSE[cause], R = nbLost(P, L, per, cause, pp).filter((r) => cause !== 'warp' || !runLoom.has(`${r.l}|${nbQ(r.w, r.hg)}`)), T = savTable(L, per, R);
     for (const q of T.quals) {
-      const lv = nbQ(q.w, q.hg), bad = q.rows.filter((r) => r.pk > 0).sort((a, b) => b.pk - a.pk || a.l - b.l), left = q.rows.filter((r) => !bcOk(r.pk)).map((r) => nbLoom(P, r.l)); if (!bad.length || !(q.pk > 0) || !P.levels[lv]) continue;
+      const lv = nbQ(q.w, q.hg), bad = q.rows.filter((r) => r.pk > 0 && (cause !== 'speed' || r.off)).sort((a, b) => b.pk - a.pk || a.l - b.l), left = q.rows.filter((r) => !bcOk(r.pk)).map((r) => nbLoom(P, r.l)); if (!bad.length || !(q.pk > 0) || !P.levels[lv]) continue;
       const s = ran.get(lv).size === 1 ? {...q, loom: null, pkLoom: null} : q, here = cause === 'speed' ? bad.filter((r) => still(r.l, lv)) : bad, top = here.slice(0, 5), gone = bad.filter((r) => !here.includes(r)).map((r) => nbLoom(P, r.l)), f = C.fig;
       const known = q.rows.filter((r) => bcOk(r.pk)).length, bench = cause === 'speed' && bad.length >= NB_LOOMS && bad.length === known && bad.length === ran.get(lv).size; if (!here.length) continue;   // no loom still on it: nothing to do today   // every loom whose loss is known is under the benchmark: the benchmark is in doubt before the looms are
       push({kind: cause, key: `${cause}|${lv}`, lv, name: nbName(P, lv), looms: top.map((r) => r.l), names: top.map((r) => nbLoom(P, r.l)), over: bad.length, of: ran.get(lv).size, left: left.length ? left : undefined, gone: gone.length ? gone : undefined, bench_doubt: bench || undefined, sav: nbSav(s, {guessed: s.guess && s.guess.guessed, left, bench}), guessed: nbNum((s.guess && s.guess.guessed) || 0, 4) || undefined,
-        say: `${C.n}, the looms that lose the most first${gone.length ? '; some looms that ran it have since left this cloth (gone): their loss is in its picks lost, and they are not looms to work on' : ''}${bench ? '; every loom on it is under the benchmark, so say the benchmark is in doubt and have it checked before any loom is touched' : ''}`, est: bad[0].est ? 'its benchmark is an estimate' : undefined,
+        say: `${C.n}, the looms that lose the most first${cause === 'speed' ? '; its picks lost add each slow day and include what looms inside the allowance lost, which are not named: never say the looms named lost all of it' : ''}${gone.length ? '; some looms that ran it have since left this cloth (gone): their loss is in its picks lost, and they are not looms to work on' : ''}${bench ? '; every loom on it is under the benchmark, so say the benchmark is in doubt and have it checked before any loom is touched' : ''}`, est: bad[0].est ? 'its benchmark is an estimate' : undefined,
         figs: {lost: lk(s.pk, left), bench: {v: bad[0].b, unit: BC_FIGS[f].unit, dp: BC_FIGS[f].dp, name: cause === 'speed' ? 'Benchmark RPM' : `Benchmark, ${C.n}`}, over: nbInt(bad.length, 'looms', 'Looms worse than the benchmark'), ...nbLoomFigs(P, f, nbQName(lv), top)},
         ask: [nbVal(f, lv, W)], link: {place: C.place, hl: C.place === 'weft-fix' ? {kind: 'loom', key: String(top[0].l)} : {kind: 'hg', key: nbQName(lv)}}});   // weft-fix: weft alone, where top is never empty
     }
@@ -480,6 +482,8 @@ function nbPack(P, inp) {
 function nbWork(P, inp) {
   const L = inp.loom || {}; P.nb = nbNone();
   nbPut(P, 'jobs', 'j', nbKeep(nbJobs(P, L)), NB_OPEN + NB_UNPR); nbPut(P, 'pats', 'p', nbPats(P, L), 3 * NB_OPEN); nbPut(P, 'moved', 'm', nbMoved(P, L)); nbPut(P, 'big', 'b', nbBig(P)); nbPut(P, 'worked', 'w', nbWorked(P, L, inp)); nbPut(P, 'soon', 's', nbSoon(P, L)); nbDeep(P, inp);
+  // MB7b: each quality's benchmark RPM, for the line a speed chart is read against (bcEvidence, brChart); a quality with none has no line
+  const bm = {}; for (const b of L.benchmarks || []) { const lv = nbQ(b.width, b.hg); if (P.levels[lv] && bcOk(b.rpm) && b.rpm > 0) bm[lv] = b.rpm; } if (Object.keys(bm).length) P.nb.bench = bm;
 }
 
 // ================================================================ 7. The shape and its check

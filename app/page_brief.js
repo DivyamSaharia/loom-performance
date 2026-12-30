@@ -24,7 +24,7 @@ function nbFinding(f, B, E) {
   const g = BR_DOUBT_AT[brDoubtOf(f, E)], ch = brChart(f, B, E), to = (f.claims || []).map((c) => (E[c] || {}).to).filter(Boolean).sort().pop(), based = brBased(f, E) || (to ? `As it stood on ${dfmt(to)}` : null);
   return el('article', {class: 'fnd', id: 'nb-' + String(f.id).replace(/\W/g, '')}, el('h3', {}, brText(f.title, B, E), f.doubt ? [' ', brDoubtPill(f, E)] : null),
     ...String(f.text || '').split(/\n\s*\n/).filter((t) => t.trim()).map((t) => el('p', {}, brText(t, B, E))),
-    ch && nbIs(B) && E[f.chart.claim] ? el('p', {class: 'ldn nbcap', text: `${E[f.chart.claim].name}${E[f.chart.claim].unit ? `, ${String(E[f.chart.claim].unit).split(' (')[0]}` : ''}: ${f.chart.kind === 'bars' && E[f.chart.claim].bars ? 'against the others' : `${loomsQText(bcLvName(E[f.chart.claim].lv), D.latest)}, day by day`}`}) : null,   // MB7 part C: the chart's own line: what it draws, in what unit, of whom
+    ch && nbIs(B) && E[f.chart.claim] ? el('p', {class: 'ldn nbcap', text: `${E[f.chart.claim].name}${E[f.chart.claim].unit ? `, ${String(E[f.chart.claim].unit).split(' (')[0]}` : ''}: ${f.chart.kind === 'bars' && E[f.chart.claim].bars ? `${bcLvName(E[f.chart.claim].lv)} in colour, beside the best of its kind` : `${loomsQText(bcLvName(E[f.chart.claim].lv), D.latest)}, day by day${ok(E[f.chart.claim].bench) ? ', with its benchmark' : ''}`}`}) : null,   // MB7 part C: the chart's own line: what it draws, in what unit, of whom
     f.doubt && !Array.isArray(B.doubts) ? el('p', {class: 'ldn'}, brDoubtSay(f, E), g ? el('button', {type: 'button', class: 'link', text: g[0], onclick: () => nbOpen({place: g[1]})}) : npLink('Data issues', 'fix/f-issues'), '.') : null, ch,   // MB7 part C: a brief stored with its doubts says each once, in nbDoubts; the finding keeps its tag
     el('p', {class: 'ldn fndf'}, based ? el('span', {text: based}) : null, ...(f.links || []).map(nbLink)));
 }
@@ -60,7 +60,7 @@ function pageDaily() {
     for (const [id, S] of secs) body.push(npSec('', id, S.heading, npUnitN((S.findings || []).length, 'findings'), ...(S.findings || []).map((f) => nbFinding(f, B, E))));
   }
   return npPageEl('daily', npHead({h: 'Daily Brief', sub: wd, small: live ? npUnitN(n, 'findings') : '', hint: 'Written the morning after, from the day\'s own figures; a link opens the card it speaks of, with its filters set', facts}),
-    npBars([...(live ? [['short', 'The day in short'], ...((r.board || []).length ? [['board', 'The day\'s figures']] : []), ...((B.doubts || []).length ? [['doubts', 'Data doubts']] : []), ...secs.map(([id, S]) => [id, S.heading])] : [['short', 'The day in short']])], false), gw, ...body);
+    npBars([...(live ? [['short', 'The day in short'], ...((r.board || []).length ? [['board', 'The day\'s figures']] : []), ...(body.some((x) => x && x.id === 's-doubts') ? [['doubts', 'Data doubts']] : [])   /* MB7b: only when the section is drawn */, ...secs.map(([id, S]) => [id, S.heading])] : [['short', 'The day in short']])], false), gw, ...body);
 }
 // ---- Its drawer: Also noted, Not covered, and every earlier brief
 const nbShown = () => { const r = D ? nbRow(D.latest) : null; return r && !r.withdrawn ? r : null; };

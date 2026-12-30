@@ -87,7 +87,7 @@ function brChart(f, B, E) {
     {name: `${dfmt(ev.from)}${ev.to !== ev.from ? '–' + dfmt(ev.to) : ''}`, key: 'w', vals: L.map((x) => inWin(x[0]) ? x[1] : null), color: 'var(--c1)'}]
     .filter((s) => s.vals.filter(ok).length > (s.key === 'b' ? 1 : 0));
   const n = ev.line_name;   // Divyam, 30 Dec 2026: a loom's break rate is drawn as its number of breaks each day
-  return el('div', {class: 'brchart'}, n ? el('p', {class: 'note', text: `${n} each day`}) : null, lineChart({id: 'brief:' + (B.day || '') + ':' + f.id, dates, series, fmt: n ? (v) => brNum(v, '', ev.line_dp) : say, ...(L.some((x) => ok(x[2])) ? {tips: L.map((x) => dfmt(x[0]) + bcBrkTxt(x[2]))} : {}), aria: (n || ev.name) + ', ' + bcLvName(ev.lv), noread: true, breaks: true}));
+  return el('div', {class: 'brchart'}, n ? el('p', {class: 'note', text: `${n} each day`}) : null, lineChart({id: 'brief:' + (B.day || '') + ':' + f.id, dates, series, fmt: n ? (v) => brNum(v, '', ev.line_dp) : say, ...(L.some((x) => ok(x[2])) ? {tips: L.map((x) => dfmt(x[0]) + bcBrkTxt(x[2]))} : {}), aria: (n || ev.name) + ', ' + bcLvName(ev.lv), noread: true, breaks: true, ...(ok(ev.bench) ? {refs: [{v: ev.bench, label: `Benchmark ${say(ev.bench)}`}]} : {})}));   // MB7b: a speed chart shows the benchmark it is read against
 }
 
 // ---- Open: a link is a visit, not a setting (Divyam, 29 Nov 2026; design section 3). It opens its place with the filters
