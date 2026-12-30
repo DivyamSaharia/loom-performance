@@ -2139,6 +2139,55 @@ function fcFitsLoom(rs, width) {
   const cm = rs * 2.54;
   return String(width) === '190' ? cm <= 192 : cm <= 282;
 }
+// Width rule (Divyam, 29 Dec 2026: a warning, never a block). A linked fabric's reed space (inches) against the loom width it is linked on:
+// 190 cm takes one panel up to 75.5 in. 280 cm on double panna (the usual) takes two panels of up to 55 in each; on single panna one panel
+// up to 111 in. A code, or null when it fits: 'gap' no reed space (never read as a fit); 'wide' wider than the loom takes; 'panel' too wide
+// for two panels while its picks are counted double; 'narrow' on single panna though two panels fit. single: the head group is on single panna.
+const FC_W190_IN = 75.5, FC_PANEL_IN = 55, FC_W280_IN = 111;
+function fcWidthFlag(rs, width, single) {
+  if (typeof rs !== 'number' || !isFinite(rs) || rs <= 0) return 'gap';
+  if (String(width) === '190') return rs > FC_W190_IN ? 'wide' : null;
+  if (rs > FC_W280_IN) return 'wide';
+  if (single) return rs <= FC_PANEL_IN ? 'narrow' : null;
+  return rs > FC_PANEL_IN ? 'panel' : null;
+}
+// The warning in words, with its next step ('' when it fits). shown: the fabric's on-screen name.
+function fcWidthTxt(code, shown, rs, width) {
+  const n = (v) => String(Math.round(v * 100) / 100), cm = (v) => Math.round(v * 2.54);
+  if (code === 'gap') return `${shown} has no reed space in the fabric app, so it cannot be checked against the ${width} cm loom. Next: enter its reed space in the fabric app`;
+  if (code === 'wide') return `${shown} has a reed space of ${n(rs)} in (${cm(rs)} cm), wider than a ${width} cm loom takes (${n(String(width) === '190' ? FC_W190_IN : FC_W280_IN)} in). Next: check the link, or the reed space in the fabric app`;
+  if (code === 'panel') return `${shown} has a reed space of ${n(rs)} in, too wide for two panels on a 280 cm loom (${n(FC_PANEL_IN)} in each), and its picks are counted double. Next: if it runs as one panel, switch it to single panna on Targets; if not, check the link or the reed space`;
+  if (code === 'narrow') return `${shown} is on single panna, but at ${n(rs)} in two panels fit a 280 cm loom, and its picks are counted once. Next: if it runs two panels, switch single panna off on Targets`;
+  return '';
+}
+// Every head-group link in force on d whose fabric does not pass the width rule: [{root, width, uid, shown, rs, code}], one row a
+// head group and width: the greige record's where it fails, else the RFD record's. single(root, width): is that head group on single
+// panna. A name's direct link ('nm:') is fcWidthNames' below.
+function fcWidthRows(M, d, single) {
+  const out = [], seen = new Set();
+  for (const c of fcCarried(M, d).sort((a, b) => a.root.localeCompare(b.root) || String(a.width).localeCompare(String(b.width)) || ((b.link.value.greige === b.uid) - (a.link.value.greige === a.uid)))) {
+    const rs = fcNum(fcVal(M.fab[c.uid] || {}, 'reed_space_in', d)), code = fcWidthFlag(rs, c.width, !!(single && single(c.root, String(c.width))));
+    const k = c.root + '|' + c.width;
+    if (!code || seen.has(k)) continue;
+    seen.add(k); out.push({root: c.root, width: String(c.width), uid: +c.uid, shown: fcFabricName(M, c.uid, d), rs, code});
+  }
+  return out;
+}
+// The same for the names linked directly ('nm:'; Divyam, 29 Dec 2026: these too): each direct link now (fcDirectRows) whose fabric does not pass,
+// [{name, width, root (the head group the loom data puts the name in; null: not on the looms), uid, shown, rs, code}], one row a name and
+// width. single(root, width, name): is that name's head group on single panna.
+function fcWidthNames(M, loomdays, d, single) {
+  const out = [];
+  for (const x of fcDirectRows(M, loomdays, d)) {
+    const v = x.link.value; if (!v) continue;
+    for (const u of [v.greige, v.rfd]) {
+      if (u == null) continue;
+      const rs = fcNum(fcVal(M.fab[u] || {}, 'reed_space_in', d)), code = fcWidthFlag(rs, x.width, !!(single && single(x.hg0, String(x.width), x.name)));
+      if (code) { out.push({name: x.name, width: String(x.width), root: x.hg0, uid: +u, shown: fcFabricName(M, u, d), rs, code}); break; }
+    }
+  }
+  return out;
+}
 // The twin of a master record: the one record (in the masters on d, not retired) with the same name and reed space and the
 // other finish (greige <-> RFD). None, or more than one: null.
 function fcTwin(M, uid, d) {

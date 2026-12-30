@@ -1037,6 +1037,27 @@ const ISSUE_CHECKS = [
      return fcMixed(X.M, last, fcLdDays(run)).map((m) => ({entry: `head group ${isTxt(m.root)}`, days: [...new Set(run.filter((x) => x.hg0 === m.root && x.date >= isAdd(last, -6) && x.date <= last).map((x) => x.date))].sort(),
        what: `${isTxt(m.root)} is linked to ${isTxt(m.keep.shown)} on ${m.keep.width} cm and ${isTxt(m.leave.shown)} on ${m.leave.width} cm${m.same === null ? ': one name, but a reed space is missing in the fabric app' : ': two qualities under one head group'}`}));
    }},
+  // Width rule (Divyam, 29 Dec 2026; a warning, no link is stopped): a head-group link in force whose fabric's reed space does not suit the loom
+  // width it is linked on (fcWidthRows: wider than the loom takes; too wide for two panels on double panna, so its picks are doubled by
+  // mistake; on single panna though two panels fit; no reed space). Single panna as its picks were last counted (the latest running
+  // loom-day's panna), else the switch as the daily run read it (the loom data's panna.single). One entry a head group and width, and one a name linked
+  // directly and width (Divyam, 29 Dec 2026: those too).
+  {id: 'F10', src: 'fabric', title: 'A linked fabric\'s reed space does not suit the loom width', sure: 'likely', who: 'divyam', route: 'fabric', figs: ['picks', 'apk', 'real', 'profit'], lvl: 'quality', needs: ['masters'],
+   next: 'Check the link on Head-group links, the reed space in the fabric app, or the single panna switch on Targets',
+   run(X) {
+     const last = X.L.latest; if (!last) return [];
+     const run = (X.L.loomdays || []).filter((x) => x.run > 0 && x.hg0 && x.hg0 !== 'Unassigned'), at = new Map();
+     for (const x of run) { const k = x.hg0 + '|' + x.width, o = at.get(k); if (!o || x.date > o.date) at.set(k, x); }
+     const SP = new Set((X.L.panna && X.L.panna.single) || []);   // the switches the daily run read (the sweep's own SINGLE is never filled)
+     const single = (root, w) => { const x = at.get(root + '|' + w); return x && (x.panna === 1 || x.panna === 2) ? x.panna === 1 : w === '280' && (SP.has(root) || pf(w, root) === 1); };
+     // a name linked directly: the panna of the latest running loom-day that carries the name on that width, else its head group's
+     const nat = new Map(); for (const x of run) for (const st of x.styles || []) { const k = fcStyleKey(st) + '|' + x.width, o = nat.get(k); if (!o || x.date > o.date) nat.set(k, x); }
+     const nsingle = (root, w, name) => { const x = nat.get(name + '|' + w); return x && (x.panna === 1 || x.panna === 2) ? x.panna === 1 : !!root && single(root, w); };
+     const names = fcWidthNames(X.M, run, last, nsingle).map((r) => ({entry: `name ${r.name} · ${r.width}`, days: [...new Set(run.filter((x) => String(x.width) === r.width && x.date >= isAdd(last, -6) && x.date <= last && (x.styles || []).some((st) => fcStyleKey(st) === r.name)).map((x) => x.date))].sort(),
+       what: `${isTxt(r.name)} · ${r.width}, linked directly: ${fcWidthTxt(r.code, isTxt(r.shown), r.rs, r.width).split('. Next: ')[0]}`, next: 'Check the name\'s direct link under Names linked directly on Head-group links, the reed space in the fabric app, or the single panna switch on Targets'}));
+     return fcWidthRows(X.M, last, single).map((r) => ({entry: `link ${r.root} · ${r.width}`, days: [...new Set(run.filter((x) => x.hg0 === r.root && String(x.width) === r.width && x.date >= isAdd(last, -6) && x.date <= last).map((x) => x.date))].sort(),
+       what: `${isTxt(r.root)} · ${r.width}: ${fcWidthTxt(r.code, isTxt(r.shown), r.rs, r.width).split('. Next: ')[0]}`})).concat(names);
+   }},
   // B chain WT (21 Dec 2026; warp type design section 2.3): what the daily run published about each link's warp (the loom
   // data's warp_links; names and types only, no money). One entry per fabric, only for a fabric a running loom-day of the last
   // 7 days is valued on; W1 and W2 name the loom-days and picks now in Not known because of it (W3's keep the greige record's warp).
@@ -1348,7 +1369,7 @@ const IS_DOUBTS = {
   G1: ['setting missing', 'none'], G2: ['head group not listed', 'name'], G3: ['style mapped to another quality', 'name'], G4: ['loom with no width', 'loom'], G5: ['no target saved', 'name'],
   B1: ['beam file missing', 'day'], B2: ['beam file not read', 'day'], B3: ['beam file behind', 'day'], B4: ['new beam length missing', 'loom'], B5: ['beam number not changed', 'loom'], B6: ['beam number on two looms', 'loom'],
   B7: ['beam balance raised', 'loom'], B8: ['beam file changed later', 'loom'],
-  F1: ['no fabric link', 'name'], F2: ['picks per inch differ', 'name'], F3: ['shortage % missing', 'name'], F7: ['name linked elsewhere', 'name'], F8: ['fabric link guessed', 'name'], F9: ['two qualities, one head group', 'name'],
+  F1: ['no fabric link', 'name'], F2: ['picks per inch differ', 'name'], F3: ['shortage % missing', 'name'], F7: ['name linked elsewhere', 'name'], F8: ['fabric link guessed', 'name'], F9: ['two qualities, one head group', 'name'], F10: ['reed space against loom width', 'name'],
   W1: ['fabric in two warp types', 'loom'], W2: ['no warp yarn', 'loom'], W3: ['warp yarns differ', 'loom'],
   X1: ['quality folding % odd', 'name'], X2: ['cost far off the month', 'day'], X4: ['realisation corrected since', 'day'], X5: ['data late', 'none'], X6: ['two screens disagree', 'none'], X7: ['folding off its normal', 'none'],
   'G-missing': ['entry left blank', ''], 'G-repeated': ['same figure repeated', ''], 'G-range': ['figure outside its limits', ''], 'G-sign': ['wrong sign', ''], 'G-band': ['figure far off usual', ''], 'G-jump': ['one-day jump', ''], 'G-slip': ['slip of the hand', '']

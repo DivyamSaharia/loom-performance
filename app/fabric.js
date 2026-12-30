@@ -273,6 +273,17 @@ function fxBfc() {
   return v;
 }
 const fxName = (uid) => uid == null ? '—' : fcFabricName(FX.M, uid);
+// Width rule (29 Dec 2026; a warning, the Save is never stopped): what to check before linking these records to a head group (or a name) on a loom
+// width, in words; '' when each fits or none is picked. fabric_calc.js fcWidthFlag; single panna by the head group's switch.
+function fxWidthWarn(uids, width, hg) {
+  const d = fxToday(), seen = new Set(), out = [];
+  for (const u of uids || []) {
+    if (u == null || !FX.M.fab[u]) continue;
+    const rs = fcNum(fcVal(FX.M.fab[u], 'reed_space_in', d)), c = fcWidthFlag(rs, width, pf(width, hg) === 1);
+    if (c && !seen.has(c + '|' + rs)) { seen.add(c + '|' + rs); out.push(fcWidthTxt(c, fxName(u), rs, width) + '.'); }
+  }
+  return out.join(' ');
+}
 const fxYarnName = (uid) => { const Y = FX.M.yarn[uid]; return Y ? (fcVal(Y, 'name', '9999-12-31') || 'Yarn ' + uid) : 'Yarn ' + uid; };
 const fxMoney = (x) => !ok(x) ? '—' : (x < 0 ? '−₹' : '₹') + Math.round(Math.abs(x)).toLocaleString('en-IN');
 // Round C1 (audit #7): the Realisation tiles' amount and its unit (fabric_calc.js fcLk, fcLkU)
@@ -481,6 +492,8 @@ function fxLinkRow(r, rows, redraw, {greigeAll, rfdAll} = fxLinkPools()) {
       disabled: (v === 'Greige' ? cur.greige == null : cur.rfd == null) ? true : null, title: (v === 'Greige' ? cur.greige == null : cur.rfd == null) ? `No ${v} record linked` : `Value this head group on its ${v} record in the As sold view`, onclick: setBasis(v)}))),
     el('span', {class: 'note', text: cur.basis ? 'set by you' : 'default: greige where linked, else RFD'})) : null;
   const num = (s) => s.value === '' ? null : +s.value;
+  const ww = el('div', {class: 'err fx-width', role: 'status'}), both = !cur && other && !other.cur, wpaint = () => { const t2 = both ? fxWidthWarn([num(g), num(f)], other.width, isHg ? fxHgNow(root, other.width, other.name) : root) : '', t = [fxWidthWarn([num(g), num(f)], r.width, name), t2 ? `If confirmed for ${other.width} cm too: ${t2}` : ''].filter(Boolean).join(' '); ww.textContent = t ? `${t} You can still save it.` : ''; ww.hidden = !t; };   // width rule
+  g.addEventListener('change', wpaint); f.addEventListener('change', wpaint); wpaint();
   return el('div', {class: 'req', style: 'padding:10px 0;border-top:1px solid var(--line)'},
     el('div', {}, el('b', {text: name}), wTag(r.width), ' ', isHg ? el('span', {class: 'pill muted', text: 'head group'}) : null, ' ',
       r.fresh ? el('span', {class: 'pill warn', text: 'new on the looms'}) : null, ' ',
@@ -502,7 +515,8 @@ function fxLinkRow(r, rows, redraw, {greigeAll, rfdAll} = fxLinkPools()) {
       !cur && other && !other.cur ? el('button', {type: 'button', class: 'primary', text: `Confirm for ${r.width} and ${other.width} cm`, title: 'The same fabric on both loom widths', onclick: () => save(num(g), num(f), 'new', true)()}) : null,
       cur ? el('button', {type: 'button', class: 'ghost', text: 'Correct the link', title: 'Replace the current link for its whole period', onclick: () => save(num(g), num(f), 'correction')()}) : null,
       el('button', {type: 'button', class: 'ghost', text: 'Not a fabric to value', onclick: () => save(null, null, cur ? 'new' : 'new')()}),
-      cur ? el('button', {type: 'button', class: 'ghost', text: 'Undo this link', onclick: async () => { if (!confirm('Undo this link? It is kept in history; the style becomes unlinked for that period.')) return; try { await fxRpc('fm_unlink', {p_link: r.cur.id}); await fxLoad(true); redraw(); } catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'undo', ''); } }}) : null, m));
+      cur ? el('button', {type: 'button', class: 'ghost', text: 'Undo this link', onclick: async () => { if (!confirm('Undo this link? It is kept in history; the style becomes unlinked for that period.')) return; try { await fxRpc('fm_unlink', {p_link: r.cur.id}); await fxLoad(true); redraw(); } catch (e) { m.className = 'err'; m.textContent = saveFail(e, 'undo', ''); } }}) : null, m),
+    ww);
 }
 // The rows of Head-group links with the link in force now: every name the loom data the page holds has, and the snapshot's (sug: the sync's last suggestions)
 const fxLinkRowsNow = (sug) => fcLinkRows((D && D.loomdays) || [], sug || [], FX.M).map((r) => Object.assign(r, {cur: fcInForce(FX.M.links[r.style + '|' + r.width], '9999-12-31')}));
@@ -588,6 +602,8 @@ function fxNamesCovered(r, name, root, sel, greigeAll, rfdAll, redraw) {
     if (!open || have) return parts;
     const g = sel('Greige fabric for ' + st, [], null, greigeAll), f = sel('RFD fabric for ' + st, [], null, rfdAll);
     const d = fxDateIn(fxToday(), 'Valued as another fabric from'), m = el('span', {class: 'meta'});
+    const ww = el('div', {class: 'err fx-width', role: 'status', hidden: true}), wpaint = () => { const t = fxWidthWarn([g.value === '' ? null : +g.value, f.value === '' ? null : +f.value], r.width, name); ww.textContent = t ? `${t} You can still save it.` : ''; ww.hidden = !t; };   // width rule, a name linked directly
+    g.addEventListener('change', wpaint); f.addEventListener('change', wpaint);
     const go = async () => {
       const gu = g.value === '' ? null : +g.value, ru = f.value === '' ? null : +f.value;
       if (gu == null && ru == null) { m.className = 'err'; m.textContent = 'Pick its greige or RFD fabric first.'; return; }
@@ -599,7 +615,7 @@ function fxNamesCovered(r, name, root, sel, greigeAll, rfdAll, redraw) {
       el('div', {class: 'note', text: `Values ${st} on ${r.width} cm as the fabric picked here from the date, before its head group's link. Its head group stays ${name}. If this is a different quality, ask the plant to set a new style text on the panels, or add a loom override on Data health.`}),
       el('div', {class: 'toolbar', style: 'margin-top:6px;flex-wrap:wrap'}, el('label', {text: 'Greige'}), g, el('label', {text: 'RFD'}), f, el('label', {text: 'from'}), d,
         el('button', {type: 'button', class: 'primary', text: 'Save the direct link', onclick: go}),
-        el('button', {type: 'button', class: 'ghost', text: 'Cancel', onclick: () => { FXNM_OPEN.delete(key); redraw(); }}), m))]);
+        el('button', {type: 'button', class: 'ghost', text: 'Cancel', onclick: () => { FXNM_OPEN.delete(key); redraw(); }}), m), ww)]);
   }));
 }
 // Round LNK: "Names linked directly (n)": each direct link now, its head group and that group's fabric, the disagreement
@@ -612,6 +628,8 @@ function fxDirectCard(sel, greigeAll, rfdAll, redraw) {
     const g = sel('Greige fabric for ' + x.name, [], null, greigeAll, v.greige), f = sel('RFD fabric for ' + x.name, [], null, rfdAll, v.rfd);
     const d = fxDateIn(x.link.eff_from, 'Direct link from');
     const num = (s) => s.value === '' ? null : +s.value;
+    const ww = el('div', {class: 'err fx-width', role: 'status'}), wpaint = () => { const t = fxWidthWarn([num(g), num(f)], x.width, gname || x.name); ww.textContent = t ? `${t} You can still save it.` : ''; ww.hidden = !t; };   // width rule
+    g.addEventListener('change', wpaint); f.addEventListener('change', wpaint); wpaint();
     const put = (mode) => async () => {
       m.className = 'meta'; m.textContent = 'Saving…';
       try { await fxRpc('fm_link_style', {p_style: x.style, p_width: x.width, p_greige: num(g), p_rfd: num(f), p_eff: d.value || null, p_mode: mode, p_note: null}); await fxOneStepLoad(true); redraw(); }
@@ -629,7 +647,7 @@ function fxDirectCard(sel, greigeAll, rfdAll, redraw) {
       el('div', {class: 'toolbar', style: 'margin-top:8px;flex-wrap:wrap'}, el('label', {text: 'Greige'}), g, el('label', {text: 'RFD'}), f, el('label', {text: 'from'}), d,
         el('button', {type: 'button', class: 'primary', text: 'Change from this date', onclick: put('new')}),
         el('button', {type: 'button', class: 'ghost', text: 'Correct', title: 'Replace the direct link for its whole period', onclick: put('correction')}),
-        el('button', {type: 'button', class: 'ghost', text: 'Undo', onclick: undo}), m));
+        el('button', {type: 'button', class: 'ghost', text: 'Undo', onclick: undo}), m), ww);
   });
   const c = card(`Names linked directly (${rows.length})`, 'A name valued as another fabric than its head group\'s, from a date. It keeps its head group for benchmarks, targets and the folding %.',
     items.length ? el('div', {}, items) : el('div', {class: 'empty', text: 'No name is linked directly. "Value as another fabric…" beside a name under a head group makes one.'}));
@@ -744,7 +762,7 @@ function fxOneStepRow(u, o) {
     if (r.ok && r.alt) qsel.replaceChildren(el('option', {value: 'same', selected: dr.newq ? null : true, text: `Same quality as ${r.alt.shown} on ${r.alt.width} cm (same name in ${TAB === 'fix' ? 'Fabric Database' : 'the fabric app'})`}), el('option', {value: 'new', selected: dr.newq ? true : null, text: 'A new quality'}));
     out.className = r.ok ? 'note os-out' : 'err os-out';
     // MB2: a costing name on a width its head group does not run on is saved only by its own press, after the warning
-    const w = r.ok && u.costing ? asWarn(u, r.root, r.shown) : '';
+    const w = !r.ok ? '' : u.costing ? asWarn(u, r.root, r.shown) : ws.map((x) => fxWidthWarn(Object.values(fxOsSlots(dr.pick[x], dr.noTwin[x])), x, r.is_new ? r.shown : fxHgNow(r.root, x))).filter(Boolean).join(' ');   // 29 Dec 2026: and the width rule on a loom name
     out.textContent = r.ok ? r.line + '.' + (w ? ` ${w}` : '') : `Cannot save: ${r.why}. ${r.next}.`; if (w) out.className = 'err os-out';
     btn.textContent = w ? 'Save anyway' : 'Save'; btn.disabled = !db || !r.ok;
   }

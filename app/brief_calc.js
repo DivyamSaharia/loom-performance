@@ -1422,7 +1422,8 @@ function bcDoubtSet(P, c, X) {
 function bcDoubtName(P, c, id, entry, X) {
   const roots = new Set(), names = [], e = entry.replace(/ \d{4}-\d\d-\d\d$/, '').replace(/^(quality|root|head group|link|guess|name|spelling|style|fabric) /, ''), prod = (day) => (((X.C.days || []).find((d) => d.date === day) || {}).prod || []).filter((p) => p && p.tm > 0);
   let w = null, m;
-  if (id === 'C20') { m = e.match(/^(.*) · (\d+)$/); roots.add(m ? m[1] : e); w = m ? m[2] : null; }
+  if (id === 'C20' || id === 'F10') {   // F10 (width rule): 'link <head group> · <width>', or 'name <a name linked directly> · <width>'
+    m = e.match(/^(.*) · (\d+)$/); if (id === 'F10' && entry.startsWith('name ')) names.push(isBase(m ? m[1] : e)); else roots.add(m ? m[1] : e); w = m ? m[2] : null; }
   else if (id === 'G5') { m = e.match(/^(.*) (\d+)$/); roots.add(m ? m[1] : e); w = m ? m[2] : null; }
   else if (id === 'F1' || id === 'F8') { m = e.match(/^(.*)\|(\d+)$/); const k = m ? m[1] : e; if (id === 'F8' && k.startsWith(FC_NM)) names.push(isBase(k.slice(FC_NM.length))); else roots.add(fcHgName(k)); w = m ? m[2] : null; }
   else if (id === 'F7') { m = e.match(/^(.*) (\d+)$/); names.push(isBase(m ? m[1] : e)); w = m ? m[2] : null; }
