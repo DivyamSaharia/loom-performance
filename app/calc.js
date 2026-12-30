@@ -3788,14 +3788,12 @@ function floorShare(L, P, keep) {
 const FIRST_V = 1, FIRST_DAYS = 14, FIRST_OLD = ['trends', 'priority', 'files', 'quality', 'warp_top', 'util7'];   // FIRST_OLD: what no first draw reads
 const firstSingle = (L) => (L.benchmarks || []).filter((b) => String(b.width) === '280' && pf(b.width, b.hg) === 1).map((b) => b.hg).sort().join('|');   // the panna switches its air benchmarks stand on
 const firstFrom = (L) => { const C = [...new Set([...(L.complete_days || []), L.latest])].filter((d) => d && d <= L.latest).sort().slice(-FIRST_DAYS); return C[0] || null; };
-// The shifts before the first part, back to the last CQ_START in which each loom wove, and those it stood in between: a quality changed on the first day of the part is seen as a change, and a new beam's
-// start-up shifts are counted from where they began (cqShifts counts them over the shifts the loom ran: with one shift held, a beam changed weeks before made the part's first shifts start-up ones again; MB15B)
+// The last shifts before the first part in which each loom wove, and those it stood in since: a quality changed on the first day of the part is seen as a change (cqShifts)
 function firstShifts(L, from) {
-  const days = ((L.shifts || {}).days) || {}, slots = Object.keys(days).filter((d) => d < from).sort().reverse().flatMap((d) => ['B', 'A'].filter((s) => days[d][s]).map((s) => [d, s])), left = new Map(slots.flatMap(([d, s]) => days[d][s].map((r) => [r[0], CQ_START]))), shut = cqShut(L), out = {};
+  const days = ((L.shifts || {}).days) || {}, slots = Object.keys(days).filter((d) => d < from).sort().reverse().flatMap((d) => ['B', 'A'].filter((s) => days[d][s]).map((s) => [d, s])), left = new Set(slots.flatMap(([d, s]) => days[d][s].map((r) => r[0]))), out = {};
   for (const [d, s] of slots) {
     if (!left.size) break; const R = days[d][s].filter((r) => left.has(r[0])); if (!R.length) continue;
-    (out[d] = out[d] || {})[s] = R; if (shut.has(d + s)) continue;   // a shift the plant was shut in is no start-up shift (cqShifts)
-    for (const n of new Set(R.filter((r) => r[2] > 0).map((r) => r[0]))) { if (left.get(n) > 1) left.set(n, left.get(n) - 1); else left.delete(n); }
+    (out[d] = out[d] || {})[s] = R; for (const r of R) if (r[2] > 0) left.delete(r[0]);
   }
   return out;
 }
