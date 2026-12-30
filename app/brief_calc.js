@@ -1848,6 +1848,7 @@ const BRIEF_COVER = {
 const BC_LIM = {heading: 90, title: 90, text: 600, also: 140, bottom: 3, bottom_text: 300, findings_text_total: 45000};
 const BC_UP = /\b(up|rose|rises|risen|rising|higher|increased?|increasing|gained?|gaining|climbed?|grew|more)\b/i;
 const BC_DOWN = /\b(down|fell|falls?|fallen|falling|lower|decreased?|decreasing|dropped?|dropping|lost|slipped?|less|shrank)\b/i;
+const BC_LOSTN = /\b(hours?|picks?|minutes?|time|metres?) lost\b|\bpowered down\b/i;
 const BC_BETTER = /\b(better|improved?|improving)\b/i, BC_WORSE = /\b(worse|worsened|worsening)\b/i;
 const BC_CAUSE = /\bbecause\b/i;
 const BC_MON = '(Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|June?|July?|Aug(ust)?|Sept?(ember)?|Oct(ober)?|Nov(ember)?|Dec(ember)?)';
@@ -1902,7 +1903,9 @@ function bcTextWhy(P, text, claims, where) {
     for (const r of cs) {
       const c = claims[r]; if (!(['change', 'pct_change', 'slope', 'mix', 'rate'].includes(c.stat) || (P.nb && (nbDef(P, c.fig) || {}).signed)) || !bcOk(c.value) || c.value === 0) continue;
       const near = s.slice(Math.max(0, s.indexOf('{' + r + '}') - 60), s.indexOf('{' + r + '}') + r.length + 40);
-      const up = BC_UP.test(near), dn = BC_DOWN.test(near);
+      // MB7 part C: a figure's own name gives no direction ("Hours lost (stopped + powered down)", "picks lost", "looms powered down"): it is read out of the words first
+      const nm = (bcFigDef(P, c.fig) || {}).name, words = (nm ? near.replace(new RegExp(nm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ') : near).replace(nm && BC_LOSTN.test(nm) ? new RegExp(BC_LOSTN.source, 'gi') : /$^/, ' ');   // and its short forms ("hours lost"), for a figure that is itself one of these alone
+      const up = BC_UP.test(words), dn = BC_DOWN.test(words);
       if (up && !dn && c.value < 0) out.push(`${where}: {${r}} is a fall but the words say it rose; reword, or point to the right claim`);
       if (dn && !up && c.value > 0) out.push(`${where}: {${r}} is a rise but the words say it fell; reword, or point to the right claim`);
       const F = bcFigDef(P, c.fig), g = F ? F.good : 0;

@@ -24,8 +24,18 @@ function nbFinding(f, B, E) {
   const g = BR_DOUBT_AT[brDoubtOf(f, E)], ch = brChart(f, B, E), to = (f.claims || []).map((c) => (E[c] || {}).to).filter(Boolean).sort().pop(), based = brBased(f, E) || (to ? `As it stood on ${dfmt(to)}` : null);
   return el('article', {class: 'fnd', id: 'nb-' + String(f.id).replace(/\W/g, '')}, el('h3', {}, brText(f.title, B, E), f.doubt ? [' ', brDoubtPill(f, E)] : null),
     ...String(f.text || '').split(/\n\s*\n/).filter((t) => t.trim()).map((t) => el('p', {}, brText(t, B, E))),
-    f.doubt ? el('p', {class: 'ldn'}, brDoubtSay(f, E), g ? el('button', {type: 'button', class: 'link', text: g[0], onclick: () => nbOpen({place: g[1]})}) : npLink('Data issues', 'fix/f-issues'), '.') : null, ch,
+    ch && nbIs(B) && E[f.chart.claim] ? el('p', {class: 'ldn nbcap', text: `${E[f.chart.claim].name}${E[f.chart.claim].unit ? `, ${String(E[f.chart.claim].unit).split(' (')[0]}` : ''}: ${f.chart.kind === 'bars' && E[f.chart.claim].bars ? 'against the others' : `${loomsQText(bcLvName(E[f.chart.claim].lv), D.latest)}, day by day`}`}) : null,   // MB7 part C: the chart's own line: what it draws, in what unit, of whom
+    f.doubt && !Array.isArray(B.doubts) ? el('p', {class: 'ldn'}, brDoubtSay(f, E), g ? el('button', {type: 'button', class: 'link', text: g[0], onclick: () => nbOpen({place: g[1]})}) : npLink('Data issues', 'fix/f-issues'), '.') : null, ch,   // MB7 part C: a brief stored with its doubts says each once, in nbDoubts; the finding keeps its tag
     el('p', {class: 'ldn fndf'}, based ? el('span', {text: based}) : null, ...(f.links || []).map(nbLink)));
+}
+// ---- MB7 part C (Divyam, 29 Dec 2026): each data doubt said once, before the findings: the check, what it questions, the findings it touches (a tap goes to one) and where to settle it
+const nbToFinding = (id) => { const x = document.getElementById('nb-' + String(id).replace(/\W/g, '')); if (x) x.scrollIntoView({block: 'start'}); };
+function nbDoubts(B, E) {
+  const F = new Map((B.sections || []).flatMap((S) => (S.findings || []).map((f) => [f.id, f]))), L = (B.doubts || []).map((d) => ({...d, F: (d.findings || []).map((id) => F.get(id)).filter(Boolean)})).filter((d) => d.F.length); if (!L.length) return null;
+  return npSec('', 'doubts', 'Data doubts', `${npUnitN(L.length, 'checks')}, each said once here`, el('p', {class: 'ldn', text: 'A data check questions entries behind these findings: without them a figure there could turn, or move by a tenth or more. Each finding it touches carries the tag "data doubt".'}),
+    el('ul', {class: 'bralso nbdoubts'}, ...L.map((d) => { const g = BR_DOUBT_AT[d.name];
+      return el('li', {}, el('b', {text: d.name}), d.what ? `: ${loomsQText(d.what, D.latest).replace(/\.$/, '')}` : '', d.more ? ` (and ${npUnitN(d.more, 'more entries')} of the same check)` : '', '. Touches ', ...d.F.flatMap((f, i) => [i ? (i === d.F.length - 1 ? ' and ' : ', ') : null, el('button', {type: 'button', class: 'link', onclick: () => nbToFinding(f.id)}, brText(f.title, B, E))]), '. Next: see ',
+        g ? el('button', {type: 'button', class: 'link', text: g[0], onclick: () => nbOpen({place: g[1]})}) : npLink('Data issues', 'fix/f-issues'), '.'); })));
 }
 const nbDataNew = () => ISSUES.rows ? diViewOf(D.latest).count : null;
 // ---- The page
@@ -46,10 +56,11 @@ function pageDaily() {
       cv.costing ? null : el('p', {class: 'ldn', text: 'Costing is not in yet, so the money findings are missing. Next: nothing to do; this brief is written again once the costing lands, so check back after the next hour.'}),
       shutTxt([day]) ? el('p', {class: 'ldn', text: `${shutTxt([day])}. Lower picks and a higher cost per pick made on this day are the closed shift, not the looms.`}) : null));
     if ((r.board || []).length) body.push(npSec('', 'board', 'The day\'s figures', r.board.some((t) => 'avg' in t) ? 'each against the average of the 7 plant days before' : 'each against the day before', brBoard(r.board, day, nbOpen)));
+    const db = nbDoubts(B, E); if (db) body.push(db);
     for (const [id, S] of secs) body.push(npSec('', id, S.heading, npUnitN((S.findings || []).length, 'findings'), ...(S.findings || []).map((f) => nbFinding(f, B, E))));
   }
   return npPageEl('daily', npHead({h: 'Daily Brief', sub: wd, small: live ? npUnitN(n, 'findings') : '', hint: 'Written the morning after, from the day\'s own figures; a link opens the card it speaks of, with its filters set', facts}),
-    npBars([...(live ? [['short', 'The day in short'], ...((r.board || []).length ? [['board', 'The day\'s figures']] : []), ...secs.map(([id, S]) => [id, S.heading])] : [['short', 'The day in short']])], false), gw, ...body);
+    npBars([...(live ? [['short', 'The day in short'], ...((r.board || []).length ? [['board', 'The day\'s figures']] : []), ...((B.doubts || []).length ? [['doubts', 'Data doubts']] : []), ...secs.map(([id, S]) => [id, S.heading])] : [['short', 'The day in short']])], false), gw, ...body);
 }
 // ---- Its drawer: Also noted, Not covered, and every earlier brief
 const nbShown = () => { const r = D ? nbRow(D.latest) : null; return r && !r.withdrawn ? r : null; };

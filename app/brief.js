@@ -411,7 +411,7 @@ function pageBrief() {
   return s;
 }
 // One line of Not covered: a move of the scan, or (MB7) a job or a pattern of the new brief's part, in its own words
-const brNotTxt = (x, day) => `${x.kind === 'nb' ? `${loomsQText(x.lvname, day)}: ${x.name}` : `${x.name}, ${loomsQText(x.lvname, day)}: ${brKind(x)}`}${x.from !== x.to ? ` (${dfmt(x.from)}–${dfmt(x.to)})` : ''}${x.rs != null ? `, worth about ${brNum(x.rs, '₹', 0)} a day` : x.pk > 0 ? `, about ${brNum(x.pk, '', 0)} picks a day; no price yet` : ''}.`;   // rs null: no price, or a pattern that has no rupees of its own
+const brNotTxt = (x, day) => `${x.kind === 'nb' ? `${loomsQText(x.lvname, day)}: ${x.name}` : `${x.name}, ${loomsQText(x.lvname, day)}: ${brKind(x)}`}${x.from !== x.to ? ` (${dfmt(x.from)}–${dfmt(x.to)})` : ''}${x.rs != null ? `, worth about ${brNum(x.rs, '₹', 0)} a day` : x.pk > 0 ? `, about ${brNum(x.pk, '', 0)} picks a day; no price yet` : ''}${x.also && x.also.length ? `; the same figure moved on ${x.more ? `${x.also.map((n) => loomsQText(n, day)).join(', ')} and ${x.more} more` : nbList(x.also.map((n) => loomsQText(n, day)))} too (the rupees are of the first alone)` : ''}.`;   // rs null: no price, or a pattern that has no rupees of its own
 // What a candidate the brief did not touch is, in plain words
 function brKind(x) {
   if (x.kind === 'day') return 'a large move on the day';

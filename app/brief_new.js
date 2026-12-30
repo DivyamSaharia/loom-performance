@@ -47,15 +47,17 @@ function nbItems(P) {
 function nbDef(P, fig) {
   const m = /^([pjmbws]\d+)\.(\w+)$/.exec(String(fig)); if (!m || !P || !P.nb) return null;
   const o = nbItems(P).get(m[1]), f = o && (o.figs || {})[m[2]]; if (!f) return null;
-  return {name: f.name, unit: f.unit, dp: f.dp, side: f.side || 'loom', agg: 'last', good: f.good || 0, ...(f.signed ? {signed: true} : {}), lv: [bcLvKind(o.lv)], nb: true, v: f.v, item: o};
+  return {name: f.name, unit: f.unit, dp: f.dp, side: f.side || 'loom', agg: 'last', good: f.good || 0, ...(f.signed ? {signed: true} : {}), ...(f.fixed ? {fixed: true} : {}), lv: [bcLvKind(o.lv)], nb: true, v: f.v, item: o};
 }
 function nbStat(P, c, F) {
   const o = F.item; if (c.stat !== 'value') return {v: null, why: `${c.fig} is a figure of ${o.id} alone: its statistic is value`};
   if (c.lv !== o.lv || c.from !== o.from || c.to !== o.to) return {v: null, why: `${c.fig} is ${o.id}'s own: lv ${o.lv}, from ${o.from}, to ${o.to}`};
   return {v: F.v};
 }
-// What an item's figure rests on, for the data doubts: what the claims it gives rest on, or those it names for this (due), a money figure on its money claims where it has any; each check once
+// What an item's figure rests on, for the data doubts: what the claims it gives rest on, or those it names for this (due), a money figure on its money claims where it has any; each check once.
+// MB7 part C: a figure that no entry can move (fixed: the length of a window in days or weeks) rests on none
 function nbDue(P, F) {
+  if (F.fixed) return [];
   const C = (F.item.claims || []).filter((x) => !nbDef(P, x.fig)).concat(F.item.due || []), M = C.filter((x) => (bcFigDef(P, x.fig) || {}).side === 'money'), out = [];
   for (const c of F.side === 'money' && M.length ? M : C) for (const x of bcDue(P, c)) if (!out.includes(x)) out.push(x); return out;
 }
@@ -80,14 +82,17 @@ const nbRs = (a, b) => (b.rs ?? -1) - (a.rs ?? -1) || (b.size ?? 0) - (a.size ??
 // s: a job's sav. No price: a dash, why and the next step (no: which of NB_NO it is), with the picks in place of the rupees; nothing here is ever ₹0 for want of a price. left: the looms whose own loss is
 // not known, so they are in none of it. on: [the days it is worked on, the page's days], when some have no money yet. part: the share of its own picks it is known for (their money, their air reading), when it is not all of them
 const NB_NO = {price: 'no price yet for this cloth. Next: see Coverage on Realisation', rate: 'no power rate yet for these days. Next: nothing to do; it comes with the costing', lost: 'the loom files hold no warp minutes for it, so the picks lost are not known. Next: see Files per day on Data health'};
+// MB7 part C: why the days left out have no money: the costing is not in (cost), it is in and the cloth has no price (price), or some of each (mixed)
+const NB_ON = {cost: 'the money of the rest is not in yet', price: 'on the rest it ran cloth with no price yet', mixed: 'the rest have no price or no costing yet'};
+const nbOnWhy = (P, per, D) => { const S = new Set(D.days), out = per.days.filter((d) => !S.has(d)), c = out.filter((d) => (P.cost || {})[d]).length; return !out.length || !c ? undefined : c === out.length ? 'price' : 'mixed'; };
 function nbSavTxt(s) {
   if (!s) return '—'; const pk = (v) => Math.round(v).toLocaleString('en-IN'), rs = (v) => '₹' + Math.round(v).toLocaleString('en-IN'), pp = (v) => Math.abs(v) < 0.0005 ? 'under 0.001' : v.toFixed(Math.abs(v) < 0.1 ? 3 : 2);
-  const L = s.left || [], left = L.length ? ` (without ${L.length > 3 ? `${L.length} looms` : nbList(L)}: not enough data there to judge)` : '', part = s.part ? ` (worked on ${fcGuessPct(s.part)} of its picks: the rest have no figure)` : '', on = s.on ? ` (worked on ${s.on[0]} of ${s.on[1]} days: the money of the rest is not in yet)` : '';
-  if (!bcOk(s.rs)) return `— (${NB_NO[s.no] || NB_NO.price})${bcOk(s.pk) ? `; ${pk(s.pk)} picks a day${bcOk(s.pkLoom) ? `, ${pk(s.pkLoom)} a loom` : ''}` : ''}${left}`;
+  const L = s.left || [], left = L.length ? ` (without ${L.length > 3 ? `${L.length} looms` : nbList(L)}: not enough data there to judge)` : '', part = s.part ? ` (worked on ${fcGuessPct(s.part)} of its picks: the rest have no figure)` : '', on = s.on ? ` (priced from ${s.on[0]} of the ${s.on[1]} days: ${NB_ON[s.why] || NB_ON.cost})` : '', bench = s.bench ? ' (every loom on it is under the benchmark, so the benchmark may be set too high: check it before the looms)' : '';
+  if (!bcOk(s.rs)) return `— (${NB_NO[s.no] || NB_NO.price})${bcOk(s.pk) ? `; ${pk(s.pk)} picks a day${bcOk(s.pkLoom) ? `, ${pk(s.pkLoom)} a loom` : ''}` : ''}${left}${bench}`;
   return `${rs(s.rs)} a day${s.whole ? ' for the whole unit' : bcOk(s.loom) ? ' for all its running looms' : ''}${bcOk(s.unit) ? `; ${pp(s.unit)} paise a pick across the unit` : ''}${bcOk(s.own) ? `, ${pp(s.own)} on its own picks` : ''}${bcOk(s.loom) ? `; ${rs(s.loom)} a loom` : ''}`
-    + `${s.cov != null && s.cov < 1 - 1e-9 ? ` (priced for ${fcGuessPct(s.cov)} of the picks lost)` : ''}${s.guessed > 0 ? ` (${fcGuessPct(s.guessed)} of it priced on a guessed link)` : ''}${part}${on}${left}`;
+    + `${s.cov != null && s.cov < 1 - 1e-9 ? ` (priced for ${fcGuessPct(s.cov)} of the picks lost)` : ''}${s.guessed > 0 ? ` (${fcGuessPct(s.guessed)} of it priced on a guessed link)` : ''}${part}${on}${left}${bench}`;
 }
-const nbSav = (s, x = {}) => ({rs: nbNum(s.rs, 2), unit: nbNum(s.unit, 6), own: nbNum(s.own, 6), loom: nbNum(s.loom, 2), pk: nbNum(s.pk, 1), pkLoom: nbNum(s.pkLoom, 1), ...(s.cov != null && s.cov < 1 - 1e-9 ? {cov: nbNum(s.cov, 4)} : {}), ...(x.guessed > 0 ? {guessed: nbNum(x.guessed, 4)} : {}), ...(bcOk(s.rs) ? {} : {no: x.no || 'price'}), ...(x.left && x.left.length ? {left: x.left} : {}), ...(bcOk(s.rs) && x.on && x.on[0] < x.on[1] ? {on: x.on} : {}), ...(bcOk(s.rs) && x.part < 0.995 ? {part: nbNum(x.part, 4)} : {})});
+const nbSav = (s, x = {}) => ({rs: nbNum(s.rs, 2), unit: nbNum(s.unit, 6), own: nbNum(s.own, 6), loom: nbNum(s.loom, 2), pk: nbNum(s.pk, 1), pkLoom: nbNum(s.pkLoom, 1), ...(s.cov != null && s.cov < 1 - 1e-9 ? {cov: nbNum(s.cov, 4)} : {}), ...(x.guessed > 0 ? {guessed: nbNum(x.guessed, 4)} : {}), ...(bcOk(s.rs) ? {} : {no: x.no || 'price'}), ...(x.left && x.left.length ? {left: x.left} : {}), ...(bcOk(s.rs) && x.on && x.on[0] < x.on[1] ? {on: x.on, ...(x.why ? {why: x.why} : {})} : {}), ...(x.bench ? {bench: true} : {}), ...(bcOk(s.rs) && x.part < 0.995 ? {part: nbNum(x.part, 4)} : {})});
 // The page's days a job's rupees are worked on, as a period: the picks it is divided by are of the same days (the savings rule). A day the money of has not come in is in neither, never a day that lost nothing
 const nbPerOn = (L, per, keep) => { const days = per.days.filter(keep), w = days.length === 1 ? 1 : nbSum(days, (d) => cqDayWt(L, d)); return days.length && days.length < per.days.length ? {...per, days, w} : per; };
 // Each loom on each quality over the period: its picks lost and what they are worth, weft and warp exactly as Floor's Worth (frame.js npRows0: looms of min_run_min minutes, Running only, against its quality's benchmark,
@@ -112,15 +117,19 @@ function nbJobs(P, L) {
   const ran = new Map(), runLoom = new Set((P.wjobs || []).flatMap((j) => j.now.map((l) => `${l}|${j.lv}`))), base = (keep, on = per) => savBase(L, on, keep), of = (on) => [on.days.length, per.days.length], lk = (v, left = []) => ({v: bcOk(v) ? v / 1e5 : null, unit: 'lakh picks a day', dp: 3, name: `Picks lost${left.length ? `, without ${left.length > 3 ? `${left.length} looms` : nbList(left)}` : ''}`, good: -1});
   for (const x of pageRecs(L, per)) { const k = nbQ(x.width, x.hg); if (!ran.has(k)) ran.set(k, new Set()); ran.get(k).add(+x.loom); }
   const push = (o) => out.push({from: W.from, to: W.to, size: bcOk(o.sav.pk) ? o.sav.pk : 0, ...o, rs: o.sav.rs});
+  // MB7 part C: the cloth each loom was on when it last ran: a speed job names no loom that has left the cloth (its loss stays in the job's picks: it was lost)
+  const last = new Map(); for (const x of L.loomdays || []) if (x.run >= MIN_RUN() && x.hg && x.hg !== 'Unassigned' && x.date <= P.day) { const o = last.get(+x.loom);   /* a short run, or a cloth with no head group, says nothing of where it is now */ if (!o || x.date > o.d) last.set(+x.loom, {d: x.date, q: new Set([nbQ(x.width, x.hg)])}); else if (x.date === o.d) o.q.add(nbQ(x.width, x.hg)); }
+  const still = (l, lv) => !last.has(l) || last.get(l).q.has(lv);
   for (const cause of ['weft', 'warp', 'speed']) {
     const C = NB_CAUSE[cause], R = nbLost(P, L, per, cause, pp).filter((r) => cause !== 'warp' || !runLoom.has(`${r.l}|${nbQ(r.w, r.hg)}`)), T = savTable(L, per, R);
     for (const q of T.quals) {
       const lv = nbQ(q.w, q.hg), bad = q.rows.filter((r) => r.pk > 0).sort((a, b) => b.pk - a.pk || a.l - b.l), left = q.rows.filter((r) => !bcOk(r.pk)).map((r) => nbLoom(P, r.l)); if (!bad.length || !(q.pk > 0) || !P.levels[lv]) continue;
-      const s = ran.get(lv).size === 1 ? {...q, loom: null, pkLoom: null} : q, top = bad.slice(0, 5), f = C.fig;
-      push({kind: cause, key: `${cause}|${lv}`, lv, name: nbName(P, lv), looms: top.map((r) => r.l), names: top.map((r) => nbLoom(P, r.l)), over: bad.length, of: ran.get(lv).size, left: left.length ? left : undefined, sav: nbSav(s, {guessed: s.guess && s.guess.guessed, left}), guessed: nbNum((s.guess && s.guess.guessed) || 0, 4) || undefined,
-        say: `${C.n}, the looms that lose the most first`, est: bad[0].est ? 'its benchmark is an estimate' : undefined,
+      const s = ran.get(lv).size === 1 ? {...q, loom: null, pkLoom: null} : q, here = cause === 'speed' ? bad.filter((r) => still(r.l, lv)) : bad, top = here.slice(0, 5), gone = bad.filter((r) => !here.includes(r)).map((r) => nbLoom(P, r.l)), f = C.fig;
+      const known = q.rows.filter((r) => bcOk(r.pk)).length, bench = cause === 'speed' && bad.length >= NB_LOOMS && bad.length === known && bad.length === ran.get(lv).size; if (!here.length) continue;   // no loom still on it: nothing to do today   // every loom whose loss is known is under the benchmark: the benchmark is in doubt before the looms are
+      push({kind: cause, key: `${cause}|${lv}`, lv, name: nbName(P, lv), looms: top.map((r) => r.l), names: top.map((r) => nbLoom(P, r.l)), over: bad.length, of: ran.get(lv).size, left: left.length ? left : undefined, gone: gone.length ? gone : undefined, bench_doubt: bench || undefined, sav: nbSav(s, {guessed: s.guess && s.guess.guessed, left, bench}), guessed: nbNum((s.guess && s.guess.guessed) || 0, 4) || undefined,
+        say: `${C.n}, the looms that lose the most first${gone.length ? '; some looms that ran it have since left this cloth (gone): their loss is in its picks lost, and they are not looms to work on' : ''}${bench ? '; every loom on it is under the benchmark, so say the benchmark is in doubt and have it checked before any loom is touched' : ''}`, est: bad[0].est ? 'its benchmark is an estimate' : undefined,
         figs: {lost: lk(s.pk, left), bench: {v: bad[0].b, unit: BC_FIGS[f].unit, dp: BC_FIGS[f].dp, name: cause === 'speed' ? 'Benchmark RPM' : `Benchmark, ${C.n}`}, over: nbInt(bad.length, 'looms', 'Looms worse than the benchmark'), ...nbLoomFigs(P, f, nbQName(lv), top)},
-        ask: [nbVal(f, lv, W)], link: {place: C.place, hl: C.place === 'weft-fix' ? {kind: 'loom', key: String(top[0].l)} : {kind: 'hg', key: nbQName(lv)}}});
+        ask: [nbVal(f, lv, W)], link: {place: C.place, hl: C.place === 'weft-fix' ? {kind: 'loom', key: String(top[0].l)} : {kind: 'hg', key: nbQName(lv)}}});   // weft-fix: weft alone, where top is never empty
     }
   }
   // the beams of one warping job: its looms together, the beam before the loom
@@ -157,7 +166,7 @@ function nbJobs(P, L) {
   for (const x of ((P.beams || {}).looms || []).filter((o) => o.state === 'fall')) {
     const lv = 'l|' + x.loom; if (!P.levels[lv]) continue; const r = P.money ? bcFig(P, 'real_ld', lv, W.from, W.to) : {v: null}, D = bcOk(r.v) ? nbPerOn(L, per, (d) => !nbHole(P, 'real_ld', lv, d)) : per, b = base((y) => +y.loom === x.loom, D), part = bcOk(r.v) ? nbShare(P, 'real', lv, D.days) : 1, e = (P.events || []).find((y) => y.kind === 'beam fall' && y.lv === lv);
     const day = b.own == null ? null : bcOk(r.v) && r.w > 0 ? b.own * D.w * part / r.w : savLoomPk(b);   // the picks of a day it runs: those its realisation is of, over the same loom-days
-    push({kind: 'gate', key: `gate|${lv}`, lv, name: nbLoom(P, x.loom), looms: [x.loom], names: [nbLoom(P, x.loom)], event: e ? e.id : undefined, guessed: r.guessed ? nbNum(r.guessed, 4) : undefined, sav: nbSav(savRule({rs: r.v, pk: day}, {unit: b.unit, own: day, looms: null}), {guessed: r.guessed, on: of(D), part}),
+    push({kind: 'gate', key: `gate|${lv}`, lv, name: nbLoom(P, x.loom), looms: [x.loom], names: [nbLoom(P, x.loom)], event: e ? e.id : undefined, guessed: r.guessed ? nbNum(r.guessed, 4) : undefined, sav: nbSav(savRule({rs: r.v, pk: day}, {unit: b.unit, own: day, looms: null}), {guessed: r.guessed, on: of(D), why: nbOnWhy(P, per, D), part}),
       say: 'the loom stands for a new beam; its saving is the realisation of a day it runs', figs: {stood: {v: x.stood_h, unit: 'h', dp: 1, name: 'Stood for its beam so far', good: -1}}, ask: [nbVal('beam_h', lv, W), nbVal('real_ld', lv, W)], link: {place: 'beams', hl: {kind: 'loom', key: String(x.loom)}}});
   }
   // a quality whose price does not cover its cost: what it is short by
@@ -165,7 +174,7 @@ function nbJobs(P, L) {
     const room = bcFig(P, 'price_room', lv, W.from, W.to), pr = bcFig(P, 'profit', lv, W.from, W.to); if (!(room.v < 0) || !(pr.v < 0) || !ran.has(lv)) continue;
     const [, w, ...h] = lv.split('|'), hg = h.join('|'), D = nbPerOn(L, per, (d) => !nbHole(P, 'profit', lv, d)), b = base((x) => String(x.width) === w && x.hg === hg, D), fl = bcFig(P, 'price_floor', lv, W.from, W.to), part = nbShare(P, 'profit', lv, D.days), c = {unit: b.unit, own: b.own == null ? null : b.own * part, looms: b.looms == null ? null : b.looms * part};   // the picks and the looms its profit is of
     const tot = nbSum(D.days, (d) => bcFig(P, 'profit', lv, d, d).v) / D.w; if (!(tot < 0)) continue;   // a day it did not run lost nothing; one it ran whose costing is not in is in no day of it
-    push({kind: 'price', key: `price|${lv}`, lv, name: nbName(P, lv), looms: [...ran.get(lv)].sort((a, b) => a - b), of: ran.get(lv).size, guessed: pr.guessed ? nbNum(pr.guessed, 4) : undefined, sav: nbSav(savRule({rs: -tot, pk: null}, ran.get(lv).size === 1 ? {...c, looms: null} : c), {guessed: pr.guessed, on: of(D), part}),
+    push({kind: 'price', key: `price|${lv}`, lv, name: nbName(P, lv), looms: [...ran.get(lv)].sort((a, b) => a - b), of: ran.get(lv).size, guessed: pr.guessed ? nbNum(pr.guessed, 4) : undefined, sav: nbSav(savRule({rs: -tot, pk: null}, ran.get(lv).size === 1 ? {...c, looms: null} : c), {guessed: pr.guessed, on: of(D), why: nbOnWhy(P, per, D), part}),
       say: fl.v < 0 ? `the price of ${nbQName(lv)} is under its Never below price: a loom on it earns less than standing` : `the price of ${nbQName(lv)} is under the price to break even: it earns something, less than its full cost`,
       figs: {short: {v: -room.v, unit: '% of the price now', dp: 1, name: 'Price short of break-even', side: 'money', good: -1}}, ask: [nbVal('price_room', lv, W), nbVal('price_floor', lv, W), nbVal('earns_ld', lv, W), nbVal('profit', lv, W)], link: {place: 'real-earns', view: 'By quality', from: W.from, to: W.to, hl: {kind: 'hg', key: hg}}});
   }
@@ -195,7 +204,7 @@ const nbWhole = (P, fig) => !bcHalf(P, fig) || (!bcIsShut(P, P.day) && (bcFigDef
 const nbBase = (P, fig, lv, W, was) => Math.abs(NB_OF[fig] ? nbFig(P, NB_OF[fig], lv, W) || 0 : was || 0), nbPct = (fig) => BC_FIGS[fig].unit === '%' || NB_OF[fig] ? 'change' : 'pct_change';
 const nbRan = (P, lv) => lv === 'floor' || lv.startsWith('w|') || (bcFig(P, 'picks', lv, P.day, P.day).v || 0) > 0;   // a quality or a loom that did not run on the day is no news of this kind
 const nbRsFig = (v, name) => ({v, unit: '₹ a day', dp: 0, name, side: 'money'});
-const nbInt = (v, unit, name) => ({v, unit: v === 1 ? unit.replace(/s$/, '') : unit, dp: 0, name});   // '1 loom', '2 looms'
+const nbInt = (v, unit, name, x = {}) => ({v, unit: v === 1 ? unit.replace(/s$/, '') : unit, dp: 0, name, ...x});   // '1 loom', '2 looms'; x: {fixed: true} for the length of a window, which no entry can move
 // It ran on the day and the figure is missing: a reading, a price or a costing that is not in. A gap, never a 0 (a loom that ran and took no air has no CFM reading: the files write a 0)
 const nbNoFig = (fig, v) => !bcOk(v) || (fig === 'air_cfm' && !(v > 0)), nbHole = (P, fig, lv, d) => nbNoFig(fig, bcFig(P, fig, lv, d, d).v) && (bcFig(P, 'picks', lv, d, d).v || 0) > 0;
 // The days a figure's average is over (bcAvg7): the loom side's, or the costed ones
@@ -234,7 +243,7 @@ function nbMix(P) {
     const d = now - M.was, e = E.get(q), gap = bcOk(e.v) && avg != null ? e.v - avg : null, worth = gap == null ? null : d * gap, nm = nbQName(q);
     out.push({kind: 'mix', key: `mix|${q}`, lv: q, name: nbName(P, q), from: M.day, to: P.day, worse: worth == null ? undefined : worth < 0, rs: worth == null ? null : Math.abs(worth), size: Math.abs(d), guessed: e.guessed ? nbNum(e.guessed, 4) : undefined,
       say: `looms moved ${d > 0 ? 'to' : 'off'} ${nm}${gap == null ? '; what it earns cannot be worked out yet' : `, which earns ${gap < 0 ? 'less' : 'more'} than the unit's average loom`}`,
-      figs: {was: nbInt(M.was, 'looms', 'Looms on it then'), now: nbInt(now, 'looms', 'Looms on it now'), days: nbInt(M.n, 'plant days', 'Over'), ...(gap == null ? {} : {gap: {...nbRsFig(gap, 'It earns, against the unit\'s average loom'), unit: '₹ a loom a day', good: 1, signed: true}, worth: {...nbRsFig(worth, 'What the move is worth'), good: 1, signed: true}})},
+      figs: {was: nbInt(M.was, 'looms', 'Looms on it then'), now: nbInt(now, 'looms', 'Looms on it now'), days: nbInt(M.n, 'plant days', 'Over', {fixed: true}), ...(gap == null ? {} : {gap: {...nbRsFig(gap, 'It earns, against the unit\'s average loom'), unit: '₹ a loom a day', good: 1, signed: true}, worth: {...nbRsFig(worth, 'What the move is worth'), good: 1, signed: true}})},
       ask: [nbVal('looms', q, {from: M.day, to: M.day}), nbVal('looms', q, {from: P.day, to: P.day}), nbVal('earns_ld', q, W)], link: P.money ? {place: 'real-earns', view: 'By quality', hl: {kind: 'hg', key: nm}} : undefined});
   }
   return out;
@@ -277,7 +286,7 @@ function nbShift(P, L) {
     const A = of('A'), B = of('B'); if (!(A > 0) || !(B > 0)) continue; const hi = A >= B ? 'A' : 'B', lo = hi === 'A' ? 'B' : 'A', r = Math.max(A, B) / Math.min(A, B), D = W.days.map((d) => [of(hi, d), of(lo, d)]).filter((v) => v.every(bcOk)), n = D.filter((v) => v[0] > v[1]).length;
     if (r < NB_SHIFT || D.length < 6 || n < 2 / 3 * D.length) continue;
     out.push({kind: 'shift', key: `shift|${k}`, lv: 'floor', name: `Shift ${hi}`, shift: hi, from: W.from, to: W.to, rs: null, size: r, say: `${name} are higher in shift ${hi} than in shift ${lo} on most days, on the same mix of qualities`,
-      figs: {times: {v: r, unit: `times shift ${lo}'s`, dp: 2, name: `Shift ${hi}'s ${name}`, good: -1}, days: nbInt(n, 'days', `Days shift ${hi} was the worse`), of: nbInt(D.length, 'days', 'Days with both shifts')}, ask: [nbVal(k === 'stop' ? 'lost_h' : k === 'weft' ? 'weft_rate' : 'warp_rate', 'floor', W)], link});
+      figs: {times: {v: r, unit: `times shift ${lo}'s`, dp: 2, name: `Shift ${hi}'s ${name}`, good: -1}, days: nbInt(n, 'days', `Days shift ${hi} was the worse`), of: nbInt(D.length, 'days', 'Days with both shifts', {fixed: true})}, ask: [nbVal(k === 'stop' ? 'lost_h' : k === 'weft' ? 'weft_rate' : 'warp_rate', 'floor', W)], link});
   }
   return out;
 }
@@ -329,7 +338,7 @@ function nbDrift(P, L) {
       const v = V.map((x) => x.v), s = Math.sign(v[NB_WEEKS - 1] - v[0]), st = v.slice(1).map((x, i) => (x - v[i]) * s), tot = Math.abs(v[NB_WEEKS - 1] - v[0]); if (!s || !st.every((x) => x > 0) || Math.max(...st) > 0.6 * tot) continue;
       const need = F.unit === '%' ? 2 : (/^(warp|weft)_/.test(fig) ? 0.2 : 0.05) * nbBase(P, fig, lv, B[0], v[0]); if (!(tot >= need) || !(need > 0)) continue;
       out.push({kind: 'drift', key: `drift|${fig}|${lv}`, lv, name: nbName(P, lv), fig, from: D[0], to: P.day, worse: F.good ? s * F.good < 0 : undefined, rs: null, size: tot / need, rank: ['floor', 'quality', 'loom'].indexOf(kind), say: `${F.name} ${kind === 'floor' ? 'of the unit' : `of ${kind === 'loom' ? nbLoom(P, lv.slice(2)) : nbQName(lv)}`} has ${s > 0 ? 'risen' : 'fallen'} a little every week, ${NB_WEEKS} weeks in a row`,
-        figs: {weeks: nbInt(NB_WEEKS, 'weeks', 'Weeks in a row')}, ask: [...B.map((b) => nbVal(fig, lv, b)), {fig, lv, stat: nbPct(fig), from: B[NB_WEEKS - 1].from, to: B[NB_WEEKS - 1].to, vs: {from: B[0].from, to: B[0].to}}]});
+        figs: {weeks: nbInt(NB_WEEKS, 'weeks', 'Weeks in a row', {fixed: true})}, ask: [...B.map((b) => nbVal(fig, lv, b)), {fig, lv, stat: nbPct(fig), from: B[NB_WEEKS - 1].from, to: B[NB_WEEKS - 1].to, vs: {from: B[0].from, to: B[0].to}}]});
     } }
   out.sort((a, b) => a.rank - b.rank || (b.worse === true) - (a.worse === true) || b.size - a.size); let n = 0; return out.filter((o) => { delete o.rank; return bcLvKind(o.lv) !== 'loom' || ++n <= 5; });
 }
@@ -395,7 +404,7 @@ function nbBig(P) {
     const V = [7, 14, 30].map((n) => nbWin(P, n)).filter((W) => W && W.b && nbEvery(P, fig, lv, W, W.b) && nbEven(P, fig, W, W.b)).map((W) => ({W, a: nbFig(P, fig, lv, W), b: nbFig(P, fig, lv, W.b)})).filter((x) => bcOk(x.a) && bcOk(x.b)).map((x) => ({...x, of: nbBase(P, fig, lv, x.W.b, x.b)})).filter((x) => x.of > 0), rel = (x) => F.unit === '%' ? Math.abs(x.a - x.b) / 100 * 3 : Math.abs(x.a - x.b) / x.of, top = [...V].sort((x, y) => rel(y) - rel(x))[0];   // a point of a % counts as 3% of an amount
     if (!top || rel(top) < 0.03) continue; const s = Math.sign(top.a - top.b), m = P.before7 && nbWhole(P, fig) ? nbMove(P, fig, lv) : null, quiet = !!m && (F.unit === '%' ? Math.abs(m.d) < 1 : Math.abs(m.d) < 0.03 * nbBase(P, fig, lv, P.before7, m.b)), tot = F.add && !F.notot;
     out.push({kind: 'big', key: `big|${fig}|${lv}`, lv, name: kind === 'floor' ? F.name : `${F.name}, ${bcLvName(lv)}`, fig, from: top.W.from, to: P.day, vs: {from: top.W.b.from, to: top.W.b.to}, worse: F.good ? s * F.good < 0 : undefined, quiet: quiet || undefined, rs: F.unit === '₹ a day' ? Math.abs(top.a - top.b) : null, size: rel(top),
-      say: `${F.name}${kind === 'floor' ? '' : ` of the ${bcLvName(lv)}`} over the last weeks against the weeks before${quiet ? ': nothing to see on the day itself' : ''}`, figs: {days: nbInt(top.W.n, 'plant days', 'The window that moved most')},
+      say: `${F.name}${kind === 'floor' ? '' : ` of the ${bcLvName(lv)}`} over the last weeks against the weeks before${quiet ? ': nothing to see on the day itself' : ''}`, figs: {days: nbInt(top.W.n, 'plant days', 'The window that moved most', {fixed: true})},
       ask: [...V.flatMap(({W}) => [nbVal(fig, lv, W), {fig, lv, stat: nbPct(fig), from: W.from, to: W.to, vs: {from: W.b.from, to: W.b.to}}]), ...(tot ? [{fig, lv, stat: 'total', from: top.W.from, to: P.day}, {fig, lv, stat: 'total', from: top.W.b.from, to: top.W.b.to}] : [])]});
   }
   return out.sort((a, b) => b.size - a.size || (a.key < b.key ? -1 : 1));
@@ -417,8 +426,11 @@ function nbWorked(P, L, inp) {
     const j = P.days.indexOf(b.day); if (j < 7 || i - j < 7 || i - j > 9) continue; const wB = {from: P.days[j - 7], to: P.days[j - 1]}, wA = {from: P.days[j + 1], to: P.days[j + 7]};
     for (const f of b.findings || []) { const c = (f.claims || []).find((x) => x && ['loom', 'quality'].includes(bcLvKind(String(x.lv || ''))) && P.levels[x.lv] && bcFigDef(P, BC_RO[x.fig] || x.fig)); if (!c) continue; const fig = BC_RO[c.fig] || c.fig, F = bcFigDef(P, fig), k = `${fig}|${c.lv}`; if (F.nb || !F.good || seen.has(k) || !F.lv.includes(bcLvKind(c.lv))) continue; seen.add(k);
       const v = nbFig(P, fig, c.lv, wA), u = nbFig(P, fig, c.lv, wB); if (!bcOk(v) || !bcOk(u) || !nbEvery(P, fig, c.lv, wA, wB) || !nbEven(P, fig, wA, wB) || !(Math.abs(v - u) >= 0.05 * nbBase(P, fig, c.lv, wB, u)) || v === u) continue;
-      out.push({kind: 'told', key: `told|${b.day}|${k}`, lv: c.lv, name: nbName(P, c.lv), told: b.day, title: f.title, from: wA.from, to: wA.to, vs: wB, better: (v - u) * F.good > 0, size: Math.abs(v - u) / (nbBase(P, fig, c.lv, wB, u) || 1), say: `the brief of that day told this one: the 7 plant days before it and the 7 after are ${(v - u) * F.good > 0 ? 'better' : 'worse'}; what was done about it is not in the data`,
-        figs: {}, ask: [nbVal(fig, c.lv, wB), nbVal(fig, c.lv, wA), {fig, lv: c.lv, stat: 'change', from: wA.from, to: wA.to, vs: wB}]}); }
+      // MB7 part C: an amount a day of a quality (breaks, picks, rupees) moves with the looms on it: where they moved by a tenth or more it is neither better nor worse, and says so with the two counts
+      const amt = bcLvKind(c.lv) === 'quality' && (F.add || (/ a day$/.test(F.unit || '') && !/a loom a day$/.test(F.unit))), lb = amt ? nbFig(P, 'looms', c.lv, wB) : null, la = amt ? nbFig(P, 'looms', c.lv, wA) : null, mv = bcOk(lb) && bcOk(la) && Math.abs(la - lb) >= 0.1 * Math.max(lb, 1) - 1e-9, good = (v - u) * F.good > 0;
+      out.push({kind: 'told', key: `told|${b.day}|${k}`, lv: c.lv, name: nbName(P, c.lv), told: b.day, title: f.title, from: wA.from, to: wA.to, vs: wB, better: mv ? undefined : good, size: Math.abs(v - u) / (nbBase(P, fig, c.lv, wB, u) || 1),
+        say: mv ? `the brief of that day told this one: the 7 plant days before it and the 7 after differ, and it ran on ${la < lb ? 'fewer' : 'more'} looms after, so the amount moved with the looms: say that, never better or worse; what was done about it is not in the data` : `the brief of that day told this one: the 7 plant days before it and the 7 after are ${good ? 'better' : 'worse'}; what was done about it is not in the data`,
+        figs: {}, ask: [nbVal(fig, c.lv, wB), nbVal(fig, c.lv, wA), {fig, lv: c.lv, stat: 'change', from: wA.from, to: wA.to, vs: wB}, ...(mv ? [nbVal('looms', c.lv, wB), nbVal('looms', c.lv, wA)] : [])]}); }
   }
   return out.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'tick' ? -1 : 1) || b.size - a.size || (a.key < b.key ? -1 : 1));
 }
@@ -472,34 +484,61 @@ function nbWork(P, inp) {
 
 // ================================================================ 7. The shape and its check
 // {shape: 2, day, version, basis, model, written_at, bottom (the day in short), sections: [{kind, heading, findings: [{id, title, text, claims, links, chart, doubt, job (todo), item (worked, soon), topic (deep)}]}],
-//  also, lines: {tab: one line}, claims}. Every rule of today's check holds (bcCheck, with NB_LIM's sizes); on top: the sections, the jobs in rupee order with their savings, the deep look, one line a page,
+//  also, lines: {tab: one line}, claims}. Stored beside it by code (nbStore's extra): saves, deep and, MB7 part C, doubts: [{name, what, more, next, findings: [ids]}]. Every rule of today's check holds (bcCheck, with NB_LIM's sizes); on top: the sections, the jobs in rupee order with their savings, the deep look, one line a page,
 // each unit said once and no comparison that did not change. The saving of a job is the token {j3}: code prints it in the savings rule's words, so no writer can put them in another order
 const NB_JOB = /\{(j\d+)\}/g, NB_TOK = /\{(c\w+)\}/g;
 const nbStr = (x) => typeof x === 'string' ? x : '';
 // The unit a claim prints, as brClaim prints it: '' for one it has none of; and the claim's words cut in two, the amount and the unit
 const nbEv = (P, c) => { const F = bcFigDef(P, c.fig) || {}; return {unit: F.unit || '', dp: bcOk(F.dp) ? F.dp : 2, signed: F.signed}; };
-function nbCut(c, ev) { const t = brClaim(c, ev), m = /^([+−±]?₹?[\d,.]+)(%| \D.*)?$/.exec(t); return m && !t.includes('₹') ? [m[1], m[2] || ''] : [t, '']; }
+// MB7 part C: a claim as the new brief prints it. A change in a figure that is itself a % is in points ("−4.3 points", never "−4.3%", which reads as a share of it); one of a thing is said in the singular ("1 loom")
+const NB_ONE = {looms: 'loom', beams: 'beam', days: 'day', weeks: 'week', 'plant days': 'plant day', qualities: 'quality', times: 'time'};
+function nbSay(c, ev) {
+  if (!c) return '—'; const u = String((ev && ev.unit) || '').split(' (')[0], dp = ev && bcOk(ev.dp) ? ev.dp : 2, diff = ['change', 'mix', 'rate'].includes(c.stat) || (c.stat === 'value' && ev && ev.signed);
+  const pc = u.startsWith('%'), t = pc && bcOk(c.value) && diff ? brNum(c.value, 'points', dp, true) : pc && c.stat === 'slope' ? brClaim(c, ev).replace(/% a day$/, ' points a day') : brClaim(c, ev);   // any figure in % ("% of the price now" too): its change is in points
+  return t.replace(/^([+−±]?1) (plant days|looms|beams|days|weeks|qualities|times)(?= |$)/, (m, n, w) => `${n} ${NB_ONE[w]}`);
+}
+// The words a signed change may follow with no sign of its own: "up 72.2", never "up +72.2" (the word gives the direction; where the two disagree the check refuses the sentence, and the sign stays)
+const NB_DIR_UP = /\b(up|rose|rises|risen|higher|gained|grew|climbed|increased|a rise of|a gain of)(\s+by)?\s*$/i, NB_DIR_DN = /\b((?<!powered )down|fell|falls|fallen|lower|dropped|slipped|decreased|shrank|a fall of|a drop of)(\s+by)?\s*$/i;
+const nbSigned = (c, ev) => ['change', 'pct_change', 'mix', 'rate', 'slope'].includes(c.stat) || !!(ev && ev.signed);
+// A long unit in rupees ("for the month at this pace", "a loom a day") said once in a sentence: the amount and what follows it
+const nbRsCut = (t) => /^([+−±]?₹[\d,]+)( \D.*)$/.exec(t);
+function nbCut(c, ev) { const t = nbSay(c, ev), m = /^([+−±]?₹?[\d,.]+)(%| \D.*)?$/.exec(t); return m && !t.includes('₹') ? [m[1], m[2] || ''] : [t, '']; }
 // ---- A sentence with its figures printed: [{t: text} | {c: the claim's id, t: what it prints} | {j: the job's id, t}]. A unit is said once: of two figures joined by an arrow, "to", "and", "or" or "against", only
 // the last carries it ("17.31 → 16.90 paise"). saves: {j1: words}, stored with the brief
 function nbParts(text, claims, ev, saves) {
   const S = nbStr(text).split(/(\{c\w+\}|\{j\d+\}|\{e\d+\})/).filter((x) => x && !/^\{e\d+\}$/.test(x)), out = [], id = (x) => (/^\{(c\w+)\}$/.exec(x || '') || [])[1], cut = (i) => { const c = claims[id(S[i])]; return c ? nbCut(c, ev[id(S[i])]) : null; };
   S.forEach((x, i) => {
     const j = /^\{(j\d+)\}$/.exec(x); if (j) { out.push({j: j[1], t: (saves || {})[j[1]] || '—'}); return; } if (!id(x)) { out.push({t: x}); return; }
-    const a = cut(i), b = id(S[i + 2]) && /^\s*(→|to|and|or|against)\s*$/.test(S[i + 1]) ? cut(i + 2) : null; out.push({c: id(x), t: !a ? '—' : b && a[1] && a[1] === b[1] ? a[0] : a.join('')});
+    const a = cut(i), b = id(S[i + 2]) && /^\s*(→|to|and|or|against)\s*$/.test(S[i + 1]) ? cut(i + 2) : null, one = (u) => { const w = u.trim(); return Object.keys(NB_ONE).find((k) => NB_ONE[k] === w) || w; }; let t = !a ? '—' : b && a[1] && one(a[1]) === one(b[1]) ? a[0] : a.join('');   // 'from 1 to 3 looms'
+    const c = claims[id(x)], e = ev[id(x)], before = i && !id(S[i - 1]) && !/^\{/.test(S[i - 1]) ? S[i - 1] : '';
+    if (c && nbSigned(c, e) && bcOk(c.value) && ((t[0] === '+' && NB_DIR_UP.test(before)) || (t[0] === '−' && NB_DIR_DN.test(before)))) t = t.slice(1);
+    const r = c ? nbRsCut(t) : null; if (r && r[2].trim().split(/\s+/).length >= 3) for (let k = i + 1; k < S.length; k++) { if (!id(S[k])) { if (/[.;:!?]["'”’)\]]*(\s|$)/.test(S[k])) break; continue; } const y = claims[id(S[k])], z = y ? nbRsCut(nbSay(y, ev[id(S[k])])) : null; if (z && z[2] === r[2]) t = r[1]; break; }   // the next figure of the sentence alone: one in another unit between them keeps both
+    out.push({c: id(x), t});
   });
   return out;
 }
 // What a text says twice, or says of a comparison that did not change
+const NB_CAUSEW = /\b(due to(?! (run|be|come|arrive|go|start|end|finish)\b)|caused by|driven by|thanks to|owing to|as a result of|led to|leads to|the (cause|reason) is(?! (not|un|still not)))\b/i;   // "due to run out" and "the cause is not known" name none
 function nbTextWhy(P, text, claims, where) {
   const out = [], t = nbStr(text), at = [...t.matchAll(NB_TOK)].filter((m) => claims[m[1]]).map((m) => ({id: m[1], c: claims[m[1]], i: m.index, e: m.index + m[0].length}));
   for (const x of at) {
-    const ev = nbEv(P, x.c), [, u] = nbCut(x.c, ev), say = brClaim(x.c, ev), after = t.slice(x.e), w = (u.trim().split(/\s+/)[0] || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (/[₹]\s*$|\brs\.?\s*$/i.test(t.slice(0, x.i)) || (say.startsWith('₹') || say.includes('₹') ? /^\s*(rupees?|rs\b|a loom a day)/i.test(after) : u && new RegExp(`^\\s*${w}${/\w$/.test(w) ? '\\b' : ''}`, 'i').test(after))) out.push(`${where}: {${x.id}} prints its own unit: say a unit once, so take the one typed beside it out`);
+    const ev = nbEv(P, x.c), [, u] = nbCut(x.c, ev), say = nbSay(x.c, ev), after = t.slice(x.e), w = (u.trim().split(/\s+/)[0] || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (/[₹]\s*$|\brs\.?\s*$/i.test(t.slice(0, x.i)) || (say.startsWith('₹') || say.includes('₹') ? /^\s*(rupees?|rs\b|a loom a day)/i.test(after) : (u && new RegExp(`^\\s*${w}${/\w$/.test(w) ? '\\b' : ''}`, 'i').test(after)) || (/ points\b/.test(u) && /^\s*(%|per ?cent\b)/i.test(after)))) out.push(`${where}: {${x.id}} prints its own unit: say a unit once, so take the one typed beside it out`);
     if (['change', 'pct_change', 'slope', 'mix', 'rate'].includes(x.c.stat) && bcOk(x.c.value) && !(Math.abs(x.c.value) >= 0.5 * Math.pow(10, -bcStatDp(P, x.c)))) out.push(`${where}: {${x.id}} prints as no change: a comparison that did not change is not told; leave it out`);
   }
+  // MB7 part C: the other words for a cause are held to the rule of "because": an event, or a share, mix or rate claim, in the same sentence
+  for (const s of t.split(/(?<=[.;!?])\s+/)) { const m = NB_CAUSEW.exec(s); if (m && !BC_CAUSE.test(s) && !(/\{e\d+\}/.test(s) || at.some((x) => s.includes(`{${x.id}}`) && (['share', 'mix', 'rate'].includes(x.c.stat) || x.c.who)))) out.push(`${where}: "${m[0]}" names a cause, and needs an event ({e…}) or a share, mix or rate claim in the same sentence; else say "at the same time as" or "goes with"`); }
+  if (/\bdata doubt\b/i.test(t)) out.push(`${where}: the page says each data doubt once, by code, from doubt: true: take the words "data doubt" and their sentence out of the text`);
   let i = 0; for (const s of t.split(/(?<=[.;!?])\s+/)) { const a = t.indexOf(s, i), X = at.filter((x) => x.i >= a && x.i < a + s.length && x.c.stat === 'value' && !(bcFigDef(P, x.c.fig) || {}).nb); i = a + s.length;
     X.forEach((x, n) => { const y = X.slice(n + 1).find((y) => y.id !== x.id && y.c.fig === x.c.fig && y.c.lv === x.c.lv && (y.c.from !== x.c.from || y.c.to !== x.c.to) && brClaim(y.c, nbEv(P, y.c)) === brClaim(x.c, nbEv(P, x.c))); if (y) out.push(`${where}: {${x.id}} and {${y.id}} print the same: a comparison that did not change is not told; leave it out`); }); }
   return out;
+}
+// Why a claim cannot be a finding's chart ('' = it can): a line needs two days with a figure, bars a level that has others beside it (brief_calc.js bcEvidence, brief.js brChart)
+function nbChartWhy(P, c, kind) {
+  const F = bcFigDef(P, c.fig); if (!F || F.nb) return 'is on an item\'s own figure, which has no days behind it: use one of its plain claims';
+  if (kind === 'bars') return bcLvKind(c.lv) === 'floor' || c.since ? 'is in bars, and the unit has no other beside it: use kind "line"' : (bcLvOf(P, bcLvKind(c.lv)) || []).filter((lv) => bcOk(bcFig(P, c.fig, lv, c.from, c.to).v)).length < 2 ? 'is in bars, and no other has this figure over these days: use kind "line"' : '';
+  if (kind !== 'line') return ''; const from = c.vs && c.vs.from && c.vs.from < c.from ? c.vs.from : bcAdd(c.from, -7);
+  return bcDaily(P, c.fig, c.lv, from, c.to).filter((x) => bcOk(x[1])).length < 2 ? 'is a line, and its figure has fewer than two days to draw: use another claim, or bars' : '';
 }
 // The items a section must hold when the pack has any: the jobs, the deep look, a ticked job whose days are over, the beams due
 const nbMust = (P) => { const N = P.nb || {}; return {todo: (N.jobs || []).length > 0, deep: ((N.deep || {}).open || []).length > 0, worked: (N.worked || []).some((o) => o.kind === 'tick'), soon: (N.soon || []).some((o) => o.kind === 'beams')}; };
@@ -527,6 +566,15 @@ function nbCheck(P, B) {
     } else if (f.job != null) add(`${w}: only a finding of "What to do today" has a job`);
     for (const x of js) if (!J.has(x)) add(`${w}: {${x}} is not a job of the pack`);
     if (S.kind === 'big' && !cs.some((c) => (P.days.indexOf(c.to) - P.days.indexOf(c.from) >= 6 && P.days.includes(c.from) && P.days.includes(c.to)) || (bcFigDef(P, c.fig) || {}).nb)) add(`${w}: the bigger picture needs a figure over 7 plant days or more`);
+    // MB7 part C: a small chart inside a finding where a trend or a comparison is the point: every finding of the bigger picture and the deep look that has a figure with days behind it; allowed on any other
+    const cw = f.chart && claims[f.chart.claim] ? nbChartWhy(P, claims[f.chart.claim], f.chart.kind) : ''; if (cw) add(`${w}: its chart ${cw}`);
+    if ((S.kind === 'big' || S.kind === 'deep') && !f.chart && cs.some((c) => !nbChartWhy(P, c, 'line') || !nbChartWhy(P, c, 'bars'))) add(`${w}: a finding of "${S.heading}" carries a small chart: chart: {claim: one of its own with days behind it, kind: "line" for a trend, "bars" for a quality or a loom against the others}`);
+    // and three places where a sentence can say more than its figures: all the looms, better or worse in a title of Did it work, an earlier brief's advice
+    if (S.kind === 'todo') { const o = J.get(f.job); if (o && bcOk(o.over) && bcOk(o.of) && o.over < o.of && /\b(all|every)\s+(one\s+)?(of\s+)?(its\s+|the\s+|these\s+)?looms?\b/i.test(nbStr(f.title) + ' ' + nbStr(f.text).replace(NB_JOB, ' '))) add(`${w}: says all its looms, and ${o.over} of the ${o.of} that ran it are worse than the benchmark: say how many`); }
+    if (S.kind === 'worked' && I.has(f.item)) { const o = I.get(f.item), tt = nbStr(f.title);
+      if (BC_BETTER.test(tt) && !BC_WORSE.test(tt) && o.better !== true) add(`${w} title: says better, and ${o.kind === 'told' && o.better == null ? 'its amount moved with the looms on it' : 'the pack does not'}: say what the figures did`);
+      if (BC_WORSE.test(tt) && !BC_BETTER.test(tt) && o.better !== false) add(`${w} title: says worse, and ${o.kind === 'told' && o.better == null ? 'its amount moved with the looms on it' : 'the pack does not'}: say what the figures did`);
+      if (o.kind === 'told' && !/not in the data/i.test(nbStr(f.text))) add(`${w}: an earlier brief's finding says "what was done about it is not in the data": the figures moved since, and why is not known`); }
     if (S.kind === 'worked' || S.kind === 'soon') { const p = S.kind === 'worked' ? 'w' : 's'; if (!I.has(f.item) || !String(f.item).startsWith(p)) add(`${w}: item must be one of the pack's (${p}1, ${p}2, …)`); else if (seen.has(f.item)) add(`${w}: ${f.item} is told twice`); seen.add(f.item); }
     if (S.kind === 'deep') { const y = nbDeepWhy(P, f.topic); if (y) add(`${w}: ${y}`); if (j) add(`${w}: one deep look a day`); if (cs.length < 4) add(`${w}: a deep look rests on four figures or more`); } else if (f.topic != null) add(`${w}: only the deep look has a topic`);
   }));
@@ -547,8 +595,13 @@ const nbTold = (o) => NB_TOLD[o.kind] ? NB_TOLD[o.kind](o) : o.say;
 function nbStore(P, B) {
   const ck = nbCheck(P, B); if (!ck.ok) return {check: ck, board: null, evidence: null, not_covered: null, covers: P.covers};
   const F = B.sections.flatMap((S) => S.findings.map((f) => ({...f, kind: S.kind}))), told = new Set(F.flatMap((f) => [f.job, f.item]).filter(Boolean)), topic = (F.find((f) => f.kind === 'deep') || {}).topic, deep = nbTopic(P, topic), J = new Set([B.bottom, F.map((f) => f.text)].flat().flatMap((t) => [...nbStr(t).matchAll(NB_JOB)].map((m) => m[1])));
+  // MB7 part C: each data doubt once: the check that tags a finding (the first of its claims that has one, as its tag), with what it questions and the findings it touches, in the brief's order
+  const doubts = []; for (const f of F.filter((f) => f.doubt)) for (const d of (f.claims || []).map((c) => B.claims[c] && bcDue(P, B.claims[c])[0]).filter(Boolean)) { let o = doubts.find((x) => x.name === d.name); if (!o) doubts.push(o = {name: d.name, what: String(d.what || ''), ...(d.next ? {next: String(d.next)} : {}), findings: [], seen: [d.what]}); else if (!o.seen.includes(d.what)) { o.seen.push(d.what); o.more = (o.more || 0) + 1; } if (!o.findings.includes(f.id)) o.findings.push(f.id); }   // every check that tags one of its claims, not the first alone
+  for (const o of doubts) delete o.seen;   // a check that questions several entries (a day each) is one line: its first, and how many more
+  // and in Not covered a figure's name once: its largest line, with the other levels it was found on (the sample listed one name seven times)
+  const once = []; for (const x of bcNotCovered(P, B, 40)) { const o = once.find((y) => y.fig === x.fig); if (!o) once.push(x); else if ((o.also || (o.also = [])).length < 4) o.also.push(x.lvname); else o.more = (o.more || 0) + 1; }
   const said = new Set(Object.values(B.claims).map((c) => (/^([pjmbws]\d+)\./.exec(c.fig) || [])[1]).filter(Boolean)), left = [...P.nb.jobs.filter((o) => !told.has(o.id)), ...P.nb.pats.filter((o) => !o.job && !said.has(o.id) && o.key !== topic)].map((o) => ({id: o.id, kind: 'nb', name: nbTold(o), lvname: o.name, rs: bcOk(o.rs) ? o.rs : null, ...(bcOk(o.rs) || !((o.sav || {}).pk > 0) ? {} : {pk: o.sav.pk}), from: o.kind === 'gate' ? o.to : o.from, to: o.to, place: (o.link || {}).place || (o.lv === 'floor' ? 'saving' : 'prio')}));
-  return {check: ck, board: bcBoard(P), evidence: bcEvidence(P, B), not_covered: [...[...left.filter((o) => o.rs != null), ...bcNotCovered(P, B)].sort((a, b) => b.rs - a.rs).slice(0, 12), ...left.filter((o) => o.rs == null).slice(0, 6)], covers: P.covers, extra: {saves: Object.fromEntries(P.nb.jobs.filter((o) => J.has(o.id)).map((o) => [o.id, nbSavTxt(o.sav)])), ...(deep ? {deep: {topic, ...nbSize(deep)}} : {})}};
+  return {check: ck, board: bcBoard(P), evidence: bcEvidence(P, B), not_covered: [...[...left.filter((o) => o.rs != null), ...once.slice(0, 8)].sort((a, b) => b.rs - a.rs).slice(0, 12), ...left.filter((o) => o.rs == null).slice(0, 6)], covers: P.covers, extra: {saves: Object.fromEntries(P.nb.jobs.filter((o) => J.has(o.id)).map((o) => [o.id, nbSavTxt(o.sav)])), ...(deep ? {deep: {topic, ...nbSize(deep)}} : {}), doubts}};
 }
 // The number of findings, as the page's title and the notification say it
 const nbCount = (B) => nbSum((B && B.sections) || [], (S) => (S.findings || []).length);
