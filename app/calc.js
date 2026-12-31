@@ -2923,7 +2923,7 @@ function cqApply(L) {
     const get = (m, f = () => true) => R.filter((x) => cqNo(x[m]) && f(x)), v = (m, f) => get(m, f).map((x) => x[m]), pos = (m) => (x) => x[m] > 0, rec = R.filter((x) => d30.has(x.date)), med = (m, r4 = cqR4) => rec.length ? r4(cqPct(rec.map((x) => x[m]), 50)) : null;
     const lo = (m, r4 = cqR4) => r4(cqPct(v(m, pos(m)), LO)), mn = (m) => { const a = v(m, pos(m)); return a.length ? Math.min(...a) : null; }, mx = (m) => Math.max(...v(m));
     Object.assign(b, {n: R.length, dates: days.length, looms: new Set(R.map((x) => x.loom)).size, rpm: cqR4(cqPct(v('rpm'), HI)), eff: cqR4(cqPct(v('eff'), HI)), erpm: cqR4(cqPct(v('erpm'), HI)), apk: lo('apk', a4), main: lo('main') || 0, main_max: lo('main_max') || 0,
-      warp_med: cqR4(cqPct(v('warp_rate'), 50)) || 0, best_rpm: mx('rpm'), best_eff: mx('eff'), best_erpm: mx('erpm'), best_apk: mn('apk'), best_main_max: mn('main_max'), best_main: mn('main') || 0, cur_rpm: med('rpm'), cur_eff: med('eff'), cur_apk: med('apk', a4),
+      warp_med: cqR4(cqPct(v('warp_rate'), 50)) || 0, best_rpm: mx('rpm'), best_eff: mx('eff'), best_erpm: mx('erpm'), best_apk: mn('apk'), best_cfm: mn('cfm'), best_main_max: mn('main_max'), best_main: mn('main') || 0, cur_rpm: med('rpm'), cur_eff: med('eff'), cur_apk: med('apk', a4),
       panna: pf(b.width, b.hg), runs: {}});
     for (const [m, p, high, f] of [['rpm', HI, true], ['erpm', HI, true], ['apk', LO, false, pos('apk')], ['main_max', LO, false, pos('main_max')], ['main', LO, false, pos('main')], ['warp_rate', 50, false]]) { const r = cqBenchRun(get(m, f), m, p, high, m === 'apk' ? a4 : cqR4); if (r) b.runs[m] = r; }
     b.status = b.n >= num('benchmark_min_loom_days', 15) && b.dates >= num('benchmark_min_dates', 5) ? (b.looms >= num('benchmark_min_looms', 2) ? 'published' : 'single-loom') : 'provisional';
@@ -2934,6 +2934,9 @@ function cqApply(L) {
     L.alerts = L.alerts.filter((a) => a.scope !== 'Quality').concat(cqDrift(L)).map((a, i) => ({a, i})).sort((x, y) => ord[x.a.level] - ord[y.a.level] || x.i - y.i).map((x) => x.a);
   }
 }
+// Round NR (Divyam, 30 Dec 2026): a target no loom of the quality has reached in one day. tg, best: the target and the best loom-day (low: the lowest one, for CFM), held side by side as the page
+// writes them (dp decimals), so a target that reads the same as the best counts as reached; with no target or no best nothing is said
+const tgNever = (tg, best, dp = 0, low = false) => { if (!cqNo(tg) || !cqNo(best)) return false; const t = +tg.toFixed(dp), b = +best.toFixed(dp); return low ? b > t : b < t; };
 function cqDrift(L) {   // w, hg, m (MB11): the quality and the figure of a line, for its mark in the table of Qualities
   const st = L.settings || {}, num = (k, d) => cqNo(st[k]) ? st[k] : d, MR = num('min_run_min', 60), T = L.latest, C = (L.complete_days || []).filter((d) => d <= T), out = [];
   const say = (msg, b, m) => out.push({level: 'Warning', scope: 'Quality', msg, w: String(b.width), hg: b.hg, m}), f0_ = (x) => x.toFixed(0), f1_ = (x) => x.toFixed(1), by = new Map();

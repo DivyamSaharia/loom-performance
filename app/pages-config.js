@@ -19,14 +19,16 @@ function pageTargets() {
     const k = key(w, hg), b = bench(w, hg) || {}, t = TG[k] || {}, A = cur.has(k) ? agg(cur.get(k)) : null;
     const id = 'tg-' + tgtId(w, hg);
     // beside each box, a small bar of now, bm, best and the target (as typed), on one scale
-    const inp = (f, step, now, bm, best, fmt, bk, extra) => {
+    const inp = (f, step, now, bm, best, fmt, bk, extra, never) => {
       const bid = `${id}-${f}`, saved = ok(t[f]) ? String(t[f]) : '';
       const box = el('input', {type: 'number', id: bid, step, min: '0', inputmode: 'decimal', 'aria-label': `Target ${f} for ${hg} ${w} cm`, value: draftOf(bid, saved) || null});
       const rb = () => { const v = box.value.trim() === '' ? null : Number(box.value); return rangeBar({now, bm, best, tg: ok(v) && v > 0 ? v : null, fmt, aria: `${f.toUpperCase()} for ${hg}, ${w} cm: now, benchmark, best and target`}); };
-      let bar = rb(); box.addEventListener('input', () => { draftKeep(bid, box.value, saved); FLASH.delete(id); const nb = rb(); bar.replaceWith(nb); bar = nb; });
+      // Round NR (Divyam, 30 Dec 2026): a target no loom of the head group has reached in one day says so under its box, as typed; it is a mark alone, every saving stays against the target as set
+      const nv = el('div', {class: 'bad', 'aria-live': 'polite'}), nr = () => { const v = box.value.trim() === '' ? null : Number(box.value); nv.textContent = ok(v) && v > 0 && never(v) || ''; nv.hidden = !nv.textContent; }; nr();
+      let bar = rb(); box.addEventListener('input', () => { draftKeep(bid, box.value, saved); FLASH.delete(id); const nb = rb(); bar.replaceWith(nb); bar = nb; nr(); });
       return el('div', {'data-sort': saved}, el('div', {class: 'tgin'}, box, bar),   // sorts on the saved target; none = a gap (18 Nov 2026)
       el('div', {class: 'hint'}, `now ${fmt(now)} · `, ok(bm) && bk ? bmBtn('bm ' + fmt(bm), w, hg, bk.m, bk) : `bm ${fmt(bm)}`,
-        ok(best) && bk ? [' · ', bmBtn('best ' + fmt(best), w, hg, bk.m, {...bk, kind: 'best'})] : null, extra || null)); };
+        ok(best) && bk ? [' · ', bmBtn('best ' + fmt(best), w, hg, bk.m, {...bk, kind: 'best'})] : null, extra || null, nv)); };
     const msg = flashShow(id, el('div', {class: 'meta'}));
     const btn = el('button', {class: 'primary', type: 'button', text: 'Save', disabled: !db});
     const save = async (onlyChanged) => {
@@ -53,14 +55,15 @@ function pageTargets() {
     };
     btn.addEventListener('click', () => save(false));
     savers.push(save);
-    const cB = A ? cfmOf(b.apk, w, hg, A.rpm) : null;
+    const cB = A ? cfmOf(b.apk, w, hg, A.rpm) : null, low = cfmLow(w, hg), top = bestVal(w, hg, 'rpm');
     return [el('span', {}, hgLink(hg, w, D.latest), el('div', {class: 'note', text: w + ' cm'})),
-      inp('cfm', '0.1', A && A.cfm, cB, A ? cfmOf(bestVal(w, hg, 'apk'), w, hg, A.rpm) : null, f1, {m: 'apk', view: 'cfm', rpm: A && A.rpm}),
-      inp('rpm', '1', A && A.rpm, b.rpm, bestVal(w, hg, 'rpm'), f0, {m: 'rpm'}, ok(t.rpm) ? el('div', {}, `effective RPM target ${f0(t.rpm * erpmTgt())} (${f0(erpmTgt() * 100)}%)`) : null),
+      inp('cfm', '0.1', A && A.cfm, cB, A ? cfmOf(bestVal(w, hg, 'apk'), w, hg, A.rpm) : null, f1, {m: 'apk', view: 'cfm', rpm: A && A.rpm}, null, (v) => tgNever(v, low, 1, true) && `never reached: lowest run ${f1(low)}`),
+      inp('rpm', '1', A && A.rpm, b.rpm, top, f0, {m: 'rpm'}, ok(t.rpm) ? el('div', {}, `effective RPM target ${f0(t.rpm * erpmTgt())} (${f0(erpmTgt() * 100)}%)`) : null, (v) => tgNever(v, top) && 'never reached'),
       // Round A2 (Divyam, 24 Nov 2026): no pressure target box: for pressure the target is the head group's best (a saved
       // pressure target stays in the database; Save keeps it as it is, num('main') reads it back)
       ...(W === '190' ? [] : [String(w) === '280' ? pannaSwitch(w, hg) : el('span', {class: 'note', text: 'single panna'})]), el('div', {}, btn, msg)];
   });
+  const nNev = list.reduce((a, {w, hg}) => { const t = TG[key(w, hg)] || {}; return a + (tgNever(t.cfm, cfmLow(w, hg), 1, true) ? 1 : 0) + (tgNever(t.rpm, bestVal(w, hg, 'rpm')) ? 1 : 0); }, 0);   // the saved targets of the width shown
   const tb = table(['Head group', ['Target CFM', 'ft³/min while running'], ['Target RPM', 'machine picks/min'], ...(W === '190' ? [] : [['Panna', '280 cm: double unless switched']]), ''], rows);
   tb.classList.add('tg');
   // Save all: saves every head group whose boxes differ from what is saved, one after another, and reports the count.
@@ -82,9 +85,9 @@ function pageTargets() {
   const allBar = () => { const b = el('button', {class: 'primary', type: 'button', text: 'Save all', disabled: !db, onclick: saveAll}); allBtns.push(b); return el('div', {class: 'toolbar'}, b, allMsg); };
   if (typeof wkPut === 'function') { const k = Object.keys(TG).sort().find((x) => ok(TG[x].rpm) && (D.benchmarks || []).some((b) => key(b.width, b.hg) === x && inW(b.width)));   // Round J: the first head group with a target RPM
     wkPut('L1', k ? {hg: TG[k].hg, w: TG[k].width, rpm: TG[k].rpm} : null); }
-  s.append(card('Targets by head group', targetsLoaded ? `${Object.keys(TG).length} head group${Object.keys(TG).length === 1 ? '' : 's'} with targets` : 'Loading saved targets…', allBar(), tb, el('div', {class: 'toolbar', style: 'margin-top:10px'}, (() => { const b = el('button', {class: 'primary', type: 'button', text: 'Save all', disabled: !db, onclick: saveAll}); allBtns.push(b); return b; })()),
+  s.append(card('Targets by head group', targetsLoaded ? `${Object.keys(TG).length} head group${Object.keys(TG).length === 1 ? '' : 's'} with targets${nNev ? ` · ${nNev} target${nNev === 1 ? '' : 's'} never reached, ${wLabel()}` : ''}` : 'Loading saved targets…', allBar(), tb, el('div', {class: 'toolbar', style: 'margin-top:10px'}, (() => { const b = el('button', {class: 'primary', type: 'button', text: 'Save all', disabled: !db, onclick: saveAll}); allBtns.push(b); return b; })()),
     el('div', {class: 'legend'}, el('span', {class: 'lg'}, legendShape('bar'), 'now'), el('span', {class: 'lg'}, legendShape('tick'), 'benchmark'), el('span', {class: 'lg'}, legendShape('circle'), 'best'), el('span', {class: 'lg'}, legendShape('diamond'), 'target, as typed')),
-    el('p', {class: 'note', text: '"now" is the latest day (pressure: highest the head group ran at). Benchmark CFM is shown at the RPM run on the latest day. The small bar beside each box puts now, benchmark, best and the target on one scale, so a target looser than the benchmark shows at a glance; it follows what you type. Targets are saved to the App targets tab of the Config Sheet.'}),
+    el('p', {class: 'note', text: '"now" is the latest day (pressure: highest the head group ran at). Benchmark CFM is shown at the RPM run on the latest day. The small bar beside each box puts now, benchmark, best and the target on one scale, so a target looser than the benchmark shows at a glance; it follows what you type. "never reached" under a box: over the days the app holds (up to 60), no loom of the head group ran that fast, or on that little CFM, in one day. For CFM it goes by the lowest CFM a loom really ran at, not by the best shown, which is the lowest air per 1,000 picks at the latest day\'s RPM. Days with a changeover or a first shift on a new beam are not counted. It is a mark only: every saving stays against the target you set. Targets are saved to the App targets tab of the Config Sheet.'}),
     !db ? (typeof isOwnerRole === 'function' && isOwnerRole() ? el('p', {class: 'note', text: 'Read only: Divyam sets the targets.'})   // N4 (6 Dec 2026)
       : el('p', {class: 'err', text: 'Saving targets is not connected yet (the app has no backend address).'})) : null));
   s.append(powerRuleCard());

@@ -52,7 +52,7 @@ function flChart(m, P, keep) {
 // ================================================================ 3. What sits behind one figure
 const flRef = (m, w, hg) => { const t = tgt(w, hg); return {best: bestVal(w, hg, m), tg: m === 'erpm' ? tgtE(w, hg) : t && ok(t.rpm) ? t.rpm : null}; };
 // A target over the best any loom has reached in a day says so, wherever a target is read here
-const flNo = (tg, best) => ok(tg) && ok(best) && best < tg, flTg = (t, tg, best) => flNo(tg, best) ? [t, el('small', {class: 'bad', text: 'never reached'})] : [t];
+const flNo = (tg, best) => tgNever(tg, best), flTg = (t, tg, best) => flNo(tg, best) ? [t, el('small', {class: 'bad', text: 'never reached'})] : [t];
 const FL_NOB = ['No best yet: none of its looms has run long enough in one day.', 'look again in a few days.'], flBest = (r, m) => ok(r.best) ? bmBtn(npFmt(m, r.best), r.w, r.hg, m, {kind: 'best'}) : npDash(FL_NOB);
 const flNoT = () => ['No target set.', isPlant() ? 'ask the owner.' : 'set one on Targets.'];
 // RPM and effective RPM: a target no loom has ever reached, in one day, asks for more than the cloth has shown (checklist row 53)

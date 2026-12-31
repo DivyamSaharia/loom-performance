@@ -106,6 +106,13 @@ function bestRec(w, hg, m) {
 }
 const pkey = (b) => b && ok(b.main_max) ? 'main_max' : 'main';
 const bestVal = (w, hg, m) => { const r = bestRec(w, hg, m); return r ? r[m] : null; };
+// Round NR: the lowest CFM one loom of the quality ran at in one day, over the loom-days its benchmark counts (calc.js cqApply); the best CFM shown on the tabs is another figure (the lowest air per
+// 1,000 picks, at the RPM of the day). A quality whose benchmark stayed As run has it from the loom-days on the page; a CFM of 0 is no reading
+function cfmLow(w, hg) {
+  const b = bench(w, hg); if (b && ok(b.best_cfm)) return b.best_cfm;
+  const v = (D.loomdays || []).filter((x) => String(x.width) === String(w) && x.hg === hg && x.eligible && x.cfm > 0 && (!D.latest || x.date <= D.latest)).map((x) => x.cfm);
+  return v.length ? Math.min(...v) : null;
+}
 // Loom-days at or better than the benchmark, best first.
 function betterRecs(w, hg, m) {
   const b = bench(w, hg); const R = b && b.runs && b.runs[m]; if (!R) return {list: [], n: 0, full: true};
